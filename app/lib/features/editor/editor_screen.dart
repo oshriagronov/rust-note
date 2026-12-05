@@ -54,7 +54,6 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final he = Localizations.localeOf(context).languageCode == 'he';
     String label(String english, String hebrew) => he ? hebrew : english;
@@ -68,48 +67,6 @@ class _EditorScreenState extends State<EditorScreen> {
         final editError = controller.editError;
         final pageNumber = controller.pageNumber;
         final pageCount = controller.pageCount;
-        final status = switch (controller) {
-          _ when saveError != null => label(
-            'Could not save stroke',
-            'השמירה נכשלה',
-          ),
-          _ when controller.addingPage => label('Adding page…', 'מוסיף עמוד…'),
-          _ when controller.reopening => label('Loading page…', 'טוען עמוד…'),
-          _ when pageError != null => label(
-            'Could not change page',
-            'לא ניתן לעבור עמוד',
-          ),
-          _ when reopenError != null => label(
-            'Could not reopen notebook',
-            'טעינת המחברת נכשלה',
-          ),
-          _ when editError != null => label(
-            'Could not save edit',
-            'לא ניתן לשמור את העריכה',
-          ),
-          _ when controller.saving || controller.editing => label(
-            'Saving…',
-            'שומר…',
-          ),
-          _
-              when controller.durabilityWarning ||
-                  controller.pageDurabilityWarning =>
-            label(
-              'Could not confirm the write to disk',
-              'לא ניתן לאמת את הכתיבה לאחסון',
-            ),
-          _ when controller.strokeLimitReached => label(
-            'Start a new stroke to keep writing',
-            'כדי להמשיך, יש להתחיל קו חדש',
-          ),
-          _ when controller.reopened => label(
-            'Reopened from this device',
-            'המחברת נטענה מהמכשיר',
-          ),
-          _ when controller.committed.value.isEmpty => null,
-          _ => label('Saved on this device', 'נשמר במכשיר'),
-        };
-
         final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
           canPop: controller.canReopen,
@@ -156,25 +113,6 @@ class _EditorScreenState extends State<EditorScreen> {
                                 ? CrossAxisAlignment.start
                                 : CrossAxisAlignment.end),
                       children: [
-                        if (status != null)
-                          EditorPalette(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              child: Semantics(
-                                liveRegion: storageError != null,
-                                child: Text(
-                                  status,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (status != null) const SizedBox(height: 6),
                         EditorPalette(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -295,11 +233,14 @@ class _StorageMessage extends StatelessWidget {
             Icon(Icons.info_outline, color: colors.onErrorContainer),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                error?.toString() ?? message,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.onErrorContainer),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error?.toString() ?? message,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colors.onErrorContainer),
+                ),
               ),
             ),
             if (discard != null)

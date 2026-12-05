@@ -85,6 +85,7 @@ void main() {
     expect(controller.committed.value, hasLength(2));
     expect(controller.preview.value, isEmpty);
     expect(controller.canReopen, isTrue);
+    expect(find.text('Saved on this device'), findsNothing);
   });
 
   testWidgets('keeps failed ink visible and retries without losing it', (
@@ -110,7 +111,7 @@ void main() {
     final surface = find.byKey(writingSurfaceKey);
     await tester.drag(surface, const Offset(30, 15));
     await tester.pump();
-    expect(find.text('Could not save stroke'), findsOneWidget);
+    expect(find.textContaining('Disk temporarily unavailable'), findsOneWidget);
     expect(controller.preview.value, hasLength(1));
     expect(controller.committed.value, isEmpty);
 

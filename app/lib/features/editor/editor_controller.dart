@@ -77,13 +77,10 @@ class EditorController extends ChangeNotifier {
   bool editing = false;
   Object? editError;
   final bool fingerDrawing;
-  bool addingPage = false;
   bool pageDurabilityWarning = false;
   bool saving = false;
   bool reopening = false;
-  bool reopened = false;
   bool durabilityWarning = false;
-  bool strokeLimitReached = false;
   bool _disposed = false;
   Object? saveError;
   Object? reopenError;
@@ -108,7 +105,6 @@ class EditorController extends ChangeNotifier {
   Future<void> createPage() async {
     final create = addPage;
     if (!canReopen || create == null) return;
-    addingPage = true;
     await _replacePage(() async {
       final result = await create();
       _pageIds.add(result.page.pageId);
@@ -138,8 +134,6 @@ class EditorController extends ChangeNotifier {
       return false;
     }
     if (_pending.length >= 32) return false;
-    strokeLimitReached = false;
-    reopened = false;
     reopenError = null;
     pageError = null;
     _active = StrokeCapture(
@@ -159,17 +153,13 @@ class EditorController extends ChangeNotifier {
   void move(PointerMoveEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (!stroke.add(event, pagePosition) && !strokeLimitReached) {
-      strokeLimitReached = true;
-      notifyListeners();
-    }
-    _updatePreview();
+    if (stroke.add(event, pagePosition)) _updatePreview();
   }
 
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (!stroke.add(event, pagePosition)) strokeLimitReached = true;
+    stroke.add(event, pagePosition);
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
       final points = stroke
@@ -265,7 +255,6 @@ class EditorController extends ChangeNotifier {
   }) async {
     if (!canReopen) return;
     editing = true;
-    reopened = false;
     editError = null;
     preview.value = [?eraserPreview];
     notifyListeners();
@@ -318,7 +307,6 @@ class EditorController extends ChangeNotifier {
     bool fromDisk = false,
   }) async {
     reopening = true;
-    reopened = false;
     reopenError = null;
     pageError = null;
     editError = null;
@@ -331,8 +319,6 @@ class EditorController extends ChangeNotifier {
       canUndo = snapshot.canUndo;
       canRedo = snapshot.canRedo;
       committed.value = snapshot.strokes.map(InkPath.committed).toList();
-      reopened = fromDisk;
-      strokeLimitReached = false;
       if (fromDisk) pageDurabilityWarning = false;
     } catch (error) {
       if (fromDisk) {
@@ -342,7 +328,6 @@ class EditorController extends ChangeNotifier {
       }
     } finally {
       reopening = false;
-      addingPage = false;
       if (!_disposed) notifyListeners();
     }
   }

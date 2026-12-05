@@ -310,7 +310,10 @@ void main() {
       hasLength(1),
     );
     await pen.up();
-    await _waitFor(tester, find.text('Saved on this device'));
+    await _waitUntil(
+      tester,
+      () => tester.widget<EditorScreen>(_editor).controller.canReopen,
+    );
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
@@ -477,7 +480,7 @@ void main() {
       );
       await secondPen.moveBy(const Offset(-25, 14));
       await secondPen.up();
-      await _waitFor(tester, find.text('Saved on this device'));
+      await _waitUntil(tester, () => editor.canReopen);
       final secondInkBounds = editor.committed.value.single.path.getBounds();
       expect(secondInkBounds, isNot(firstInkBounds));
       await _returnToLibrary(tester);
