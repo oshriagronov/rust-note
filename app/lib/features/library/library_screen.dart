@@ -233,6 +233,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           reopenPage: () => session.reopenPage(pageId: controller.page.id),
           loadPage: (id) => session.loadPage(pageId: id),
           addPage: session.addPage,
+          erase: (points) =>
+              session.erase(pageId: controller.page.id, points: points),
+          setPaper: (paper) =>
+              session.setPaper(pageId: controller.page.id, paper: paper),
+          stepHistory: (command) =>
+              session.editHistory(pageId: controller.page.id, command: command),
           leftHanded: preferences.leftHanded,
           fingerDrawing: preferences.fingerDrawing,
           onFingerDrawingChanged: (enabled) => _savePreferences(

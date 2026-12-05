@@ -3,18 +3,23 @@ import 'dart:ui';
 import '../bridge/generated/api.dart';
 
 class InkPath {
-  InkPath({required int rgb, required double opacity})
+  InkPath({required int rgb, required double opacity, this.id})
     : paint = (Paint()
         ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
 
   factory InkPath.committed(RenderedStroke stroke) {
-    final ink = InkPath(rgb: stroke.rgb, opacity: stroke.opacity);
+    final ink = InkPath(
+      rgb: stroke.rgb,
+      opacity: stroke.opacity,
+      id: stroke.id,
+    );
     for (final point in stroke.points) {
       ink.add(Offset(point.x, point.y), point.radius);
     }
     return ink;
   }
 
+  final int? id;
   final Path path = Path();
   final Paint paint;
   Offset? _previous;

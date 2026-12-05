@@ -9,7 +9,8 @@ import '../../rendering/ink_path.dart';
 
 enum WritingTool {
   pen(width: 3.2, rgb: 0x292842, opacity: 1),
-  highlighter(width: 18, rgb: 0xf1be49, opacity: 0.45);
+  highlighter(width: 18, rgb: 0xf1be49, opacity: 0.45),
+  eraser(width: 16, rgb: 0xba493c, opacity: 0.3);
 
   const WritingTool({
     required this.width,
@@ -29,10 +30,14 @@ class StrokeCapture {
     required this.pageSize,
     required this.maxSamples,
     required this.tool,
+    double? width,
+    int? rgb,
   }) : pointer = first.pointer,
        _started = first.timeStamp,
        _stylus = first.kind == PointerDeviceKind.stylus,
-       preview = InkPath(rgb: tool.rgb, opacity: tool.opacity) {
+       width = width ?? tool.width,
+       rgb = rgb ?? tool.rgb,
+       preview = InkPath(rgb: rgb ?? tool.rgb, opacity: tool.opacity) {
     add(first);
   }
 
@@ -41,6 +46,8 @@ class StrokeCapture {
   final Size pageSize;
   final int maxSamples;
   final WritingTool tool;
+  final double width;
+  final int rgb;
   final Duration _started;
   final bool _stylus;
   final InkPath preview;
@@ -86,7 +93,7 @@ class StrokeCapture {
       ),
     );
     final widthFactor = tool == WritingTool.pen ? 0.35 + 0.65 * pressure : 1.0;
-    preview.add(Offset(x, y), tool.width * widthFactor / 2);
+    preview.add(Offset(x, y), width * widthFactor / 2);
     return true;
   }
 
@@ -103,8 +110,8 @@ class StrokeCapture {
   }
 
   StrokeInput finish() => StrokeInput(
-    width: tool.width,
-    rgb: tool.rgb,
+    width: width,
+    rgb: rgb,
     opacity: tool.opacity,
     highlighter: tool == WritingTool.highlighter,
     samples: _samples,

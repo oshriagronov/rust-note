@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
-import 'stroke_capture.dart';
+import 'editor_toolbar.dart';
 import 'writing_canvas.dart';
 
 class EditorScreen extends StatelessWidget {
@@ -29,6 +29,7 @@ class EditorScreen extends StatelessWidget {
         final saveError = controller.saveError;
         final reopenError = controller.reopenError;
         final pageError = controller.pageError;
+        final editError = controller.editError;
         final preferenceError = controller.preferenceError;
         final pageNumber = controller.pageNumber;
         final pageCount = controller.pageCount;
@@ -51,7 +52,14 @@ class EditorScreen extends StatelessWidget {
             'Could not reopen notebook',
             'טעינת המחברת נכשלה',
           ),
-          _ when controller.saving => label('Saving…', 'שומר…'),
+          _ when editError != null => label(
+            'Could not save edit',
+            'לא ניתן לשמור את העריכה',
+          ),
+          _ when controller.saving || controller.editing => label(
+            'Saving…',
+            'שומר…',
+          ),
           _
               when controller.durabilityWarning ||
                   controller.pageDurabilityWarning =>
@@ -133,58 +141,10 @@ class EditorScreen extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Divider(height: 1),
-                        Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Align(
-                            alignment: controller.leftHanded
-                                ? Alignment.centerLeft
-                                : Alignment.centerRight,
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 12,
-                              runSpacing: 4,
-                              children: [
-                                SegmentedButton<WritingTool>(
-                                  showSelectedIcon: false,
-                                  segments: [
-                                    ButtonSegment(
-                                      value: WritingTool.pen,
-                                      icon: const Icon(Icons.draw_outlined),
-                                      label: Text(label('Pen', 'עט')),
-                                    ),
-                                    ButtonSegment(
-                                      value: WritingTool.highlighter,
-                                      icon: const Icon(
-                                        Icons.border_color_outlined,
-                                      ),
-                                      label: Text(label('Highlighter', 'מרקר')),
-                                    ),
-                                  ],
-                                  selected: {controller.tool},
-                                  onSelectionChanged: (tool) =>
-                                      controller.selectTool(tool.single),
-                                ),
-                                IconButton.outlined(
-                                  tooltip: label(
-                                    'Draw with finger',
-                                    'כתיבה באצבע',
-                                  ),
-                                  isSelected: controller.fingerDrawing,
-                                  onPressed: controller.savingPreference
-                                      ? null
-                                      : controller.toggleFingerDrawing,
-                                  icon: const Icon(Icons.touch_app_outlined),
-                                  selectedIcon: const Icon(Icons.touch_app),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
+                  EditorToolbar(controller: controller, label: label),
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
@@ -243,6 +203,7 @@ class EditorScreen extends StatelessWidget {
                                 saveError != null ||
                                 reopenError != null ||
                                 pageError != null ||
+                                editError != null ||
                                 preferenceError != null,
                             child: Text(
                               status,
@@ -260,6 +221,7 @@ class EditorScreen extends StatelessWidget {
                       reopenError != null ||
                       pageError != null ||
                       preferenceError != null ||
+                      editError != null ||
                       controller.durabilityWarning ||
                       controller.pageDurabilityWarning)
                     _StorageMessage(
@@ -267,6 +229,7 @@ class EditorScreen extends StatelessWidget {
                           saveError ??
                           reopenError ??
                           pageError ??
+                          editError ??
                           preferenceError,
                       message: label(
                         'The change is visible. Storage could not confirm it will survive a restart.',

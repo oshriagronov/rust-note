@@ -22,6 +22,8 @@ Two Rust crates keep the core testable independently of Flutter and platform fra
 
 The preview estimates the brush radius using the same pressure curve. Only Rust assigns IDs, validates model data, and produces committed geometry. Raw samples are the source of truth. Canvas paths are disposable render data. Notebook dimensions and coordinates are independent of zoom and device pixel density.
 
+Each page has its own persistent undo and redo history. Rust tests the eraser sweep against visible stroke geometry and updates visibility by stable stroke ID. Ink stays in immutable stroke records. Undo, redo, erase, and paper changes publish a separate page journal, so every command has one atomic write and reopening can reconstruct both history stacks. The bridge returns removed IDs, restored geometry, and paper and history state. Flutter paints the paper beneath the ink and keeps the eraser trace transient.
+
 ## Local notebook library
 
 The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer. Hebrew mirrors the library and page navigation, while the handedness preference places the writing tools on the chosen physical side.

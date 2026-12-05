@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1041662695;
+  int get rustContentHash => 181268653;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -174,6 +174,18 @@ abstract class RustLibApi extends BaseApi {
     required StrokeInput input,
   });
 
+  Future<EditorUpdate> crateApiNotebookSessionEditHistory({
+    required NotebookSession that,
+    required int pageId,
+    required PageEdit command,
+  });
+
+  Future<EditorUpdate> crateApiNotebookSessionErase({
+    required NotebookSession that,
+    required int pageId,
+    required List<EraserPoint> points,
+  });
+
   Future<PageSnapshot> crateApiNotebookSessionLoadPage({
     required NotebookSession that,
     required int pageId,
@@ -194,6 +206,12 @@ abstract class RustLibApi extends BaseApi {
   Future<PageSnapshot> crateApiNotebookSessionReopenPage({
     required NotebookSession that,
     required int pageId,
+  });
+
+  Future<EditorUpdate> crateApiNotebookSessionSetPaper({
+    required NotebookSession that,
+    required int pageId,
+    required PagePaper paper,
   });
 
   Future<NotebookLibrary> crateApiOpenLibrary({
@@ -924,6 +942,86 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EditorUpdate> crateApiNotebookSessionEditHistory({
+    required NotebookSession that,
+    required int pageId,
+    required PageEdit command,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_page_edit(command, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionEditHistoryConstMeta,
+        argValues: [that, pageId, command],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionEditHistoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_edit_history",
+        argNames: ["that", "pageId", "command"],
+      );
+
+  @override
+  Future<EditorUpdate> crateApiNotebookSessionErase({
+    required NotebookSession that,
+    required int pageId,
+    required List<EraserPoint> points,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_list_eraser_point(points, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionEraseConstMeta,
+        argValues: [that, pageId, points],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionEraseConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_erase",
+        argNames: ["that", "pageId", "points"],
+      );
+
+  @override
   Future<PageSnapshot> crateApiNotebookSessionLoadPage({
     required NotebookSession that,
     required int pageId,
@@ -940,7 +1038,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -976,7 +1074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1012,7 +1110,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1048,7 +1146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1086,7 +1184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1108,6 +1206,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EditorUpdate> crateApiNotebookSessionSetPaper({
+    required NotebookSession that,
+    required int pageId,
+    required PagePaper paper,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_page_paper(paper, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionSetPaperConstMeta,
+        argValues: [that, pageId, paper],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionSetPaperConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_set_paper",
+        argNames: ["that", "pageId", "paper"],
+      );
+
+  @override
   Future<NotebookLibrary> crateApiOpenLibrary({
     required String applicationSupport,
   }) {
@@ -1119,7 +1257,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1271,6 +1409,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditorUpdate dco_decode_editor_update(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return EditorUpdate(
+      removed: dco_decode_list_prim_u_32_strict(arr[0]),
+      restored: dco_decode_list_rendered_stroke(arr[1]),
+      paper: dco_decode_page_paper(arr[2]),
+      canUndo: dco_decode_bool(arr[3]),
+      canRedo: dco_decode_bool(arr[4]),
+      durable: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  EraserPoint dco_decode_eraser_point(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return EraserPoint(x: dco_decode_f_64(arr[0]), y: dco_decode_f_64(arr[1]));
+  }
+
+  @protected
   double dco_decode_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
@@ -1318,6 +1481,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       parentId: dco_decode_opt_String(arr[2]),
       color: dco_decode_opt_box_autoadd_u_32(arr[3]),
     );
+  }
+
+  @protected
+  List<EraserPoint> dco_decode_list_eraser_point(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_eraser_point).toList();
   }
 
   @protected
@@ -1428,11 +1597,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageEdit dco_decode_page_edit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PageEdit.values[raw as int];
+  }
+
+  @protected
+  PagePaper dco_decode_page_paper(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PagePaper.values[raw as int];
+  }
+
+  @protected
   PageSnapshot dco_decode_page_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return PageSnapshot(
       notebookId: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -1440,7 +1621,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       width: dco_decode_f_64(arr[3]),
       height: dco_decode_f_64(arr[4]),
       maxStrokeSamples: dco_decode_u_32(arr[5]),
-      strokes: dco_decode_list_rendered_stroke(arr[6]),
+      paper: dco_decode_page_paper(arr[6]),
+      canUndo: dco_decode_bool(arr[7]),
+      canRedo: dco_decode_bool(arr[8]),
+      strokes: dco_decode_list_rendered_stroke(arr[9]),
     );
   }
 
@@ -1699,6 +1883,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditorUpdate sse_decode_editor_update(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_removed = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_restored = sse_decode_list_rendered_stroke(deserializer);
+    var var_paper = sse_decode_page_paper(deserializer);
+    var var_canUndo = sse_decode_bool(deserializer);
+    var var_canRedo = sse_decode_bool(deserializer);
+    var var_durable = sse_decode_bool(deserializer);
+    return EditorUpdate(
+      removed: var_removed,
+      restored: var_restored,
+      paper: var_paper,
+      canUndo: var_canUndo,
+      canRedo: var_canRedo,
+      durable: var_durable,
+    );
+  }
+
+  @protected
+  EraserPoint sse_decode_eraser_point(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_x = sse_decode_f_64(deserializer);
+    var var_y = sse_decode_f_64(deserializer);
+    return EraserPoint(x: var_x, y: var_y);
+  }
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getFloat64();
@@ -1739,6 +1950,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       parentId: var_parentId,
       color: var_color,
     );
+  }
+
+  @protected
+  List<EraserPoint> sse_decode_list_eraser_point(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <EraserPoint>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_eraser_point(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -1919,6 +2142,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageEdit sse_decode_page_edit(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PageEdit.values[inner];
+  }
+
+  @protected
+  PagePaper sse_decode_page_paper(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PagePaper.values[inner];
+  }
+
+  @protected
   PageSnapshot sse_decode_page_snapshot(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_notebookId = sse_decode_String(deserializer);
@@ -1927,6 +2164,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_width = sse_decode_f_64(deserializer);
     var var_height = sse_decode_f_64(deserializer);
     var var_maxStrokeSamples = sse_decode_u_32(deserializer);
+    var var_paper = sse_decode_page_paper(deserializer);
+    var var_canUndo = sse_decode_bool(deserializer);
+    var var_canRedo = sse_decode_bool(deserializer);
     var var_strokes = sse_decode_list_rendered_stroke(deserializer);
     return PageSnapshot(
       notebookId: var_notebookId,
@@ -1935,6 +2175,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       width: var_width,
       height: var_height,
       maxStrokeSamples: var_maxStrokeSamples,
+      paper: var_paper,
+      canUndo: var_canUndo,
+      canRedo: var_canRedo,
       strokes: var_strokes,
     );
   }
@@ -2207,6 +2450,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_editor_update(EditorUpdate self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_32_strict(self.removed, serializer);
+    sse_encode_list_rendered_stroke(self.restored, serializer);
+    sse_encode_page_paper(self.paper, serializer);
+    sse_encode_bool(self.canUndo, serializer);
+    sse_encode_bool(self.canRedo, serializer);
+    sse_encode_bool(self.durable, serializer);
+  }
+
+  @protected
+  void sse_encode_eraser_point(EraserPoint self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.x, serializer);
+    sse_encode_f_64(self.y, serializer);
+  }
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat64(self);
@@ -2239,6 +2500,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.name, serializer);
     sse_encode_opt_String(self.parentId, serializer);
     sse_encode_opt_box_autoadd_u_32(self.color, serializer);
+  }
+
+  @protected
+  void sse_encode_list_eraser_point(
+    List<EraserPoint> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_eraser_point(item, serializer);
+    }
   }
 
   @protected
@@ -2401,6 +2674,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_page_edit(PageEdit self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_page_paper(PagePaper self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_page_snapshot(PageSnapshot self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.notebookId, serializer);
@@ -2409,6 +2694,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.width, serializer);
     sse_encode_f_64(self.height, serializer);
     sse_encode_u_32(self.maxStrokeSamples, serializer);
+    sse_encode_page_paper(self.paper, serializer);
+    sse_encode_bool(self.canUndo, serializer);
+    sse_encode_bool(self.canRedo, serializer);
     sse_encode_list_rendered_stroke(self.strokes, serializer);
   }
 
@@ -2643,6 +2931,24 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
       .api
       .crateApiNotebookSessionCommitStroke(that: this, input: input);
 
+  Future<EditorUpdate> editHistory({
+    required int pageId,
+    required PageEdit command,
+  }) => RustLib.instance.api.crateApiNotebookSessionEditHistory(
+    that: this,
+    pageId: pageId,
+    command: command,
+  );
+
+  Future<EditorUpdate> erase({
+    required int pageId,
+    required List<EraserPoint> points,
+  }) => RustLib.instance.api.crateApiNotebookSessionErase(
+    that: this,
+    pageId: pageId,
+    points: points,
+  );
+
   Future<PageSnapshot> loadPage({required int pageId}) => RustLib.instance.api
       .crateApiNotebookSessionLoadPage(that: this, pageId: pageId);
 
@@ -2657,4 +2963,13 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
 
   Future<PageSnapshot> reopenPage({required int pageId}) => RustLib.instance.api
       .crateApiNotebookSessionReopenPage(that: this, pageId: pageId);
+
+  Future<EditorUpdate> setPaper({
+    required int pageId,
+    required PagePaper paper,
+  }) => RustLib.instance.api.crateApiNotebookSessionSetPaper(
+    that: this,
+    pageId: pageId,
+    paper: paper,
+  );
 }

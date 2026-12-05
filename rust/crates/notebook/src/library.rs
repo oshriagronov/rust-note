@@ -109,8 +109,13 @@ impl Library {
 
     pub fn thumbnail(&self, id: &str) -> Result<(Page, Vec<Stroke>), StoreError> {
         let path = self.active_path(id)?;
-        let page = manifest_for_id(&path, id)?.pages.remove(0);
-        let strokes = preview(&path, &page)?;
+        let manifest = manifest_for_id(&path, id)?;
+        let strokes = preview(&path, &manifest)?;
+        let page = manifest
+            .pages
+            .into_iter()
+            .next()
+            .ok_or(StoreError::InvalidManifest)?;
         Ok((page, strokes))
     }
 

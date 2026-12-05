@@ -23,9 +23,9 @@ A notebook manifest can contain multiple pages.
 }
 ```
 
-New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest and the last stroke record on each page.
+New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest, page edit journals, and the last stroke record on each page.
 
-Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in increasing ID order. New pages inherit the preceding page's dimensions and background and receive its ID plus one. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The supported page background is `blank`.
+Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in increasing ID order. New pages inherit the preceding page's dimensions and background and receive its ID plus one. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The manifest background remains `blank`. A page edit journal supplies the effective paper template.
 
 ## Stroke records
 
@@ -45,6 +45,24 @@ Both manifest versions use the same stroke data and rendering rules.
 Brush values are `pen` and `highlighter`. Width is the maximum diameter in page units, between 0.25 and 128. The `rgb` value is a packed unsigned `0xRRGGBB` integer. Opacity is greater than zero and at most one, applied once per stroke. Samples contain finite in-page coordinates, pressure from zero to one and a nondecreasing unsigned 32-bit timestamp in milliseconds relative to the first sample. The first timestamp is zero. Tilt and orientation are optional numbers in radians, or null. Tilt is in the range 0 to π/2 and orientation from −π to π. Flutter sometimes supplies zero as its platform fallback for an angle.
 
 Rendering keeps each endpoint and moves each interior point toward its adjacent-point average by one quarter of the distance, capped at one page unit. Pen diameter is `width × (0.35 + 0.65 × pressure)`. The highlighter uses the full width. Points connect using their radii and round caps. The app derives geometry at load or commit time and retains the original samples.
+
+## Page edits
+
+A page with editing commands has a `page-0000000001-edits.json` file, using the ten-digit page ID. The file contains an `entries` array. Each entry records `after_stroke`, the count of published strokes on that page at the time of the command, and a `command`. For example:
+
+```json
+{
+  "entries": [
+    { "after_stroke": 2, "command": { "erase": [1] } },
+    { "after_stroke": 2, "command": { "paper": "grid" } },
+    { "after_stroke": 2, "command": "undo" }
+  ]
+}
+```
+
+Replay inserts each immutable stroke at its original position in command order, including strokes appended after the final edit entry. Erase records contain sorted, unique, visible stroke IDs. Undo and redo move the most recent command between page-local history stacks. A new draw, erase or paper change clears redo. Invisible strokes stay in the stroke journal and count toward its limits. The paper defaults to blank on every new page and can be changed to lined or grid. Paper lines repeat every 32 logical units.
+
+Version 1 and version 2 notebooks without edit files open with their original strokes visible and blank paper. Each edit file is bounded to 8 MiB and replaced atomically under the notebook writer lock. Older app builds require an update to open a notebook containing edit files.
 
 ## Library layout and upgrade
 

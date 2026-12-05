@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
+import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/main.dart';
@@ -28,6 +29,98 @@ void main() {
     binding.platformDispatcher.localesTestValue = const [Locale('en')];
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
+
+  testWidgets(
+    'editor presets, whole-stroke history and paper survive reopening',
+    (tester) async {
+      final scratch = await _scratch();
+      final app = _app(scratch);
+      final library = await openLibraryIn(scratch.path);
+      final book = await library.create(title: 'Sketchbook');
+      library.dispose();
+      await _launch(tester, app);
+      await _tap(tester, find.text('Sketchbook'));
+      await _waitFor(tester, _canvas);
+
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      Future<void> drawAt(double fraction) async {
+        final rect = tester.getRect(_canvas);
+        final gesture = await tester.startGesture(
+          Offset(rect.left + rect.width * fraction, rect.center.dy),
+          kind: PointerDeviceKind.stylus,
+        );
+        await gesture.moveBy(const Offset(22, 12));
+        await gesture.up();
+        await _waitUntil(tester, () => controller.canReopen);
+      }
+
+      await _tap(tester, find.byTooltip('Blue ink'));
+      await _tap(tester, find.byTooltip('Wide width'));
+      await drawAt(.25);
+      await _tap(tester, find.byTooltip('Highlighter'));
+      await _tap(tester, find.byTooltip('Brush styles'));
+      await _tap(tester, find.text('Pink ink'));
+      await drawAt(.65);
+      final original = controller.committed.value;
+      expect(original, hasLength(2));
+      expect(original.first.paint.color.toARGB32(), 0xff3364c2);
+      expect(original.last.paint.color.toARGB32() & 0xffffff, 0xc04968);
+      expect(original.last.paint.color.a, closeTo(.45, .01));
+
+      await _tap(tester, find.byTooltip('Eraser'));
+      await drawAt(.25);
+      expect(controller.committed.value.single.id, original.last.id);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(
+        controller.committed.value.map((ink) => ink.id),
+        original.map((ink) => ink.id),
+      );
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.committed.value.single.id, original.last.id);
+
+      await _tap(tester, find.byTooltip('Paper template'));
+      await _tap(tester, _menuItem('Lined paper'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.paper, PagePaper.lined);
+      await _tap(tester, find.byTooltip('Paper template'));
+      await _tap(tester, _menuItem('Grid paper'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.paper, PagePaper.grid);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.paper, PagePaper.lined);
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text('Sketchbook'));
+      await _waitFor(tester, _canvas);
+
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopened.paper, PagePaper.lined);
+      expect(
+        reopened.committed.value.single.paint.color,
+        original.last.paint.color,
+      );
+      expect(
+        reopened.committed.value.single.path.getBounds(),
+        original.last.path.getBounds(),
+      );
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => reopened.canReopen);
+      expect(reopened.paper, PagePaper.grid);
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+
+      final check = await openLibraryIn(scratch.path);
+      final session = await check.openNotebook(id: book.entry.id);
+      final snapshot = await session.loadSnapshot();
+      expect(snapshot.strokes.single.id, original.last.id);
+      expect(snapshot.paper, PagePaper.grid);
+      session.dispose();
+      check.dispose();
+    },
+  );
 
   testWidgets('create, draw, navigate pages, and reopen from disk', (
     tester,
@@ -289,6 +382,8 @@ void main() {
       );
       expect(tester.widget<IconButton>(fingerButton).isSelected, isTrue);
       expect(tester.getCenter(fingerButton).dx, lessThan(rightToolbarX));
+      expect(find.byTooltip('Eraser').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Paper template').hitTestable(), findsOneWidget);
       final reopened = tester.widget<EditorScreen>(_editor).controller;
       expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
 
@@ -321,6 +416,8 @@ void main() {
       );
       await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
       expect(tester.getSize(_canvas).aspectRatio, closeTo(0.75, 0.001));
+      expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('תבנית נייר').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
       await _unmount(tester);
@@ -456,4 +553,14 @@ Future<void> _waitFor(WidgetTester tester, Finder finder) async {
       .nonNulls
       .toList();
   fail('Timed out waiting for $finder. Visible labels: $labels');
+}
+
+Future<void> _waitUntil(WidgetTester tester, bool Function() condition) async {
+  for (var attempt = 0; attempt < 100 && !condition(); attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+  }
+  expect(condition(), isTrue);
 }

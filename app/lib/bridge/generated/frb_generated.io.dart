@@ -93,6 +93,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  EditorUpdate dco_decode_editor_update(dynamic raw);
+
+  @protected
+  EraserPoint dco_decode_eraser_point(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
@@ -106,6 +112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryFolder dco_decode_library_folder(dynamic raw);
+
+  @protected
+  List<EraserPoint> dco_decode_list_eraser_point(dynamic raw);
 
   @protected
   List<LibraryEntry> dco_decode_list_library_entry(dynamic raw);
@@ -151,6 +160,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  PageEdit dco_decode_page_edit(dynamic raw);
+
+  @protected
+  PagePaper dco_decode_page_paper(dynamic raw);
 
   @protected
   PageSnapshot dco_decode_page_snapshot(dynamic raw);
@@ -251,6 +266,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  EditorUpdate sse_decode_editor_update(SseDeserializer deserializer);
+
+  @protected
+  EraserPoint sse_decode_eraser_point(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
@@ -264,6 +285,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryFolder sse_decode_library_folder(SseDeserializer deserializer);
+
+  @protected
+  List<EraserPoint> sse_decode_list_eraser_point(SseDeserializer deserializer);
 
   @protected
   List<LibraryEntry> sse_decode_list_library_entry(
@@ -319,6 +343,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  PageEdit sse_decode_page_edit(SseDeserializer deserializer);
+
+  @protected
+  PagePaper sse_decode_page_paper(SseDeserializer deserializer);
 
   @protected
   PageSnapshot sse_decode_page_snapshot(SseDeserializer deserializer);
@@ -435,6 +465,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_editor_update(EditorUpdate self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_eraser_point(EraserPoint self, SseSerializer serializer);
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -448,6 +484,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_library_folder(LibraryFolder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_eraser_point(
+    List<EraserPoint> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_library_entry(
@@ -523,6 +565,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_edit(PageEdit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_paper(PagePaper self, SseSerializer serializer);
 
   @protected
   void sse_encode_page_snapshot(PageSnapshot self, SseSerializer serializer);

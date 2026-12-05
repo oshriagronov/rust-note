@@ -20,6 +20,9 @@ class EditorController extends ChangeNotifier {
     required this.reopenPage,
     List<int>? pageIds,
     this.loadPage,
+    this.erase,
+    this.setPaper,
+    this.stepHistory,
     this.addPage,
     this.onFingerDrawingChanged,
     this.leftHanded = false,
@@ -28,6 +31,9 @@ class EditorController extends ChangeNotifier {
          ...(pageIds ?? [page.pageId]),
        ],
        page = _pageDetails(page),
+       paper = page.paper,
+       canUndo = page.canUndo,
+       canRedo = page.canRedo,
        committed = ValueNotifier(page.strokes.map(InkPath.committed).toList());
 
   final Future<StrokeUpdate> Function(StrokeInput) commitStroke;
@@ -35,6 +41,9 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<AddedPage> Function()? addPage;
   final Future<void> Function(bool)? onFingerDrawingChanged;
+  final Future<EditorUpdate> Function(List<EraserPoint>)? erase;
+  final Future<EditorUpdate> Function(PagePaper)? setPaper;
+  final Future<EditorUpdate> Function(PageEdit)? stepHistory;
   final bool leftHanded;
   final List<int> _pageIds;
   final ValueNotifier<List<InkPath>> committed;
@@ -43,6 +52,26 @@ class EditorController extends ChangeNotifier {
   StrokeCapture? _active;
   PageDetails page;
   WritingTool tool = WritingTool.pen;
+  final Map<WritingTool, int> _colors = {};
+  final Map<WritingTool, double> _widths = {};
+  int get color => _colors[tool] ?? tool.rgb;
+  double get width => _widths[tool] ?? tool.width;
+
+  void selectColor(int value) {
+    _colors[tool] = value;
+    notifyListeners();
+  }
+
+  void selectWidth(double value) {
+    _widths[tool] = value;
+    notifyListeners();
+  }
+
+  PagePaper paper;
+  bool canUndo;
+  bool canRedo;
+  bool editing = false;
+  Object? editError;
   bool fingerDrawing;
   bool savingPreference = false;
   Object? preferenceError;
@@ -58,7 +87,8 @@ class EditorController extends ChangeNotifier {
   Object? reopenError;
   Object? pageError;
 
-  bool get canReopen => _active == null && _pending.isEmpty && !reopening;
+  bool get canReopen =>
+      _active == null && _pending.isEmpty && !reopening && !editing;
   bool get canLeave => canReopen && !savingPreference;
   int get pageNumber => _pageIds.indexOf(page.id) + 1;
   int get pageCount => _pageIds.length;
@@ -115,7 +145,8 @@ class EditorController extends ChangeNotifier {
   }
 
   void start(PointerDownEvent event, Size size) {
-    if (_active != null || reopening || saveError != null) return;
+    if (_active != null || reopening || editing || saveError != null) return;
+    if (tool == WritingTool.eraser && (!canReopen || erase == null)) return;
     if (event.kind != PointerDeviceKind.stylus &&
         !(fingerDrawing && event.kind == PointerDeviceKind.touch)) {
       return;
@@ -131,6 +162,8 @@ class EditorController extends ChangeNotifier {
       pageSize: page.size,
       maxSamples: page.maxStrokeSamples,
       tool: tool,
+      width: width,
+      rgb: color,
     );
     _updatePreview();
     notifyListeners();
@@ -158,6 +191,18 @@ class EditorController extends ChangeNotifier {
       return;
     }
     if (!stroke.add(event)) strokeLimitReached = true;
+    if (stroke.tool == WritingTool.eraser) {
+      _active = null;
+      final points = stroke
+          .finish()
+          .samples
+          .map((sample) => EraserPoint(x: sample.x, y: sample.y))
+          .toList();
+      unawaited(
+        _applyEdit(() => erase!(points), eraserPreview: stroke.preview),
+      );
+      return;
+    }
     _pending.addLast(stroke);
     _active = null;
     _updatePreview();
@@ -187,6 +232,8 @@ class EditorController extends ChangeNotifier {
           committed.value = [...committed.value, ink];
           _updatePreview();
           durabilityWarning = !result.durable;
+          canUndo = true;
+          canRedo = false;
         } finally {
           timing.finish();
         }
@@ -196,6 +243,53 @@ class EditorController extends ChangeNotifier {
     } finally {
       saving = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> changePaper(PagePaper value) async {
+    final command = setPaper;
+    if (command != null && value != paper) {
+      await _applyEdit(() => command(value));
+    }
+  }
+
+  Future<void> editHistory(PageEdit value) async {
+    final command = stepHistory;
+    if (command != null) await _applyEdit(() => command(value));
+  }
+
+  Future<void> _applyEdit(
+    Future<EditorUpdate> Function() command, {
+    InkPath? eraserPreview,
+  }) async {
+    if (!canReopen) return;
+    editing = true;
+    reopened = false;
+    editError = null;
+    preview.value = [?eraserPreview];
+    notifyListeners();
+    try {
+      final update = await command();
+      if (_disposed) return;
+      if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
+        final removed = update.removed.toSet();
+        committed.value = [
+          ...committed.value.where((ink) => !removed.contains(ink.id)),
+          ...update.restored.map(InkPath.committed),
+        ]..sort((first, second) => first.id!.compareTo(second.id!));
+      }
+      paper = update.paper;
+      canUndo = update.canUndo;
+      canRedo = update.canRedo;
+      durabilityWarning = !update.durable;
+    } catch (error) {
+      editError = error;
+    } finally {
+      editing = false;
+      if (!_disposed) {
+        _updatePreview();
+        notifyListeners();
+      }
     }
   }
 
@@ -226,11 +320,15 @@ class EditorController extends ChangeNotifier {
     reopened = false;
     reopenError = null;
     pageError = null;
+    editError = null;
     notifyListeners();
     try {
       final snapshot = await load();
       if (_disposed) return;
       page = _pageDetails(snapshot);
+      paper = snapshot.paper;
+      canUndo = snapshot.canUndo;
+      canRedo = snapshot.canRedo;
       committed.value = snapshot.strokes.map(InkPath.committed).toList();
       reopened = fromDisk;
       strokeLimitReached = false;

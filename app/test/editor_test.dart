@@ -9,6 +9,9 @@ import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/writing_canvas.dart';
 
 const _blankPage = PageSnapshot(
+  paper: PagePaper.blank,
+  canUndo: false,
+  canRedo: false,
   notebookId: 'test-notebook',
   title: 'Test notebook',
   pageId: 1,

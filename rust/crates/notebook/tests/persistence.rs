@@ -160,3 +160,66 @@ fn an_open_session_excludes_a_second_writer() {
     drop(store);
     assert!(Store::open(temporary.path()).is_ok());
 }
+
+#[test]
+fn editing_history_survives_restart_and_a_new_draw_abandons_redo() {
+    use notebook::edit::Paper;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let directory = temporary.path();
+    let mut store = Store::create(directory, &Manifest::default()).unwrap();
+    store
+        .commit(PEN, vec![sample(30.0, 20.0, 0), sample(90.0, 20.0, 1)])
+        .unwrap();
+    store.commit(PEN, vec![sample(150.0, 40.0, 0)]).unwrap();
+
+    // Crossing between sample positions erases the entire first stroke.
+    let erased = store.erase(1, vec![[60.0, 0.0], [60.0, 60.0]]).unwrap();
+    assert_eq!(erased.removed, [1]);
+    store.change_paper(1, Paper::Grid).unwrap();
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, true));
+    drop(store);
+
+    let mut store = Store::open(directory).unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, true));
+    assert_eq!(store.visible_strokes(1).unwrap().next().unwrap().id, 2);
+    store.step_history(1, true).unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.step_history(1, false).unwrap().restored, [1]);
+    store.step_history(1, false).unwrap();
+    assert_eq!(
+        store.commit(PEN, vec![sample(20.0, 30.0, 0)]).unwrap().id,
+        3
+    );
+    store.reopen().unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, false));
+    let visible: Vec<_> = store
+        .visible_strokes(1)
+        .unwrap()
+        .map(|stroke| stroke.id)
+        .collect();
+    assert_eq!(visible, [1, 3]);
+}
+
+#[test]
+fn failed_edit_publication_preserves_the_visible_page_and_history() {
+    use notebook::edit::Paper;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let directory = temporary.path();
+    let mut store = Store::create(directory, &Manifest::default()).unwrap();
+    store.commit(PEN, vec![sample(30.0, 20.0, 0)]).unwrap();
+
+    let blocked = directory.join("page-0000000001-edits.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(store.erase(1, vec![[30.0, 20.0]]).is_err());
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, false));
+
+    fs::remove_dir(blocked).unwrap();
+    assert_eq!(store.erase(1, vec![[30.0, 20.0]]).unwrap().removed, [1]);
+    store.reopen().unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
+}

@@ -7,8 +7,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `notebook_session`, `render`, `snapshot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `notebook_session`, `page_paper`, `render`, `snapshot`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
     RustLib.instance.api.crateApiOpenLibrary(
@@ -70,6 +70,16 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<StrokeUpdate> commitStroke({required StrokeInput input});
 
+  Future<EditorUpdate> editHistory({
+    required int pageId,
+    required PageEdit command,
+  });
+
+  Future<EditorUpdate> erase({
+    required int pageId,
+    required List<EraserPoint> points,
+  });
+
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
@@ -79,6 +89,11 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<PageSnapshot> reopen();
 
   Future<PageSnapshot> reopenPage({required int pageId});
+
+  Future<EditorUpdate> setPaper({
+    required int pageId,
+    required PagePaper paper,
+  });
 }
 
 class AddedPage {
@@ -100,6 +115,63 @@ class AddedPage {
 }
 
 enum AppearanceMode { system, light, dark }
+
+class EditorUpdate {
+  final Uint32List removed;
+  final List<RenderedStroke> restored;
+  final PagePaper paper;
+  final bool canUndo;
+  final bool canRedo;
+  final bool durable;
+
+  const EditorUpdate({
+    required this.removed,
+    required this.restored,
+    required this.paper,
+    required this.canUndo,
+    required this.canRedo,
+    required this.durable,
+  });
+
+  @override
+  int get hashCode =>
+      removed.hashCode ^
+      restored.hashCode ^
+      paper.hashCode ^
+      canUndo.hashCode ^
+      canRedo.hashCode ^
+      durable.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditorUpdate &&
+          runtimeType == other.runtimeType &&
+          removed == other.removed &&
+          restored == other.restored &&
+          paper == other.paper &&
+          canUndo == other.canUndo &&
+          canRedo == other.canRedo &&
+          durable == other.durable;
+}
+
+class EraserPoint {
+  final double x;
+  final double y;
+
+  const EraserPoint({required this.x, required this.y});
+
+  @override
+  int get hashCode => x.hashCode ^ y.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EraserPoint &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y;
+}
 
 class LibraryChange {
   final LibraryEntry entry;
@@ -232,6 +304,10 @@ class NotebookThumbnail {
 
 enum NotebookView { grid, list }
 
+enum PageEdit { undo, redo }
+
+enum PagePaper { blank, lined, grid }
+
 class PageSnapshot {
   final String notebookId;
   final String title;
@@ -239,6 +315,9 @@ class PageSnapshot {
   final double width;
   final double height;
   final int maxStrokeSamples;
+  final PagePaper paper;
+  final bool canUndo;
+  final bool canRedo;
   final List<RenderedStroke> strokes;
 
   const PageSnapshot({
@@ -248,6 +327,9 @@ class PageSnapshot {
     required this.width,
     required this.height,
     required this.maxStrokeSamples,
+    required this.paper,
+    required this.canUndo,
+    required this.canRedo,
     required this.strokes,
   });
 
@@ -259,6 +341,9 @@ class PageSnapshot {
       width.hashCode ^
       height.hashCode ^
       maxStrokeSamples.hashCode ^
+      paper.hashCode ^
+      canUndo.hashCode ^
+      canRedo.hashCode ^
       strokes.hashCode;
 
   @override
@@ -272,6 +357,9 @@ class PageSnapshot {
           width == other.width &&
           height == other.height &&
           maxStrokeSamples == other.maxStrokeSamples &&
+          paper == other.paper &&
+          canUndo == other.canUndo &&
+          canRedo == other.canRedo &&
           strokes == other.strokes;
 }
 

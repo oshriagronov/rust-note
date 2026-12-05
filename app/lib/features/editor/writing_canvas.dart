@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'editor_controller.dart';
 
@@ -57,6 +58,15 @@ class WritingCanvas extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        if (controller.paper != PagePaper.blank)
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _PaperPainter(
+                                controller.paper,
+                                pageSize,
+                              ),
+                            ),
+                          ),
                         RepaintBoundary(
                           child: CustomPaint(
                             painter: _InkPainter(
@@ -103,4 +113,32 @@ class _InkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
       oldDelegate.ink != ink || oldDelegate.pageSize != pageSize;
+}
+
+class _PaperPainter extends CustomPainter {
+  _PaperPainter(this.paper, this.pageSize);
+
+  final PagePaper paper;
+  final Size pageSize;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / pageSize.width, size.height / pageSize.height);
+    final line = Paint()
+      ..color = const Color(0xffd8dde9)
+      ..strokeWidth = 0.9;
+    const spacing = 32.0;
+    for (var y = spacing; y < pageSize.height; y += spacing) {
+      canvas.drawLine(Offset(0, y), Offset(pageSize.width, y), line);
+    }
+    if (paper == PagePaper.grid) {
+      for (var x = spacing; x < pageSize.width; x += spacing) {
+        canvas.drawLine(Offset(x, 0), Offset(x, pageSize.height), line);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PaperPainter oldDelegate) =>
+      oldDelegate.paper != paper || oldDelegate.pageSize != pageSize;
 }

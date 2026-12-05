@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::{Result, anyhow};
 use flutter_rust_bridge::frb;
 use notebook::{
+    edit::{EditChange, Paper},
     ink::{Brush, MAX_STROKE_SAMPLES, Sample, Stroke, Style},
     library::{Library, NotebookChange, NotebookEntry},
     storage::{Store, StoreError},
@@ -93,6 +94,32 @@ pub struct AddedPage {
     pub durable: bool,
 }
 
+#[derive(Clone, Copy)]
+pub enum PagePaper {
+    Blank,
+    Lined,
+    Grid,
+}
+
+pub enum PageEdit {
+    Undo,
+    Redo,
+}
+
+pub struct EraserPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+pub struct EditorUpdate {
+    pub removed: Vec<u32>,
+    pub restored: Vec<RenderedStroke>,
+    pub paper: PagePaper,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub durable: bool,
+}
+
 pub struct PageSnapshot {
     pub notebook_id: String,
     pub title: String,
@@ -100,6 +127,9 @@ pub struct PageSnapshot {
     pub width: f64,
     pub height: f64,
     pub max_stroke_samples: u32,
+    pub paper: PagePaper,
+    pub can_undo: bool,
+    pub can_redo: bool,
     pub strokes: Vec<RenderedStroke>,
 }
 
@@ -321,6 +351,29 @@ impl NotebookSession {
         commit(&mut *self.lock()?, page_id, input)
     }
 
+    pub fn erase(&self, page_id: u32, points: Vec<EraserPoint>) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.erase(page_id, points.into_iter().map(|p| [p.x, p.y]).collect())?;
+        editor_update(&store, page_id, change)
+    }
+
+    pub fn set_paper(&self, page_id: u32, paper: PagePaper) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let paper = match paper {
+            PagePaper::Blank => Paper::Blank,
+            PagePaper::Lined => Paper::Lined,
+            PagePaper::Grid => Paper::Grid,
+        };
+        let change = store.change_paper(page_id, paper)?;
+        editor_update(&store, page_id, change)
+    }
+
+    pub fn edit_history(&self, page_id: u32, command: PageEdit) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.step_history(page_id, matches!(command, PageEdit::Redo))?;
+        editor_update(&store, page_id, change)
+    }
+
     pub fn reopen(&self) -> Result<PageSnapshot> {
         let mut store = self.lock()?;
         store.reopen()?;
@@ -381,6 +434,34 @@ fn first_page_id(store: &Store) -> u32 {
     store.notebook().manifest().pages[0].id
 }
 
+fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
+    let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
+    let strokes = store
+        .notebook()
+        .strokes_on(page_id)
+        .ok_or(StoreError::PageNotFound)?;
+    Ok(EditorUpdate {
+        removed: change.removed,
+        restored: change
+            .restored
+            .into_iter()
+            .map(|id| render(&strokes[id as usize - 1]))
+            .collect(),
+        paper: page_paper(paper),
+        can_undo,
+        can_redo,
+        durable: change.durable,
+    })
+}
+
+fn page_paper(paper: Paper) -> PagePaper {
+    match paper {
+        Paper::Blank => PagePaper::Blank,
+        Paper::Lined => PagePaper::Lined,
+        Paper::Grid => PagePaper::Grid,
+    }
+}
+
 fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
     let notebook = store.notebook();
     let manifest = notebook.manifest();
@@ -389,9 +470,8 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         .iter()
         .find(|page| page.id == page_id)
         .ok_or(StoreError::PageNotFound)?;
-    let strokes = notebook
-        .strokes_on(page_id)
-        .ok_or(StoreError::PageNotFound)?;
+    let strokes = store.visible_strokes(page_id)?;
+    let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(PageSnapshot {
         notebook_id: manifest.notebook_id.clone(),
         title: manifest.title.clone(),
@@ -399,7 +479,10 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         width: page.width,
         height: page.height,
         max_stroke_samples: MAX_STROKE_SAMPLES as u32,
-        strokes: strokes.iter().map(render).collect(),
+        strokes: strokes.map(render).collect(),
+        paper: page_paper(paper),
+        can_undo,
+        can_redo,
     })
 }
 

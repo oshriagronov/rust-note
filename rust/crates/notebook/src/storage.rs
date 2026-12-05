@@ -13,6 +13,7 @@ use crate::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGES, MAX_STROKES,
         Manifest, Notebook, Page, unix_ms,
     },
+    edit::{self, EditChange, History, Paper},
     ink::{InkError, Sample, Stroke, Style},
 };
 
@@ -43,6 +44,8 @@ pub enum StoreError {
     InvalidManifest,
     #[error("The page does not exist.")]
     PageNotFound,
+    #[error("The editing gesture is invalid.")]
+    InvalidEdit,
     #[error("The library workspace is invalid.")]
     InvalidWorkspace,
     #[error("The folder does not exist.")]
@@ -60,6 +63,7 @@ pub struct Store {
     _writer_lock: File,
     notebook: Notebook,
     journal_bytes: u64,
+    histories: Vec<History>,
 }
 
 pub struct Commit {
@@ -84,7 +88,7 @@ impl Store {
             Err(error) => return Err(error.into()),
         }
         let writer_lock = lock_notebook(directory)?;
-        if !journal_entries(directory)?.is_empty() {
+        if !journal_entries(directory, &manifest.pages)?.is_empty() {
             return Err(StoreError::Incomplete);
         }
         let parent = directory
@@ -100,7 +104,9 @@ impl Store {
 
     fn load(directory: &Path, writer_lock: File) -> Result<Self, StoreError> {
         let (notebook, journal_bytes) = read_notebook(directory)?;
+        let histories = load_histories(directory, &notebook)?;
         Ok(Self {
+            histories,
             directory: directory.into(),
             _writer_lock: writer_lock,
             notebook,
@@ -123,6 +129,7 @@ impl Store {
         if notebook.manifest.notebook_id != self.notebook.manifest.notebook_id {
             return Err(StoreError::InvalidManifest);
         }
+        self.histories = load_histories(&self.directory, &notebook)?;
         self.notebook = notebook;
         self.journal_bytes = journal_bytes;
         Ok(())
@@ -146,6 +153,7 @@ impl Store {
         let durable = write_manifest(&self.directory, &manifest, true)?;
         self.notebook.manifest = manifest;
         self.notebook.page_strokes.push(Vec::new());
+        self.histories.push(History::default());
         Ok(Commit { id, durable })
     }
 
@@ -172,9 +180,70 @@ impl Store {
         let name = stroke_name((page_index != 0).then_some(page_id), id);
         let durable = publish(&self.directory, &name, &bytes, false)?;
         self.notebook.append(page_index, stroke);
+        self.histories[page_index].draw(id);
         self.journal_bytes = journal_bytes;
         Ok(Commit { id, durable })
     }
+
+    fn index(&self, page_id: u32) -> Result<usize, StoreError> {
+        self.notebook
+            .page_index(page_id)
+            .ok_or(StoreError::PageNotFound)
+    }
+
+    pub fn edit_state(&self, page_id: u32) -> Result<(Paper, bool, bool), StoreError> {
+        Ok(self.histories[self.index(page_id)?].state())
+    }
+
+    pub fn visible_strokes(
+        &self,
+        page_id: u32,
+    ) -> Result<impl Iterator<Item = &Stroke>, StoreError> {
+        let index = self.index(page_id)?;
+        Ok(self.notebook.page_strokes[index]
+            .iter()
+            .filter(move |stroke| self.histories[index].visible(stroke.id)))
+    }
+
+    pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].erase(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            &self.notebook.page_strokes[index],
+            points,
+        )
+    }
+
+    pub fn change_paper(&mut self, page_id: u32, paper: Paper) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].change_paper(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            self.notebook.page_strokes[index].len() as u32,
+            paper,
+        )
+    }
+
+    pub fn step_history(&mut self, page_id: u32, redo: bool) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].step(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            self.notebook.page_strokes[index].len() as u32,
+            redo,
+        )
+    }
+}
+
+fn load_histories(directory: &Path, notebook: &Notebook) -> Result<Vec<History>, StoreError> {
+    notebook
+        .manifest
+        .pages
+        .iter()
+        .zip(&notebook.page_strokes)
+        .map(|(page, strokes)| History::read(directory, page.id, strokes.len() as u32))
+        .collect()
 }
 
 pub(crate) fn lock_directory(directory: &Path, lock_name: &str) -> Result<File, StoreError> {
@@ -273,7 +342,7 @@ pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreEr
         sample_count: 0,
     };
     let mut journal_bytes = 0;
-    for (page_id, id) in journal_entries(directory)? {
+    for (page_id, id) in journal_entries(directory, &notebook.manifest.pages)? {
         let page_index = match page_id {
             None => 0,
             Some(id) => notebook
@@ -303,8 +372,15 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
     let mut latest = manifest
         .created_ms
         .max(unix_ms(fs::metadata(directory.join(MANIFEST))?.modified()?));
+    for page in &manifest.pages {
+        match fs::metadata(directory.join(edit::file_name(page.id))) {
+            Ok(metadata) => latest = latest.max(unix_ms(metadata.modified()?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
     // A damaged journal is still listed. Opening the notebook performs strict validation.
-    let mut entries = match journal_entries(directory) {
+    let mut entries = match journal_entries(directory, &manifest.pages) {
         Ok(entries) => entries.into_iter().peekable(),
         Err(StoreError::Incomplete | StoreError::Size) => return Ok(latest),
         Err(error) => return Err(error),
@@ -318,9 +394,27 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
     Ok(latest)
 }
 
-pub(crate) fn preview(directory: &Path, page: &Page) -> Result<Vec<Stroke>, StoreError> {
+pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Stroke>, StoreError> {
+    let page = &manifest.pages[0];
+    let mut ids = Vec::new();
+    if directory.join(edit::file_name(page.id)).try_exists()? {
+        let count = journal_entries(directory, &manifest.pages)?
+            .into_iter()
+            .take_while(|(page, _)| page.is_none())
+            .enumerate()
+            .try_fold(0, |_, (index, (_, id))| {
+                if id as usize != index + 1 {
+                    return Err(StoreError::Incomplete);
+                }
+                Ok(id)
+            })?;
+        let history = History::read(directory, page.id, count)?;
+        ids.extend((1..=count).filter(|&id| history.visible(id)).take(16));
+    } else {
+        ids.extend(1..=16);
+    }
     let mut strokes = Vec::new();
-    for id in 1..=16 {
+    for id in ids {
         let bytes = match read_limited(&directory.join(stroke_name(None, id)), MAX_STROKE_BYTES) {
             Ok(bytes) => bytes,
             Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => break,
@@ -353,7 +447,10 @@ fn validate_next_stroke(
     Ok(())
 }
 
-fn journal_entries(directory: &Path) -> Result<Vec<(Option<u32>, u32)>, StoreError> {
+fn journal_entries(
+    directory: &Path,
+    pages: &[Page],
+) -> Result<Vec<(Option<u32>, u32)>, StoreError> {
     let mut ids = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -372,6 +469,15 @@ fn journal_entries(directory: &Path) -> Result<Vec<(Option<u32>, u32)>, StoreErr
             }
             None => (None, name),
         };
+        if stroke == "edits.json" {
+            if !page.is_some_and(|id| {
+                name == edit::file_name(id) && pages.iter().any(|page| page.id == id)
+            }) || !entry.file_type()?.is_file()
+            {
+                return Err(StoreError::Incomplete);
+            }
+            continue;
+        }
         let id = stroke
             .strip_prefix("stroke-")
             .and_then(|name| name.strip_suffix(".json"))
