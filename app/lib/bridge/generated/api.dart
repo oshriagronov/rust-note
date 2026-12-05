@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `notebook_session`, `page_paper`, `render`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `notebook_session`, `page_paper`, `render_thumbnail`, `render`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
@@ -82,6 +82,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required bool partial,
   });
 
+  Future<Uint8List> exportPdf({int? pageId});
+
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
@@ -94,6 +96,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
   });
 
   Future<Uint32List> pageIds();
+
+  Future<PagePreview> previewPage({required int pageId});
 
   Future<PageSnapshot> reopen();
 
@@ -321,6 +325,34 @@ enum NotebookView { grid, list }
 enum PageEdit { undo, redo }
 
 enum PagePaper { blank, lined, grid }
+
+class PagePreview {
+  final double width;
+  final double height;
+  final PagePaper paper;
+  final List<RenderedStroke> strokes;
+
+  const PagePreview({
+    required this.width,
+    required this.height,
+    required this.paper,
+    required this.strokes,
+  });
+
+  @override
+  int get hashCode =>
+      width.hashCode ^ height.hashCode ^ paper.hashCode ^ strokes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PagePreview &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          paper == other.paper &&
+          strokes == other.strokes;
+}
 
 class PageSnapshot {
   final String notebookId;

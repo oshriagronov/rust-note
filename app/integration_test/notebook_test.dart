@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -360,6 +361,85 @@ void main() {
     );
     session.dispose();
     check.dispose();
+  });
+
+  testWidgets('browses pages and prepares both PDF share scopes', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final created = await library.create(title: 'PDF sample');
+    final book = await library.openNotebook(id: created.entry.id);
+    final second = await book.addPage();
+    await book.setPaper(pageId: 1, paper: PagePaper.grid);
+    await book.setPaper(pageId: second.page.pageId, paper: PagePaper.lined);
+
+    Future<void> draw(int page, int color, bool highlighter, double y) async {
+      await book.commitPageStroke(
+        pageId: page,
+        input: StrokeInput(
+          width: highlighter ? 38 : 13,
+          rgb: color,
+          opacity: highlighter ? .45 : 1,
+          highlighter: highlighter,
+          line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
+          samples: [
+            PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
+            PointerSample(x: 370, y: y + 60, pressure: 1, timeMs: 10),
+            PointerSample(x: 650, y: y - 20, pressure: 1, timeMs: 20),
+          ],
+        ),
+      );
+    }
+
+    await draw(1, 0x3364c2, false, 230);
+    await draw(1, 0xd53ab1, true, 265);
+    await draw(second.page.pageId, 0x298262, false, 420);
+    book.dispose();
+    library.dispose();
+
+    final exports = <File>[];
+    const channel = MethodChannel('org.rustnote/pdf_share');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      final path = call.arguments['path'] as String;
+      exports.add(File(path));
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await _launch(tester, _app(scratch));
+    await _tap(tester, find.text('PDF sample'));
+    await _waitFor(tester, _canvas);
+    final pages = find.byTooltip('Pages');
+    final share = find.byTooltip('Share PDF');
+    expect(tester.getCenter(pages).dx, closeTo(tester.getCenter(share).dx, 1));
+    expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
+    await _tap(tester, pages);
+    await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
+    await _tap(tester, find.bySemanticsLabel('Open page 2'));
+    await _waitFor(tester, find.text('Page 2 of 2'));
+
+    for (final (index, scope) in [
+      'Current page as PDF',
+      'Entire notebook as PDF',
+    ].indexed) {
+      await _tap(tester, share);
+      await _tap(tester, _menuItem(scope));
+      await _waitUntil(tester, () => exports.length == index + 1);
+      await tester.pumpAndSettle();
+      final pdf = latin1.decode(await exports.last.readAsBytes());
+      expect(pdf, startsWith('%PDF-1.7'));
+      expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
+      expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
+    }
+    await _returnToLibrary(tester);
+    await _unmount(tester);
   });
 
   testWidgets('create, draw, navigate pages, and reopen from disk', (

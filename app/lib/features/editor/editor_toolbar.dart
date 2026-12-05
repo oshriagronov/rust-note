@@ -64,14 +64,75 @@ class EditorToolbar extends StatelessWidget {
         ],
       ),
     );
-    final actions = EditorPalette(
-      child: Row(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final compact = bounds.maxWidth < 350;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  if (compact) const SizedBox(height: 52) else tools,
+                  PositionedDirectional(start: 0, top: 0, child: back),
+                ],
+              ),
+            ),
+            if (compact) ...[const SizedBox(height: 8), tools],
+            if (showPresets && controller.tool.hasPresets) ...[
+              const SizedBox(height: 6),
+              _Presets(controller: controller, label: label),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+enum PdfScope { page, notebook }
+
+class EditorActions extends StatelessWidget {
+  const EditorActions({
+    required this.controller,
+    required this.label,
+    required this.showPages,
+    required this.onTogglePages,
+    required this.exporting,
+    required this.onExport,
+    super.key,
+  });
+
+  final EditorController controller;
+  final EditorLabel label;
+  final bool showPages;
+  final VoidCallback onTogglePages;
+  final bool exporting;
+  final void Function(PdfScope, Rect) onExport;
+
+  @override
+  Widget build(BuildContext context) {
+    return EditorPalette(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (controller.loadPagePreview != null)
+            IconButton(
+              tooltip: label('Pages', 'עמודים'),
+              isSelected: showPages,
+              onPressed: !exporting && (showPages || controller.canReopen)
+                  ? onTogglePages
+                  : null,
+              icon: const Icon(Icons.content_copy_outlined),
+              selectedIcon: const Icon(Icons.content_copy),
+            ),
           IconButton(
             tooltip: label('Undo', 'ביטול'),
             onPressed:
-                controller.canReopen &&
+                !exporting &&
+                    controller.canReopen &&
                     controller.canUndo &&
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.undo)
@@ -81,17 +142,53 @@ class EditorToolbar extends StatelessWidget {
           IconButton(
             tooltip: label('Redo', 'ביצוע חוזר'),
             onPressed:
-                controller.canReopen &&
+                !exporting &&
+                    controller.canReopen &&
                     controller.canRedo &&
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.redo)
                 : null,
             icon: const Icon(Icons.redo_rounded),
           ),
+          if (controller.exportPdf != null)
+            Builder(
+              builder: (context) => PopupMenuButton<PdfScope>(
+                tooltip: label('Share PDF', 'שיתוף PDF'),
+                icon: exporting
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.share_outlined),
+                enabled: !exporting && controller.canReopen,
+                onSelected: (scope) {
+                  if (!context.mounted) return;
+                  final box = context.findRenderObject()! as RenderBox;
+                  onExport(scope, box.localToGlobal(Offset.zero) & box.size);
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: PdfScope.page,
+                    child: Text(
+                      label('Current page as PDF', 'העמוד הנוכחי כ-PDF'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: PdfScope.notebook,
+                    child: Text(
+                      label('Entire notebook as PDF', 'כל המחברת כ-PDF'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           PopupMenuButton<PagePaper>(
             tooltip: label('Paper template', 'תבנית נייר'),
-            icon: const Icon(Icons.more_horiz_rounded),
-            enabled: controller.canReopen && controller.setPaper != null,
+            icon: const Icon(Icons.more_vert_rounded),
+            enabled:
+                !exporting &&
+                controller.canReopen &&
+                controller.setPaper != null,
             onSelected: controller.changePaper,
             itemBuilder: (_) => [
               for (final (paper, name) in [
@@ -108,33 +205,6 @@ class EditorToolbar extends StatelessWidget {
           ),
         ],
       ),
-    );
-
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final compact = bounds.maxWidth < 570;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: double.infinity,
-              child: Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  if (compact) const SizedBox(height: 52) else tools,
-                  PositionedDirectional(start: 0, top: 0, child: back),
-                  PositionedDirectional(end: 0, top: 0, child: actions),
-                ],
-              ),
-            ),
-            if (compact) ...[const SizedBox(height: 8), tools],
-            if (showPresets && controller.tool.hasPresets) ...[
-              const SizedBox(height: 6),
-              _Presets(controller: controller, label: label),
-            ],
-          ],
-        );
-      },
     );
   }
 }

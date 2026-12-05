@@ -73,7 +73,7 @@ Start after the Phase 1 quality pass.
 | --- | --- | --- | --- |
 | RN-201 | In progress | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, geometric elements, and geometric shape recognition. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
 | RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, additional paper templates, and continuous vertical scrolling with lazy page rendering. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on both tablets. |
-| RN-203 | Planned | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
+| RN-203 | In progress | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on device traces. | Compare against Phase 1 latency and memory baselines. Verify a portable backup restores editable data across both platforms. |
 
 ### RN-201 lasso and contextual controls
@@ -85,6 +85,12 @@ Start after the Phase 1 quality pass.
 The first RN-201 slice supports lassoing ink and dragging the selection as one move. The move keeps stroke IDs and order and participates in persistent undo and redo. Resize, rotate, contextual actions, and mixed-element selection remain open.
 
 The Android 15 tablet emulator verified selecting one of two strokes, dragging it, undoing, redoing, and reopening the saved notebook. Host tests checked bounds, partial overlaps, erase after movement, and immutable source records. The unsigned iPad simulator build passed. Physical input and iPad runtime remain unverified.
+
+### RN-203 PDF export
+
+The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes the page dimensions, paper template, and committed vector ink in notebook order. Text and image export depend on RN-202.
+
+The Android tablet emulator verified page selection, both export scopes, and opening the native PDF share sheet. Poppler and Apple PDFKit confirmed the page counts and sizes and rendered grid paper, lined paper, dashed ink, and translucent highlighting. The signed Android profile APK and the unsigned iPad simulator build passed.
 
 ## Updating the roadmap
 

@@ -89,6 +89,13 @@ pub struct NotebookThumbnail {
     pub strokes: Vec<RenderedStroke>,
 }
 
+pub struct PagePreview {
+    pub width: f64,
+    pub height: f64,
+    pub paper: PagePaper,
+    pub strokes: Vec<RenderedStroke>,
+}
+
 pub struct AddedPage {
     pub page: PageSnapshot,
     pub durable: bool,
@@ -217,22 +224,7 @@ impl NotebookLibrary {
 
     pub fn thumbnail(&self, id: String) -> Result<NotebookThumbnail> {
         let (page, strokes) = self.library.thumbnail(&id)?;
-        let strokes = strokes
-            .into_iter()
-            .map(|mut stroke| {
-                let stride = stroke.paths.len().div_ceil(64).max(1);
-                let mut paths: Vec<_> = stroke.paths.into_iter().step_by(stride).collect();
-                let budget = 128 / paths.len().max(1);
-                for path in &mut paths {
-                    if path.len() > budget {
-                        let last = path.len() - 1;
-                        *path = (0..budget).map(|i| path[i * last / (budget - 1)]).collect();
-                    }
-                }
-                stroke.paths = paths;
-                render(stroke)
-            })
-            .collect();
+        let strokes = strokes.into_iter().map(render_thumbnail).collect();
         Ok(NotebookThumbnail {
             width: page.width,
             height: page.height,
@@ -335,6 +327,36 @@ impl NotebookSession {
 
     pub fn load_page(&self, page_id: u32) -> Result<PageSnapshot> {
         snapshot(&*self.lock()?, page_id)
+    }
+
+    pub fn preview_page(&self, page_id: u32) -> Result<PagePreview> {
+        let store = self.lock()?;
+        let page = store
+            .notebook()
+            .manifest()
+            .pages
+            .iter()
+            .find(|page| page.id == page_id)
+            .ok_or(StoreError::PageNotFound)?;
+        let strokes: Vec<_> = store
+            .visible_strokes(page_id)?
+            .map(|stroke| stroke.id)
+            .collect();
+        let stride = strokes.len().div_ceil(64).max(1);
+        Ok(PagePreview {
+            width: page.width,
+            height: page.height,
+            paper: page_paper(store.edit_state(page_id)?.0),
+            strokes: strokes
+                .into_iter()
+                .step_by(stride)
+                .map(|id| Ok(render_thumbnail(store.render_stroke(page_id, id)?)))
+                .collect::<Result<_>>()?,
+        })
+    }
+
+    pub fn export_pdf(&self, page_id: Option<u32>) -> Result<Vec<u8>> {
+        Ok(notebook::pdf::export(&*self.lock()?, page_id)?)
     }
 
     pub fn add_page(&self) -> Result<AddedPage> {
@@ -574,6 +596,20 @@ impl From<LocalPreferences> for Preferences {
             finger_drawing: value.finger_drawing,
         }
     }
+}
+
+fn render_thumbnail(mut stroke: StrokeGeometry) -> RenderedStroke {
+    let stride = stroke.paths.len().div_ceil(64).max(1);
+    let mut paths: Vec<_> = stroke.paths.into_iter().step_by(stride).collect();
+    let budget = 128 / paths.len().max(1);
+    for path in &mut paths {
+        if path.len() > budget {
+            let last = path.len() - 1;
+            *path = (0..budget).map(|i| path[i * last / (budget - 1)]).collect();
+        }
+    }
+    stroke.paths = paths;
+    render(stroke)
 }
 
 fn render(stroke: StrokeGeometry) -> RenderedStroke {

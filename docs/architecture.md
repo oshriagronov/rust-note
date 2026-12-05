@@ -11,7 +11,7 @@
 | Flutter features | Editor controls, stylus and touch routing, page transforms, active and pending input, and accessibility |
 | Flutter rendering | Canvas paths, clipping, and independent committed and preview layers |
 
-Two Rust crates keep the core testable independently of Flutter and platform frameworks. Separate crates for each core concern would add public interfaces before the boundaries have been exercised. Keep future PDF export and editing commands inside the core until a separate dependency boundary pays for itself.
+Two Rust crates keep the core testable independently of Flutter and platform frameworks. Separate crates for each core concern would add public interfaces before the boundaries have been exercised. Keep PDF export and editing commands inside the core until a separate dependency boundary pays for itself.
 
 ## Writing and saving
 
@@ -36,6 +36,12 @@ The Rust library owns create, list, open, rename and delete. The migrated notebo
 
 Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The manifest determines page order, while each page has its own ordered stroke journal. A page command can publish an empty page with one atomic manifest update. The editor gets geometry for the active page and incremental updates for each completed stroke. [Library layout and upgrade](file-format.md#library-layout-and-upgrade)
 
+## Page overview and PDF sharing
+
+The editor uses a vertical action rail. The page browser loads bounded Rust thumbnails as rows enter the viewport and keeps the existing writing viewport in place. The current page thumbnail refreshes after editing.
+
+Rust exports from a locked snapshot of the session. PDF page boxes use the notebook dimensions, with one point per page unit. Each stroke uses committed geometry and one vector fill, so its translucent segments keep a consistent opacity. The export includes the effective paper template and honors current moves, trims, and visibility. Flutter stages the result in the application cache and opens the platform share sheet. Android grants read access to the selected PDF through a non-exported FileProvider, and iPad anchors its share popover to the rail. Export does not update any notebook records.
+
 ## Technical risks and decisions
 
 | Risk | Initial decision and follow-up |
@@ -44,7 +50,7 @@ Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The m
 | Disk latency and interruption | Publish one record per stroke in app-private storage. Read a contiguous journal after restart. Measure save queue depth, directory entry costs and reopen time before choosing checkpoint or segment thresholds. |
 | Big notes can strain UI memory and rasterization | Build one paper surface and cache stroke paths. A committed change currently repaints the visible page. Adopt visible-page snapshots, viewport culling and page-level caches as measurements indicate. |
 | Document changes can strand data | Version the schema, bound reads, preserve source vectors and validate data before use. Introduce migrations and portable packaging with round-trip fixtures before promising general exchange. |
-| Geometry and appearance can diverge between canvas and PDF | Specify logical units and stroke geometry once. Validate later vector PDF output against reference pages with color, opacity, backgrounds, text and images. |
+| Geometry and appearance can diverge between canvas and PDF | Specify logical units and stroke geometry once. Validate vector PDF output against reference pages with color, opacity, backgrounds, text and images. |
 | Native tooling can drift on either OS | Pin Flutter in CI, pin the Rust mobile toolchain and use matching bridge generator and runtime versions. Use Flutter code assets to build both platforms. Keep unsigned iPad builds independent of distribution. |
 
 ## Initial measurements

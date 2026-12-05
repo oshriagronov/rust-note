@@ -234,6 +234,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           reopenPage: () => session.reopenPage(pageId: controller.page.id),
           loadPage: (id) => session.loadPage(pageId: id),
+          loadPagePreview: (id) => session.previewPage(pageId: id),
+          exportPdf: (id) => session.exportPdf(pageId: id),
           addPage: session.addPage,
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,

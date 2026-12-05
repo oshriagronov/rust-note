@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import '../../rendering/paper.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 
@@ -479,37 +480,7 @@ class _PaperPainter extends CustomPainter {
     canvas.save();
     view.apply(canvas);
     final visible = view.visiblePage;
-    canvas.drawRect(visible, Paint()..color = const Color(0xfffffefa));
-    final line = Paint()
-      ..color = const Color(0xffd8dde9)
-      ..strokeWidth = 0.9;
-    const spacing = 32.0;
-    if (paper != PagePaper.blank) {
-      for (
-        var y = (visible.top / spacing).ceil() * spacing;
-        y < visible.bottom;
-        y += spacing
-      ) {
-        canvas.drawLine(
-          Offset(visible.left, y),
-          Offset(visible.right, y),
-          line,
-        );
-      }
-    }
-    if (paper == PagePaper.grid) {
-      for (
-        var x = (visible.left / spacing).ceil() * spacing;
-        x < visible.right;
-        x += spacing
-      ) {
-        canvas.drawLine(
-          Offset(x, visible.top),
-          Offset(x, visible.bottom),
-          line,
-        );
-      }
-    }
+    paintPaper(canvas, visible, paper);
     canvas.restore();
   }
 

@@ -20,6 +20,8 @@ class EditorController extends ChangeNotifier {
     required this.reopenPage,
     List<int>? pageIds,
     this.loadPage,
+    this.loadPagePreview,
+    this.exportPdf,
     this.erase,
     this.hitTestLasso,
     this.translateSelection,
@@ -40,6 +42,9 @@ class EditorController extends ChangeNotifier {
   final Future<StrokeUpdate> Function(StrokeInput) commitStroke;
   final Future<PageSnapshot> Function() reopenPage;
   final Future<PageSnapshot> Function(int)? loadPage;
+  final Future<PagePreview> Function(int)? loadPagePreview;
+  final Future<Uint8List> Function(int?)? exportPdf;
+
   final Future<AddedPage> Function()? addPage;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
@@ -107,6 +112,7 @@ class EditorController extends ChangeNotifier {
       _active == null && _pending.isEmpty && !reopening && !editing;
   int get pageNumber => _pageIds.indexOf(page.id) + 1;
   int get pageCount => _pageIds.length;
+  int pageIdAt(int index) => _pageIds[index];
 
   Future<void> goToPage(int number) async {
     if (!canReopen ||

@@ -171,6 +171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PagePaper dco_decode_page_paper(dynamic raw);
 
   @protected
+  PagePreview dco_decode_page_preview(dynamic raw);
+
+  @protected
   PageSnapshot dco_decode_page_snapshot(dynamic raw);
 
   @protected
@@ -358,6 +361,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PagePaper sse_decode_page_paper(SseDeserializer deserializer);
+
+  @protected
+  PagePreview sse_decode_page_preview(SseDeserializer deserializer);
 
   @protected
   PageSnapshot sse_decode_page_snapshot(SseDeserializer deserializer);
@@ -589,6 +595,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_page_paper(PagePaper self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_preview(PagePreview self, SseSerializer serializer);
 
   @protected
   void sse_encode_page_snapshot(PageSnapshot self, SseSerializer serializer);
