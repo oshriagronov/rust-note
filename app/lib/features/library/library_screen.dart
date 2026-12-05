@@ -1,0 +1,634 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../bridge/generated/api.dart';
+import '../editor/editor_controller.dart';
+import '../editor/editor_screen.dart';
+import 'library_dialogs.dart';
+import 'library_settings.dart';
+import 'library_sidebar.dart';
+import 'notebook_gallery.dart';
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({
+    required this.open,
+    required this.onPreferences,
+    super.key,
+  });
+
+  final Future<NotebookLibrary> Function() open;
+  final ValueChanged<LocalPreferences> onPreferences;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _search = TextEditingController();
+  final _expanded = <String>{};
+  final _thumbnails = <String, (double, Future<NotebookThumbnail>)>{};
+  NotebookLibrary? _library;
+  WorkspaceState? _workspace;
+  LocalPreferences? _preferences;
+  LibraryFilter _filter = LibraryFilter.all;
+  LibraryFolder? _folder;
+  Object? _loadError;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(_searchChanged);
+    _open();
+  }
+
+  void _searchChanged() => setState(() {});
+
+  Future<void> _open() async {
+    setState(() => _loadError = null);
+    NotebookLibrary? opened;
+    try {
+      opened = await widget.open();
+      final workspace = await opened.workspace();
+      if (!mounted) return;
+      _library = opened;
+      opened = null;
+      _showWorkspace(workspace);
+    } catch (error) {
+      if (mounted) setState(() => _loadError = error);
+    } finally {
+      opened?.dispose();
+    }
+  }
+
+  void _showWorkspace(WorkspaceState workspace) {
+    setState(() {
+      final folder = _folder;
+      if (folder != null) {
+        _folder = workspace.folders
+            .where((item) => item.id == folder.id)
+            .firstOrNull;
+      }
+      _workspace = workspace;
+      _preferences = workspace.preferences;
+    });
+    final ids = workspace.notebooks.map((book) => book.id).toSet();
+    _thumbnails.removeWhere((id, _) => !ids.contains(id));
+    widget.onPreferences(workspace.preferences);
+  }
+
+  Future<void> _change(Future<bool> Function(NotebookLibrary) command) async {
+    final library = _library;
+    if (library == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final durable = await command(library);
+      if (!mounted) return;
+      if (!durable) _warnDurability();
+      final workspace = await library.workspace();
+      if (mounted) _showWorkspace(workspace);
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not update the library', 'לא ניתן לעדכן את הספרייה'),
+          error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _savePreferences(LocalPreferences preferences) async {
+    final durable = await _library!.setPreferences(preferences: preferences);
+    if (!mounted) return;
+    setState(() => _preferences = preferences);
+    widget.onPreferences(preferences);
+    if (!durable) _warnDurability();
+  }
+
+  Future<void> _changePreferences(LocalPreferences preferences) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _savePreferences(preferences);
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not save settings', 'לא ניתן לשמור את ההגדרות'),
+          error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _newNotebook() async {
+    final folder = _folder;
+    final title = await notebookTitleDialog(context);
+    if (title == null || !mounted) return;
+    await _change((library) async {
+      final change = folder == null
+          ? await library.create(title: title)
+          : await library.createInFolder(title: title, folderId: folder.id);
+      if (mounted) {
+        _search.clear();
+        if (folder == null && _filter != LibraryFilter.unfiled) {
+          setState(() => _filter = LibraryFilter.all);
+        }
+      }
+      return change.durable;
+    });
+  }
+
+  Future<void> _editFolder({LibraryFolder? folder, String? parentId}) async {
+    final edit = await folderDialog(
+      context,
+      folder: folder,
+      nested: parentId != null,
+    );
+    if (edit == null || !mounted) return;
+    await _change((library) async {
+      if (folder != null) {
+        return library.editFolder(
+          id: folder.id,
+          name: edit.name,
+          color: edit.color,
+        );
+      }
+      final durable = await library.createFolder(
+        name: edit.name,
+        parentId: parentId,
+        color: edit.color,
+      );
+      if (mounted && parentId != null) setState(() => _expanded.add(parentId));
+      return durable;
+    });
+  }
+
+  Future<void> _notebookAction(
+    WorkspaceBook book,
+    NotebookAction action,
+  ) async {
+    switch (action) {
+      case NotebookAction.favorite:
+        await _change(
+          (library) =>
+              library.setFavorite(id: book.id, favorite: !book.favorite),
+        );
+      case NotebookAction.move:
+        final target = await moveNotebookDialog(
+          context,
+          book,
+          _workspace!.folders,
+        );
+        if (target != null && mounted && target.folder != book.folderId) {
+          await _change(
+            (library) =>
+                library.moveNotebook(id: book.id, folderId: target.folder),
+          );
+        }
+      case NotebookAction.rename:
+        final title = await notebookTitleDialog(context, initial: book.title);
+        if (title != null && mounted && title != book.title) {
+          await _change(
+            (library) async =>
+                (await library.rename(id: book.id, title: title)).durable,
+          );
+        }
+    }
+  }
+
+  Future<void> _openBook(WorkspaceBook book) async {
+    final library = _library;
+    final preferences = _preferences;
+    if (library == null || preferences == null || _busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _busy = true);
+    Object? recentError;
+    try {
+      final session = await library.openNotebook(id: book.id);
+      EditorController? editor;
+      try {
+        final page = await session.loadSnapshot();
+        final ids = await session.pageIds();
+        if (!mounted) return;
+        try {
+          if (!await library.markOpened(id: book.id) && mounted) {
+            _warnDurability();
+          }
+        } catch (error) {
+          recentError = error;
+        }
+        if (!mounted) return;
+        late final EditorController controller;
+        controller = EditorController(
+          page: page,
+          pageIds: ids,
+          commitStroke: (input) => session.commitPageStroke(
+            pageId: controller.page.id,
+            input: input,
+          ),
+          reopenPage: () => session.reopenPage(pageId: controller.page.id),
+          loadPage: (id) => session.loadPage(pageId: id),
+          addPage: session.addPage,
+          leftHanded: preferences.leftHanded,
+          fingerDrawing: preferences.fingerDrawing,
+          onFingerDrawingChanged: (enabled) => _savePreferences(
+            _preferences!.withChanges(fingerDrawing: enabled),
+          ),
+        );
+        editor = controller;
+        final route = MaterialPageRoute<void>(
+          builder: (_) =>
+              EditorScreen(controller: controller, showLibrary: true),
+        );
+        await Navigator.of(context).push(route);
+        await route.completed;
+      } finally {
+        editor?.dispose();
+        session.dispose();
+      }
+      if (!mounted) return;
+      _thumbnails.remove(book.id);
+      final workspace = await library.workspace();
+      if (!mounted) return;
+      _showWorkspace(workspace);
+      if (recentError != null) {
+        _message(
+          _label(
+            'Could not update Recent',
+            'לא ניתן לעדכן את המחברות האחרונות',
+          ),
+          recentError,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not load notebook', 'לא ניתן לטעון את המחברת'),
+          error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settings() async {
+    final preferences = _preferences;
+    if (preferences == null) return;
+    _scaffold.currentState?.closeDrawer();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            LibrarySettings(initial: preferences, save: _savePreferences),
+      ),
+    );
+  }
+
+  String _label(String en, String he) => libraryLabel(context, en, he);
+
+  void _warnDurability() => _message(
+    _label(
+      'Storage could not confirm the change will survive a restart.',
+      'לא ניתן לאמת שהשינוי יישמר לאחר הפעלה מחדש.',
+    ),
+  );
+
+  void _message(String message, [Object? error]) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error == null ? message : '$message\n$error')),
+    );
+  }
+
+  Future<NotebookThumbnail> _thumbnail(WorkspaceBook book) {
+    final cached = _thumbnails[book.id];
+    if (cached != null && cached.$1 == book.modifiedMs) return cached.$2;
+    final future = _library!.thumbnail(id: book.id);
+    _thumbnails[book.id] = (book.modifiedMs, future);
+    // Keep previews for recently visible cards bounded as the library grows.
+    if (_thumbnails.length > 80) _thumbnails.remove(_thumbnails.keys.first);
+    return future;
+  }
+
+  List<WorkspaceBook> _visibleBooks(
+    WorkspaceState workspace,
+    LocalPreferences preferences,
+  ) {
+    final query = _search.text.trim().toLowerCase();
+    final folder = _folder;
+    final recentSince = DateTime.now()
+        .subtract(const Duration(days: 30))
+        .millisecondsSinceEpoch;
+    final books = workspace.notebooks.where((book) {
+      if (!book.title.toLowerCase().contains(query)) return false;
+      if (folder != null) return book.folderId == folder.id;
+      return switch (_filter) {
+        LibraryFilter.all => true,
+        LibraryFilter.recent => (book.openedMs ?? 0) >= recentSince,
+        LibraryFilter.favorites => book.favorite,
+        LibraryFilter.unfiled => book.folderId == null,
+      };
+    }).toList();
+    int byName(WorkspaceBook a, WorkspaceBook b) =>
+        a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    books.sort((a, b) {
+      final comparison = switch (preferences.sortBy) {
+        NotebookSort.name => byName(a, b),
+        NotebookSort.modified => a.modifiedMs.compareTo(b.modifiedMs),
+        NotebookSort.created => a.createdMs.compareTo(b.createdMs),
+      };
+      if (comparison != 0) {
+        return preferences.ascending ? comparison : -comparison;
+      }
+      final name = byName(a, b);
+      return name == 0 ? a.id.compareTo(b.id) : name;
+    });
+    return books;
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _library?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final workspace = _workspace;
+    final preferences = _preferences;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (workspace == null || preferences == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Rust Note')),
+        body: Center(
+          child: _loadError == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _label(
+                          'Could not open the library',
+                          'לא ניתן לפתוח את הספרייה',
+                        ),
+                      ),
+                      Text(_loadError.toString(), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _open,
+                        child: Text(_label('Retry', 'ניסיון חוזר')),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      );
+    }
+
+    final device = MediaQuery.sizeOf(context);
+    final persistentSidebar =
+        device.width > device.height && device.width >= 620;
+    final sidebar = LibrarySidebar(
+      search: _search,
+      folders: workspace.folders,
+      filter: _filter,
+      selectedFolder: _folder?.id,
+      expanded: _expanded,
+      enabled: !_busy,
+      onFilter: (filter) {
+        _scaffold.currentState?.closeDrawer();
+        setState(() {
+          _folder = null;
+          _filter = filter;
+        });
+      },
+      onFolder: (folder) {
+        _scaffold.currentState?.closeDrawer();
+        setState(() => _folder = folder);
+      },
+      onExpand: (id) => setState(() {
+        if (!_expanded.remove(id)) _expanded.add(id);
+      }),
+      onNewFolder: (id) => _editFolder(parentId: id),
+      onEditFolder: (folder) => _editFolder(folder: folder),
+      onSettings: _settings,
+      onSearchSubmitted: () => _scaffold.currentState?.closeDrawer(),
+    );
+    final books = _visibleBooks(workspace, preferences);
+    final location = _folder?.id ?? _filter.name;
+    final heading = _folder?.name ?? _filter.label(context);
+
+    return Scaffold(
+      key: _scaffold,
+      resizeToAvoidBottomInset: false,
+      backgroundColor: colors.surfaceContainerLow,
+      appBar: AppBar(
+        backgroundColor: colors.surface,
+        leading: persistentSidebar
+            ? const Icon(Icons.auto_stories_outlined)
+            : IconButton(
+                tooltip: _label('Library navigation', 'ניווט בספרייה'),
+                icon: const Icon(Icons.menu),
+                onPressed: () => _scaffold.currentState?.openDrawer(),
+              ),
+        title: const Text('Rust Note'),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _newNotebook,
+              icon: const Icon(Icons.add),
+              label: Text(_label('New notebook', 'מחברת חדשה')),
+            ),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(2),
+          child: _busy
+              ? const LinearProgressIndicator(minHeight: 2)
+              : const Divider(height: 2),
+        ),
+      ),
+      drawer: persistentSidebar
+          ? null
+          : Drawer(
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: IconButton(
+                        tooltip: _label(
+                          'Close library navigation',
+                          'סגירת ניווט בספרייה',
+                        ),
+                        icon: const Icon(Icons.close),
+                        onPressed: () => _scaffold.currentState?.closeDrawer(),
+                      ),
+                    ),
+                    Expanded(child: sidebar),
+                  ],
+                ),
+              ),
+            ),
+      body: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            if (persistentSidebar) ...[
+              SizedBox(width: 256, child: sidebar),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      12,
+                      12,
+                      6,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            heading,
+                            key: const ValueKey('library-location'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                        ),
+                        PopupMenuButton<NotebookSort>(
+                          tooltip: _label('Sort by', 'מיון לפי'),
+                          enabled: !_busy,
+                          icon: const Icon(Icons.sort),
+                          onSelected: (sort) => _changePreferences(
+                            preferences.withChanges(sortBy: sort),
+                          ),
+                          itemBuilder: (_) => [
+                            for (final sort in NotebookSort.values)
+                              CheckedPopupMenuItem(
+                                value: sort,
+                                checked: sort == preferences.sortBy,
+                                child: Text(sortLabel(context, sort)),
+                              ),
+                          ],
+                        ),
+                        IconButton(
+                          tooltip: preferences.ascending
+                              ? _label('Ascending order', 'סדר עולה')
+                              : _label('Descending order', 'סדר יורד'),
+                          onPressed: _busy
+                              ? null
+                              : () => _changePreferences(
+                                  preferences.withChanges(
+                                    ascending: !preferences.ascending,
+                                  ),
+                                ),
+                          icon: Icon(
+                            preferences.ascending
+                                ? Icons.arrow_upward
+                                : Icons.arrow_downward,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: preferences.view == NotebookView.grid
+                              ? _label(
+                                  'Switch to list view',
+                                  'מעבר לתצוגת רשימה',
+                                )
+                              : _label(
+                                  'Switch to grid view',
+                                  'מעבר לתצוגת רשת',
+                                ),
+                          onPressed: _busy
+                              ? null
+                              : () => _changePreferences(
+                                  preferences.withChanges(
+                                    view: preferences.view == NotebookView.grid
+                                        ? NotebookView.list
+                                        : NotebookView.grid,
+                                  ),
+                                ),
+                          icon: Icon(
+                            preferences.view == NotebookView.grid
+                                ? Icons.view_list_outlined
+                                : Icons.grid_view_outlined,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_search.text.trim().isNotEmpty && !persistentSidebar)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 20,
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: InputChip(
+                          avatar: const Icon(Icons.search),
+                          label: Text(
+                            _search.text.trim(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          deleteButtonTooltipMessage: _label(
+                            'Clear search',
+                            'ניקוי החיפוש',
+                          ),
+                          onDeleted: _busy ? null : _search.clear,
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: books.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                _search.text.trim().isNotEmpty
+                                    ? _label(
+                                        'No matching notebooks',
+                                        'לא נמצאו מחברות תואמות',
+                                      )
+                                    : _label(
+                                        'No notebooks here yet',
+                                        'אין כאן מחברות עדיין',
+                                      ),
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : NotebookGallery(
+                            notebooks: books,
+                            view: preferences.view,
+                            thumbnail: _thumbnail,
+                            onOpen: _openBook,
+                            onAction: _notebookAction,
+                            interactive: !_busy,
+                            location: location,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,52 @@
+# Architecture
+
+## Responsibilities
+
+| Boundary | Ownership |
+| --- | --- |
+| Rust document module | Notebook and page metadata, ordered strokes, stable IDs, and document limits |
+| Rust ink module | Page-space sample validation, pressure-to-radius mapping, and bounded smoothing |
+| Rust library, workspace, and storage modules | Notebook and folder IDs, membership, preferences, version 1 migration, writer locks, and atomic publication |
+| Rust bridge crate | Typed Flutter-facing DTOs, one opaque session, and mapping of failures and incremental updates |
+| Flutter features | Editor controls, stylus and touch routing, page transforms, active and pending input, and accessibility |
+| Flutter rendering | Canvas paths, clipping, and independent committed and preview layers |
+
+Two Rust crates keep the core testable independently of Flutter and platform frameworks. Separate crates for each core concern would add public interfaces before the boundaries have been exercised. Keep future PDF export and editing commands inside the core until a separate dependency boundary pays for itself.
+
+## Writing and saving
+
+1. Flutter converts pointer positions into page units. Stylus is the default drawing input. The optional touch switch supports finger drawing and emulator testing. The stroke records normalized pressure, elapsed sample time, and the angles Flutter reports for a stylus.
+2. Flutter appends preview geometry locally and repaints the preview layer. It keeps the last stroke on screen after pointer-up while its work crosses the bridge. Background and committed ink are unaffected by pointer moves.
+3. Handwritten APIs in `rust/crates/bridge/src/api.rs` expose asynchronous Dart calls. The library opens storage and lists notebooks. A notebook session returns stable page IDs and a visible-page snapshot. Each stroke commit takes the target page ID. The Dart controller serializes strokes in input order and keeps the current page active until pending ink saves or is discarded. Flutter Rust Bridge runs Rust operations off the UI isolate.
+4. Rust validates and writes one immutable stroke record, commits it in memory, and returns its ID and authoritative render geometry. The initial geometry uses bounded smoothing of interior points and retains the original samples. Flutter updates the two paint layers in the same event-loop turn. Failed writes preserve the preview and offer retry or discard. A post-publication directory-flush failure has its own status because the stroke may already exist on disk.
+
+The preview estimates the brush radius using the same pressure curve. Only Rust assigns IDs, validates model data, and produces committed geometry. Raw samples are the source of truth. Canvas paths are disposable render data. Notebook dimensions and coordinates are independent of zoom and device pixel density.
+
+## Local notebook library
+
+The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer. Hebrew mirrors the library and page navigation, while the handedness preference places the writing tools on the chosen physical side.
+
+The Rust library owns create, list, open, rename and delete. The migrated notebook remains `first-notebook` and starts in Unfiled. A separate workspace record owns the folder tree, membership, favorites, recent access and preferences. Moving a notebook changes membership in that record and preserves the notebook's file paths. Flutter filters, sorts and displays the workspace snapshot. It requests bounded first-page geometry for visible thumbnails and caches recently visible previews.
+
+Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The manifest determines page order, while each page has its own ordered stroke journal. A page command can publish an empty page with one atomic manifest update. The editor gets geometry for the active page and incremental updates for each completed stroke. [Library layout and upgrade](file-format.md#library-layout-and-upgrade)
+
+## Technical risks and decisions
+
+| Risk | Initial decision and follow-up |
+| --- | --- |
+| Pen lag, pressure and palm contact vary by hardware | Start with Flutter pointer events and an isolated preview layer. Use the Galaxy Tab S9 as the primary tracing device and repeat the same matrix on iPad Air. Add native coalesced samples, hover, buttons or predicted input only where a measured gap warrants it. |
+| Disk latency and interruption | Publish one record per stroke in app-private storage. Read a contiguous journal after restart. Measure save queue depth, directory entry costs and reopen time before choosing checkpoint or segment thresholds. |
+| Big notes can strain UI memory and rasterization | Build one paper surface and cache stroke paths. A committed change currently repaints the visible page. Adopt visible-page snapshots, viewport culling and page-level caches as measurements indicate. |
+| Document changes can strand data | Version the schema, bound reads, preserve source vectors and validate data before use. Introduce migrations and portable packaging with round-trip fixtures before promising general exchange. |
+| Geometry and appearance can diverge between canvas and PDF | Specify logical units and stroke geometry once. Validate later vector PDF output against reference pages with color, opacity, backgrounds, text and images. |
+| Native tooling can drift on either OS | Pin Flutter in CI, pin the Rust mobile toolchain and use matching bridge generator and runtime versions. Use Flutter code assets to build both platforms. Keep unsigned iPad builds independent of distribution. |
+
+## Initial measurements
+
+The release-mode Rust benchmark on the Apple Silicon development Mac measured a mean of 0.8 µs to generate geometry for a 256-point stroke, an 8.1 ms p95 local commit, and 17.6 ms to reopen 200 such strokes. Device runs need their own baseline. See the [profiling procedure](../CONTRIBUTING.md#device-verification) for measuring frame times, memory and pen-tip-to-ink.
+
+## Dependency and license choices
+
+Serde and serde_json cover readable, versioned data with exact `f64` round trips. Tempfile supplies same-directory staging and no-clobber publication. The UUID crate supplies new notebook IDs through the OS random source. Thiserror defines core failure types and Anyhow carries errors through the bridge. Flutter Material supplies standard focus and accessibility semantics. Path Provider supplies private storage roots. Flutter Rust Bridge 2.13.0 uses typed asynchronous calls and Flutter Native Assets packaging. Pin related bridge versions together and verify both mobile builds before updating. Keep dependency choices grounded in active maintenance, licensing and measured resource use. [Flutter Rust Bridge](https://pub.dev/packages/flutter_rust_bridge/versions) · [Flutter Native Assets integration](https://cjycode.com/flutter_rust_bridge/manual/integrate/builtin)
+
+The initial project license is **MIT OR Apache-2.0**. MIT is permissive and is GPL-compatible, including for projects restricted to GPLv2. Apache-2.0 adds explicit patent terms and is compatible with GPLv3. GPLv3 itself would require downstream distribution of covered derivatives under reciprocal terms. Dual permissive licensing lets recipients choose the terms that fit their reuse while preserving the project's own open development. Third-party notices still apply. [GNU license compatibility list](https://www.gnu.org/licenses/license-list.html) · [Apache GPL compatibility](https://www.apache.org/licenses/GPL-compatibility.html)

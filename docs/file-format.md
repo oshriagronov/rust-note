@@ -1,0 +1,68 @@
+# Notebook format version 2
+
+A notebook is a directory of UTF-8 JSON records in the app's private Application Support directory, under `notebooks-v1/<notebook-id>/`. The library directory name stays stable across manifest versions. Each notebook declares its own format version. The first app version used `notebook-v1/` for its single document.
+
+## Files and ordering
+
+- `manifest.json` describes the notebook and its ordered pages.
+- The first page uses the original `stroke-00000001.json` naming. Later pages use `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit stroke ID. Stroke IDs start at 1 on each page and match the embedded ID. Gaps and journals for unknown pages are invalid.
+- `.writer.lock` is the OS writer lock. Names starting with `.pending-` are staging files that may remain after interruption. Readers ignore both kinds.
+
+A notebook manifest can contain multiple pages.
+
+```json
+{
+  "format_version": 2,
+  "notebook_id": "first-notebook",
+  "title": "Physics",
+  "created_ms": 1796472000000,
+  "pages": [
+    { "id": 1, "width": 768.0, "height": 1024.0, "background": "blank" },
+    { "id": 2, "width": 768.0, "height": 1024.0, "background": "blank" }
+  ]
+}
+```
+
+New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest and the last stroke record on each page.
+
+Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in increasing ID order. New pages inherit the preceding page's dimensions and background and receive its ID plus one. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The supported page background is `blank`.
+
+## Stroke records
+
+Both manifest versions use the same stroke data and rendering rules.
+
+```json
+{
+  "id": 1,
+  "style": { "width": 3.2, "rgb": 2697282, "opacity": 1.0, "brush": "pen" },
+  "samples": [
+    { "x": 120.0, "y": 250.0, "pressure": 0.4, "time_ms": 0, "tilt": 0.25, "orientation": null },
+    { "x": 123.0, "y": 251.0, "pressure": 0.6, "time_ms": 8, "tilt": null, "orientation": null }
+  ]
+}
+```
+
+Brush values are `pen` and `highlighter`. Width is the maximum diameter in page units, between 0.25 and 128. The `rgb` value is a packed unsigned `0xRRGGBB` integer. Opacity is greater than zero and at most one, applied once per stroke. Samples contain finite in-page coordinates, pressure from zero to one and a nondecreasing unsigned 32-bit timestamp in milliseconds relative to the first sample. The first timestamp is zero. Tilt and orientation are optional numbers in radians, or null. Tilt is in the range 0 to π/2 and orientation from −π to π. Flutter sometimes supplies zero as its platform fallback for an angle.
+
+Rendering keeps each endpoint and moves each interior point toward its adjacent-point average by one quarter of the distance, capped at one page unit. Pen diameter is `width × (0.35 + 0.65 × pressure)`. The highlighter uses the full width. Points connect using their radii and round caps. The app derives geometry at load or commit time and retains the original samples.
+
+## Library layout and upgrade
+
+- `notebooks-v1/.library.lock` serializes library operations and the upgrade from the original layout. Each notebook has a writer lock for ink and manifest updates.
+- Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe.
+- The library validates the legacy document and holds its writer lock while moving it from `notebook-v1/` to `notebooks-v1/first-notebook/`. The move preserves the existing manifest and strokes. The library syncs both parent directories. An interrupted first launch can complete creation of a document that contains only staging files. A missing manifest with committed strokes or a conflicting destination reports an error and leaves the original files in place.
+- A version 1 manifest has a single `page` field and no `created_ms`. It can be opened and written to in place. Rust estimates its creation date from the original manifest's filesystem creation time, falling back to the modification time where needed. Adding a page or renaming the notebook validates the old journal and atomically replaces the manifest with version 2. The original first-page stroke files keep their names and bytes.
+
+## Library workspace
+
+The optional `notebooks-v1/.workspace.json` uses its own schema version 1. It stores folders keyed by UUID, notebook organization keyed by notebook ID, and global preferences. A folder has a name, optional parent ID and optional packed RGB marker. Notebook organization stores an optional folder ID, a favorite flag and an optional most recent open time. A notebook without an organization entry is Unfiled. The preferences cover system, light or dark appearance, grid or list view, name, date created or last modified sorting, sort direction, writing hand and finger drawing. Missing workspace data defaults to grid view, last modified descending, system appearance, right-handed tools and stylus drawing.
+
+The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes unused entries.
+
+## Durability and limits
+
+A writer stages bytes beside the record, syncs the staged file, publishes it, then syncs the directory. New stroke records never overwrite committed files. Adding a page atomically replaces only the manifest. Opening takes the writer lock and replays complete records. An incomplete sequence, journal gap, malformed committed JSON, unknown version, symlinked data record or unsupported size returns an error. Changes that publish but fail the final directory sync report unconfirmed durability.
+
+The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke record, 256 MiB across stroke records, 16,384 samples per stroke, 20,000 strokes and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
+
+Phase 1 tracks portable notebook archives separately. Evaluate representative notes and compare plain JSON, compressed JSON and a binary alternative on size, load time, peak memory and third-party readability. Keep version 1 files as migration fixtures and validate archive paths, entry counts, expanded sizes and required records before loading a portable notebook.

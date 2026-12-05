@@ -1,0 +1,26 @@
+name: rust_note
+description: An offline handwriting notebook for Android tablets and iPad.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.2'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  flutter_rust_bridge: 2.13.0
+  flutter_rust_bridge_hooks: 2.13.0
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

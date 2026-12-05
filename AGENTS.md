@@ -1,0 +1,36 @@
+# Working on Rust Note
+
+Rust Note is a free, open-source, local-first handwriting notebook for Android tablets and iPad. The Galaxy Tab S9 with S Pen is the first physical test device. Repeat tablet verification on iPad Air with Apple Pencil as it becomes available. Keep both platforms buildable without a paid Apple account.
+
+## Start here
+
+1. Read the [roadmap](docs/roadmap.md) for the current phase, task ID, dependencies, and acceptance checks. Let the contributor's requested scope determine what to work on.
+2. Read the relevant sections of the [architecture](docs/architecture.md), [file format](docs/file-format.md), and [development guide](CONTRIBUTING.md) before editing.
+3. Check the worktree before writing. Preserve local changes and keep patches focused on the requested task.
+
+## Code ownership
+
+| Location | Responsibility |
+| --- | --- |
+| `rust/crates/notebook` | Authoritative notebook data, identifiers, validation, ink processing, document commands, and storage |
+| `rust/crates/bridge` | Typed asynchronous Flutter APIs and the opaque Rust session |
+| `app/lib/features` and `app/lib/rendering` | Tablet UI, pointer routing, transient previews, and painting Rust geometry |
+| `app/android` and `app/ios` | Platform packaging and integrations |
+| `scripts/` | Test packages and isolated Android integration runs. Local signing and package output stay outside version control. |
+
+## Engineering rules
+
+- Keep coordinates page-relative. Paint active input immediately in Flutter, then hand off completed strokes to Rust asynchronously. Preserve update order and display the pending preview until the committed stroke can replace it.
+- Put committed editing commands, IDs, validation, and serialization in Rust. Maintain typed bridge calls and transfer incremental updates for small edits.
+- Preserve the last good notebook when writes, retries, recovery, or migration fail. Test reopening data from prior supported versions before changing the schema. Update the file-format documentation in the same change.
+- Update handwritten bridge APIs before regenerating Rust and Dart bindings with `app/flutter_rust_bridge.yaml`. Keep the bridge runtime and generator versions aligned and leave generated files to the generator.
+- Keep native Swift or Kotlin code and new dependencies proportional to a measured need. Check maintenance and licensing for new dependencies. Keep account, cloud, backend, collaboration, AI, audio, PDF import, web, and desktop features outside the project scope.
+- Keep tablet layouts usable in portrait and landscape, with Hebrew RTL for UI and handwriting coordinates independent of writing direction.
+
+## Verification and updates
+
+- Use the pinned toolchains and the relevant formatter, linter, tests, and build commands in [CONTRIBUTING.md](CONTRIBUTING.md). For packaging changes, exercise the [device build script](scripts/build-device.sh) and check the artifacts it reports.
+- Run Android integration tests on an existing tablet install with [scripts/test-android-device.sh](scripts/test-android-device.sh) so Flutter runs against the test package ID and sandbox.
+- State which paths were verified on a host, emulator or simulator, or physical device. Report untested signing or device-dependent behavior explicitly. Use device measurements for handwriting latency, pressure, and palm rejection claims.
+- Update the affected [roadmap](docs/roadmap.md) row and its verification evidence when the task changes status. Revise this guide when repository paths, build commands, team practices, or established constraints change. Record long-lived design decisions in the architecture document.
+- When a roadmap step passes its acceptance checks, commit that step's changes and roadmap update together. Use a concise, clear Git commit message that describes what changed, such as `RN-104 Add notebook folders and page navigation`.

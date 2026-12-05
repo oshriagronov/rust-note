@@ -1,0 +1,185 @@
+use std::{collections::BTreeMap, io, path::Path};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    library::validate_id,
+    storage::{StoreError, publish, read_limited},
+};
+
+pub(crate) const WORKSPACE_FILE: &str = ".workspace.json";
+const WORKSPACE_VERSION: u32 = 1;
+const MAX_WORKSPACE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_FOLDERS: usize = 1024;
+const MAX_FOLDER_DEPTH: usize = 32;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryView {
+    #[default]
+    Grid,
+    List,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SortBy {
+    Name,
+    #[default]
+    Modified,
+    Created,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Preferences {
+    pub appearance: Appearance,
+    pub view: LibraryView,
+    pub sort_by: SortBy,
+    pub ascending: bool,
+    pub left_handed: bool,
+    pub finger_drawing: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            appearance: Appearance::System,
+            view: LibraryView::Grid,
+            sort_by: SortBy::Modified,
+            ascending: false,
+            left_handed: false,
+            finger_drawing: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub color: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Organization {
+    pub folder_id: Option<String>,
+    pub favorite: bool,
+    pub opened_ms: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Workspace {
+    version: u32,
+    pub folders: BTreeMap<String, Folder>,
+    pub notebooks: BTreeMap<String, Organization>,
+    pub preferences: Preferences,
+}
+
+impl Workspace {
+    pub fn read(directory: &Path) -> Result<Self, StoreError> {
+        let workspace = match read_limited(&directory.join(WORKSPACE_FILE), MAX_WORKSPACE_BYTES) {
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)?,
+            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Self {
+                version: WORKSPACE_VERSION,
+                folders: BTreeMap::new(),
+                notebooks: BTreeMap::new(),
+                preferences: Preferences::default(),
+            },
+            Err(error) => return Err(error),
+        };
+        workspace.validate()?;
+        Ok(workspace)
+    }
+
+    pub fn write(&self, directory: &Path) -> Result<bool, StoreError> {
+        self.validate()?;
+        let bytes = serde_json::to_vec(self)?;
+        if bytes.len() as u64 > MAX_WORKSPACE_BYTES {
+            return Err(StoreError::Size);
+        }
+        publish(directory, WORKSPACE_FILE, &bytes, true)
+    }
+
+    pub fn create_folder(
+        &mut self,
+        name: String,
+        parent_id: Option<String>,
+        color: Option<u32>,
+    ) -> Result<Folder, StoreError> {
+        self.check_folder(parent_id.as_deref())?;
+        let id = Uuid::new_v4().to_string();
+        let folder = Folder {
+            id: id.clone(),
+            name: name.trim().to_owned(),
+            parent_id,
+            color,
+        };
+        if self.folders.contains_key(&id) {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
+        }
+        self.folders.insert(id, folder.clone());
+        Ok(folder)
+    }
+
+    pub fn check_folder(&self, id: Option<&str>) -> Result<(), StoreError> {
+        if id.is_some_and(|id| !self.folders.contains_key(id)) {
+            return Err(StoreError::FolderNotFound);
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), StoreError> {
+        if self.version != WORKSPACE_VERSION {
+            return Err(StoreError::InvalidWorkspace);
+        }
+        if self.folders.len() > MAX_FOLDERS {
+            return Err(StoreError::Size);
+        }
+        for (id, folder) in &self.folders {
+            if id != &folder.id
+                || Uuid::parse_str(id).is_err()
+                || folder.name.trim().is_empty()
+                || folder.name.len() > 1024
+                || folder.color.is_some_and(|color| color > 0xff_ffff)
+            {
+                return Err(StoreError::InvalidWorkspace);
+            }
+            let mut parent_id = folder.parent_id.as_ref();
+            for _ in 1..MAX_FOLDER_DEPTH {
+                let Some(id) = parent_id else { break };
+                parent_id = self
+                    .folders
+                    .get(id)
+                    .ok_or(StoreError::InvalidWorkspace)?
+                    .parent_id
+                    .as_ref();
+            }
+            if parent_id.is_some() {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
+        for (id, notebook) in &self.notebooks {
+            validate_id(id)?;
+            self.check_folder(notebook.folder_id.as_deref())?;
+            if notebook.opened_ms.is_some_and(|opened| opened < 0) {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
+        Ok(())
+    }
+}

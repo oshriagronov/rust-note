@@ -1,0 +1,459 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:rust_note/bridge/local_notebook.dart';
+import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/writing_canvas.dart';
+import 'package:rust_note/main.dart';
+
+const _legacyManifest =
+    '{"format_version":1,"notebook_id":"first-notebook",'
+    '"title":"Physics","page":{"id":1,"width":768.0,"height":1024.0,'
+    '"background":"blank"}}';
+const _legacyStroke =
+    '{"id":1,"style":{"width":3.2,"rgb":2697282,"opacity":1.0,'
+    '"brush":"pen"},"samples":[{"x":120.0,"y":250.0,"pressure":0.4,'
+    '"time_ms":0,"tilt":0.25,"orientation":null}]}';
+final _libraryLocation = find.byKey(const ValueKey('library-location'));
+final _canvas = find.byKey(writingSurfaceKey);
+final _editor = find.byType(EditorScreen);
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    binding.platformDispatcher.localesTestValue = const [Locale('en')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+  });
+
+  testWidgets('create, draw, navigate pages, and reopen from disk', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    await _launch(tester, app);
+    expect(find.text('No notebooks here yet'), findsOneWidget);
+    await _tap(tester, find.text('New notebook'));
+    await _name(tester, 'Notebook title', 'Field notes', 'Create');
+    await _waitFor(tester, _enabledNewNotebook());
+    await _tap(tester, find.text('Field notes'));
+    await _waitFor(tester, _canvas);
+
+    final pen = await tester.startGesture(
+      tester.getCenter(_canvas),
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveBy(const Offset(35, 10));
+    await tester.pump();
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.preview.value,
+      hasLength(1),
+    );
+    await pen.up();
+    await _waitFor(tester, find.text('Saved on this device'));
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.committed.value,
+      hasLength(1),
+    );
+
+    await _tap(tester, find.byTooltip('Add page'));
+    await _waitFor(tester, find.text('Page 2 of 2'));
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.committed.value,
+      isEmpty,
+    );
+    await _tap(tester, find.byTooltip('Previous page'));
+    await _waitFor(tester, find.text('Page 1 of 2'));
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.committed.value,
+      hasLength(1),
+    );
+    await _tap(tester, find.byTooltip('Reopen notebook'));
+    await _waitFor(tester, find.text('Reopened from this device'));
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Field notes'));
+    await _waitFor(tester, find.text('Page 1 of 2'));
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.committed.value,
+      hasLength(1),
+    );
+    await _tap(tester, find.byTooltip('Next page'));
+    await _waitFor(tester, find.text('Page 2 of 2'));
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.committed.value,
+      isEmpty,
+    );
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
+  testWidgets(
+    'migrates original v1 ink and retains notebook-by-ID operations',
+    (tester) async {
+      final scratch = await _scratch();
+      final legacy = await _seedLegacy(scratch);
+      await _launch(tester, _app(scratch));
+
+      final library = await openLibraryIn(scratch.path);
+      final workspace = await library.workspace();
+      expect(workspace.notebooks.single.folderId, isNull);
+      expect(workspace.notebooks.single.id, 'first-notebook');
+      expect(await legacy.exists(), isFalse);
+
+      final added = await library.create(title: 'Lab notes');
+      expect(added.durable, isTrue);
+      final id = added.entry.id;
+      final renamed = await library.rename(id: id, title: 'Lab results');
+      expect(renamed.entry.id, id);
+      final second = await library.openNotebook(id: id);
+      expect((await second.loadSnapshot()).title, 'Lab results');
+      expect((await second.loadSnapshot()).strokes, isEmpty);
+      second.dispose();
+      expect(await library.delete(id: id), isTrue);
+      expect((await library.list()).map((entry) => entry.id), [
+        'first-notebook',
+      ]);
+      library.dispose();
+
+      await _tap(tester, find.text('Physics'));
+      await _waitFor(tester, _canvas);
+      expect(
+        tester.widget<EditorScreen>(_editor).controller.committed.value,
+        hasLength(1),
+      );
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      expect(
+        await File(
+          '${scratch.path}/notebooks-v1/first-notebook/stroke-00000001.json',
+        ).readAsString(),
+        _legacyStroke,
+      );
+    },
+  );
+
+  testWidgets(
+    'organizes ink, searches, sorts and restores settings in Hebrew RTL',
+    (tester) async {
+      final scratch = await _scratch();
+      await _seedLegacy(scratch);
+      final library = await openLibraryIn(scratch.path);
+      // Created and modified order deliberately differ from alphabetical order.
+      final alpha = await library.create(title: 'Algebra');
+      final beta = await library.create(title: 'Botany');
+      await _setDates(scratch, alpha.entry.id, 2024, 2024);
+      await _setDates(scratch, beta.entry.id, 2023, 2025);
+      library.dispose();
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.viewInsets = const FakeViewPadding();
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      await _launch(tester, app);
+
+      final search = find.widgetWithText(TextField, 'Search notebooks');
+      expect(search, findsOneWidget);
+      await _tap(tester, find.byTooltip('Sort by'));
+      await _tap(tester, _menuItem('Date created'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(
+        tester.getTopLeft(find.text('Algebra')).dx,
+        lessThan(tester.getTopLeft(find.text('Botany')).dx),
+      );
+
+      await _tap(tester, find.byTooltip('Descending order'));
+      await _waitFor(tester, find.byTooltip('Ascending order'));
+      expect(
+        tester.getTopLeft(find.text('Botany')).dx,
+        lessThan(tester.getTopLeft(find.text('Algebra')).dx),
+      );
+      await _tap(tester, find.byTooltip('Sort by'));
+      await _tap(tester, _menuItem('Last modified'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(
+        tester.getTopLeft(find.text('Algebra')).dx,
+        lessThan(tester.getTopLeft(find.text('Botany')).dx),
+      );
+      await _tap(tester, find.byTooltip('Sort by'));
+      await _tap(tester, _menuItem('Name'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(
+        tester.getTopLeft(find.text('Algebra')).dx,
+        lessThan(tester.getTopLeft(find.text('Botany')).dx),
+      );
+
+      await _tap(tester, find.byTooltip('New folder'));
+      await _name(tester, 'Folder name', 'School', 'Create', color: 'Purple');
+      await _waitFor(tester, find.text('School'));
+      await _tap(tester, find.byTooltip('Folder options'));
+      await _tap(tester, _menuItem('New subfolder'));
+      await _name(tester, 'Folder name', 'Science', 'Create');
+      await _waitFor(tester, find.text('Science'));
+
+      await tester.enterText(search, 'phys');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.text('Algebra'), findsNothing);
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('first-notebook')).hitTestable(),
+      );
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      expect(editor.committed.value, hasLength(1));
+      final firstInkBounds = editor.committed.value.single.path.getBounds();
+      expect(editor.leftHanded, isFalse);
+      final rightToolbarX = tester
+          .getCenter(find.byTooltip('Draw with finger'))
+          .dx;
+      await _tap(tester, find.byTooltip('Add page'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
+      final secondPen = await tester.startGesture(
+        tester.getCenter(_canvas),
+        kind: PointerDeviceKind.stylus,
+      );
+      await secondPen.moveBy(const Offset(-25, 14));
+      await secondPen.up();
+      await _waitFor(tester, find.text('Saved on this device'));
+      final secondInkBounds = editor.committed.value.single.path.getBounds();
+      expect(secondInkBounds, isNot(firstInkBounds));
+      await _returnToLibrary(tester);
+      expect(tester.widget<TextField>(search).controller!.text, 'phys');
+
+      await _tap(tester, find.byTooltip('Notebook options'));
+      await _tap(tester, _menuItem('Add to favorites'));
+      await _waitFor(tester, _enabledNewNotebook());
+      await _tap(tester, find.byTooltip('Notebook options'));
+      await _tap(tester, _menuItem('Move notebook'));
+      await _tap(tester, find.text('School / Science'));
+      await _waitFor(tester, _enabledNewNotebook());
+      await _tap(tester, find.text('Unfiled'));
+      expect(find.text('Physics'), findsNothing);
+      await _tap(tester, find.text('Favorites'));
+      expect(find.text('Physics'), findsOneWidget);
+      await _tap(tester, find.text('Recent'));
+      expect(find.text('Physics'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Collapse folder'));
+      expect(find.text('Science'), findsNothing);
+      await _tap(tester, find.byTooltip('Expand folder'));
+      await _tap(tester, find.text('Science'));
+      expect(find.text('Physics'), findsOneWidget);
+
+      await _tap(tester, find.text('Settings'));
+      await _selectSetting(tester, 'Appearance', 'Dark');
+      await _selectSetting(tester, 'Library view', 'List');
+      await _selectSetting(tester, 'Sort by', 'Date created');
+      await _selectSetting(tester, 'Writing hand', 'Left');
+      await _tap(tester, find.text('Draw with finger'));
+      await _tap(tester, find.text('Save settings'));
+      await _waitFor(tester, find.byTooltip('Switch to grid view'));
+
+      await _restart(tester, app);
+      expect(
+        Theme.of(tester.element(_libraryLocation)).brightness,
+        Brightness.dark,
+      );
+      expect(find.byTooltip('Switch to grid view'), findsOneWidget);
+      final check = await openLibraryIn(scratch.path);
+      final restored = await check.workspace();
+      expect(restored.preferences.ascending, isTrue);
+      expect(restored.preferences.sortBy.name, 'created');
+      expect(restored.preferences.fingerDrawing, isTrue);
+      expect(
+        restored.folders.singleWhere((folder) => folder.name == 'School').color,
+        0x7155a6,
+      );
+      check.dispose();
+
+      await _tap(tester, find.byTooltip('Expand folder'));
+      await _tap(tester, find.text('Science'));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('first-notebook')).hitTestable(),
+      );
+      await _waitFor(tester, find.text('Page 1 of 2'));
+      expect(
+        tester.widget<EditorScreen>(_editor).controller.leftHanded,
+        isTrue,
+      );
+      final fingerButton = find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton && widget.tooltip == 'Draw with finger',
+      );
+      expect(tester.widget<IconButton>(fingerButton).isSelected, isTrue);
+      expect(tester.getCenter(fingerButton).dx, lessThan(rightToolbarX));
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
+
+      await _tap(tester, find.byTooltip('Next page'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
+      expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
+      await _returnToLibrary(tester);
+      expect(tester.widget<Text>(_libraryLocation).data, 'Science');
+
+      binding.platformDispatcher.localesTestValue = const [Locale('he')];
+      await tester.pumpAndSettle();
+      final rtlSearch = find.widgetWithText(TextField, 'חיפוש מחברות');
+      expect(
+        Directionality.of(tester.element(_libraryLocation)),
+        TextDirection.rtl,
+      );
+      expect(
+        tester.getCenter(rtlSearch).dx,
+        greaterThan(tester.getCenter(_libraryLocation).dx),
+      );
+      tester.view.physicalSize = const Size(800, 1200);
+      await tester.pumpAndSettle();
+      expect(rtlSearch, findsNothing);
+      await _tap(tester, find.byTooltip('ניווט בספרייה'));
+      expect(rtlSearch, findsOneWidget);
+      await _tap(tester, find.byTooltip('סגירת ניווט בספרייה'));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('first-notebook')).hitTestable(),
+      );
+      await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
+      expect(tester.getSize(_canvas).aspectRatio, closeTo(0.75, 0.001));
+      expect(tester.takeException(), isNull);
+      await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
+      await _unmount(tester);
+    },
+  );
+}
+
+Future<Directory> _scratch() async {
+  final directory = await Directory.systemTemp.createTemp('rust_note_test_');
+  addTearDown(() => directory.delete(recursive: true));
+  return directory;
+}
+
+RustNoteApp _app(Directory directory) =>
+    RustNoteApp(open: () => openLibraryIn(directory.path));
+
+Future<Directory> _seedLegacy(Directory directory) async {
+  final legacy = await Directory('${directory.path}/notebook-v1').create();
+  await File('${legacy.path}/manifest.json').writeAsString(_legacyManifest);
+  await File('${legacy.path}/stroke-00000001.json')
+      .writeAsString(_legacyStroke);
+  return legacy;
+}
+
+Future<void> _setDates(
+  Directory directory,
+  String id,
+  int created,
+  int modified,
+) async {
+  final file = File('${directory.path}/notebooks-v1/$id/manifest.json');
+  final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+  data['created_ms'] = DateTime.utc(created).millisecondsSinceEpoch;
+  await file.writeAsString(jsonEncode(data));
+  await file.setLastModified(DateTime.utc(modified));
+}
+
+Future<void> _launch(WidgetTester tester, RustNoteApp app) async {
+  await tester.pumpWidget(app);
+  await _waitFor(tester, _libraryLocation);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _restart(WidgetTester tester, RustNoteApp app) async {
+  await _unmount(tester);
+  await _launch(tester, app);
+}
+
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _name(
+  WidgetTester tester,
+  String field,
+  String value,
+  String action, {
+  String? color,
+}) async {
+  await tester.enterText(find.widgetWithText(TextField, field), value);
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  if (color != null) {
+    await _tap(
+      tester,
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == color,
+      ),
+    );
+  }
+  await _tap(tester, find.text(action));
+}
+
+Future<void> _selectSetting(
+  WidgetTester tester,
+  String title,
+  String value,
+) async {
+  final row = find.widgetWithText(ListTile, title);
+  await _tap(
+    tester,
+    find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate((widget) => widget is DropdownButton),
+    ),
+  );
+  await _tap(tester, find.text(value).last);
+}
+
+Finder _menuItem(String title) => find.ancestor(
+  of: find.text(title),
+  matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+);
+
+Finder _enabledNewNotebook([String title = 'New notebook']) => find
+    .ancestor(
+      of: find.text(title),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is FilledButton && widget.onPressed != null,
+      ),
+    )
+    .hitTestable();
+
+Future<void> _returnToLibrary(
+  WidgetTester tester, {
+  String newNotebook = 'New notebook',
+}) async {
+  final back = MaterialLocalizations.of(tester.element(_editor))
+      .backButtonTooltip;
+  await _tap(tester, find.byTooltip(back));
+  await _waitFor(tester, _enabledNewNotebook(newNotebook));
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await _waitFor(tester, finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _waitFor(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    if (finder.evaluate().isNotEmpty) return;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await tester.pump();
+  }
+  final labels = find
+      .byType(Text)
+      .evaluate()
+      .map((element) {
+        return (element.widget as Text).data;
+      })
+      .nonNulls
+      .toList();
+  fail('Timed out waiting for $finder. Visible labels: $labels');
+}

@@ -1,0 +1,9 @@
+Rust Note source code and documentation are available under either of the
+following licenses, at your option:
+
+- MIT (see LICENSE-MIT)
+- Apache License, Version 2.0 (see LICENSE-APACHE)
+
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+Third-party dependencies retain their respective licenses.

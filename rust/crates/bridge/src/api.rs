@@ -1,0 +1,478 @@
+use std::sync::{Mutex, MutexGuard};
+
+use anyhow::{Result, anyhow};
+use flutter_rust_bridge::frb;
+use notebook::{
+    ink::{Brush, MAX_STROKE_SAMPLES, Sample, Stroke, Style},
+    library::{Library, NotebookChange, NotebookEntry},
+    storage::{Store, StoreError},
+    workspace::{Appearance, Folder, LibraryView, Preferences, SortBy},
+};
+
+#[frb(opaque)]
+pub struct NotebookLibrary {
+    library: Library,
+}
+
+#[frb(opaque)]
+pub struct NotebookSession {
+    store: Mutex<Store>,
+}
+
+pub struct LibraryEntry {
+    pub id: String,
+    pub title: String,
+}
+
+pub struct LibraryChange {
+    pub entry: LibraryEntry,
+    pub durable: bool,
+}
+
+pub struct WorkspaceState {
+    pub notebooks: Vec<WorkspaceBook>,
+    pub folders: Vec<LibraryFolder>,
+    pub preferences: LocalPreferences,
+}
+
+pub struct WorkspaceBook {
+    pub id: String,
+    pub title: String,
+    pub folder_id: Option<String>,
+    pub favorite: bool,
+    pub opened_ms: Option<f64>,
+    pub created_ms: f64,
+    pub modified_ms: f64,
+    pub page_count: u32,
+}
+
+pub struct LibraryFolder {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+    pub color: Option<u32>,
+}
+
+#[derive(Clone, Copy)]
+pub enum AppearanceMode {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy)]
+pub enum NotebookView {
+    Grid,
+    List,
+}
+
+#[derive(Clone, Copy)]
+pub enum NotebookSort {
+    Name,
+    Modified,
+    Created,
+}
+
+pub struct LocalPreferences {
+    pub appearance: AppearanceMode,
+    pub view: NotebookView,
+    pub sort_by: NotebookSort,
+    pub ascending: bool,
+    pub left_handed: bool,
+    pub finger_drawing: bool,
+}
+
+pub struct NotebookThumbnail {
+    pub width: f64,
+    pub height: f64,
+    pub strokes: Vec<RenderedStroke>,
+}
+
+pub struct AddedPage {
+    pub page: PageSnapshot,
+    pub durable: bool,
+}
+
+pub struct PageSnapshot {
+    pub notebook_id: String,
+    pub title: String,
+    pub page_id: u32,
+    pub width: f64,
+    pub height: f64,
+    pub max_stroke_samples: u32,
+    pub strokes: Vec<RenderedStroke>,
+}
+
+pub struct StrokeInput {
+    pub width: f64,
+    pub rgb: u32,
+    pub opacity: f64,
+    pub highlighter: bool,
+    pub samples: Vec<PointerSample>,
+}
+
+pub struct PointerSample {
+    pub x: f64,
+    pub y: f64,
+    pub pressure: f64,
+    pub time_ms: u32,
+    pub tilt: Option<f64>,
+    pub orientation: Option<f64>,
+}
+
+pub struct RenderPoint {
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
+}
+
+pub struct RenderedStroke {
+    pub id: u32,
+    pub rgb: u32,
+    pub opacity: f64,
+    pub points: Vec<RenderPoint>,
+}
+
+pub struct StrokeUpdate {
+    pub stroke: RenderedStroke,
+    pub durable: bool,
+}
+
+pub fn open_library(application_support: String) -> Result<NotebookLibrary> {
+    Ok(NotebookLibrary {
+        library: Library::open(application_support)?,
+    })
+}
+
+impl NotebookLibrary {
+    pub fn list(&self) -> Result<Vec<LibraryEntry>> {
+        Ok(self
+            .library
+            .list()?
+            .into_iter()
+            .map(library_entry)
+            .collect())
+    }
+
+    pub fn workspace(&self) -> Result<WorkspaceState> {
+        let state = self.library.workspace()?;
+        Ok(WorkspaceState {
+            notebooks: state
+                .notebooks
+                .into_iter()
+                .map(|book| WorkspaceBook {
+                    id: book.entry.id,
+                    title: book.entry.title,
+                    folder_id: book.organization.folder_id,
+                    favorite: book.organization.favorite,
+                    opened_ms: book.organization.opened_ms.map(|ms| ms as f64),
+                    created_ms: book.created_ms as f64,
+                    modified_ms: book.modified_ms as f64,
+                    page_count: book.page_count,
+                })
+                .collect(),
+            folders: state.folders.into_iter().map(library_folder).collect(),
+            preferences: state.preferences.into(),
+        })
+    }
+
+    pub fn thumbnail(&self, id: String) -> Result<NotebookThumbnail> {
+        let (page, strokes) = self.library.thumbnail(&id)?;
+        let strokes = strokes
+            .iter()
+            .map(|stroke| {
+                let mut rendered = render(stroke);
+                if rendered.points.len() > 128 {
+                    let last = rendered.points.len() - 1;
+                    rendered.points = (0..128)
+                        .map(|index| {
+                            let point = &rendered.points[index * last / 127];
+                            RenderPoint {
+                                x: point.x,
+                                y: point.y,
+                                radius: point.radius,
+                            }
+                        })
+                        .collect();
+                }
+                rendered
+            })
+            .collect();
+        Ok(NotebookThumbnail {
+            width: page.width,
+            height: page.height,
+            strokes,
+        })
+    }
+
+    pub fn create_folder(
+        &self,
+        name: String,
+        parent_id: Option<String>,
+        color: Option<u32>,
+    ) -> Result<bool> {
+        Ok(self.library.create_folder(name, parent_id, color)?)
+    }
+
+    pub fn edit_folder(&self, id: String, name: String, color: Option<u32>) -> Result<bool> {
+        Ok(self.library.edit_folder(&id, &name, color)?)
+    }
+
+    pub fn move_notebook(&self, id: String, folder_id: Option<String>) -> Result<bool> {
+        Ok(self.library.move_notebook(&id, folder_id)?)
+    }
+
+    pub fn set_favorite(&self, id: String, favorite: bool) -> Result<bool> {
+        Ok(self.library.set_favorite(&id, favorite)?)
+    }
+
+    pub fn mark_opened(&self, id: String) -> Result<bool> {
+        Ok(self.library.mark_opened(&id)?)
+    }
+
+    pub fn set_preferences(&self, preferences: LocalPreferences) -> Result<bool> {
+        Ok(self.library.set_preferences(preferences.into())?)
+    }
+
+    pub fn open_default(&self) -> Result<NotebookSession> {
+        Ok(notebook_session(self.library.open_default()?))
+    }
+
+    pub fn open_notebook(&self, id: String) -> Result<NotebookSession> {
+        Ok(notebook_session(self.library.open_notebook(&id)?))
+    }
+
+    pub fn create(&self, title: String) -> Result<LibraryChange> {
+        Ok(library_change(self.library.create(&title)?))
+    }
+
+    pub fn create_in_folder(&self, title: String, folder_id: String) -> Result<LibraryChange> {
+        Ok(library_change(
+            self.library.create_in_folder(&title, Some(&folder_id))?,
+        ))
+    }
+
+    pub fn rename(&self, id: String, title: String) -> Result<LibraryChange> {
+        Ok(library_change(self.library.rename(&id, &title)?))
+    }
+
+    pub fn delete(&self, id: String) -> Result<bool> {
+        Ok(self.library.delete(&id)?)
+    }
+}
+
+fn notebook_session(store: Store) -> NotebookSession {
+    NotebookSession {
+        store: Mutex::new(store),
+    }
+}
+
+fn library_entry(entry: NotebookEntry) -> LibraryEntry {
+    LibraryEntry {
+        id: entry.id,
+        title: entry.title,
+    }
+}
+
+fn library_change(change: NotebookChange) -> LibraryChange {
+    LibraryChange {
+        entry: library_entry(change.entry),
+        durable: change.durable,
+    }
+}
+
+impl NotebookSession {
+    pub fn page_ids(&self) -> Result<Vec<u32>> {
+        Ok(self
+            .lock()?
+            .notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|page| page.id)
+            .collect())
+    }
+
+    pub fn load_snapshot(&self) -> Result<PageSnapshot> {
+        let store = self.lock()?;
+        snapshot(&store, first_page_id(&store))
+    }
+
+    pub fn load_page(&self, page_id: u32) -> Result<PageSnapshot> {
+        snapshot(&*self.lock()?, page_id)
+    }
+
+    pub fn add_page(&self) -> Result<AddedPage> {
+        let mut store = self.lock()?;
+        let result = store.add_page()?;
+        Ok(AddedPage {
+            page: snapshot(&store, result.id)?,
+            durable: result.durable,
+        })
+    }
+
+    pub fn commit_stroke(&self, input: StrokeInput) -> Result<StrokeUpdate> {
+        let mut store = self.lock()?;
+        let page_id = first_page_id(&store);
+        commit(&mut store, page_id, input)
+    }
+
+    pub fn commit_page_stroke(&self, page_id: u32, input: StrokeInput) -> Result<StrokeUpdate> {
+        commit(&mut *self.lock()?, page_id, input)
+    }
+
+    pub fn reopen(&self) -> Result<PageSnapshot> {
+        let mut store = self.lock()?;
+        store.reopen()?;
+        snapshot(&store, first_page_id(&store))
+    }
+
+    pub fn reopen_page(&self, page_id: u32) -> Result<PageSnapshot> {
+        let mut store = self.lock()?;
+        store.reopen()?;
+        snapshot(&store, page_id)
+    }
+
+    #[frb(ignore)]
+    fn lock(&self) -> Result<MutexGuard<'_, Store>> {
+        self.store
+            .lock()
+            .map_err(|_| anyhow!("The notebook session became unavailable."))
+    }
+}
+
+fn commit(store: &mut Store, page_id: u32, input: StrokeInput) -> Result<StrokeUpdate> {
+    let result = store.commit_on_page(
+        page_id,
+        Style {
+            width: input.width,
+            rgb: input.rgb,
+            opacity: input.opacity,
+            brush: if input.highlighter {
+                Brush::Highlighter
+            } else {
+                Brush::Pen
+            },
+        },
+        input
+            .samples
+            .into_iter()
+            .map(|sample| Sample {
+                x: sample.x,
+                y: sample.y,
+                pressure: sample.pressure,
+                time_ms: sample.time_ms,
+                tilt: sample.tilt,
+                orientation: sample.orientation,
+            })
+            .collect(),
+    )?;
+    let stroke = &store
+        .notebook()
+        .strokes_on(page_id)
+        .ok_or(StoreError::PageNotFound)?[result.id as usize - 1];
+    Ok(StrokeUpdate {
+        stroke: render(stroke),
+        durable: result.durable,
+    })
+}
+
+fn first_page_id(store: &Store) -> u32 {
+    store.notebook().manifest().pages[0].id
+}
+
+fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
+    let notebook = store.notebook();
+    let manifest = notebook.manifest();
+    let page = manifest
+        .pages
+        .iter()
+        .find(|page| page.id == page_id)
+        .ok_or(StoreError::PageNotFound)?;
+    let strokes = notebook
+        .strokes_on(page_id)
+        .ok_or(StoreError::PageNotFound)?;
+    Ok(PageSnapshot {
+        notebook_id: manifest.notebook_id.clone(),
+        title: manifest.title.clone(),
+        page_id,
+        width: page.width,
+        height: page.height,
+        max_stroke_samples: MAX_STROKE_SAMPLES as u32,
+        strokes: strokes.iter().map(render).collect(),
+    })
+}
+
+fn library_folder(folder: Folder) -> LibraryFolder {
+    LibraryFolder {
+        id: folder.id,
+        name: folder.name,
+        parent_id: folder.parent_id,
+        color: folder.color,
+    }
+}
+
+impl From<Preferences> for LocalPreferences {
+    fn from(value: Preferences) -> Self {
+        Self {
+            appearance: match value.appearance {
+                Appearance::System => AppearanceMode::System,
+                Appearance::Light => AppearanceMode::Light,
+                Appearance::Dark => AppearanceMode::Dark,
+            },
+            view: match value.view {
+                LibraryView::Grid => NotebookView::Grid,
+                LibraryView::List => NotebookView::List,
+            },
+            sort_by: match value.sort_by {
+                SortBy::Name => NotebookSort::Name,
+                SortBy::Modified => NotebookSort::Modified,
+                SortBy::Created => NotebookSort::Created,
+            },
+            ascending: value.ascending,
+            left_handed: value.left_handed,
+            finger_drawing: value.finger_drawing,
+        }
+    }
+}
+
+impl From<LocalPreferences> for Preferences {
+    fn from(value: LocalPreferences) -> Self {
+        Self {
+            appearance: match value.appearance {
+                AppearanceMode::System => Appearance::System,
+                AppearanceMode::Light => Appearance::Light,
+                AppearanceMode::Dark => Appearance::Dark,
+            },
+            view: match value.view {
+                NotebookView::Grid => LibraryView::Grid,
+                NotebookView::List => LibraryView::List,
+            },
+            sort_by: match value.sort_by {
+                NotebookSort::Name => SortBy::Name,
+                NotebookSort::Modified => SortBy::Modified,
+                NotebookSort::Created => SortBy::Created,
+            },
+            ascending: value.ascending,
+            left_handed: value.left_handed,
+            finger_drawing: value.finger_drawing,
+        }
+    }
+}
+
+fn render(stroke: &Stroke) -> RenderedStroke {
+    RenderedStroke {
+        id: stroke.id,
+        rgb: stroke.style.rgb,
+        opacity: stroke.style.opacity,
+        points: stroke
+            .geometry()
+            .into_iter()
+            .map(|point| RenderPoint {
+                x: point.x,
+                y: point.y,
+                radius: point.radius,
+            })
+            .collect(),
+    }
+}

@@ -1,0 +1,65 @@
+# Rust Note roadmap
+
+## Current focus
+
+Verify **RN-104** on the Galaxy Tab S9 using the [isolated Android test script](../CONTRIBUTING.md#automated-android-tests) and the manual S Pen checks. The first RN-102 smoke test was reported successful by the project owner. Repeat the physical checks on iPad Air when the device and Xcode provisioning are available.
+
+## Phase 1 · Core MVP
+
+| ID | Status | Work | Acceptance |
+| --- | --- | --- | --- |
+| RN-101 | Done | One-page writing and persistence slice. Immediate preview, pressure capture, pen and highlighter, Rust commit, autosave and reopen. | Android tablet emulator passed draw/save/reopen and cold restart. iPad simulator and unsigned device builds packaged Rust. Rust and Flutter checks passed. |
+| RN-102 | In progress | Build and install Android and iPad test packages. Collect physical-device baselines on Galaxy Tab S9 with S Pen, then iPad Air with Apple Pencil. | Initial Galaxy Tab S9 smoke test reported successful. Record the device and OS, orientation, pressure and palm behavior, offline relaunch, p95 frame and commit times, memory, and high-speed video latency on both tablets. |
+| RN-103 | Done | Stable notebook IDs and local multi-notebook storage, with an automatic upgrade from the original v1 directory. | Rust tests cover create, open, rename, delete, and migration failure/retry. The Android tablet emulator ran the isolated integration suite and an in-place upgrade with identical canvas pixels before and after. The iPad simulator build passed. |
+| RN-104 | Waiting for devices | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
+| RN-105 | Planned | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. |
+| RN-106 | Planned | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. |
+| RN-107 | Planned | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. |
+| RN-108 | Planned | Complete the MVP quality pass on both tablets using RN-102 baselines. | Run the [device checklist](../CONTRIBUTING.md#device-verification) on both tablets. Investigate visible lag, dropped ink, and save or restore regressions before opening Phase 2. |
+
+### RN-104 tablet library workspace
+
+Use the supplied screenshot as an interaction reference. Keep Rust Note's own colors, typography, icons, and notebook previews.
+
+1. **Library navigation.** Open the library as the main workspace. Use a leading sidebar for title search, library filters, the folder tree, and a Settings entry. Keep it visible in landscape and make it collapsible in portrait. Mirror the layout for Hebrew. Keep **New notebook** visible and return the reader to the same library location when leaving a notebook.
+2. **Notebook organization.** Provide **All notebooks**, **Recent**, **Favorites**, and **Unfiled** views. Support creating, renaming, and nesting folders, expanding and collapsing branches, and moving notebooks between folders or to Unfiled. Give folders optional color markers. Persist folder membership locally and place the migrated notebook in Unfiled so it stays easy to find.
+3. **Notebook browsing.** Make a thumbnail grid the default, with a list view available for denser browsing. Show notebook titles and derive previews from local pages. Provide sorting by name, last modified, and date created, with ascending and descending order. Keep search and sorting available within folders.
+4. **Settings.** Add a local settings screen for appearance, library view and sort defaults, editor handedness, and the finger-drawing preference. Restore saved preferences after relaunch.
+5. **Test coverage.** Seed sample folders and notebooks with controlled titles and dates in the isolated test app. Cover creating a folder and subfolder, moving a notebook, searching and sorting, changing settings, and reopening after restart. Confirm the moved notebook still opens with its original pages and ink. Run the flow on the Galaxy Tab S9 and repeat on iPad Air when available.
+
+
+#### RN-104 verification
+
+- **Host.** Rust format, Clippy and 16 tests passed. Flutter format, analysis and three editor widget tests passed.
+- **Android 15 tablet emulator.** The isolated test suite passed notebook creation, v1 migration, page order and ink, nested folders, notebook moves, search, sorting, saved preferences, portrait, landscape, Hebrew RTL and both handedness settings. The profile APK also passed a force-stop and relaunch that retained the first page's ink and the blank second page.
+- **iPad.** The simulator build and unsigned device build both packaged the Rust library. Simulator runtime and signing checks are pending.
+- **Physical devices.** The Galaxy Tab S9 and iPad Air runs, including real stylus input, are pending.
+
+### RN-105 editor toolbar
+
+Use the floating toolbar reference for its compact layout and quick presets. Use Rust Note's own icons, shapes, and colors.
+
+1. **Writing tools.** Keep pen, highlighter, and eraser within easy stylus reach in a floating bar. Clearly show the active tool. Keep undo, redo, and page controls accessible and use an overflow menu for less frequent actions. Adapt the bar to portrait, landscape, Hebrew RTL, and the user's handedness setting.
+2. **Quick presets.** Show the active tool's color swatches and width presets alongside the writing tools. Use an anchored picker with visual stroke samples for additional brush styles. Keep frequently used controls available without opening Settings or leaving the page.
+3. **Writing flow.** Keep the paper visible when a picker opens and return focus to the canvas when it closes. Verify that tool and preset changes apply to the next stroke, undo and redo update the canvas correctly, and saved strokes retain their appearance when reopened.
+
+## Phase 2 · Advanced editor
+
+Start after the Phase 1 quality pass.
+
+| ID | Status | Work | Acceptance |
+| --- | --- | --- | --- |
+| RN-201 | Planned | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, geometric elements, and geometric shape recognition. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
+| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, additional paper templates, and continuous vertical scrolling with lazy page rendering. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on both tablets. |
+| RN-203 | Planned | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
+| RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on device traces. | Compare against Phase 1 latency and memory baselines. Verify a portable backup restores editable data across both platforms. |
+
+### RN-201 lasso and contextual controls
+
+- Give lasso a clearly marked toolbar mode. Show a live dashed outline while tracing, then highlight the selected elements and show a bounding box with resize and rotation handles.
+- Show a small contextual menu near the selection for actions such as delete and clear selection. Keep it within the viewport and away from the selection handles. Switch back to pen cleanly after selecting or canceling.
+- Preview transforms on the canvas while dragging and commit each completed transform as one Rust editing command. Test partial overlaps, empty selections, and mixed elements. Verify that selection and handles stay aligned under zoom, undo restores the previous geometry, and reopening preserves the committed edits.
+
+## Updating the roadmap
+
+Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Waiting for devices** or **Blocked** when an external dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR, test result, or device note to the row when it changes status. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.

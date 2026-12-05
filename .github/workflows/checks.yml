@@ -1,0 +1,73 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: '1.99.1'
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  rust:
+    name: Rust format, lint, and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+      - run: cargo +"$RUST_VERSION" fmt --manifest-path rust/Cargo.toml --all -- --check
+      - run: cargo +"$RUST_VERSION" clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo +"$RUST_VERSION" test --locked --manifest-path rust/Cargo.toml --workspace
+
+  android:
+    name: Flutter checks and Android arm64 APK
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Install tools
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup target add --toolchain "$RUST_VERSION" aarch64-linux-android
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358"
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib hook test integration_test
+      - run: flutter analyze
+      - run: flutter test test
+      - name: Build Android device package
+        run: ../scripts/build-device.sh android
+
+  ipad:
+    name: iPad simulator and unsigned device builds
+    runs-on: xcode-27
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Install Rust targets
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup target add --toolchain "$RUST_VERSION" aarch64-apple-ios aarch64-apple-ios-sim
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --simulator --debug --no-codesign
+      - run: flutter build ios --debug --no-codesign

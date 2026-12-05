@@ -1,0 +1,457 @@
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+use tempfile::Builder;
+use thiserror::Error;
+
+use crate::{
+    document::{
+        FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGES, MAX_STROKES,
+        Manifest, Notebook, Page, unix_ms,
+    },
+    ink::{InkError, Sample, Stroke, Style},
+};
+
+pub(crate) const MANIFEST: &str = "manifest.json";
+const LOCK_FILE: &str = ".writer.lock";
+pub(crate) const PENDING_PREFIX: &str = ".pending-";
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+const MAX_STROKE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug, Error)]
+pub enum StoreError {
+    #[error("Could not access local notebook storage: {0}")]
+    Io(#[from] io::Error),
+    #[error("Could not read notebook JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Ink(#[from] InkError),
+    #[error("The notebook is already open for editing.")]
+    Busy,
+    #[error("Notebook format version {0} is unsupported.")]
+    UnsupportedVersion(u32),
+    #[error("The notebook journal is incomplete or contains unexpected data.")]
+    Incomplete,
+    #[error("The notebook exceeds the supported size.")]
+    Size,
+    #[error("The notebook metadata is invalid.")]
+    InvalidManifest,
+    #[error("The page does not exist.")]
+    PageNotFound,
+    #[error("The library workspace is invalid.")]
+    InvalidWorkspace,
+    #[error("The folder does not exist.")]
+    FolderNotFound,
+    #[error("The notebook ID is invalid.")]
+    InvalidNotebookId,
+    #[error("The notebook does not exist.")]
+    NotebookNotFound,
+    #[error("Both a legacy notebook and an entry with its ID exist. Both were preserved.")]
+    MigrationConflict,
+}
+
+pub struct Store {
+    directory: PathBuf,
+    _writer_lock: File,
+    notebook: Notebook,
+    journal_bytes: u64,
+}
+
+pub struct Commit {
+    pub id: u32,
+    /// The command is visible. False means the filesystem did not confirm the directory sync.
+    pub durable: bool,
+}
+
+impl Store {
+    pub fn open(directory: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let directory = directory.as_ref();
+        let writer_lock = lock_notebook(directory)?;
+        Self::load(directory, writer_lock)
+    }
+
+    pub fn create(directory: impl AsRef<Path>, manifest: &Manifest) -> Result<Self, StoreError> {
+        let directory = directory.as_ref();
+        validate_manifest(manifest)?;
+        match fs::create_dir(directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        let writer_lock = lock_notebook(directory)?;
+        if !journal_entries(directory)?.is_empty() {
+            return Err(StoreError::Incomplete);
+        }
+        let parent = directory
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        File::open(parent)?.sync_all()?;
+        if !write_manifest(directory, manifest, false)? {
+            File::open(directory)?.sync_all()?;
+        }
+        Self::load(directory, writer_lock)
+    }
+
+    fn load(directory: &Path, writer_lock: File) -> Result<Self, StoreError> {
+        let (notebook, journal_bytes) = read_notebook(directory)?;
+        Ok(Self {
+            directory: directory.into(),
+            _writer_lock: writer_lock,
+            notebook,
+            journal_bytes,
+        })
+    }
+
+    pub(crate) fn relocate(&mut self, directory: &Path) -> Result<(), StoreError> {
+        fs::rename(&self.directory, directory)?;
+        self.directory = directory.into();
+        Ok(())
+    }
+
+    pub fn notebook(&self) -> &Notebook {
+        &self.notebook
+    }
+
+    pub fn reopen(&mut self) -> Result<(), StoreError> {
+        let (notebook, journal_bytes) = read_notebook(&self.directory)?;
+        if notebook.manifest.notebook_id != self.notebook.manifest.notebook_id {
+            return Err(StoreError::InvalidManifest);
+        }
+        self.notebook = notebook;
+        self.journal_bytes = journal_bytes;
+        Ok(())
+    }
+
+    pub fn commit(&mut self, style: Style, samples: Vec<Sample>) -> Result<Commit, StoreError> {
+        let page_id = self.notebook.manifest.pages[0].id;
+        self.commit_on_page(page_id, style, samples)
+    }
+
+    pub fn add_page(&mut self) -> Result<Commit, StoreError> {
+        if self.notebook.manifest.pages.len() == MAX_PAGES {
+            return Err(StoreError::Size);
+        }
+        let mut manifest = self.notebook.manifest.clone();
+        let mut page = manifest.pages.last().unwrap().clone();
+        page.id = page.id.checked_add(1).ok_or(StoreError::Size)?;
+        let id = page.id;
+        manifest.pages.push(page);
+        manifest.format_version = FORMAT_VERSION;
+        let durable = write_manifest(&self.directory, &manifest, true)?;
+        self.notebook.manifest = manifest;
+        self.notebook.page_strokes.push(Vec::new());
+        Ok(Commit { id, durable })
+    }
+
+    pub fn commit_on_page(
+        &mut self,
+        page_id: u32,
+        style: Style,
+        samples: Vec<Sample>,
+    ) -> Result<Commit, StoreError> {
+        let page_index = self
+            .notebook
+            .page_index(page_id)
+            .ok_or(StoreError::PageNotFound)?;
+        let id = self.notebook.next_stroke_id(page_index);
+        let stroke = Stroke { id, style, samples };
+        validate_next_stroke(&self.notebook, page_index, &stroke)?;
+
+        let bytes = serde_json::to_vec(&stroke)?;
+        let journal_bytes = self.journal_bytes + bytes.len() as u64;
+        if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
+            return Err(StoreError::Size);
+        }
+
+        let name = stroke_name((page_index != 0).then_some(page_id), id);
+        let durable = publish(&self.directory, &name, &bytes, false)?;
+        self.notebook.append(page_index, stroke);
+        self.journal_bytes = journal_bytes;
+        Ok(Commit { id, durable })
+    }
+}
+
+pub(crate) fn lock_directory(directory: &Path, lock_name: &str) -> Result<File, StoreError> {
+    if !fs::symlink_metadata(directory)?.is_dir() {
+        return Err(StoreError::Incomplete);
+    }
+    let writer_lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(lock_name))?;
+    match writer_lock.try_lock() {
+        Ok(()) => Ok(writer_lock),
+        Err(std::fs::TryLockError::WouldBlock) => Err(StoreError::Busy),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+pub(crate) fn lock_notebook(directory: &Path) -> Result<File, StoreError> {
+    lock_directory(directory, LOCK_FILE)
+}
+
+pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
+    let bytes = read_limited(&directory.join(MANIFEST), MAX_MANIFEST_BYTES)?;
+    #[derive(Deserialize)]
+    struct Version {
+        format_version: u32,
+    }
+    let version: Version = serde_json::from_slice(&bytes)?;
+    let manifest = match version.format_version {
+        FORMAT_VERSION => serde_json::from_slice(&bytes)?,
+        LEGACY_FORMAT_VERSION => {
+            if bytes.len() > 16 * 1024 {
+                return Err(StoreError::Size);
+            }
+            let legacy: LegacyManifest = serde_json::from_slice(&bytes)?;
+            let metadata = fs::metadata(directory.join(MANIFEST))?;
+            Manifest {
+                format_version: legacy.format_version,
+                notebook_id: legacy.notebook_id,
+                title: legacy.title,
+                created_ms: unix_ms(metadata.created().or_else(|_| metadata.modified())?),
+                pages: vec![legacy.page],
+            }
+        }
+        unsupported => return Err(StoreError::UnsupportedVersion(unsupported)),
+    };
+    validate_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyManifest {
+    format_version: u32,
+    notebook_id: String,
+    title: String,
+    page: Page,
+}
+
+fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
+    if manifest.notebook_id.is_empty()
+        || manifest.notebook_id.len() > 128
+        || manifest.title.trim().is_empty()
+        || manifest.title.len() > 1024
+        || manifest.created_ms < 0
+        || manifest.pages.is_empty()
+        || manifest.pages.len() > MAX_PAGES
+        || !matches!(
+            manifest.format_version,
+            LEGACY_FORMAT_VERSION | FORMAT_VERSION
+        )
+        || (manifest.format_version == LEGACY_FORMAT_VERSION && manifest.pages.len() != 1)
+        || manifest
+            .pages
+            .windows(2)
+            .any(|pair| pair[0].id >= pair[1].id)
+        || manifest.pages.iter().any(|page| {
+            page.id == 0
+                || !(1.0..=32_768.0).contains(&page.width)
+                || !(1.0..=32_768.0).contains(&page.height)
+        })
+    {
+        return Err(StoreError::InvalidManifest);
+    }
+    Ok(())
+}
+
+pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
+    let manifest = read_manifest(directory)?;
+    let mut notebook = Notebook {
+        page_strokes: vec![Vec::new(); manifest.pages.len()],
+        manifest,
+        stroke_count: 0,
+        sample_count: 0,
+    };
+    let mut journal_bytes = 0;
+    for (page_id, id) in journal_entries(directory)? {
+        let page_index = match page_id {
+            None => 0,
+            Some(id) => notebook
+                .page_index(id)
+                .filter(|&index| index != 0)
+                .ok_or(StoreError::Incomplete)?,
+        };
+        if id != notebook.next_stroke_id(page_index) {
+            return Err(StoreError::Incomplete);
+        }
+        let bytes = read_limited(&directory.join(stroke_name(page_id, id)), MAX_STROKE_BYTES)?;
+        journal_bytes += bytes.len() as u64;
+        if journal_bytes > MAX_JOURNAL_BYTES {
+            return Err(StoreError::Size);
+        }
+        let stroke: Stroke = serde_json::from_slice(&bytes)?;
+        if stroke.id != id {
+            return Err(StoreError::Incomplete);
+        }
+        validate_next_stroke(&notebook, page_index, &stroke)?;
+        notebook.append(page_index, stroke);
+    }
+    Ok((notebook, journal_bytes))
+}
+
+pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, StoreError> {
+    let mut latest = manifest
+        .created_ms
+        .max(unix_ms(fs::metadata(directory.join(MANIFEST))?.modified()?));
+    // A damaged journal is still listed. Opening the notebook performs strict validation.
+    let mut entries = match journal_entries(directory) {
+        Ok(entries) => entries.into_iter().peekable(),
+        Err(StoreError::Incomplete | StoreError::Size) => return Ok(latest),
+        Err(error) => return Err(error),
+    };
+    while let Some((page, id)) = entries.next() {
+        if !entries.peek().is_some_and(|&(next, _)| next == page) {
+            let time = fs::metadata(directory.join(stroke_name(page, id)))?.modified()?;
+            latest = latest.max(unix_ms(time));
+        }
+    }
+    Ok(latest)
+}
+
+pub(crate) fn preview(directory: &Path, page: &Page) -> Result<Vec<Stroke>, StoreError> {
+    let mut strokes = Vec::new();
+    for id in 1..=16 {
+        let bytes = match read_limited(&directory.join(stroke_name(None, id)), MAX_STROKE_BYTES) {
+            Ok(bytes) => bytes,
+            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        };
+        let stroke: Stroke = serde_json::from_slice(&bytes)?;
+        if stroke.id != id {
+            return Err(StoreError::Incomplete);
+        }
+        stroke.validate(page)?;
+        strokes.push(stroke);
+    }
+    Ok(strokes)
+}
+
+fn validate_next_stroke(
+    notebook: &Notebook,
+    page_index: usize,
+    stroke: &Stroke,
+) -> Result<(), StoreError> {
+    if stroke.id != notebook.next_stroke_id(page_index) {
+        return Err(StoreError::Incomplete);
+    }
+    if notebook.stroke_count >= MAX_STROKES
+        || notebook.sample_count + stroke.samples.len() > MAX_NOTEBOOK_SAMPLES
+    {
+        return Err(StoreError::Size);
+    }
+    stroke.validate(&notebook.manifest.pages[page_index])?;
+    Ok(())
+}
+
+fn journal_entries(directory: &Path) -> Result<Vec<(Option<u32>, u32)>, StoreError> {
+    let mut ids = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or(StoreError::Incomplete)?;
+        if name == MANIFEST || name == LOCK_FILE || name.starts_with(PENDING_PREFIX) {
+            continue;
+        }
+        let (page, stroke) = match name.strip_prefix("page-") {
+            Some(suffix) => {
+                let (page, stroke) = suffix.split_once('-').ok_or(StoreError::Incomplete)?;
+                (
+                    Some(page.parse::<u32>().map_err(|_| StoreError::Incomplete)?),
+                    stroke,
+                )
+            }
+            None => (None, name),
+        };
+        let id = stroke
+            .strip_prefix("stroke-")
+            .and_then(|name| name.strip_suffix(".json"))
+            .and_then(|number| number.parse::<u32>().ok())
+            .ok_or(StoreError::Incomplete)?;
+        if name != stroke_name(page, id) || !entry.file_type()?.is_file() {
+            return Err(StoreError::Incomplete);
+        }
+        if ids.len() == MAX_STROKES {
+            return Err(StoreError::Size);
+        }
+        ids.push((page, id));
+    }
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+fn stroke_name(page: Option<u32>, id: u32) -> String {
+    match page {
+        Some(page) => format!("page-{page:010}-stroke-{id:08}.json"),
+        None => format!("stroke-{id:08}.json"),
+    }
+}
+
+pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, StoreError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() {
+        return Err(StoreError::Incomplete);
+    }
+    if metadata.len() > limit {
+        return Err(StoreError::Size);
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(StoreError::Size);
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn write_manifest(
+    directory: &Path,
+    manifest: &Manifest,
+    replace: bool,
+) -> Result<bool, StoreError> {
+    validate_manifest(manifest)?;
+    let bytes = if manifest.format_version == LEGACY_FORMAT_VERSION {
+        serde_json::to_vec(&LegacyManifest {
+            format_version: LEGACY_FORMAT_VERSION,
+            notebook_id: manifest.notebook_id.clone(),
+            title: manifest.title.clone(),
+            page: manifest.pages[0].clone(),
+        })?
+    } else {
+        serde_json::to_vec(manifest)?
+    };
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(StoreError::Size);
+    }
+    publish(directory, MANIFEST, &bytes, replace)
+}
+
+pub(crate) fn publish(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+    replace: bool,
+) -> Result<bool, StoreError> {
+    let parent = File::open(directory)?;
+    let mut temporary = Builder::new()
+        .prefix(PENDING_PREFIX)
+        .tempfile_in(directory)?;
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    let target = directory.join(name);
+    if replace {
+        temporary.persist(target)
+    } else {
+        temporary.persist_noclobber(target)
+    }
+    .map_err(|error| error.error)?;
+    Ok(parent.sync_all().is_ok())
+}

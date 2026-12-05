@@ -1,0 +1,5 @@
+.DS_Store
+/rust/target/
+/app/logs/
+
+/dist/device-tests/

@@ -1,0 +1,357 @@
+use std::fs;
+
+use notebook::{
+    library::Library,
+    storage::{Store, StoreError},
+};
+
+const MANIFEST: &[u8] = include_bytes!("fixtures/v1-notebook/manifest.json");
+const STROKE: &[u8] = include_bytes!("fixtures/v1-notebook/stroke-00000001.json");
+
+fn seed_legacy(support: &std::path::Path) -> std::path::PathBuf {
+    let source = support.join("notebook-v1");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("manifest.json"), MANIFEST).unwrap();
+    fs::write(source.join("stroke-00000001.json"), STROKE).unwrap();
+    source
+}
+
+#[test]
+fn migrates_existing_v1_ink_and_metadata_without_rewriting_them() {
+    let support = tempfile::tempdir().unwrap();
+    let source = seed_legacy(support.path());
+    fs::write(source.join(".pending-interrupted-stroke"), b"{").unwrap();
+
+    let library = Library::open(support.path()).unwrap();
+    let listed = library.list().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, "first-notebook");
+    assert_eq!(listed[0].title, "מחברת פיזיקה");
+
+    let target = support.path().join("notebooks-v1/first-notebook");
+    assert!(!source.exists());
+    assert_eq!(fs::read(target.join("manifest.json")).unwrap(), MANIFEST);
+    assert_eq!(
+        fs::read(target.join("stroke-00000001.json")).unwrap(),
+        STROKE
+    );
+    let mut store = library.open_default().unwrap();
+    let stroke = &store.notebook().strokes()[0];
+    assert_eq!(stroke.samples[0].orientation, Some(-0.5));
+    assert_eq!(stroke.geometry().len(), 2);
+    let committed = store.commit(stroke.style, stroke.samples.clone()).unwrap();
+    assert_eq!(committed.id, 2);
+    assert!(committed.durable);
+    assert_eq!(
+        fs::read(target.join("stroke-00000001.json")).unwrap(),
+        STROKE
+    );
+    drop(store);
+
+    let reopened = Library::open(support.path()).unwrap();
+    assert_eq!(reopened.list().unwrap(), listed);
+    assert_eq!(
+        reopened.open_default().unwrap().notebook().strokes().len(),
+        2
+    );
+}
+
+#[test]
+fn stable_ids_support_create_open_rename_and_delete() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert!(library.list().unwrap().is_empty());
+    let first = library.create("Mechanics").unwrap();
+    let second = library.create("Mechanics").unwrap();
+    assert!(first.durable && second.durable);
+    assert_ne!(first.entry.id, second.entry.id);
+    let id = &first.entry.id;
+
+    let store = library.open_notebook(id).unwrap();
+    assert_eq!(&store.notebook().manifest().notebook_id, id);
+    assert!(matches!(
+        library.rename(id, "Dynamics"),
+        Err(StoreError::Busy)
+    ));
+    assert!(matches!(library.delete(id), Err(StoreError::Busy)));
+    drop(store);
+    assert!(matches!(
+        library.rename(id, " "),
+        Err(StoreError::InvalidManifest)
+    ));
+    assert_eq!(
+        library
+            .open_notebook(id)
+            .unwrap()
+            .notebook()
+            .manifest()
+            .title,
+        "Mechanics"
+    );
+
+    let renamed = library.rename(id, "Dynamics").unwrap();
+    assert!(renamed.durable);
+    assert_eq!(&renamed.entry.id, id);
+    assert_eq!(
+        library
+            .open_notebook(id)
+            .unwrap()
+            .notebook()
+            .manifest()
+            .title,
+        "Dynamics"
+    );
+    assert!(library.delete(id).unwrap());
+    assert!(library.delete(id).unwrap());
+    assert!(matches!(
+        library.open_notebook(id),
+        Err(StoreError::NotebookNotFound)
+    ));
+    assert_eq!(
+        Library::open(support.path()).unwrap().list().unwrap(),
+        vec![second.entry]
+    );
+}
+
+#[test]
+fn a_collision_leaves_legacy_data_available_for_a_retry() {
+    let support = tempfile::tempdir().unwrap();
+    let source = seed_legacy(support.path());
+    let target = support.path().join("notebooks-v1/first-notebook");
+    fs::create_dir_all(&target).unwrap();
+
+    assert!(matches!(
+        Library::open(support.path()),
+        Err(StoreError::MigrationConflict)
+    ));
+    assert_eq!(
+        fs::read(source.join("stroke-00000001.json")).unwrap(),
+        STROKE
+    );
+    assert!(target.read_dir().unwrap().next().is_none());
+
+    fs::remove_dir(target).unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert_eq!(library.list().unwrap().len(), 1);
+}
+
+#[test]
+fn incomplete_migration_never_hides_a_damaged_legacy_notebook() {
+    let support = tempfile::tempdir().unwrap();
+    let source = seed_legacy(support.path());
+    fs::remove_file(source.join("manifest.json")).unwrap();
+
+    assert!(matches!(
+        Library::open(support.path()),
+        Err(StoreError::Incomplete)
+    ));
+    assert_eq!(
+        fs::read(source.join("stroke-00000001.json")).unwrap(),
+        STROKE
+    );
+    assert!(!support.path().join("notebooks-v1/first-notebook").exists());
+
+    fs::write(source.join("manifest.json"), MANIFEST).unwrap();
+    assert_eq!(
+        Library::open(support.path()).unwrap().list().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn recovers_an_empty_legacy_directory_and_never_reimports_deleted_notes() {
+    let support = tempfile::tempdir().unwrap();
+    fs::create_dir(support.path().join("notebook-v1")).unwrap();
+
+    let library = Library::open(support.path()).unwrap();
+    let store = library.open_default().unwrap();
+    assert!(store.notebook().strokes().is_empty());
+    drop(store);
+    assert!(library.delete("first-notebook").unwrap());
+
+    let reopened = Library::open(support.path()).unwrap();
+    assert!(reopened.list().unwrap().is_empty());
+    let default = reopened.open_default().unwrap();
+    assert_ne!(default.notebook().manifest().notebook_id, "first-notebook");
+    assert!(matches!(
+        reopened.open_notebook("../notebook-v1"),
+        Err(StoreError::InvalidNotebookId)
+    ));
+}
+
+#[test]
+fn waits_for_an_open_legacy_writer_before_moving_its_directory() {
+    let support = tempfile::tempdir().unwrap();
+    let source = seed_legacy(support.path());
+    let writer = Store::open(&source).unwrap();
+
+    assert!(matches!(
+        Library::open(support.path()),
+        Err(StoreError::Busy)
+    ));
+    assert_eq!(fs::read(source.join("manifest.json")).unwrap(), MANIFEST);
+    drop(writer);
+    assert_eq!(
+        Library::open(support.path()).unwrap().list().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let mut store = library.open_notebook("first-notebook").unwrap();
+    let original = store.notebook().strokes()[0].clone();
+    let directory = support.path().join("notebooks-v1/first-notebook");
+
+    let backup = directory.join(".pending-manifest-backup");
+    let manifest = directory.join("manifest.json");
+    fs::rename(&manifest, &backup).unwrap();
+    fs::create_dir(&manifest).unwrap();
+    assert!(store.add_page().is_err());
+    assert_eq!(store.notebook().manifest().pages.len(), 1);
+    assert_eq!(fs::read(&backup).unwrap(), MANIFEST);
+    fs::remove_dir(&manifest).unwrap();
+    fs::rename(backup, &manifest).unwrap();
+
+    assert_eq!(store.add_page().unwrap().id, 2);
+    assert_eq!(store.add_page().unwrap().id, 3);
+    assert!(matches!(
+        store.commit_on_page(99, original.style, original.samples.clone()),
+        Err(StoreError::PageNotFound)
+    ));
+    let update = store
+        .commit_on_page(2, original.style, original.samples.clone())
+        .unwrap();
+    assert_eq!(update.id, 1);
+    drop(store);
+
+    let reopened = Library::open(support.path()).unwrap();
+    let store = reopened.open_notebook("first-notebook").unwrap();
+    assert_eq!(store.notebook().manifest().format_version, 2);
+    assert_eq!(
+        store
+            .notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|page| page.id)
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        store.notebook().strokes_on(1).unwrap(),
+        std::slice::from_ref(&original)
+    );
+    assert_eq!(store.notebook().strokes_on(2).unwrap(), [original]);
+    assert!(store.notebook().strokes_on(3).unwrap().is_empty());
+    assert_eq!(
+        fs::read(directory.join("stroke-00000001.json")).unwrap(),
+        STROKE
+    );
+    assert!(
+        directory
+            .join("page-0000000002-stroke-00000001.json")
+            .exists()
+    );
+}
+
+#[test]
+fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
+    use notebook::workspace::{Appearance, LibraryView, Preferences, SortBy};
+
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let initial = library.workspace().unwrap();
+    assert_eq!(initial.notebooks[0].organization.folder_id, None);
+    assert!(
+        library
+            .create_folder("School".into(), None, Some(0x7155a6))
+            .unwrap()
+    );
+    let parent = library.workspace().unwrap().folders.pop().unwrap();
+    assert!(
+        library
+            .create_folder("Physics".into(), Some(parent.id.clone()), None)
+            .unwrap()
+    );
+    let child = library
+        .workspace()
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|folder| folder.parent_id.as_ref() == Some(&parent.id))
+        .unwrap();
+    assert!(
+        library
+            .edit_folder(&child.id, "Mechanics", Some(0x276a96))
+            .unwrap()
+    );
+
+    let added = library
+        .create_in_folder("Reference", Some(&child.id))
+        .unwrap();
+    assert!(matches!(
+        library.create_in_folder("Invalid", Some("missing")),
+        Err(StoreError::FolderNotFound)
+    ));
+    assert!(
+        library
+            .move_notebook("first-notebook", Some(child.id.clone()))
+            .unwrap()
+    );
+    assert!(library.set_favorite("first-notebook", true).unwrap());
+    assert!(library.mark_opened("first-notebook").unwrap());
+    let preferences = Preferences {
+        appearance: Appearance::Dark,
+        view: LibraryView::List,
+        sort_by: SortBy::Created,
+        ascending: true,
+        left_handed: true,
+        finger_drawing: true,
+    };
+    assert!(library.set_preferences(preferences.clone()).unwrap());
+
+    let path = support.path().join("notebooks-v1/.workspace.json");
+    let good = fs::read(path).unwrap();
+    assert!(matches!(
+        library.edit_folder(&child.id, "", None),
+        Err(StoreError::InvalidWorkspace)
+    ));
+    assert_eq!(
+        fs::read(support.path().join("notebooks-v1/.workspace.json")).unwrap(),
+        good
+    );
+
+    let reopened = Library::open(support.path()).unwrap();
+    let workspace = reopened.workspace().unwrap();
+    assert_eq!(workspace.preferences, preferences);
+    assert_eq!(workspace.notebooks.len(), 2);
+    let legacy = workspace
+        .notebooks
+        .iter()
+        .find(|book| book.entry.id == "first-notebook")
+        .unwrap();
+    assert_eq!(legacy.organization.folder_id.as_ref(), Some(&child.id));
+    assert!(legacy.organization.favorite && legacy.organization.opened_ms.is_some());
+    assert_eq!(legacy.modified_ms, initial.notebooks[0].modified_ms);
+    assert_eq!(reopened.thumbnail("first-notebook").unwrap().1.len(), 1);
+    let created = workspace
+        .notebooks
+        .iter()
+        .find(|book| book.entry.id == added.entry.id)
+        .unwrap();
+    assert_eq!(created.organization.folder_id.as_ref(), Some(&child.id));
+    assert!(reopened.move_notebook("first-notebook", None).unwrap());
+    assert!(
+        reopened
+            .workspace()
+            .unwrap()
+            .notebooks
+            .iter()
+            .any(|book| book.entry.id == "first-notebook" && book.organization.folder_id.is_none())
+    );
+}

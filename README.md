@@ -1,0 +1,28 @@
+# Rust Note
+
+Rust Note is a free, offline handwriting notebook for Android tablets and iPad. The library organizes multi-page notebooks in local folders with search and sorting. The editor previews pen and highlighter strokes immediately and saves each completed stroke through Rust. The app supports English and Hebrew with right-to-left navigation.
+
+## Run the app
+
+From the project root, after installing the tools listed in [CONTRIBUTING.md](CONTRIBUTING.md):
+
+```sh
+cd app
+flutter pub get --enforce-lockfile
+flutter devices
+flutter run -d <device-id>
+```
+
+Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Use **Add page** in the editor and the page arrows to move between pages. Enable **Draw with finger** in the toolbar or Settings for touch input. To check persistence, wait for **Saved on this device**, relaunch, and open the notebook from the library. See the [device test checklist](CONTRIBUTING.md#device-verification) for the Galaxy Tab S9 and iPad Air, and the [automated Android tests](CONTRIBUTING.md#automated-android-tests) for running the suite on a tablet.
+
+For installable physical-device packages, run `./scripts/build-device.sh android` for the Galaxy Tab S9 or `./scripts/build-device.sh ios` after setting up iPad signing. See [test packages for real devices](CONTRIBUTING.md#test-packages-for-real-devices).
+
+## Project notes
+
+- [Architecture and technical risks](docs/architecture.md)
+- [Local notebook format](docs/file-format.md)
+- [Two-phase roadmap](docs/roadmap.md)
+- [Contributing and development setup](CONTRIBUTING.md)
+- [MIT or Apache-2.0 license](LICENSE)
+
+Rust Note uses the operating system's app sandbox. The app has no network services or accounts. Operating system backups follow device settings.

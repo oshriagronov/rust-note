@@ -1,0 +1,111 @@
+# Development
+
+## Toolchain
+
+- Flutter **3.50.2** with Dart 3.14. Set its `bin` directory on your PATH. This checkout was set up with the SDK at `~/develop/flutter` on macOS.
+- Rust via rustup. The Flutter native build uses the exact toolchain in `rust/crates/bridge/rust-toolchain.toml`. Use that same toolchain for workspace checks.
+- Android SDK platform 36, NDK 28.2.13676358, platform-tools, and a compatible JDK. Android Studio's bundled JDK 25 and Gradle wrapper 9.5 were available in the development environment. Java 17 is the source compatibility level. Follow Android Studio's SDK Manager for SDK installations and license prompts.
+- Apple Silicon Mac with Xcode and iPad simulator runtime for iPad builds. Xcode 27.2 and the iOS 27 simulator runtime are the local setup. An unsigned build for a generic device and a simulator build require no paid Apple account. Install on a personal iPad using a free Personal Team in Xcode. [Flutter iOS setup](https://docs.flutter.dev/platform-integration/ios/setup)
+
+```sh
+rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+rustup target add --toolchain 1.99.1 aarch64-linux-android
+# On a Mac doing Apple target development
+rustup target add --toolchain 1.99.1 aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+cd app
+flutter doctor -v
+flutter pub get --enforce-lockfile
+```
+
+## Checks and builds
+
+Run the Rust commands from the repository root and the Flutter commands from `app/`.
+
+```sh
+cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo +1.99.1 clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml --workspace
+cargo +1.99.1 bench --locked --manifest-path rust/Cargo.toml -p notebook --bench ink_and_storage
+```
+
+```sh
+cd app
+dart format --output=none --set-exit-if-changed lib hook test integration_test
+flutter analyze
+flutter test test
+flutter build apk --debug --target-platform android-arm64
+flutter build ios --simulator --debug --no-codesign
+flutter build ios --debug --no-codesign
+flutter test integration_test/notebook_test.dart -d <ipad-simulator-id>
+```
+
+The workspace and Flutter application each check in a lockfile. The Flutter hook builds the mobile Rust library, and it also builds a host library for Flutter's test runner. When changing bridge signatures, regenerate the bindings with:
+
+```sh
+cargo install --locked cargo-expand --version 1.0.129
+cargo install --locked flutter_rust_bridge_codegen --version 2.13.0
+cd app
+flutter_rust_bridge_codegen generate
+cd ..
+cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all
+```
+
+## Test packages for real devices
+
+Run from the repository root. The script uses Flutter from PATH or the local SDK at `~/develop/flutter`.
+
+```sh
+./scripts/build-device.sh android
+./scripts/build-device.sh ios
+./scripts/build-device.sh
+```
+
+The Android command builds `dist/device-tests/rust-note-android-arm64.apk` in Flutter profile mode and signs it with the local debug key. Install on the Galaxy Tab S9 after enabling USB debugging. If multiple devices are connected, select the tablet with `adb -s <serial>`.
+
+```sh
+adb install -r dist/device-tests/rust-note-android-arm64.apk
+```
+
+The iOS command builds `dist/device-tests/rust-note-ipados.ipa` in release mode for standalone use on provisioned iPads. It packages the Xcode-signed application, checks its signature and requires an embedded profile with a test device. The default command builds Android first and reports a failure if the iPad build cannot finish. A package from an earlier run remains available when a build fails, so use the paths reported by the current run.
+
+### Set up iPad signing once
+
+1. Connect and trust the iPad, enable Developer Mode, and add your Apple Account in Xcode Settings. A free Personal Team can provision an iPad you own. Apple currently limits free provisioning profiles to seven days. [Apple developer account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
+2. On a fresh checkout, run `flutter build ios --debug --config-only --no-codesign` from `app/` to generate the local Xcode settings. Open `app/ios/Runner.xcworkspace` in Xcode. Select **Runner → Signing & Capabilities**, enable automatic signing, and select your team for the Runner target. Set a unique bundle identifier if Xcode reports a conflict. Keep personal signing settings local.
+3. From `app/`, run `flutter run -d <ipad-device-id>` once with the iPad connected, using the device ID from `flutter devices`. This lets Xcode provision the connected device. Run the build script from the repository root when signing is ready. [Flutter iOS setup](https://docs.flutter.dev/platform-integration/ios/setup)
+4. For command-line installation, extract the IPA and install the signed app from its `Payload` directory. Use the identifier from `xcrun devicectl list devices`.
+
+```sh
+ipa_install_dir="$(mktemp -d)"
+unzip -q dist/device-tests/rust-note-ipados.ipa -d "$ipa_install_dir"
+xcrun devicectl device install app --device <ipad-device-id> "$ipa_install_dir/Payload/Runner.app"
+rm -rf "$ipa_install_dir"
+```
+
+## Device verification
+
+### Automated Android tests
+
+Enable USB debugging and authorize this Mac on the tablet. For a wireless connection, enable **Wireless debugging**, pair the Mac from **Pair device with pairing code**, and make sure both devices are on the same network. Use the pairing address with `adb pair <ip>:<pairing-port>`. If the paired tablet does not appear automatically, use the separate connection address shown on the Wireless debugging screen with `adb connect <ip>:<connection-port>`. [Android device setup](https://developer.android.com/studio/run/device)
+
+From the repository root:
+
+```sh
+adb devices -l
+./scripts/test-android-device.sh <adb-serial>
+```
+
+The script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, page navigation, nested folders, title search, sorting, saved preferences and Hebrew RTL. Keep the physical S Pen checklist for pressure, palm rejection and latency. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
+
+### Galaxy Tab S9
+
+1. Enable Developer options and USB debugging. Connect the tablet, authorize the Mac, and check `adb devices -l`. Run `flutter run -d <device-id>` from `app/`, or install the Android arm64 debug APK.
+2. In portrait and landscape, draw dots, slow curves, fast diagonals, crosshatching and strokes with light-to-heavy pressure. Rest a palm on the display before and during S Pen contact. Try touch with **Draw with finger** off, then on.
+3. Draw overlapping pen and highlighter strokes. Add a page, navigate back, then reopen from the toolbar and compare position, widths and opacity. With the save complete, force-stop and relaunch the app. Repeat in airplane mode. Use temporary test notes when intentionally killing the app mid-save.
+4. In the library, create a nested folder, move a notebook into it and open it from that folder. After relaunch, check folder membership, page order and the saved library preferences. Repeat in portrait, landscape, dark appearance and Hebrew. Toggle the writing hand in Settings and check that the editor tools move to the chosen side without shifting ink.
+5. For measurements use `flutter run --profile -d <device-id>`. Record model, OS, refresh mode, Flutter version and commit. From DevTools record p50/p95/p99 build and raster frame times, memory after warming up and reopening a dense page, and the `Commit notebook stroke` timeline spans. Record pen-tip-to-ink with a high-speed external camera, measuring both median and p95 over at least 30 comparable strokes. At 120 Hz each frame is 8.33 ms and at 60 Hz it is 16.67 ms. The Rust benchmark measures core processing and filesystem costs on the machine running it.
+
+### iPad Air
+
+Run the same checks with Apple Pencil, using the iPad's reported refresh rate. Verify pressure and tilt on the exact Pencil and iPad combination. Run the integration test on a booted iPad simulator for programmatic pointer and persistence coverage. The simulator does not supply representative Pencil latency, pressure or palm behavior.
