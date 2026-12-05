@@ -65,6 +65,7 @@ class LibrarySidebar extends StatelessWidget {
       for (final folder
           in childrenByParent[parent] ?? const <LibraryFolder>[]) {
         final open = expanded.contains(folder.id);
+        final selected = selectedFolder == folder.id;
         yield Padding(
           padding: EdgeInsetsDirectional.only(
             start: (depth * 12).clamp(0, 60).toDouble(),
@@ -75,7 +76,12 @@ class LibrarySidebar extends StatelessWidget {
             minLeadingWidth: 40,
             horizontalTitleGap: 4,
             dense: true,
-            selected: selectedFolder == folder.id,
+            selected: selected,
+            selectedTileColor: colors.secondaryContainer,
+            selectedColor: colors.onSecondaryContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             onTap: enabled ? () => onFolder(folder) : null,
             leading: childrenByParent.containsKey(folder.id)
                 ? IconButton(
@@ -92,11 +98,11 @@ class LibrarySidebar extends StatelessWidget {
             title: Row(
               children: [
                 Icon(
-                  open ? Icons.folder_open_outlined : Icons.folder_outlined,
+                  selected ? Icons.folder_open_outlined : Icons.folder_outlined,
                   size: 20,
-                  color: folder.color == null
-                      ? colors.primary
-                      : Color(0xff000000 | folder.color!),
+                  color: selected
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -104,8 +110,13 @@ class LibrarySidebar extends StatelessWidget {
                     folder.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: selected
+                        ? const TextStyle(fontWeight: FontWeight.w600)
+                        : null,
                   ),
                 ),
+                if (folder.color case final color?)
+                  Icon(Icons.circle, size: 8, color: Color(0xff000000 | color)),
               ],
             ),
             trailing: PopupMenuButton<bool>(

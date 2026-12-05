@@ -369,7 +369,9 @@ void main() {
     final app = _app(scratch);
     await _launch(tester, app);
     expect(find.text('No notebooks here yet'), findsOneWidget);
-    await _tap(tester, find.text('New notebook'));
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('Rust Note'), findsNothing);
+    await _tap(tester, _enabledNewNotebook());
     await _name(tester, 'Notebook title', 'Field notes', 'Create');
     await _waitFor(tester, _enabledNewNotebook());
     await _tap(tester, find.text('Field notes'));
@@ -533,6 +535,9 @@ void main() {
       await _tap(tester, _menuItem('New subfolder'));
       await _name(tester, 'Folder name', 'Science', 'Create');
       await _waitFor(tester, find.text('Science'));
+      expect(_folderTile(tester, 'School').selected, isFalse);
+      expect(_folderTile(tester, 'Science').selected, isFalse);
+      expect(tester.widget<Text>(_libraryLocation).data, 'All notebooks');
 
       await tester.enterText(search, 'phys');
       FocusManager.instance.primaryFocus?.unfocus();
@@ -578,7 +583,23 @@ void main() {
       await _tap(tester, find.byTooltip('Collapse folder'));
       expect(find.text('Science'), findsNothing);
       await _tap(tester, find.byTooltip('Expand folder'));
+      expect(_folderTile(tester, 'School').selected, isFalse);
+      expect(_folderTile(tester, 'Science').selected, isFalse);
+      await _tap(tester, find.text('School'));
+      expect(_folderTile(tester, 'School').selected, isTrue);
+      expect(_folderTile(tester, 'Science').selected, isFalse);
+      expect(find.text('Physics'), findsNothing);
       await _tap(tester, find.text('Science'));
+      expect(_folderTile(tester, 'School').selected, isFalse);
+      expect(_folderTile(tester, 'Science').selected, isTrue);
+      expect(find.text('Physics'), findsOneWidget);
+      await _tap(tester, find.text('Favorites'));
+      expect(_folderTile(tester, 'Science').selected, isFalse);
+      await _tap(tester, find.text('Science'));
+      await _tap(tester, _enabledNewNotebook());
+      await _name(tester, 'Notebook title', 'Lab journal', 'Create');
+      await _waitFor(tester, find.text('Lab journal'));
+      expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
 
       await _tap(tester, find.text('Settings'));
@@ -604,6 +625,12 @@ void main() {
       expect(
         restored.folders.singleWhere((folder) => folder.name == 'School').color,
         0x7155a6,
+      );
+      expect(
+        restored.notebooks
+            .singleWhere((book) => book.title == 'Lab journal')
+            .folderId,
+        restored.folders.singleWhere((folder) => folder.name == 'Science').id,
       );
       check.dispose();
 
@@ -651,6 +678,9 @@ void main() {
       tester.view.physicalSize = const Size(800, 1200);
       await tester.pumpAndSettle();
       expect(rtlSearch, findsNothing);
+      final addPosition = tester.getCenter(_enabledNewNotebook('מחברת חדשה'));
+      expect(addPosition.dx, greaterThan(600));
+      expect(addPosition.dy, greaterThan(900));
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
       expect(rtlSearch, findsOneWidget);
       await _tap(tester, find.byTooltip('סגירת ניווט בספרייה'));
@@ -757,12 +787,15 @@ Finder _menuItem(String title) => find.ancestor(
   matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
 );
 
+ListTile _folderTile(WidgetTester tester, String name) =>
+    tester.widget<ListTile>(find.widgetWithText(ListTile, name));
+
 Finder _enabledNewNotebook([String title = 'New notebook']) => find
-    .ancestor(
-      of: find.text(title),
-      matching: find.byWidgetPredicate(
-        (widget) => widget is FilledButton && widget.onPressed != null,
-      ),
+    .byWidgetPredicate(
+      (widget) =>
+          widget is FloatingActionButton &&
+          widget.tooltip == title &&
+          widget.onPressed != null,
     )
     .hitTestable();
 

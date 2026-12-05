@@ -30,7 +30,7 @@ The lasso traces a page-relative polygon. Rust selects visible strokes whose ren
 
 ## Local notebook library
 
-The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer. Hebrew mirrors the library and page navigation, while the handedness preference places the page controls on the chosen physical side. The floating writing palette stays centered in either direction.
+The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer opened from the library heading. Hebrew mirrors navigation. The floating notebook creation button stays at the bottom right in both languages. The editor's handedness preference places the page controls on the chosen physical side, and the floating writing palette stays centered.
 
 The Rust library owns create, list, open, rename and delete. The migrated notebook remains `first-notebook` and starts in Unfiled. A separate workspace record owns the folder tree, membership, favorites, recent access and preferences. Moving a notebook changes membership in that record and preserves the notebook's file paths. Flutter filters, sorts and displays the workspace snapshot. It requests bounded first-page geometry for visible thumbnails and caches recently visible previews.
 

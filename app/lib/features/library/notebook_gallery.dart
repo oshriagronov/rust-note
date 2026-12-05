@@ -41,7 +41,8 @@ class NotebookGallery extends StatelessWidget {
       );
     }
 
-    const padding = EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20);
+    // Let the last notebook scroll clear of the floating create button.
+    const padding = EdgeInsetsDirectional.fromSTEB(20, 8, 20, 88);
     return grid
         ? GridView.builder(
             key: PageStorageKey((location, view)),

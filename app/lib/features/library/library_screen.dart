@@ -381,30 +381,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final colors = theme.colorScheme;
     if (workspace == null || preferences == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Rust Note')),
-        body: Center(
-          child: _loadError == null
-              ? const CircularProgressIndicator()
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _label(
-                          'Could not open the library',
-                          'לא ניתן לפתוח את הספרייה',
+        body: SafeArea(
+          child: Center(
+            child: _loadError == null
+                ? const CircularProgressIndicator()
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _label(
+                            'Could not open the library',
+                            'לא ניתן לפתוח את הספרייה',
+                          ),
                         ),
-                      ),
-                      Text(_loadError.toString(), textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: _open,
-                        child: Text(_label('Retry', 'ניסיון חוזר')),
-                      ),
-                    ],
+                        Text(
+                          _loadError.toString(),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: _open,
+                          child: Text(_label('Retry', 'ניסיון חוזר')),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+          ),
         ),
       );
     }
@@ -446,32 +450,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
       key: _scaffold,
       resizeToAvoidBottomInset: false,
       backgroundColor: colors.surfaceContainerLow,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        leading: persistentSidebar
-            ? const Icon(Icons.auto_stories_outlined)
-            : IconButton(
-                tooltip: _label('Library navigation', 'ניווט בספרייה'),
-                icon: const Icon(Icons.menu),
-                onPressed: () => _scaffold.currentState?.openDrawer(),
-              ),
-        title: const Text('Rust Note'),
-        actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _newNotebook,
-              icon: const Icon(Icons.add),
-              label: Text(_label('New notebook', 'מחברת חדשה')),
-            ),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(2),
-          child: _busy
-              ? const LinearProgressIndicator(minHeight: 2)
-              : const Divider(height: 2),
-        ),
+      floatingActionButtonLocation:
+          Directionality.of(context) == TextDirection.rtl
+          ? FloatingActionButtonLocation.startFloat
+          : FloatingActionButtonLocation.endFloat,
+      floatingActionButton: FloatingActionButton(
+        tooltip: _label('New notebook', 'מחברת חדשה'),
+        onPressed: _busy ? null : _newNotebook,
+        child: const Icon(Icons.add),
       ),
       drawer: persistentSidebar
           ? null
@@ -498,7 +484,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
       body: SafeArea(
-        top: false,
         child: Row(
           children: [
             if (persistentSidebar) ...[
@@ -509,14 +494,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      20,
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      persistentSidebar ? 20 : 12,
                       12,
                       12,
                       6,
                     ),
                     child: Row(
                       children: [
+                        if (!persistentSidebar)
+                          IconButton(
+                            tooltip: _label(
+                              'Library navigation',
+                              'ניווט בספרייה',
+                            ),
+                            icon: const Icon(Icons.menu),
+                            onPressed: () =>
+                                _scaffold.currentState?.openDrawer(),
+                          ),
                         Expanded(
                           child: Text(
                             heading,
@@ -586,6 +581,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ],
                     ),
+                  ),
+                  SizedBox(
+                    height: 2,
+                    child: _busy
+                        ? const LinearProgressIndicator(minHeight: 2)
+                        : null,
                   ),
                   if (_search.text.trim().isNotEmpty && !persistentSidebar)
                     Padding(
