@@ -22,7 +22,7 @@ enum WritingTool {
   final double width;
   final int rgb;
   final double opacity;
-  bool get hasPresets => this == pen || this == highlighter;
+  bool get hasPresets => this != lasso;
 }
 
 class StrokeCapture {
@@ -32,6 +32,8 @@ class StrokeCapture {
     required this.pageSize,
     required this.maxSamples,
     required this.tool,
+    required this.line,
+    required this.partialEraser,
     double? width,
     int? rgb,
   }) : pointer = first.pointer,
@@ -47,12 +49,17 @@ class StrokeCapture {
   final Size pageSize;
   final int maxSamples;
   final WritingTool tool;
+  final StrokeLine line;
+  final bool partialEraser;
   final double width;
   final int rgb;
   final Duration _started;
   final bool _stylus;
   final InkPath preview;
   final List<PointerSample> _samples = [];
+  double _patternUntilNext = 0;
+  bool _patternDrawing = false;
+  int _patternTransitions = 0;
 
   bool add(PointerEvent event, Offset pagePosition) {
     if (_samples.length >= maxSamples) return false;
@@ -87,9 +94,47 @@ class StrokeCapture {
             : null,
       ),
     );
-    final widthFactor = tool == WritingTool.pen ? 0.35 + 0.65 * pressure : 1.0;
-    preview.add(Offset(x, y), width * widthFactor / 2);
+    final widthFactor = line == StrokeLine.variable
+        ? 0.35 + 0.65 * pressure
+        : 1.0;
+    final point = Offset(x, y);
+    if (line == StrokeLine.dashed || line == StrokeLine.dotted) {
+      _appendPattern(point, last);
+    } else {
+      preview.add(point, width * widthFactor / 2);
+    }
     return true;
+  }
+
+  void _appendPattern(Offset point, PointerSample? last) {
+    final dotted = line == StrokeLine.dotted;
+    final radius = width / 2;
+    if (last == null) {
+      preview.add(point, radius);
+      _patternDrawing = !dotted;
+      _patternUntilNext = width * (dotted ? 2.2 : 2.5);
+      return;
+    }
+    final start = Offset(last.x, last.y);
+    final delta = point - start;
+    final distance = delta.distance;
+    if (distance == 0 || _patternTransitions >= 8192) return;
+    while (_patternUntilNext <= distance && _patternTransitions < 8192) {
+      final boundary = start + delta * (_patternUntilNext / distance);
+      if (!_patternDrawing) preview.startSegment();
+      preview.add(boundary, radius);
+      if (!dotted) _patternDrawing = !_patternDrawing;
+      _patternUntilNext +=
+          width *
+          (dotted
+              ? 2.2
+              : _patternDrawing
+              ? 2.5
+              : 1.8);
+      _patternTransitions++;
+    }
+    if (_patternDrawing) preview.add(point, radius);
+    _patternUntilNext -= distance;
   }
 
   double _pressure(PointerEvent event) {
@@ -109,6 +154,7 @@ class StrokeCapture {
     rgb: rgb,
     opacity: tool.opacity,
     highlighter: tool == WritingTool.highlighter,
+    line: line,
     samples: _samples,
   );
 }

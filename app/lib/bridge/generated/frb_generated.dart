@@ -184,6 +184,8 @@ abstract class RustLibApi extends BaseApi {
     required NotebookSession that,
     required int pageId,
     required List<EraserPoint> points,
+    required double width,
+    required bool partial,
   });
 
   Future<PageSnapshot> crateApiNotebookSessionLoadPage({
@@ -1000,6 +1002,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required NotebookSession that,
     required int pageId,
     required List<EraserPoint> points,
+    required double width,
+    required bool partial,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1011,6 +1015,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_u_32(pageId, serializer);
           sse_encode_list_eraser_point(points, serializer);
+          sse_encode_f_64(width, serializer);
+          sse_encode_bool(partial, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1023,7 +1029,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookSessionEraseConstMeta,
-        argValues: [that, pageId, points],
+        argValues: [that, pageId, points, width, partial],
         apiImpl: this,
       ),
     );
@@ -1032,7 +1038,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotebookSessionEraseConstMeta =>
       const TaskConstMeta(
         debugName: "NotebookSession_erase",
-        argNames: ["that", "pageId", "points"],
+        argNames: ["that", "pageId", "points", "width", "partial"],
       );
 
   @override
@@ -1752,12 +1758,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RenderPoint dco_decode_render_point(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RenderPoint(
       x: dco_decode_f_64(arr[0]),
       y: dco_decode_f_64(arr[1]),
       radius: dco_decode_f_64(arr[2]),
+      breakBefore: dco_decode_bool(arr[3]),
     );
   }
 
@@ -1779,15 +1786,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StrokeInput dco_decode_stroke_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return StrokeInput(
       width: dco_decode_f_64(arr[0]),
       rgb: dco_decode_u_32(arr[1]),
       opacity: dco_decode_f_64(arr[2]),
       highlighter: dco_decode_bool(arr[3]),
-      samples: dco_decode_list_pointer_sample(arr[4]),
+      line: dco_decode_stroke_line(arr[4]),
+      samples: dco_decode_list_pointer_sample(arr[5]),
     );
+  }
+
+  @protected
+  StrokeLine dco_decode_stroke_line(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return StrokeLine.values[raw as int];
   }
 
   @protected
@@ -2318,7 +2332,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_x = sse_decode_f_64(deserializer);
     var var_y = sse_decode_f_64(deserializer);
     var var_radius = sse_decode_f_64(deserializer);
-    return RenderPoint(x: var_x, y: var_y, radius: var_radius);
+    var var_breakBefore = sse_decode_bool(deserializer);
+    return RenderPoint(
+      x: var_x,
+      y: var_y,
+      radius: var_radius,
+      breakBefore: var_breakBefore,
+    );
   }
 
   @protected
@@ -2343,14 +2363,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_rgb = sse_decode_u_32(deserializer);
     var var_opacity = sse_decode_f_64(deserializer);
     var var_highlighter = sse_decode_bool(deserializer);
+    var var_line = sse_decode_stroke_line(deserializer);
     var var_samples = sse_decode_list_pointer_sample(deserializer);
     return StrokeInput(
       width: var_width,
       rgb: var_rgb,
       opacity: var_opacity,
       highlighter: var_highlighter,
+      line: var_line,
       samples: var_samples,
     );
+  }
+
+  @protected
+  StrokeLine sse_decode_stroke_line(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return StrokeLine.values[inner];
   }
 
   @protected
@@ -2840,6 +2869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.x, serializer);
     sse_encode_f_64(self.y, serializer);
     sse_encode_f_64(self.radius, serializer);
+    sse_encode_bool(self.breakBefore, serializer);
   }
 
   @protected
@@ -2861,7 +2891,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.rgb, serializer);
     sse_encode_f_64(self.opacity, serializer);
     sse_encode_bool(self.highlighter, serializer);
+    sse_encode_stroke_line(self.line, serializer);
     sse_encode_list_pointer_sample(self.samples, serializer);
+  }
+
+  @protected
+  void sse_encode_stroke_line(StrokeLine self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -3066,10 +3103,14 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
   Future<EditorUpdate> erase({
     required int pageId,
     required List<EraserPoint> points,
+    required double width,
+    required bool partial,
   }) => RustLib.instance.api.crateApiNotebookSessionErase(
     that: this,
     pageId: pageId,
     points: points,
+    width: width,
+    partial: partial,
   );
 
   Future<PageSnapshot> loadPage({required int pageId}) => RustLib.instance.api

@@ -42,7 +42,7 @@ Use the supplied screenshot as an interaction reference. Keep Rust Note's own co
 Use the floating toolbar reference for its compact layout and quick presets. Use Rust Note's own icons, shapes, and colors.
 
 1. **Writing tools.** Keep pen, highlighter, and eraser within easy stylus reach in a floating bar. Clearly show the active tool. Keep undo, redo, and page controls accessible and use an overflow menu for less frequent actions. Keep the tools centered in portrait and landscape, mirror the controls in Hebrew, and place page controls on the selected writing-hand side.
-2. **Quick presets.** A single tap selects a tool. Double-tapping pen or highlighter opens a separate palette of color swatches and width samples beneath the centered tools. A new canvas contact closes the palette. Finger drawing is configured in library Settings.
+2. **Quick presets.** Tap an unselected tool to select it. Tap the selected pen, highlighter, or eraser to toggle its options. Pen and highlighter offer color and width presets plus a separate picker for variable, fixed, dashed, and dotted lines. The eraser offers width presets and whole-stroke or partial erasing. A new canvas contact closes the options. Finger drawing is configured in library Settings.
 3. **Writing flow.** Keep the paper visible when a picker opens and return focus to the canvas when it closes. Verify that tool and preset changes apply to the next stroke, undo and redo update the canvas correctly, and saved strokes retain their appearance when reopened.
 
 #### RN-105 verification
@@ -51,6 +51,8 @@ Use the floating toolbar reference for its compact layout and quick presets. Use
 - **Android 15 tablet emulator.** The isolated suite verified pen and highlighter presets, whole-stroke erasing, undo and redo, paper selection, and reopening with the saved ink and history. It also exercised editor access in portrait and landscape, Hebrew RTL, and both handedness settings.
 - **iPad.** The unsigned simulator build passed and packaged the Rust library. Simulator runtime and device signing are pending.
 - **Physical devices.** RN-105 verification used the emulator. Physical stylus behavior remains part of the tablet quality pass.
+
+- **Tool options follow-up.** The Android 15 tablet emulator verified reopening tool options with a tap on the selected tool, opening the line-style picker separately, preserving dotted highlighter ink, and restoring partial erases through undo, redo, notebook reopen, and thumbnails. The iPad simulator build passed.
 
 ### RN-106 verification
 

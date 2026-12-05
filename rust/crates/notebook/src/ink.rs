@@ -4,6 +4,25 @@ use thiserror::Error;
 use crate::document::Page;
 
 pub const MAX_STROKE_SAMPLES: usize = 16_384;
+pub(crate) const MAX_RENDER_POINTS: usize = 65_536;
+const MAX_PATTERN_REPEATS: f64 = 4096.0;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineStyle {
+    #[default]
+    Legacy,
+    Variable,
+    Fixed,
+    Dashed,
+    Dotted,
+}
+
+impl LineStyle {
+    fn is_legacy(&self) -> bool {
+        *self == Self::Legacy
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +42,8 @@ pub struct Style {
     pub rgb: u32,
     pub opacity: f64,
     pub brush: Brush,
+    #[serde(default, skip_serializing_if = "LineStyle::is_legacy")]
+    pub line_style: LineStyle,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -108,9 +129,13 @@ impl Stroke {
                     }
                     _ => (sample.x, sample.y),
                 };
-                let width_factor = match self.style.brush {
-                    Brush::Pen => 0.35 + 0.65 * sample.pressure,
-                    Brush::Highlighter => 1.0,
+                let variable = self.style.line_style == LineStyle::Variable
+                    || (self.style.line_style == LineStyle::Legacy
+                        && self.style.brush == Brush::Pen);
+                let width_factor = if variable {
+                    0.35 + 0.65 * sample.pressure
+                } else {
+                    1.0
                 };
                 InkPoint {
                     x,
@@ -120,13 +145,87 @@ impl Stroke {
             })
             .collect()
     }
+
+    pub(crate) fn paths(&self) -> InkPaths {
+        let points = self.geometry();
+        let (marked, gap) = match self.style.line_style {
+            LineStyle::Dashed => (self.style.width * 2.5, self.style.width * 1.8),
+            LineStyle::Dotted => (0.0, self.style.width * 2.2),
+            _ => return vec![points],
+        };
+        let length: f64 = points
+            .windows(2)
+            .map(|pair| pair[0].distance(pair[1]))
+            .sum();
+        let scale = (length / (MAX_PATTERN_REPEATS * (marked + gap))).max(1.0);
+        let (marked, period) = (marked * scale, (marked + gap) * scale);
+        let mut paths = vec![vec![points[0]]];
+        let mut distance = 0.0;
+        let mut limit = if marked == 0.0 { period } else { marked };
+        let mut drawing = marked != 0.0;
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = a.distance(b);
+            if length == 0.0 {
+                continue;
+            }
+            let end = distance + length;
+            while limit <= end {
+                let point = a.lerp(b, (limit - distance) / length);
+                if drawing {
+                    paths.last_mut().unwrap().push(point);
+                    limit += period - marked;
+                } else {
+                    paths.push(vec![point]);
+                    limit += if marked == 0.0 { period } else { marked };
+                }
+                if marked != 0.0 {
+                    drawing = !drawing;
+                }
+            }
+            if drawing {
+                paths.last_mut().unwrap().push(b);
+            }
+            distance = end;
+        }
+        paths
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+pub type InkPaths = Vec<Vec<InkPoint>>;
+
+pub struct StrokeGeometry {
+    pub id: u32,
+    pub style: Style,
+    pub paths: InkPaths,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct InkPoint {
     pub x: f64,
     pub y: f64,
     pub radius: f64,
+}
+
+impl InkPoint {
+    fn distance(self, other: Self) -> f64 {
+        (other.x - self.x).hypot(other.y - self.y)
+    }
+
+    pub(crate) fn lerp(self, other: Self, t: f64) -> Self {
+        if t <= 0.0 {
+            return self;
+        }
+        if t >= 1.0 {
+            return other;
+        }
+        Self {
+            x: self.x + (other.x - self.x) * t,
+            y: self.y + (other.y - self.y) * t,
+            radius: self.radius + (other.radius - self.radius) * t,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +241,7 @@ mod tests {
                 rgb: 0,
                 opacity: 1.0,
                 brush: Brush::Pen,
+                line_style: LineStyle::Legacy,
             },
             samples: [(0.0, 0.0, 0.0), (100.0, 50.0, 0.5), (200.0, 0.0, 1.0)]
                 .into_iter()
@@ -193,6 +293,7 @@ mod tests {
                 rgb: 0xf1be49,
                 opacity: 0.45,
                 brush: Brush::Highlighter,
+                line_style: LineStyle::Legacy,
             },
             samples: vec![Sample {
                 x: 12.0,

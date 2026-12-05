@@ -86,6 +86,15 @@ void main() {
     expect(controller.preview.value, isEmpty);
     expect(controller.canReopen, isTrue);
     expect(find.text('Saved on this device'), findsNothing);
+
+    await tester.tap(find.byTooltip('Pen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dashed'), findsNothing);
+    await tester.tap(find.byTooltip('Line style'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Dashed'));
+    await tester.pumpAndSettle();
+    expect(controller.line, StrokeLine.dashed);
   });
 
   testWidgets('keeps failed ink visible and retries without losing it', (
@@ -168,7 +177,14 @@ StrokeUpdate _update(StrokeInput input, int id) => StrokeUpdate(
     rgb: input.rgb,
     opacity: input.opacity,
     points: input.samples
-        .map((sample) => RenderPoint(x: sample.x, y: sample.y, radius: 2))
+        .map(
+          (sample) => RenderPoint(
+            x: sample.x,
+            y: sample.y,
+            radius: 2,
+            breakBefore: false,
+          ),
+        )
         .toList(),
   ),
 );

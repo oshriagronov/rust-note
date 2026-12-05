@@ -41,7 +41,7 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function() reopenPage;
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<AddedPage> Function()? addPage;
-  final Future<EditorUpdate> Function(List<EraserPoint>)? erase;
+  final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, Offset)? translateSelection;
   bool get canLasso => hitTestLasso != null && translateSelection != null;
@@ -58,6 +58,23 @@ class EditorController extends ChangeNotifier {
   WritingTool tool = WritingTool.pen;
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
+  final Map<WritingTool, StrokeLine> _lines = {};
+  bool partialEraser = false;
+
+  StrokeLine get line =>
+      _lines[tool] ??
+      (tool == WritingTool.pen ? StrokeLine.variable : StrokeLine.fixed);
+
+  void selectLine(StrokeLine value) {
+    _lines[tool] = value;
+    notifyListeners();
+  }
+
+  void selectEraserMode({required bool partial}) {
+    partialEraser = partial;
+    notifyListeners();
+  }
+
   int get color => _colors[tool] ?? tool.rgb;
   double get width => _widths[tool] ?? tool.width;
 
@@ -144,6 +161,8 @@ class EditorController extends ChangeNotifier {
       tool: tool,
       width: width,
       rgb: color,
+      line: line,
+      partialEraser: partialEraser,
     );
     _updatePreview();
     notifyListeners();
@@ -168,7 +187,10 @@ class EditorController extends ChangeNotifier {
           .map((sample) => EraserPoint(x: sample.x, y: sample.y))
           .toList();
       unawaited(
-        _applyEdit(() => erase!(points), eraserPreview: stroke.preview),
+        _applyEdit(
+          () => erase!(points, stroke.width, stroke.partialEraser),
+          eraserPreview: stroke.preview,
+        ),
       );
       return;
     }

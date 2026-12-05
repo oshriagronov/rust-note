@@ -14,6 +14,7 @@ class InkPath {
       id: stroke.id,
     );
     for (final point in stroke.points) {
+      if (point.breakBefore) ink.startSegment();
       ink.add(Offset(point.x, point.y), point.radius);
     }
     return ink;
@@ -24,6 +25,8 @@ class InkPath {
   final Paint paint;
   Offset? _previous;
   double _previousRadius = 0;
+
+  void startSegment() => _previous = null;
 
   void add(Offset point, double radius) {
     final previous = _previous;

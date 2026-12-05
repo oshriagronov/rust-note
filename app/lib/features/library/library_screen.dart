@@ -235,8 +235,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           reopenPage: () => session.reopenPage(pageId: controller.page.id),
           loadPage: (id) => session.loadPage(pageId: id),
           addPage: session.addPage,
-          erase: (points) =>
-              session.erase(pageId: controller.page.id, points: points),
+          erase: (points, width, partial) => session.erase(
+            pageId: controller.page.id,
+            points: points,
+            width: width,
+            partial: partial,
+          ),
           hitTestLasso: (points) =>
               session.selectInk(pageId: controller.page.id, polygon: points),
           translateSelection: (ids, delta) => session.moveSelection(

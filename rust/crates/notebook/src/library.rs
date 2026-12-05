@@ -9,7 +9,7 @@ use uuid::{Uuid, Variant, Version};
 
 use crate::{
     document::{DEFAULT_TITLE, FORMAT_VERSION, LEGACY_NOTEBOOK_ID, Manifest, Page, now_ms},
-    ink::Stroke,
+    ink::StrokeGeometry,
     storage::{
         MANIFEST, PENDING_PREFIX, Store, StoreError, lock_directory, lock_notebook, modified_ms,
         preview, read_manifest, read_notebook, write_manifest,
@@ -107,7 +107,7 @@ impl Library {
         })
     }
 
-    pub fn thumbnail(&self, id: &str) -> Result<(Page, Vec<Stroke>), StoreError> {
+    pub fn thumbnail(&self, id: &str) -> Result<(Page, Vec<StrokeGeometry>), StoreError> {
         let path = self.active_path(id)?;
         let manifest = manifest_for_id(&path, id)?;
         let strokes = preview(&path, &manifest)?;

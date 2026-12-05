@@ -186,6 +186,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StrokeInput dco_decode_stroke_input(dynamic raw);
 
   @protected
+  StrokeLine dco_decode_stroke_line(dynamic raw);
+
+  @protected
   StrokeUpdate dco_decode_stroke_update(dynamic raw);
 
   @protected
@@ -370,6 +373,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeInput sse_decode_stroke_input(SseDeserializer deserializer);
+
+  @protected
+  StrokeLine sse_decode_stroke_line(SseDeserializer deserializer);
 
   @protected
   StrokeUpdate sse_decode_stroke_update(SseDeserializer deserializer);
@@ -601,6 +607,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stroke_input(StrokeInput self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stroke_line(StrokeLine self, SseSerializer serializer);
 
   @protected
   void sse_encode_stroke_update(StrokeUpdate self, SseSerializer serializer);

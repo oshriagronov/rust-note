@@ -56,15 +56,19 @@ void main() {
 
       expect(find.byTooltip('Blue ink'), findsNothing);
       expect(find.byTooltip('Draw with finger'), findsNothing);
-      await _doubleTap(tester, find.byTooltip('Pen'));
+      await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Blue ink'));
       await _tap(tester, find.byTooltip('Wide width'));
       await drawAt(.25);
       await _tap(tester, find.byTooltip('Highlighter'));
       expect(find.byTooltip('Pink ink'), findsNothing);
       await tester.pump(const Duration(milliseconds: 350));
-      await _doubleTap(tester, find.byTooltip('Highlighter'));
+      await _tap(tester, find.byTooltip('Highlighter'));
       await _tap(tester, find.byTooltip('Pink ink'));
+      expect(find.text('Dotted'), findsNothing);
+      await _tap(tester, find.byTooltip('Line style'));
+      await _tap(tester, find.widgetWithText(MenuItemButton, 'Dotted'));
+      expect(controller.line, StrokeLine.dotted);
       await drawAt(.65);
       expect(find.byTooltip('Pink ink'), findsNothing);
       final original = controller.committed.value;
@@ -284,6 +288,78 @@ void main() {
     expect(reopened.committed.value.last.path.getBounds(), second);
     await _returnToLibrary(tester);
     await _unmount(tester);
+  });
+
+  testWidgets('partial eraser cuts a gap and preserves the stroke', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final book = await library.create(title: 'Eraser notebook');
+    library.dispose();
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Eraser notebook'));
+    await _waitFor(tester, _canvas);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final center = tester.getCenter(_canvas);
+    final pen = await tester.startGesture(
+      center - const Offset(110, 0),
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveTo(center + const Offset(110, 0));
+    await pen.up();
+    await _waitUntil(tester, () => controller.canReopen);
+    final ink = controller.committed.value.single;
+    final midpoint = ink.path.getBounds().center;
+    expect(ink.path.contains(midpoint), isTrue);
+
+    await _tap(tester, find.byTooltip('Eraser'));
+    expect(find.byTooltip('Partial erase'), findsNothing);
+    await _tap(tester, find.byTooltip('Eraser'));
+    expect(find.byTooltip('Line style'), findsNothing);
+    expect(find.byTooltip('Blue ink'), findsNothing);
+    await _tap(tester, find.byTooltip('Wide width'));
+    await _tap(tester, find.byTooltip('Partial erase'));
+    expect(controller.width, 32);
+    expect(controller.partialEraser, isTrue);
+    final eraser = await tester.startGesture(
+      center - const Offset(0, 35),
+      kind: PointerDeviceKind.stylus,
+    );
+    await eraser.moveTo(center + const Offset(0, 35));
+    await eraser.up();
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value.single.id, ink.id);
+    expect(
+      controller.committed.value.single.path.getBounds(),
+      ink.path.getBounds(),
+    );
+    expect(controller.committed.value.single.path.contains(midpoint), isFalse);
+
+    await _tap(tester, find.byTooltip('Undo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value.single.path.contains(midpoint), isTrue);
+    await _tap(tester, find.byTooltip('Redo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value.single.path.contains(midpoint), isFalse);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+
+    final check = await openLibraryIn(scratch.path);
+    final session = await check.openNotebook(id: book.entry.id);
+    final snapshot = await session.loadSnapshot();
+    expect(
+      snapshot.strokes.single.points.where((p) => p.breakBefore),
+      hasLength(2),
+    );
+    final thumbnail = await check.thumbnail(id: book.entry.id);
+    expect(
+      thumbnail.strokes.single.points.where((p) => p.breakBefore),
+      hasLength(2),
+    );
+    session.dispose();
+    check.dispose();
   });
 
   testWidgets('create, draw, navigate pages, and reopen from disk', (
@@ -731,11 +807,4 @@ Future<void> _waitUntil(WidgetTester tester, bool Function() condition) async {
     await tester.pump();
   }
   expect(condition(), isTrue);
-}
-
-Future<void> _doubleTap(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
-  await tester.pump(const Duration(milliseconds: 60));
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
 }

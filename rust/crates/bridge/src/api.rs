@@ -3,8 +3,8 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::{Result, anyhow};
 use flutter_rust_bridge::frb;
 use notebook::{
-    edit::{EditChange, Paper},
-    ink::{Brush, MAX_STROKE_SAMPLES, Sample, Stroke, Style},
+    edit::{EditChange, Eraser, Paper},
+    ink::{Brush, LineStyle, MAX_STROKE_SAMPLES, Sample, StrokeGeometry, Style},
     library::{Library, NotebookChange, NotebookEntry},
     storage::{Store, StoreError},
     workspace::{Appearance, Folder, LibraryView, Preferences, SortBy},
@@ -133,11 +133,19 @@ pub struct PageSnapshot {
     pub strokes: Vec<RenderedStroke>,
 }
 
+pub enum StrokeLine {
+    Variable,
+    Fixed,
+    Dashed,
+    Dotted,
+}
+
 pub struct StrokeInput {
     pub width: f64,
     pub rgb: u32,
     pub opacity: f64,
     pub highlighter: bool,
+    pub line: StrokeLine,
     pub samples: Vec<PointerSample>,
 }
 
@@ -154,6 +162,7 @@ pub struct RenderPoint {
     pub x: f64,
     pub y: f64,
     pub radius: f64,
+    pub break_before: bool,
 }
 
 pub struct RenderedStroke {
@@ -209,23 +218,19 @@ impl NotebookLibrary {
     pub fn thumbnail(&self, id: String) -> Result<NotebookThumbnail> {
         let (page, strokes) = self.library.thumbnail(&id)?;
         let strokes = strokes
-            .iter()
-            .map(|stroke| {
-                let mut rendered = render(stroke, [0.0; 2]);
-                if rendered.points.len() > 128 {
-                    let last = rendered.points.len() - 1;
-                    rendered.points = (0..128)
-                        .map(|index| {
-                            let point = &rendered.points[index * last / 127];
-                            RenderPoint {
-                                x: point.x,
-                                y: point.y,
-                                radius: point.radius,
-                            }
-                        })
-                        .collect();
+            .into_iter()
+            .map(|mut stroke| {
+                let stride = stroke.paths.len().div_ceil(64).max(1);
+                let mut paths: Vec<_> = stroke.paths.into_iter().step_by(stride).collect();
+                let budget = 128 / paths.len().max(1);
+                for path in &mut paths {
+                    if path.len() > budget {
+                        let last = path.len() - 1;
+                        *path = (0..budget).map(|i| path[i * last / (budget - 1)]).collect();
+                    }
                 }
-                rendered
+                stroke.paths = paths;
+                render(stroke)
             })
             .collect();
         Ok(NotebookThumbnail {
@@ -351,9 +356,19 @@ impl NotebookSession {
         commit(&mut *self.lock()?, page_id, input)
     }
 
-    pub fn erase(&self, page_id: u32, points: Vec<EraserPoint>) -> Result<EditorUpdate> {
+    pub fn erase(
+        &self,
+        page_id: u32,
+        points: Vec<EraserPoint>,
+        width: f64,
+        partial: bool,
+    ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
-        let change = store.erase(page_id, points.into_iter().map(|p| [p.x, p.y]).collect())?;
+        let change = store.erase_with(
+            page_id,
+            points.into_iter().map(|p| [p.x, p.y]).collect(),
+            Eraser { width, partial },
+        )?;
         editor_update(&store, page_id, change)
     }
 
@@ -418,6 +433,13 @@ fn commit(store: &mut Store, page_id: u32, input: StrokeInput) -> Result<StrokeU
             width: input.width,
             rgb: input.rgb,
             opacity: input.opacity,
+            line_style: match (input.line, input.highlighter) {
+                (StrokeLine::Variable, false) | (StrokeLine::Fixed, true) => LineStyle::Legacy,
+                (StrokeLine::Variable, true) => LineStyle::Variable,
+                (StrokeLine::Fixed, false) => LineStyle::Fixed,
+                (StrokeLine::Dashed, _) => LineStyle::Dashed,
+                (StrokeLine::Dotted, _) => LineStyle::Dotted,
+            },
             brush: if input.highlighter {
                 Brush::Highlighter
             } else {
@@ -437,12 +459,8 @@ fn commit(store: &mut Store, page_id: u32, input: StrokeInput) -> Result<StrokeU
             })
             .collect(),
     )?;
-    let stroke = &store
-        .notebook()
-        .strokes_on(page_id)
-        .ok_or(StoreError::PageNotFound)?[result.id as usize - 1];
     Ok(StrokeUpdate {
-        stroke: render(stroke, [0.0; 2]),
+        stroke: render(store.render_stroke(page_id, result.id)?),
         durable: result.durable,
     })
 }
@@ -453,21 +471,12 @@ fn first_page_id(store: &Store) -> u32 {
 
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
-    let strokes = store
-        .notebook()
-        .strokes_on(page_id)
-        .ok_or(StoreError::PageNotFound)?;
     Ok(EditorUpdate {
         removed: change.removed,
         restored: change
             .restored
             .into_iter()
-            .map(|id| {
-                Ok(render(
-                    &strokes[id as usize - 1],
-                    store.stroke_offset(page_id, id)?,
-                ))
-            })
+            .map(|id| Ok(render(store.render_stroke(page_id, id)?)))
             .collect::<Result<_>>()?,
         paper: page_paper(paper),
         can_undo,
@@ -502,7 +511,7 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         height: page.height,
         max_stroke_samples: MAX_STROKE_SAMPLES as u32,
         strokes: strokes
-            .map(|stroke| Ok(render(stroke, store.stroke_offset(page_id, stroke.id)?)))
+            .map(|stroke| Ok(render(store.render_stroke(page_id, stroke.id)?)))
             .collect::<Result<_>>()?,
         paper: page_paper(paper),
         can_undo,
@@ -567,18 +576,23 @@ impl From<LocalPreferences> for Preferences {
     }
 }
 
-fn render(stroke: &Stroke, [dx, dy]: [f64; 2]) -> RenderedStroke {
+fn render(stroke: StrokeGeometry) -> RenderedStroke {
     RenderedStroke {
         id: stroke.id,
         rgb: stroke.style.rgb,
         opacity: stroke.style.opacity,
         points: stroke
-            .geometry()
+            .paths
             .into_iter()
-            .map(|point| RenderPoint {
-                x: point.x + dx,
-                y: point.y + dy,
-                radius: point.radius,
+            .flat_map(|path| {
+                path.into_iter()
+                    .enumerate()
+                    .map(|(index, point)| RenderPoint {
+                        x: point.x,
+                        y: point.y,
+                        radius: point.radius,
+                        break_before: index == 0,
+                    })
             })
             .collect(),
     }

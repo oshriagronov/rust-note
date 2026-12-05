@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
@@ -23,32 +20,20 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  Timer? _tapTimeout;
-  WritingTool? _lastToolTap;
   bool _showPresets = false;
 
   EditorController get controller => widget.controller;
 
   void _tapTool(WritingTool tool) {
-    final doubleTap = _lastToolTap == tool && _tapTimeout?.isActive == true;
-    _tapTimeout?.cancel();
-    _lastToolTap = tool;
-    if (!doubleTap) {
-      _tapTimeout = Timer(kDoubleTapTimeout, () => _lastToolTap = null);
-    }
-    setState(() => _showPresets = doubleTap && tool.hasPresets);
-    controller.selectTool(tool);
+    final alreadySelected = controller.tool == tool;
+    setState(
+      () => _showPresets = alreadySelected && tool.hasPresets && !_showPresets,
+    );
+    if (!alreadySelected) controller.selectTool(tool);
   }
 
   void _closePresets() {
-    _tapTimeout?.cancel();
     if (_showPresets) setState(() => _showPresets = false);
-  }
-
-  @override
-  void dispose() {
-    _tapTimeout?.cancel();
-    super.dispose();
   }
 
   @override

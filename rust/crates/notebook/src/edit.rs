@@ -2,18 +2,33 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
+    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     document::Page,
-    ink::{MAX_STROKE_SAMPLES, Stroke},
+    erase::{self, Point},
+    ink::{InkPaths, MAX_RENDER_POINTS, MAX_STROKE_SAMPLES, Stroke, StrokeGeometry},
     storage::{StoreError, publish, read_limited},
 };
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
-const ERASER_RADIUS: f64 = 8.0;
+#[derive(Clone, Copy)]
+pub struct Eraser {
+    pub width: f64,
+    pub partial: bool,
+}
+
+type SharedPaths = Arc<InkPaths>;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TrimmedStroke {
+    id: u32,
+    paths: InkPaths,
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +43,7 @@ pub enum Paper {
 enum Action {
     Draw(u32),
     Erase(Vec<u32>),
+    Trim(Vec<(u32, Option<SharedPaths>, SharedPaths)>),
     Move(Vec<(u32, Point, Point)>),
     Paper { before: Paper, after: Paper },
 }
@@ -36,6 +52,7 @@ enum Action {
 #[serde(rename_all = "snake_case")]
 enum Command {
     Erase(Vec<u32>),
+    Trim(Vec<TrimmedStroke>),
     Move { ids: Vec<u32>, delta: Point },
     Paper(Paper),
     Undo,
@@ -62,6 +79,7 @@ pub(crate) struct History {
     redo: Vec<Action>,
     hidden: BTreeSet<u32>,
     offsets: BTreeMap<u32, Point>,
+    trimmed: BTreeMap<u32, SharedPaths>,
     paper: Paper,
 }
 
@@ -99,7 +117,7 @@ impl History {
             history.action(&entry.command, last, page)?;
             if let (Command::Move { ids, .. }, Some(strokes)) = (&entry.command, strokes)
                 && ids.iter().any(|&id| {
-                    !valid_translation(&strokes[id as usize - 1], history.offset(id), page)
+                    !history.valid_translation(&strokes[id as usize - 1], history.offset(id), page)
                 })
             {
                 return Err(StoreError::Incomplete);
@@ -118,11 +136,57 @@ impl History {
     }
 
     pub(crate) fn visible(&self, id: u32) -> bool {
-        !self.hidden.contains(&id)
+        !self.hidden.contains(&id) && self.trimmed.get(&id).is_none_or(|paths| !paths.is_empty())
     }
 
     pub(crate) fn offset(&self, id: u32) -> Point {
         self.offsets.get(&id).copied().unwrap_or_default()
+    }
+
+    fn paths(&self, stroke: &Stroke) -> SharedPaths {
+        self.trimmed
+            .get(&stroke.id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(stroke.paths()))
+    }
+
+    pub(crate) fn render(&self, stroke: &Stroke) -> StrokeGeometry {
+        let [dx, dy] = self.offset(stroke.id);
+        let mut paths = Arc::unwrap_or_clone(self.paths(stroke));
+        for point in paths.iter_mut().flatten() {
+            point.x += dx;
+            point.y += dy;
+        }
+        StrokeGeometry {
+            id: stroke.id,
+            style: stroke.style,
+            paths,
+        }
+    }
+
+    fn valid_translation(&self, stroke: &Stroke, offset: Point, page: &Page) -> bool {
+        valid_offset(offset, page)
+            && match self.trimmed.get(&stroke.id) {
+                Some(paths) => paths
+                    .iter()
+                    .flatten()
+                    .all(|p| in_page(add([p.x, p.y], offset), page)),
+                None => stroke
+                    .samples
+                    .iter()
+                    .all(|p| in_page(add([p.x, p.y], offset), page)),
+            }
+    }
+
+    fn valid_trim(&self, stroke: &TrimmedStroke, page: &Page) -> bool {
+        let offset = self.offset(stroke.id);
+        stroke.paths.iter().map(Vec::len).sum::<usize>() <= MAX_RENDER_POINTS
+            && !stroke.paths.iter().any(Vec::is_empty)
+            && stroke.paths.iter().flatten().all(|p| {
+                in_page([p.x, p.y], page)
+                    && in_page(add([p.x, p.y], offset), page)
+                    && (0.0 < p.radius && p.radius <= 64.0)
+            })
     }
 
     fn valid_ids(&self, ids: &[u32], count: u32) -> bool {
@@ -168,20 +232,20 @@ impl History {
         let mut selected = Vec::new();
         for stroke in strokes.iter().filter(|stroke| self.visible(stroke.id)) {
             let [dx, dy] = self.offset(stroke.id);
-            let geometry = stroke.geometry();
-            let a = geometry[0];
-            if inside_polygon([a.x + dx, a.y + dy], &edges)
-                || geometry
-                    .iter()
-                    .zip(geometry.iter().skip(1).chain(geometry.last()))
-                    .any(|(a, b)| {
-                        let radius = a.radius.max(b.radius);
-                        let a = [a.x + dx, a.y + dy];
-                        let b = [b.x + dx, b.y + dy];
-                        bounds_overlap(a, b, min, max, radius)
-                            && edges.iter().any(|&(c, d)| touches(a, b, c, d, radius))
-                    })
-            {
+            if self.paths(stroke).iter().any(|geometry| {
+                let a = geometry[0];
+                inside_polygon([a.x + dx, a.y + dy], &edges)
+                    || geometry
+                        .iter()
+                        .zip(geometry.iter().skip(1).chain(geometry.last()))
+                        .any(|(a, b)| {
+                            let radius = a.radius.max(b.radius);
+                            let a = [a.x + dx, a.y + dy];
+                            let b = [b.x + dx, b.y + dy];
+                            bounds_overlap(a, b, min, max, radius)
+                                && edges.iter().any(|&(c, d)| touches(a, b, c, d, radius))
+                        })
+            }) {
                 selected.push(stroke.id);
             }
         }
@@ -200,7 +264,11 @@ impl History {
         if !self.valid_ids(&ids, count)
             || !valid_offset(delta, page)
             || ids.iter().any(|&id| {
-                !valid_translation(&strokes[id as usize - 1], add(self.offset(id), delta), page)
+                !self.valid_translation(
+                    &strokes[id as usize - 1],
+                    add(self.offset(id), delta),
+                    page,
+                )
             })
         {
             return Err(StoreError::InvalidEdit);
@@ -260,29 +328,61 @@ impl History {
         directory: &Path,
         page: &Page,
         strokes: &[Stroke],
-        points: Vec<[f64; 2]>,
+        points: Vec<Point>,
+        eraser: Eraser,
     ) -> Result<EditChange, StoreError> {
         if points.is_empty()
             || points.len() > MAX_STROKE_SAMPLES
             || points.iter().any(|&point| !in_page(point, page))
+            || !(0.25..=128.0).contains(&eraser.width)
         {
             return Err(StoreError::InvalidEdit);
         }
-        let segments: Vec<_> = segments(&points).collect();
-        let ids: Vec<_> = strokes
-            .iter()
-            .filter(|stroke| {
-                self.visible(stroke.id) && hits(stroke, self.offset(stroke.id), &segments)
-            })
-            .map(|stroke| stroke.id)
-            .collect();
-        if ids.is_empty() {
-            return Ok(EditChange {
-                durable: true,
-                ..Default::default()
-            });
-        }
-        self.commit(directory, page, strokes.len() as u32, Command::Erase(ids))
+        let sweep: Vec<_> = erase::segments(&points).collect();
+        let radius = eraser.width / 2.0;
+        let visible = strokes.iter().filter(|stroke| self.visible(stroke.id));
+        let command = if eraser.partial {
+            let mut trims = Vec::new();
+            // Bound geometry accumulated before the journal's serialized size check.
+            let mut points_left = MAX_BYTES as usize / std::mem::size_of::<crate::ink::InkPoint>();
+            for stroke in visible {
+                if let Some(paths) =
+                    erase::remaining(&self.paths(stroke), self.offset(stroke.id), &sweep, radius)?
+                {
+                    let trim = TrimmedStroke {
+                        id: stroke.id,
+                        paths,
+                    };
+                    if !self.valid_trim(&trim, page) {
+                        return Err(StoreError::Size);
+                    }
+                    points_left = points_left
+                        .checked_sub(trim.paths.iter().map(Vec::len).sum())
+                        .ok_or(StoreError::Size)?;
+                    trims.push(trim);
+                }
+            }
+            if trims.is_empty() {
+                return Ok(EditChange {
+                    durable: true,
+                    ..Default::default()
+                });
+            }
+            Command::Trim(trims)
+        } else {
+            let ids: Vec<_> = visible
+                .filter(|stroke| hits(&self.paths(stroke), self.offset(stroke.id), &sweep, radius))
+                .map(|stroke| stroke.id)
+                .collect();
+            if ids.is_empty() {
+                return Ok(EditChange {
+                    durable: true,
+                    ..Default::default()
+                });
+            }
+            Command::Erase(ids)
+        };
+        self.commit(directory, page, strokes.len() as u32, command)
     }
 
     fn commit(
@@ -337,6 +437,26 @@ impl History {
                 self.redo.clear();
                 (Action::Erase(ids.clone()), true, &mut self.undo)
             }
+            Command::Trim(strokes) => {
+                let ids: Vec<_> = strokes.iter().map(|stroke| stroke.id).collect();
+                if !self.valid_ids(&ids, count)
+                    || strokes.iter().any(|stroke| !self.valid_trim(stroke, page))
+                {
+                    return Err(StoreError::Incomplete);
+                }
+                let edits = strokes
+                    .iter()
+                    .map(|stroke| {
+                        (
+                            stroke.id,
+                            self.trimmed.get(&stroke.id).cloned(),
+                            Arc::new(stroke.paths.clone()),
+                        )
+                    })
+                    .collect();
+                self.redo.clear();
+                (Action::Trim(edits), true, &mut self.undo)
+            }
             Command::Move { ids, delta } => {
                 if !self.valid_ids(ids, count) || !valid_offset(*delta, page) || *delta == [0.0; 2]
                 {
@@ -377,6 +497,25 @@ impl History {
         let (ids, show) = match &action {
             Action::Draw(id) => (std::slice::from_ref(id), forward),
             Action::Erase(ids) => (ids.as_slice(), !forward),
+            Action::Trim(edits) => {
+                for (id, before, after) in edits {
+                    let paths = if forward {
+                        Some(after)
+                    } else {
+                        before.as_ref()
+                    };
+                    if let Some(paths) = paths {
+                        self.trimmed.insert(*id, paths.clone());
+                    } else {
+                        self.trimmed.remove(id);
+                    }
+                    change.removed.push(*id);
+                    if paths.is_none_or(|paths| !paths.is_empty()) {
+                        change.restored.push(*id);
+                    }
+                }
+                (&[][..], false)
+            }
             Action::Move(offsets) => {
                 for &(id, before, after) in offsets {
                     let offset = if forward { after } else { before };
@@ -413,8 +552,6 @@ pub(crate) fn file_name(page_id: u32) -> String {
     format!("page-{page_id:010}-edits.json")
 }
 
-type Point = [f64; 2];
-
 fn add([x, y]: Point, [dx, dy]: Point) -> Point {
     [x + dx, y + dy]
 }
@@ -425,14 +562,6 @@ pub(crate) fn in_page([x, y]: Point, page: &Page) -> bool {
 
 fn valid_offset([x, y]: Point, page: &Page) -> bool {
     (-page.width..=page.width).contains(&x) && (-page.height..=page.height).contains(&y)
-}
-
-fn valid_translation(stroke: &Stroke, offset: Point, page: &Page) -> bool {
-    valid_offset(offset, page)
-        && stroke
-            .samples
-            .iter()
-            .all(|sample| in_page(add([sample.x, sample.y], offset), page))
 }
 
 fn cross(p: Point, q: Point, r: Point) -> f64 {
@@ -455,24 +584,18 @@ fn inside_polygon([x, y]: Point, edges: &[(Point, Point)]) -> bool {
     })
 }
 
-fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point)> {
-    points
-        .iter()
-        .copied()
-        .zip(points.iter().skip(1).copied().chain(points.last().copied()))
-}
-
-fn hits(stroke: &Stroke, [dx, dy]: Point, eraser: &[(Point, Point)]) -> bool {
-    let geometry = stroke.geometry();
-    geometry
-        .iter()
-        .zip(geometry.iter().skip(1).chain(geometry.last()))
-        .any(|(a, b)| {
-            let radius = ERASER_RADIUS + a.radius.max(b.radius);
-            eraser
-                .iter()
-                .any(|&(c, d)| touches([a.x + dx, a.y + dy], [b.x + dx, b.y + dy], c, d, radius))
-        })
+fn hits(paths: &InkPaths, [dx, dy]: Point, eraser: &[(Point, Point)], radius: f64) -> bool {
+    paths.iter().any(|geometry| {
+        geometry
+            .iter()
+            .zip(geometry.iter().skip(1).chain(geometry.last()))
+            .any(|(a, b)| {
+                let radius = radius + a.radius.max(b.radius);
+                eraser.iter().any(|&(c, d)| {
+                    touches([a.x + dx, a.y + dy], [b.x + dx, b.y + dy], c, d, radius)
+                })
+            })
+    })
 }
 
 fn touches(a: Point, b: Point, c: Point, d: Point, radius: f64) -> bool {

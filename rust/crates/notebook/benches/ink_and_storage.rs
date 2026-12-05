@@ -2,7 +2,7 @@ use std::{hint::black_box, time::Instant};
 
 use notebook::{
     document::Manifest,
-    ink::{Brush, Sample, Stroke, Style},
+    ink::{Brush, LineStyle, Sample, Stroke, Style},
     storage::Store,
 };
 
@@ -14,6 +14,7 @@ fn main() {
             rgb: 0x292842,
             opacity: 1.0,
             brush: Brush::Pen,
+            line_style: LineStyle::Legacy,
         },
         samples: (0..256)
             .map(|index| Sample {

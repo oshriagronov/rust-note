@@ -170,45 +170,67 @@ class _Presets extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final highlighter = controller.tool == WritingTool.highlighter;
-    final widths = highlighter
-        ? [10.0, 18.0, 28.0, 40.0]
-        : [1.6, 3.2, 6.0, 10.0];
+    final eraser = controller.tool == WritingTool.eraser;
+    final widths = eraser
+        ? [8.0, 16.0, 32.0]
+        : highlighter
+        ? [10.0, 18.0, 28.0]
+        : [1.6, 3.2, 6.0];
     final names = [
       label('Fine width', 'דק'),
       label('Medium width', 'בינוני'),
       label('Wide width', 'רחב'),
-      label('Extra wide width', 'רחב במיוחד'),
     ];
-
+    final baseColors = <(int, String)>[
+      if (highlighter)
+        (0xf1be49, label('Yellow', 'צהוב'))
+      else
+        (0x292842, label('Ink black', 'שחור')),
+      (0x3364c2, label('Blue ink', 'כחול')),
+      (0xc04968, label('Pink ink', 'ורוד')),
+    ];
+    final otherColors = [
+      (0x298262, label('Green ink', 'ירוק')),
+      (0xa15bc5, label('Purple ink', 'סגול')),
+      (0xde693d, label('Orange ink', 'כתום')),
+      (0x007e91, label('Teal ink', 'טורקיז')),
+      (0x956447, label('Brown ink', 'חום')),
+      (0xf1be49, label('Yellow', 'צהוב')),
+    ];
+    final custom = otherColors.where(
+      (color) =>
+          color.$1 == controller.color &&
+          !baseColors.any((preset) => preset.$1 == color.$1),
+    );
+    final swatches = [...baseColors, ...custom];
     return EditorPalette(
       child: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final (rgb, name) in [
-            if (highlighter)
-              (0xf1be49, label('Yellow', 'צהוב'))
-            else
-              (0x292842, label('Ink black', 'שחור')),
-            (0x298262, label('Green ink', 'ירוק')),
-            (0x3364c2, label('Blue ink', 'כחול')),
-            (0xc04968, label('Pink ink', 'ורוד')),
-          ])
-            IconButton(
-              tooltip: name,
-              isSelected: controller.color == rgb,
-              onPressed: () => controller.selectColor(rgb),
-              icon: Icon(
-                Icons.circle,
-                color: Color(0xff000000 | rgb),
-                size: 18,
+          if (!eraser) ...[
+            for (final (rgb, name) in swatches) _swatch(context, rgb, name),
+            MenuAnchor(
+              builder: (context, menu, _) => IconButton(
+                tooltip: label('More colors', 'צבעים נוספים'),
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
               ),
-              selectedIcon: Icon(
-                Icons.check_circle,
-                color: Color(0xff000000 | rgb),
-                size: 20,
-              ),
+              menuChildren: [
+                for (final (rgb, name) in otherColors)
+                  if (!baseColors.any((preset) => preset.$1 == rgb))
+                    MenuItemButton(
+                      leadingIcon: Icon(
+                        Icons.circle,
+                        color: Color(0xff000000 | rgb),
+                      ),
+                      onPressed: () => controller.selectColor(rgb),
+                      child: Text(name),
+                    ),
+              ],
             ),
+            const _PresetDivider(),
+          ],
           for (final (index, width) in widths.indexed)
             IconButton(
               tooltip: names[index],
@@ -219,20 +241,227 @@ class _Presets extends StatelessWidget {
                     : null,
               ),
               onPressed: () => controller.selectWidth(width),
-              icon: Container(
-                width: 18,
-                height: highlighter ? width / 4 : width.clamp(1.5, 10),
-                decoration: BoxDecoration(
-                  color: Color(0xff000000 | controller.color)
-                      .withValues(alpha: controller.tool.opacity),
-                  borderRadius: BorderRadius.circular(8),
+              icon: SizedBox.square(
+                dimension: 24,
+                child: Center(
+                  child: Container(
+                    width: 5.0 + index * 5,
+                    height: 5.0 + index * 5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
             ),
+          const _PresetDivider(),
+          if (eraser)
+            for (final (partial, title, icon) in [
+              (
+                false,
+                label('Whole stroke', 'קו שלם'),
+                Icons.layers_clear_outlined,
+              ),
+              (
+                true,
+                label('Partial erase', 'מחיקה חלקית'),
+                Icons.content_cut_rounded,
+              ),
+            ])
+              IconButton(
+                tooltip: title,
+                isSelected: controller.partialEraser == partial,
+                style: IconButton.styleFrom(
+                  backgroundColor: controller.partialEraser == partial
+                      ? colors.primaryContainer
+                      : null,
+                ),
+                icon: Icon(icon),
+                onPressed: () => controller.selectEraserMode(partial: partial),
+              )
+          else
+            _LinePicker(controller: controller, label: label),
         ],
       ),
     );
   }
+
+  Widget _swatch(BuildContext context, int rgb, String name) {
+    final selected = controller.color == rgb;
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: name,
+      isSelected: selected,
+      onPressed: () => controller.selectColor(rgb),
+      icon: Container(
+        width: 26,
+        height: 26,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? colors.primary : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Color(0xff000000 | rgb),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PresetDivider extends StatelessWidget {
+  const _PresetDivider();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    height: 28,
+    margin: const EdgeInsets.symmetric(horizontal: 4),
+    color: Theme.of(context).colorScheme.outlineVariant,
+  );
+}
+
+class _LinePicker extends StatelessWidget {
+  const _LinePicker({required this.controller, required this.label});
+  final EditorController controller;
+  final EditorLabel label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final styles = [
+      (StrokeLine.variable, label('Variable', 'משתנה')),
+      (StrokeLine.fixed, label('Fixed', 'קבוע')),
+      (StrokeLine.dashed, label('Dashed', 'מקווקו')),
+      (StrokeLine.dotted, label('Dotted', 'מנוקד')),
+    ];
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 5),
+      builder: (context, menu, _) => Tooltip(
+        message: label('Line style', 'סגנון קו'),
+        child: TextButton(
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+          style: TextButton.styleFrom(
+            backgroundColor: colors.surfaceContainerHigh,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _LineSample(line: controller.line),
+              const Icon(Icons.expand_more, size: 18),
+            ],
+          ),
+        ),
+      ),
+      menuChildren: [
+        for (final (row, tiles) in styles.indexed.where(
+          (entry) => entry.$1.isEven,
+        ))
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (line, name) in [tiles, styles[row + 1]])
+                SizedBox(
+                  width: 116,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: MenuItemButton(
+                      onPressed: () => controller.selectLine(line),
+                      style: TextButton.styleFrom(
+                        backgroundColor: controller.line == line
+                            ? colors.primaryContainer
+                            : colors.surfaceContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: 94,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _LineSample(line: line),
+                            Text(name),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _LineSample extends StatelessWidget {
+  const _LineSample({required this.line});
+  final StrokeLine line;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(38, 25),
+    painter: _LineSamplePainter(line, Theme.of(context).colorScheme.onSurface),
+  );
+}
+
+class _LineSamplePainter extends CustomPainter {
+  _LineSamplePainter(this.line, this.color);
+  final StrokeLine line;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final wave = Path()
+      ..moveTo(3, 17)
+      ..cubicTo(14, 1, 23, 25, 35, 10);
+    final paint = Paint()
+      ..color = color
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.4
+      ..style = PaintingStyle.stroke;
+    final curve = wave.computeMetrics().single;
+    switch (line) {
+      case StrokeLine.fixed:
+        canvas.drawPath(wave, paint);
+      case StrokeLine.variable:
+        for (var x = 0.0; x < curve.length; x += 1) {
+          final fraction = x / curve.length;
+          paint.strokeWidth = 1.0 + 3.6 * fraction * (1 - fraction) * 3;
+          canvas.drawPath(curve.extractPath(x, x + 1.1), paint);
+        }
+      case StrokeLine.dashed:
+      case StrokeLine.dotted:
+        final dotted = line == StrokeLine.dotted;
+        for (var x = 0.0; x < curve.length; x += dotted ? 4.5 : 9) {
+          if (dotted) {
+            canvas.drawCircle(
+              curve.getTangentForOffset(x)!.position,
+              1.2,
+              Paint()..color = color,
+            );
+          } else {
+            canvas.drawPath(curve.extractPath(x, x + 4.5), paint);
+          }
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LineSamplePainter oldDelegate) =>
+      oldDelegate.line != line || oldDelegate.color != color;
 }
 
 class _ToolIcon extends StatelessWidget {

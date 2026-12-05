@@ -13,8 +13,8 @@ use crate::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGES, MAX_STROKES,
         Manifest, Notebook, Page, unix_ms,
     },
-    edit::{self, EditChange, History, Paper},
-    ink::{InkError, Sample, Stroke, Style},
+    edit::{self, EditChange, Eraser, History, Paper},
+    ink::{InkError, Sample, Stroke, StrokeGeometry, Style},
 };
 
 pub(crate) const MANIFEST: &str = "manifest.json";
@@ -209,6 +209,18 @@ impl Store {
         Ok(self.histories[self.index(page_id)?].offset(stroke_id))
     }
 
+    pub fn render_stroke(
+        &self,
+        page_id: u32,
+        stroke_id: u32,
+    ) -> Result<StrokeGeometry, StoreError> {
+        let index = self.index(page_id)?;
+        let stroke = self.notebook.page_strokes[index]
+            .get(stroke_id.wrapping_sub(1) as usize)
+            .ok_or(StoreError::InvalidEdit)?;
+        Ok(self.histories[index].render(stroke))
+    }
+
     pub fn select_ink(&self, page_id: u32, polygon: &[[f64; 2]]) -> Result<Vec<u32>, StoreError> {
         let index = self.index(page_id)?;
         self.histories[index].select(
@@ -235,12 +247,29 @@ impl Store {
     }
 
     pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
+        self.erase_with(
+            page_id,
+            points,
+            Eraser {
+                width: 16.0,
+                partial: false,
+            },
+        )
+    }
+
+    pub fn erase_with(
+        &mut self,
+        page_id: u32,
+        points: Vec<[f64; 2]>,
+        eraser: Eraser,
+    ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
         self.histories[index].erase(
             &self.directory,
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             points,
+            eraser,
         )
     }
 
@@ -423,7 +452,10 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
     Ok(latest)
 }
 
-pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Stroke>, StoreError> {
+pub(crate) fn preview(
+    directory: &Path,
+    manifest: &Manifest,
+) -> Result<Vec<StrokeGeometry>, StoreError> {
     let page = &manifest.pages[0];
     let mut ids = Vec::new();
     let history = if directory.join(edit::file_name(page.id)).try_exists()? {
@@ -451,20 +483,21 @@ pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Strok
             Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => break,
             Err(error) => return Err(error),
         };
-        let mut stroke: Stroke = serde_json::from_slice(&bytes)?;
+        let stroke: Stroke = serde_json::from_slice(&bytes)?;
         if stroke.id != id {
             return Err(StoreError::Incomplete);
         }
         stroke.validate(page)?;
-        if let Some(history) = &history {
-            let [dx, dy] = history.offset(id);
-            for sample in &mut stroke.samples {
-                sample.x += dx;
-                sample.y += dy;
+        let rendered = if let Some(history) = &history {
+            history.render(&stroke)
+        } else {
+            StrokeGeometry {
+                id: stroke.id,
+                style: stroke.style,
+                paths: stroke.paths(),
             }
-            stroke.validate(page)?;
-        }
-        strokes.push(stroke);
+        };
+        strokes.push(rendered);
     }
     Ok(strokes)
 }

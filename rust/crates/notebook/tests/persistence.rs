@@ -2,7 +2,7 @@ use std::fs;
 
 use notebook::{
     document::Manifest,
-    ink::{Brush, Sample, Style},
+    ink::{Brush, LineStyle, Sample, Style},
     storage::{Store, StoreError},
 };
 
@@ -11,6 +11,7 @@ const PEN: Style = Style {
     rgb: 0x00292842,
     opacity: 1.0,
     brush: Brush::Pen,
+    line_style: LineStyle::Legacy,
 };
 
 fn sample(x: f64, y: f64, time_ms: u32) -> Sample {
@@ -256,4 +257,82 @@ fn lasso_translates_ink_without_rewriting_samples() {
     store.step_history(1, true).unwrap();
     assert_eq!(store.erase(1, vec![[80., 110.]]).unwrap().removed, [1]);
     assert_eq!(fs::read(ink_file).unwrap(), original);
+}
+
+#[test]
+fn partial_erase_keeps_a_gap_through_history_and_restart() {
+    use notebook::edit::Eraser;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let directory = temporary.path();
+    let mut store = Store::create(directory, &Manifest::default()).unwrap();
+    store
+        .commit(PEN, vec![sample(10.0, 30.0, 0), sample(110.0, 30.0, 1)])
+        .unwrap();
+    let path = directory.join("stroke-00000001.json");
+    let source = fs::read(&path).unwrap();
+    let eraser = Eraser {
+        width: 16.0,
+        partial: true,
+    };
+    let edit = store
+        .erase_with(1, vec![[60., 10.], [60., 50.]], eraser)
+        .unwrap();
+    assert_eq!(edit.removed, [1]);
+    assert_eq!(edit.restored, [1]);
+    let cut = store.render_stroke(1, 1).unwrap().paths;
+    assert_eq!(cut.len(), 2);
+    assert!(cut[0].last().unwrap().x < 52.);
+    assert!(cut[1][0].x > 68.);
+    assert!(
+        store
+            .select_ink(1, &[[57., 25.], [63., 25.], [63., 35.], [57., 35.]])
+            .unwrap()
+            .is_empty()
+    );
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths.len(), 1);
+    store.step_history(1, true).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths, cut);
+    assert_eq!(fs::read(path).unwrap(), source);
+
+    store.move_selection(1, vec![1], [0., 20.]).unwrap();
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths[0][0].y, 50.);
+    let erased = store
+        .erase_with(1, vec![[0., 50.], [120., 50.]], eraser)
+        .unwrap();
+    assert_eq!(erased.removed, [1]);
+    assert!(erased.restored.is_empty());
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
+}
+
+#[test]
+fn line_styles_change_geometry_and_round_trip() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut store = Store::create(temporary.path(), &Manifest::default()).unwrap();
+    for line_style in [
+        LineStyle::Variable,
+        LineStyle::Fixed,
+        LineStyle::Dashed,
+        LineStyle::Dotted,
+    ] {
+        store
+            .commit(
+                Style { line_style, ..PEN },
+                vec![sample(10.0, 30.0, 0), sample(80.0, 30.0, 1)],
+            )
+            .unwrap();
+    }
+    store.reopen().unwrap();
+    let variable = store.render_stroke(1, 1).unwrap().paths;
+    let fixed = store.render_stroke(1, 2).unwrap().paths;
+    let dashed = store.render_stroke(1, 3).unwrap().paths;
+    let dotted = store.render_stroke(1, 4).unwrap().paths;
+    assert!(variable[0][0].radius < fixed[0][0].radius);
+    assert!(dashed.len() > 1 && dashed[0].len() >= 2);
+    assert!(dotted.len() > 1 && dotted.iter().all(|dot| dot.len() == 1));
+    assert!(dashed[0].last().unwrap().x < dashed[1][0].x);
 }

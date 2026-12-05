@@ -78,6 +78,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<EditorUpdate> erase({
     required int pageId,
     required List<EraserPoint> points,
+    required double width,
+    required bool partial,
   });
 
   Future<PageSnapshot> loadPage({required int pageId});
@@ -418,11 +420,18 @@ class RenderPoint {
   final double x;
   final double y;
   final double radius;
+  final bool breakBefore;
 
-  const RenderPoint({required this.x, required this.y, required this.radius});
+  const RenderPoint({
+    required this.x,
+    required this.y,
+    required this.radius,
+    required this.breakBefore,
+  });
 
   @override
-  int get hashCode => x.hashCode ^ y.hashCode ^ radius.hashCode;
+  int get hashCode =>
+      x.hashCode ^ y.hashCode ^ radius.hashCode ^ breakBefore.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -431,7 +440,8 @@ class RenderPoint {
           runtimeType == other.runtimeType &&
           x == other.x &&
           y == other.y &&
-          radius == other.radius;
+          radius == other.radius &&
+          breakBefore == other.breakBefore;
 }
 
 class RenderedStroke {
@@ -467,6 +477,7 @@ class StrokeInput {
   final int rgb;
   final double opacity;
   final bool highlighter;
+  final StrokeLine line;
   final List<PointerSample> samples;
 
   const StrokeInput({
@@ -474,6 +485,7 @@ class StrokeInput {
     required this.rgb,
     required this.opacity,
     required this.highlighter,
+    required this.line,
     required this.samples,
   });
 
@@ -483,6 +495,7 @@ class StrokeInput {
       rgb.hashCode ^
       opacity.hashCode ^
       highlighter.hashCode ^
+      line.hashCode ^
       samples.hashCode;
 
   @override
@@ -494,8 +507,11 @@ class StrokeInput {
           rgb == other.rgb &&
           opacity == other.opacity &&
           highlighter == other.highlighter &&
+          line == other.line &&
           samples == other.samples;
 }
+
+enum StrokeLine { variable, fixed, dashed, dotted }
 
 class StrokeUpdate {
   final RenderedStroke stroke;
