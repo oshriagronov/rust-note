@@ -1,5 +1,7 @@
 # Rust Note
 
+<img src="app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Rust Note logo" width="144">
+
 Rust Note is a free, offline handwriting notebook for Android tablets and iPad. The library organizes multi-page notebooks in local folders with search and sorting. The editor previews pen and highlighter strokes immediately and saves each completed stroke through Rust. The app supports English and Hebrew with right-to-left navigation.
 
 ## Run the app
@@ -23,6 +25,6 @@ For installable physical-device packages, run `./scripts/build-device.sh android
 - [Local notebook format](docs/file-format.md)
 - [Two-phase roadmap](docs/roadmap.md)
 - [Contributing and development setup](CONTRIBUTING.md)
-- [MIT or Apache-2.0 license](LICENSE)
+- [MIT License](LICENSE)
 
 Rust Note uses the operating system's app sandbox. The app has no network services or accounts. Operating system backups follow device settings.
