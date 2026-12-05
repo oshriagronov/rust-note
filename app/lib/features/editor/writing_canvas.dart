@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -7,84 +10,168 @@ import 'editor_controller.dart';
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
-class WritingCanvas extends StatelessWidget {
+class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
     required this.controller,
     required this.accessibilityLabel,
+    required this.onContact,
     super.key,
   });
 
   final EditorController controller;
   final String accessibilityLabel;
+  final VoidCallback onContact;
+
+  @override
+  State<WritingCanvas> createState() => _WritingCanvasState();
+}
+
+class _WritingCanvasState extends State<WritingCanvas> {
+  final _fingers = <int, Offset>{};
+  _PageView? _gestureView;
+  _PageView? _inkView;
+  PointerDownEvent? _ink;
+  bool _navigating = false;
+
+  EditorController get _controller => widget.controller;
+
+  void _down(PointerDownEvent event, _PageView view) {
+    widget.onContact();
+    if (event.kind == PointerDeviceKind.touch) {
+      _fingers[event.pointer] = event.localPosition;
+      if (_fingers.length > 1) {
+        _navigating = true;
+        if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
+      }
+      if (_navigating || !_controller.fingerDrawing) return;
+    } else if (event.kind == PointerDeviceKind.stylus &&
+        _ink?.kind == PointerDeviceKind.touch) {
+      _cancelInk();
+      _navigating = true;
+    }
+
+    final position = view.toPage(event.localPosition);
+    if ((Offset.zero & view.page).contains(position) &&
+        _controller.start(event, position)) {
+      _ink = event;
+      _inkView = view;
+    }
+  }
+
+  void _move(PointerMoveEvent event, _PageView layout) {
+    final view = _current(layout);
+    if (event.pointer == _ink?.pointer) {
+      if (_fingers.containsKey(event.pointer)) {
+        _fingers[event.pointer] = event.localPosition;
+      }
+      if (_inkView != view) {
+        _cancelInk();
+      } else {
+        _controller.move(event, view.toPage(event.localPosition));
+      }
+      return;
+    }
+    if (!_fingers.containsKey(event.pointer)) return;
+
+    final old = _touchMetrics();
+    _fingers[event.pointer] = event.localPosition;
+    if (_ink != null || (_controller.fingerDrawing && !_navigating)) return;
+    final next = _touchMetrics();
+    final factor = old.span >= 1 ? next.span / old.span : 1.0;
+    final updated = view.zoomAndPan(old.center, next.center, factor);
+    if (updated != view) setState(() => _gestureView = updated);
+  }
+
+  ({Offset center, double span}) _touchMetrics() {
+    final first = _fingers.values.first;
+    if (_fingers.length == 1) return (center: first, span: 0);
+    final second = _fingers.values.elementAt(1);
+    return (center: (first + second) / 2, span: (first - second).distance);
+  }
+
+  void _end(PointerEvent event, _PageView layout) {
+    _fingers.remove(event.pointer);
+    if (_fingers.isEmpty) _navigating = false;
+    if (event.pointer != _ink?.pointer) return;
+    final view = _current(layout);
+    if (event is PointerUpEvent && _inkView == view) {
+      _ink = null;
+      _inkView = null;
+      _controller.end(event, view.toPage(event.localPosition));
+    } else {
+      _cancelInk();
+    }
+  }
+
+  void _cancelInk() {
+    final ink = _ink!;
+    _ink = null;
+    _inkView = null;
+    _controller.cancel(ink.pointer);
+  }
+
+  _PageView _current(_PageView layout) {
+    final gesture = _gestureView;
+    return gesture != null && gesture.viewport == layout.viewport
+        ? gesture
+        : layout;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pageSize = controller.page.size;
     return LayoutBuilder(
       builder: (context, bounds) {
-        final surface = applyBoxFit(
-          BoxFit.contain,
-          pageSize,
-          bounds.biggest,
-        ).destination;
-        if (surface.isEmpty) return const SizedBox.shrink();
-
-        return Center(
-          child: SizedBox.fromSize(
-            size: surface,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xfffffefa),
-                borderRadius: BorderRadius.circular(3),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.15),
-                    offset: const Offset(0, 6),
-                    blurRadius: 24,
-                  ),
-                ],
-              ),
-              child: Semantics(
-                label: accessibilityLabel,
-                child: Listener(
-                  key: writingSurfaceKey,
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (event) => controller.start(event, surface),
-                  onPointerMove: (event) => controller.move(event, surface),
-                  onPointerUp: (event) => controller.end(event, surface),
-                  onPointerCancel: controller.cancel,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (controller.paper != PagePaper.blank)
-                          RepaintBoundary(
-                            child: CustomPaint(
-                              painter: _PaperPainter(
-                                controller.paper,
-                                pageSize,
-                              ),
-                            ),
-                          ),
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _InkPainter(
-                              controller.committed,
-                              pageSize,
-                            ),
-                          ),
-                        ),
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _InkPainter(controller.preview, pageSize),
-                            willChange: true,
-                          ),
-                        ),
-                      ],
+        if (bounds.biggest.isEmpty) return const SizedBox.shrink();
+        final page = _controller.page.size;
+        final viewport = bounds.biggest;
+        final fit = math.max(
+          viewport.width / page.width,
+          viewport.height / page.height,
+        );
+        final layout = (
+          page: page,
+          viewport: viewport,
+          scale: fit,
+          offset: Offset((viewport.width - page.width * fit) / 2, 0),
+        );
+        if (_gestureView?.viewport != viewport) _gestureView = null;
+        final view = _current(layout);
+        final ink = _ink;
+        if (ink != null && _inkView != view) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _ink == ink) _cancelInk();
+          });
+        }
+        return Semantics(
+          label: widget.accessibilityLabel,
+          child: Listener(
+            key: writingSurfaceKey,
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) => _down(event, _current(layout)),
+            onPointerMove: (event) => _move(event, layout),
+            onPointerUp: (event) => _end(event, layout),
+            onPointerCancel: (event) => _end(event, layout),
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _PaperPainter(_controller.paper, view),
                     ),
                   ),
-                ),
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _InkPainter(_controller.committed, view),
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _InkPainter(_controller.preview, view),
+                      willChange: true,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -94,51 +181,113 @@ class WritingCanvas extends StatelessWidget {
   }
 }
 
+typedef _PageView = ({Size page, Size viewport, double scale, Offset offset});
+
+extension on _PageView {
+  Offset toPage(Offset point) => (point - offset) / scale;
+
+  Rect get visiblePage =>
+      (toPage(Offset.zero) & (viewport / scale)).intersect(Offset.zero & page);
+
+  void apply(Canvas canvas) {
+    canvas.translate(offset.dx, offset.dy);
+    canvas.scale(scale);
+    canvas.clipRect(Offset.zero & page);
+  }
+
+  _PageView zoomAndPan(Offset from, Offset to, double factor) {
+    final widthFit = viewport.width / page.width;
+    final heightFit = viewport.height / page.height;
+    final zoom = (scale * factor)
+        .clamp(math.min(widthFit, heightFit), math.max(widthFit, heightFit) * 5)
+        .toDouble();
+    final proposed = to - toPage(from) * zoom;
+
+    double constrain(double origin, double extent) =>
+        extent >= 0 ? extent / 2 : origin.clamp(extent, 0.0);
+
+    return (
+      page: page,
+      viewport: viewport,
+      scale: zoom,
+      offset: Offset(
+        constrain(proposed.dx, viewport.width - page.width * zoom),
+        constrain(proposed.dy, viewport.height - page.height * zoom),
+      ),
+    );
+  }
+}
+
 class _InkPainter extends CustomPainter {
-  _InkPainter(this.ink, this.pageSize) : super(repaint: ink);
+  _InkPainter(this.ink, this.view) : super(repaint: ink);
 
   final ValueListenable<List<InkPath>> ink;
-  final Size pageSize;
+  final _PageView view;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / pageSize.width, size.height / pageSize.height);
+    view.apply(canvas);
+    final visible = view.visiblePage;
     for (final stroke in ink.value) {
-      canvas.drawPath(stroke.path, stroke.paint);
+      if (visible.overlaps(stroke.path.getBounds())) {
+        canvas.drawPath(stroke.path, stroke.paint);
+      }
     }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
-      oldDelegate.ink != ink || oldDelegate.pageSize != pageSize;
+      oldDelegate.ink != ink || oldDelegate.view != view;
 }
 
 class _PaperPainter extends CustomPainter {
-  _PaperPainter(this.paper, this.pageSize);
+  _PaperPainter(this.paper, this.view);
 
   final PagePaper paper;
-  final Size pageSize;
+  final _PageView view;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / pageSize.width, size.height / pageSize.height);
+    canvas.save();
+    view.apply(canvas);
+    final visible = view.visiblePage;
+    canvas.drawRect(visible, Paint()..color = const Color(0xfffffefa));
     final line = Paint()
       ..color = const Color(0xffd8dde9)
       ..strokeWidth = 0.9;
     const spacing = 32.0;
-    for (var y = spacing; y < pageSize.height; y += spacing) {
-      canvas.drawLine(Offset(0, y), Offset(pageSize.width, y), line);
-    }
-    if (paper == PagePaper.grid) {
-      for (var x = spacing; x < pageSize.width; x += spacing) {
-        canvas.drawLine(Offset(x, 0), Offset(x, pageSize.height), line);
+    if (paper != PagePaper.blank) {
+      for (
+        var y = (visible.top / spacing).ceil() * spacing;
+        y < visible.bottom;
+        y += spacing
+      ) {
+        canvas.drawLine(
+          Offset(visible.left, y),
+          Offset(visible.right, y),
+          line,
+        );
       }
     }
+    if (paper == PagePaper.grid) {
+      for (
+        var x = (visible.left / spacing).ceil() * spacing;
+        x < visible.right;
+        x += spacing
+      ) {
+        canvas.drawLine(
+          Offset(x, visible.top),
+          Offset(x, visible.bottom),
+          line,
+        );
+      }
+    }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PaperPainter oldDelegate) =>
-      oldDelegate.paper != paper || oldDelegate.pageSize != pageSize;
+      oldDelegate.paper != paper || oldDelegate.view != view;
 }

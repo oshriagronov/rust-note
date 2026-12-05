@@ -241,9 +241,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
               session.editHistory(pageId: controller.page.id, command: command),
           leftHanded: preferences.leftHanded,
           fingerDrawing: preferences.fingerDrawing,
-          onFingerDrawingChanged: (enabled) => _savePreferences(
-            _preferences!.withChanges(fingerDrawing: enabled),
-          ),
         );
         editor = controller;
         final route = MaterialPageRoute<void>(

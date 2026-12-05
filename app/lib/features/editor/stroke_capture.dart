@@ -26,7 +26,7 @@ enum WritingTool {
 class StrokeCapture {
   StrokeCapture(
     PointerEvent first, {
-    required this.surface,
+    required Offset pagePosition,
     required this.pageSize,
     required this.maxSamples,
     required this.tool,
@@ -38,11 +38,10 @@ class StrokeCapture {
        width = width ?? tool.width,
        rgb = rgb ?? tool.rgb,
        preview = InkPath(rgb: rgb ?? tool.rgb, opacity: tool.opacity) {
-    add(first);
+    add(first, pagePosition);
   }
 
   final int pointer;
-  final Size surface;
   final Size pageSize;
   final int maxSamples;
   final WritingTool tool;
@@ -53,17 +52,11 @@ class StrokeCapture {
   final InkPath preview;
   final List<PointerSample> _samples = [];
 
-  bool add(PointerEvent event) {
+  bool add(PointerEvent event, Offset pagePosition) {
     if (_samples.length >= maxSamples) return false;
 
-    final x = (event.localPosition.dx * pageSize.width / surface.width).clamp(
-      0.0,
-      pageSize.width,
-    );
-    final y = (event.localPosition.dy * pageSize.height / surface.height).clamp(
-      0.0,
-      pageSize.height,
-    );
+    final x = pagePosition.dx.clamp(0.0, pageSize.width);
+    final y = pagePosition.dy.clamp(0.0, pageSize.height);
     final last = _samples.lastOrNull;
     // Flutter may report zero pressure as the tip lifts. The last contact
     // sample provides a better width for the final position.

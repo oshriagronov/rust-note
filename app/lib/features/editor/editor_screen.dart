@@ -1,10 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
+import 'stroke_capture.dart';
 import 'writing_canvas.dart';
 
-class EditorScreen extends StatelessWidget {
+class EditorScreen extends StatefulWidget {
   const EditorScreen({
     required this.controller,
     this.showLibrary = false,
@@ -13,6 +17,39 @@ class EditorScreen extends StatelessWidget {
 
   final EditorController controller;
   final bool showLibrary;
+
+  @override
+  State<EditorScreen> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends State<EditorScreen> {
+  Timer? _tapTimeout;
+  WritingTool? _lastToolTap;
+  bool _showPresets = false;
+
+  EditorController get controller => widget.controller;
+
+  void _tapTool(WritingTool tool) {
+    final doubleTap = _lastToolTap == tool && _tapTimeout?.isActive == true;
+    _tapTimeout?.cancel();
+    _lastToolTap = tool;
+    if (!doubleTap) {
+      _tapTimeout = Timer(kDoubleTapTimeout, () => _lastToolTap = null);
+    }
+    setState(() => _showPresets = doubleTap && tool != WritingTool.eraser);
+    controller.selectTool(tool);
+  }
+
+  void _closePresets() {
+    _tapTimeout?.cancel();
+    if (_showPresets) setState(() => _showPresets = false);
+  }
+
+  @override
+  void dispose() {
+    _tapTimeout?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,12 +62,10 @@ class EditorScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final page = controller.page;
         final saveError = controller.saveError;
         final reopenError = controller.reopenError;
         final pageError = controller.pageError;
         final editError = controller.editError;
-        final preferenceError = controller.preferenceError;
         final pageNumber = controller.pageNumber;
         final pageCount = controller.pageCount;
         final status = switch (controller) {
@@ -43,10 +78,6 @@ class EditorScreen extends StatelessWidget {
           _ when pageError != null => label(
             'Could not change page',
             'לא ניתן לעבור עמוד',
-          ),
-          _ when preferenceError != null => label(
-            'Could not save settings',
-            'לא ניתן לשמור את ההגדרות',
           ),
           _ when reopenError != null => label(
             'Could not reopen notebook',
@@ -82,170 +113,151 @@ class EditorScreen extends StatelessWidget {
           _ => label('Saved on this device', 'נשמר במכשיר'),
         };
 
+        final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
-          canPop: controller.canLeave,
+          canPop: controller.canReopen,
           child: Scaffold(
             backgroundColor: dark
                 ? const Color(0xff202025)
                 : const Color(0xffecebf1),
             body: SafeArea(
-              child: Column(
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Material(
-                    color: colors.surface,
+                  WritingCanvas(
+                    key: ValueKey(controller.page.id),
+                    controller: controller,
+                    onContact: _closePresets,
+                    accessibilityLabel: label(
+                      'Writing canvas, page $pageNumber',
+                      'אזור כתיבה, עמוד $pageNumber',
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: EditorToolbar(
+                      controller: controller,
+                      label: label,
+                      showLibrary: widget.showLibrary,
+                      showPresets: _showPresets,
+                      onToolTap: _tapTool,
+                    ),
+                  ),
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: controller.leftHanded
+                          ? (he
+                                ? CrossAxisAlignment.end
+                                : CrossAxisAlignment.start)
+                          : (he
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.end),
                       children: [
-                        Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            22,
-                            8,
-                            16,
-                            4,
-                          ),
-                          child: Row(
-                            children: [
-                              if (showLibrary)
-                                IconButton(
-                                  tooltip: MaterialLocalizations.of(context)
-                                      .backButtonTooltip,
-                                  onPressed: controller.canLeave
-                                      ? () => Navigator.maybePop(context)
-                                      : null,
-                                  icon: const BackButtonIcon(),
-                                )
-                              else
-                                Icon(
-                                  Icons.auto_stories_outlined,
-                                  color: colors.primary,
-                                  size: 26,
+                        EditorPalette(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            child: Semantics(
+                              liveRegion: storageError != null,
+                              child: Text(
+                                status,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
                                 ),
-                              const SizedBox(width: 12),
-                              Expanded(
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        EditorPalette(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (controller.loadPage != null)
+                                IconButton(
+                                  tooltip: label(
+                                    'Previous page',
+                                    'העמוד הקודם',
+                                  ),
+                                  onPressed:
+                                      controller.canReopen && pageNumber > 1
+                                      ? () =>
+                                            controller.goToPage(pageNumber - 1)
+                                      : null,
+                                  icon: Icon(
+                                    he
+                                        ? Icons.chevron_right
+                                        : Icons.chevron_left,
+                                  ),
+                                ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                                 child: Text(
-                                  page.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.4,
+                                  label(
+                                    'Page $pageNumber of $pageCount',
+                                    'עמוד $pageNumber מתוך $pageCount',
                                   ),
                                 ),
                               ),
-                              IconButton(
-                                tooltip: label('Reopen notebook', 'פתיחה מחדש'),
-                                onPressed: controller.canReopen
-                                    ? controller.reopen
-                                    : null,
-                                icon: const Icon(Icons.refresh_rounded),
-                              ),
+                              if (controller.loadPage != null)
+                                IconButton(
+                                  tooltip: label('Next page', 'העמוד הבא'),
+                                  onPressed:
+                                      controller.canReopen &&
+                                          pageNumber < pageCount
+                                      ? () =>
+                                            controller.goToPage(pageNumber + 1)
+                                      : null,
+                                  icon: Icon(
+                                    he
+                                        ? Icons.chevron_left
+                                        : Icons.chevron_right,
+                                  ),
+                                ),
+                              if (controller.addPage != null)
+                                IconButton(
+                                  tooltip: label('Add page', 'הוספת עמוד'),
+                                  onPressed: controller.canReopen
+                                      ? controller.createPage
+                                      : null,
+                                  icon: const Icon(Icons.note_add_outlined),
+                                ),
                             ],
                           ),
                         ),
+                        if (storageError != null ||
+                            controller.durabilityWarning ||
+                            controller.pageDurabilityWarning)
+                          _StorageMessage(
+                            error: storageError,
+                            message: label(
+                              'The change is visible. Storage could not confirm it will survive a restart.',
+                              'השינוי מוצג. לא ניתן לאמת שהוא יישמר לאחר הפעלה מחדש.',
+                            ),
+                            retryLabel: label('Retry', 'ניסיון חוזר'),
+                            discardLabel: label('Discard stroke', 'מחיקת הקו'),
+                            retry: saveError != null
+                                ? controller.retrySave
+                                : reopenError != null
+                                ? controller.reopen
+                                : null,
+                            discard: saveError != null
+                                ? controller.discardFailedStroke
+                                : null,
+                          ),
                       ],
                     ),
                   ),
-                  EditorToolbar(controller: controller, label: label),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                      child: WritingCanvas(
-                        controller: controller,
-                        accessibilityLabel: label(
-                          'Writing canvas, page $pageNumber',
-                          'אזור כתיבה, עמוד $pageNumber',
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(22, 4, 22, 8),
-                    child: Row(
-                      children: [
-                        if (controller.loadPage != null)
-                          IconButton(
-                            tooltip: label('Previous page', 'העמוד הקודם'),
-                            onPressed: controller.canReopen && pageNumber > 1
-                                ? () => controller.goToPage(pageNumber - 1)
-                                : null,
-                            icon: Icon(
-                              he ? Icons.chevron_right : Icons.chevron_left,
-                            ),
-                          ),
-                        Text(
-                          label(
-                            'Page $pageNumber of $pageCount',
-                            'עמוד $pageNumber מתוך $pageCount',
-                          ),
-                        ),
-                        if (controller.loadPage != null)
-                          IconButton(
-                            tooltip: label('Next page', 'העמוד הבא'),
-                            onPressed:
-                                controller.canReopen && pageNumber < pageCount
-                                ? () => controller.goToPage(pageNumber + 1)
-                                : null,
-                            icon: Icon(
-                              he ? Icons.chevron_left : Icons.chevron_right,
-                            ),
-                          ),
-                        if (controller.addPage != null)
-                          IconButton(
-                            tooltip: label('Add page', 'הוספת עמוד'),
-                            onPressed: controller.canReopen
-                                ? controller.createPage
-                                : null,
-                            icon: const Icon(Icons.note_add_outlined),
-                          ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Semantics(
-                            liveRegion:
-                                saveError != null ||
-                                reopenError != null ||
-                                pageError != null ||
-                                editError != null ||
-                                preferenceError != null,
-                            child: Text(
-                              status,
-                              textAlign: TextAlign.end,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (saveError != null ||
-                      reopenError != null ||
-                      pageError != null ||
-                      preferenceError != null ||
-                      editError != null ||
-                      controller.durabilityWarning ||
-                      controller.pageDurabilityWarning)
-                    _StorageMessage(
-                      error:
-                          saveError ??
-                          reopenError ??
-                          pageError ??
-                          editError ??
-                          preferenceError,
-                      message: label(
-                        'The change is visible. Storage could not confirm it will survive a restart.',
-                        'השינוי מוצג. לא ניתן לאמת שהוא יישמר לאחר הפעלה מחדש.',
-                      ),
-                      retryLabel: label('Retry', 'ניסיון חוזר'),
-                      discardLabel: label('Discard stroke', 'מחיקת הקו'),
-                      retry: saveError != null
-                          ? controller.retrySave
-                          : reopenError != null
-                          ? controller.reopen
-                          : null,
-                      discard: saveError != null
-                          ? controller.discardFailedStroke
-                          : null,
-                    ),
                 ],
               ),
             ),

@@ -43,7 +43,7 @@ void main() {
     );
     final origin = tester.getCenter(find.byKey(writingSurfaceKey));
 
-    await tester.dragFrom(origin, const Offset(20, 5));
+    await tester.dragFrom(origin, const Offset(20, 0));
     expect(commits, isEmpty);
     final pen = await tester.startGesture(
       origin,
@@ -52,7 +52,7 @@ void main() {
     await pen.moveBy(const Offset(25, 10));
     await tester.pump();
     expect(
-      controller.preview.value.single.path.contains(const Offset(384, 512)),
+      controller.preview.value.single.path.contains(const Offset(384, 288)),
       isTrue,
     );
     expect(commits, isEmpty);
@@ -93,6 +93,7 @@ void main() {
     final attempts = <StrokeInput>[];
     final controller = EditorController(
       page: _blankPage,
+      fingerDrawing: true,
       commitStroke: (input) async {
         attempts.add(input);
         if (attempts.length == 1) {
@@ -107,7 +108,6 @@ void main() {
       MaterialApp(home: EditorScreen(controller: controller)),
     );
     final surface = find.byKey(writingSurfaceKey);
-    await tester.tap(find.byTooltip('Draw with finger'));
     await tester.drag(surface, const Offset(30, 15));
     await tester.pump();
     expect(find.text('Could not save stroke'), findsOneWidget);
@@ -153,7 +153,8 @@ void main() {
       await tester.pumpAndSettle();
       final rotatedSize = tester.getSize(canvas);
       expect(firstSize.height, greaterThan(rotatedSize.height));
-      expect(rotatedSize.aspectRatio, closeTo(0.75, 0.001));
+      expect(firstSize, const Size(800, 1200));
+      expect(rotatedSize, const Size(1200, 800));
       expect(tester.takeException(), isNull);
     },
   );

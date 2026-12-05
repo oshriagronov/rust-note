@@ -54,13 +54,19 @@ void main() {
         await _waitUntil(tester, () => controller.canReopen);
       }
 
+      expect(find.byTooltip('Blue ink'), findsNothing);
+      expect(find.byTooltip('Draw with finger'), findsNothing);
+      await _doubleTap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Blue ink'));
       await _tap(tester, find.byTooltip('Wide width'));
       await drawAt(.25);
       await _tap(tester, find.byTooltip('Highlighter'));
-      await _tap(tester, find.byTooltip('Brush styles'));
-      await _tap(tester, find.text('Pink ink'));
+      expect(find.byTooltip('Pink ink'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 350));
+      await _doubleTap(tester, find.byTooltip('Highlighter'));
+      await _tap(tester, find.byTooltip('Pink ink'));
       await drawAt(.65);
+      expect(find.byTooltip('Pink ink'), findsNothing);
       final original = controller.committed.value;
       expect(original, hasLength(2));
       expect(original.first.paint.color.toARGB32(), 0xff3364c2);
@@ -121,6 +127,101 @@ void main() {
       check.dispose();
     },
   );
+
+  testWidgets('pinches and pans without moving page-relative ink', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    final book = await library.create(title: 'Zoom notebook');
+    await library.setPreferences(
+      preferences: const LocalPreferences(
+        appearance: AppearanceMode.system,
+        view: NotebookView.grid,
+        sortBy: NotebookSort.modified,
+        ascending: false,
+        leftHanded: false,
+        fingerDrawing: true,
+      ),
+    );
+    library.dispose();
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.padding = const FakeViewPadding();
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Zoom notebook'));
+    await _waitFor(tester, _canvas);
+    expect(tester.getSize(_canvas), const Size(1200, 800));
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final anchor = tester.getCenter(_canvas);
+    final toolbarCenter = tester.getCenter(find.byTooltip('Highlighter'));
+    expect(toolbarCenter.dx, closeTo(anchor.dx, 1));
+
+    Future<void> draw(Offset from) async {
+      await tester.dragFrom(
+        from,
+        const Offset(64, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await _waitUntil(tester, () => controller.canReopen);
+    }
+
+    await draw(anchor);
+    final left = await tester.startGesture(anchor - const Offset(100, 0));
+    expect(controller.preview.value, hasLength(1));
+    final right = await tester.startGesture(anchor + const Offset(100, 0));
+    expect(controller.preview.value, isEmpty);
+    await left.moveBy(const Offset(-100, 0));
+    await right.moveBy(const Offset(100, 0));
+    await left.up();
+    await right.up();
+    expect(controller.committed.value, hasLength(1));
+
+    await draw(anchor);
+    const pan = Offset(60, -40);
+    final panLeft = await tester.startGesture(anchor - const Offset(140, 0));
+    final panRight = await tester.startGesture(anchor + const Offset(140, 0));
+    await panLeft.moveBy(pan);
+    await panRight.moveBy(pan);
+    await panLeft.up();
+    await panRight.up();
+    await draw(anchor + pan);
+
+    final zoomOutLeft = await tester.startGesture(
+      anchor + pan - const Offset(200, 0),
+    );
+    final zoomOutRight = await tester.startGesture(
+      anchor + pan + const Offset(200, 0),
+    );
+    await zoomOutLeft.moveBy(const Offset(100, 0));
+    await zoomOutRight.moveBy(const Offset(-100, 0));
+    await zoomOutLeft.up();
+    await zoomOutRight.up();
+    await draw(anchor + Offset(0, pan.dy));
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+
+    final check = await openLibraryIn(scratch.path);
+    final session = await check.openNotebook(id: book.entry.id);
+    final page = await session.loadSnapshot();
+    expect(page.strokes, hasLength(4));
+    for (final (index, stroke) in page.strokes.indexed) {
+      final zoomed = index == 1 || index == 2;
+      expect(stroke.points.first.x, closeTo(384, .01));
+      expect(stroke.points.first.y, closeTo(256, .01));
+      expect(
+        stroke.points.last.x - stroke.points.first.x,
+        closeTo(zoomed ? 20.48 : 40.96, .01),
+      );
+    }
+    session.dispose();
+    check.dispose();
+  });
 
   testWidgets('create, draw, navigate pages, and reopen from disk', (
     tester,
@@ -244,7 +345,9 @@ void main() {
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 800);
+      tester.view.padding = const FakeViewPadding();
       tester.view.viewInsets = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
       addTearDown(tester.view.resetViewInsets);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -303,9 +406,7 @@ void main() {
       expect(editor.committed.value, hasLength(1));
       final firstInkBounds = editor.committed.value.single.path.getBounds();
       expect(editor.leftHanded, isFalse);
-      final rightToolbarX = tester
-          .getCenter(find.byTooltip('Draw with finger'))
-          .dx;
+      final rightToolbarX = tester.getCenter(find.byTooltip('Add page')).dx;
       await _tap(tester, find.byTooltip('Add page'));
       await _waitFor(tester, find.text('Page 2 of 2'));
       final secondPen = await tester.startGesture(
@@ -376,12 +477,14 @@ void main() {
         tester.widget<EditorScreen>(_editor).controller.leftHanded,
         isTrue,
       );
-      final fingerButton = find.byWidgetPredicate(
-        (widget) =>
-            widget is IconButton && widget.tooltip == 'Draw with finger',
+      expect(
+        tester.widget<EditorScreen>(_editor).controller.fingerDrawing,
+        isTrue,
       );
-      expect(tester.widget<IconButton>(fingerButton).isSelected, isTrue);
-      expect(tester.getCenter(fingerButton).dx, lessThan(rightToolbarX));
+      expect(
+        tester.getCenter(find.byTooltip('Add page')).dx,
+        lessThan(rightToolbarX),
+      );
       expect(find.byTooltip('Eraser').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Paper template').hitTestable(), findsOneWidget);
       final reopened = tester.widget<EditorScreen>(_editor).controller;
@@ -415,7 +518,7 @@ void main() {
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
       );
       await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
-      expect(tester.getSize(_canvas).aspectRatio, closeTo(0.75, 0.001));
+      expect(tester.getSize(_canvas), const Size(800, 1200));
       expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
       expect(find.byTooltip('תבנית נייר').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -563,4 +666,11 @@ Future<void> _waitUntil(WidgetTester tester, bool Function() condition) async {
     await tester.pump();
   }
   expect(condition(), isTrue);
+}
+
+Future<void> _doubleTap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pump(const Duration(milliseconds: 60));
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**RN-106** is the next implementation step. Add pinch-to-zoom and pan while keeping stylus input in page coordinates.
+**RN-107** is the next implementation step. Harden storage and evaluate a portable notebook format.
 
 The project owner reported that **RN-104** worked on the Galaxy Tab S9. Complete the [isolated Android test suite](../CONTRIBUTING.md#automated-android-tests) and manual S Pen checklist on the tablet, then repeat the physical checks on iPad Air when the device and Xcode provisioning are available. The project owner also reported a successful initial RN-102 smoke test.
 
@@ -15,7 +15,7 @@ The project owner reported that **RN-104** worked on the Galaxy Tab S9. Complete
 | RN-103 | Done | Stable notebook IDs and local multi-notebook storage, with an automatic upgrade from the original v1 directory. | Rust tests cover create, open, rename, delete, and migration failure/retry. The Android tablet emulator ran the isolated integration suite and an in-place upgrade with identical canvas pixels before and after. The iPad simulator build passed. |
 | RN-104 | Waiting for devices | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
-| RN-106 | Planned | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. |
+| RN-106 | Done | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. [Verification](#rn-106-verification) |
 | RN-107 | Planned | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. |
 | RN-108 | Planned | Complete the MVP quality pass on both tablets using RN-102 baselines. | Run the [device checklist](../CONTRIBUTING.md#device-verification) on both tablets. Investigate visible lag, dropped ink, and save or restore regressions before opening Phase 2. |
 
@@ -41,8 +41,8 @@ Use the supplied screenshot as an interaction reference. Keep Rust Note's own co
 
 Use the floating toolbar reference for its compact layout and quick presets. Use Rust Note's own icons, shapes, and colors.
 
-1. **Writing tools.** Keep pen, highlighter, and eraser within easy stylus reach in a floating bar. Clearly show the active tool. Keep undo, redo, and page controls accessible and use an overflow menu for less frequent actions. Adapt the bar to portrait, landscape, Hebrew RTL, and the user's handedness setting.
-2. **Quick presets.** Show the active tool's color swatches and width presets alongside the writing tools. Use an anchored picker with visual stroke samples for additional brush styles. Keep frequently used controls available without opening Settings or leaving the page.
+1. **Writing tools.** Keep pen, highlighter, and eraser within easy stylus reach in a floating bar. Clearly show the active tool. Keep undo, redo, and page controls accessible and use an overflow menu for less frequent actions. Keep the tools centered in portrait and landscape, mirror the controls in Hebrew, and place page controls on the selected writing-hand side.
+2. **Quick presets.** A single tap selects a tool. Double-tapping pen or highlighter opens a separate palette of color swatches and width samples beneath the centered tools. A new canvas contact closes the palette. Finger drawing is configured in library Settings.
 3. **Writing flow.** Keep the paper visible when a picker opens and return focus to the canvas when it closes. Verify that tool and preset changes apply to the next stroke, undo and redo update the canvas correctly, and saved strokes retain their appearance when reopened.
 
 #### RN-105 verification
@@ -51,6 +51,13 @@ Use the floating toolbar reference for its compact layout and quick presets. Use
 - **Android 15 tablet emulator.** The isolated suite verified pen and highlighter presets, whole-stroke erasing, undo and redo, paper selection, and reopening with the saved ink and history. It also exercised editor access in portrait and landscape, Hebrew RTL, and both handedness settings.
 - **iPad.** The unsigned simulator build passed and packaged the Rust library. Simulator runtime and device signing are pending.
 - **Physical devices.** RN-105 verification used the emulator. Physical stylus behavior remains part of the tablet quality pass.
+
+### RN-106 verification
+
+- The paper fills the writing area on open. Floating controls sit above the page, with writing tools centered and navigation and history in separate groups.
+- **Host.** Flutter format, analysis, and all three widget tests passed.
+- **Android 15 tablet emulator.** The isolated suite verified single-tap tool selection, double-tap presets, two-finger zoom and pan, and the page-relative coordinates of saved strokes before and after navigation. With finger drawing enabled, a pinch canceled the initial finger preview without saving it. The suite also checked page controls in both orientations, Hebrew RTL, and both handedness settings. The floating layout was visually inspected on the emulator.
+- **iPad and physical devices.** The unsigned iPad simulator build passed. Simulator runtime, physical stylus behavior, and device signing were outside this verification run.
 
 ## Phase 2 · Advanced editor
 

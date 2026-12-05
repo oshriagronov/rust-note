@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:developer';
 
-import 'dart:ui' show Size;
+import 'dart:ui' show Offset, Size;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
@@ -24,7 +24,6 @@ class EditorController extends ChangeNotifier {
     this.setPaper,
     this.stepHistory,
     this.addPage,
-    this.onFingerDrawingChanged,
     this.leftHanded = false,
     this.fingerDrawing = false,
   }) : _pageIds = [
@@ -40,7 +39,6 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function() reopenPage;
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<AddedPage> Function()? addPage;
-  final Future<void> Function(bool)? onFingerDrawingChanged;
   final Future<EditorUpdate> Function(List<EraserPoint>)? erase;
   final Future<EditorUpdate> Function(PagePaper)? setPaper;
   final Future<EditorUpdate> Function(PageEdit)? stepHistory;
@@ -72,9 +70,7 @@ class EditorController extends ChangeNotifier {
   bool canRedo;
   bool editing = false;
   Object? editError;
-  bool fingerDrawing;
-  bool savingPreference = false;
-  Object? preferenceError;
+  final bool fingerDrawing;
   bool addingPage = false;
   bool pageDurabilityWarning = false;
   bool saving = false;
@@ -89,7 +85,6 @@ class EditorController extends ChangeNotifier {
 
   bool get canReopen =>
       _active == null && _pending.isEmpty && !reopening && !editing;
-  bool get canLeave => canReopen && !savingPreference;
   int get pageNumber => _pageIds.indexOf(page.id) + 1;
   int get pageCount => _pageIds.length;
 
@@ -121,44 +116,25 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleFingerDrawing() async {
-    if (savingPreference) return;
-    final update = onFingerDrawingChanged;
-    final enabled = !fingerDrawing;
-    preferenceError = null;
-    if (update == null) {
-      fingerDrawing = enabled;
-      notifyListeners();
-      return;
+  bool start(PointerDownEvent event, Offset pagePosition) {
+    if (_active != null || reopening || editing || saveError != null) {
+      return false;
     }
-    savingPreference = true;
-    notifyListeners();
-    try {
-      await update(enabled);
-      fingerDrawing = enabled;
-    } catch (error) {
-      preferenceError = error;
-    } finally {
-      savingPreference = false;
-      if (!_disposed) notifyListeners();
+    if (tool == WritingTool.eraser && (!canReopen || erase == null)) {
+      return false;
     }
-  }
-
-  void start(PointerDownEvent event, Size size) {
-    if (_active != null || reopening || editing || saveError != null) return;
-    if (tool == WritingTool.eraser && (!canReopen || erase == null)) return;
     if (event.kind != PointerDeviceKind.stylus &&
         !(fingerDrawing && event.kind == PointerDeviceKind.touch)) {
-      return;
+      return false;
     }
-    if (_pending.length >= 32) return;
+    if (_pending.length >= 32) return false;
     strokeLimitReached = false;
     reopened = false;
     reopenError = null;
     pageError = null;
     _active = StrokeCapture(
       event,
-      surface: size,
+      pagePosition: pagePosition,
       pageSize: page.size,
       maxSamples: page.maxStrokeSamples,
       tool: tool,
@@ -167,30 +143,23 @@ class EditorController extends ChangeNotifier {
     );
     _updatePreview();
     notifyListeners();
+    return true;
   }
 
-  void move(PointerMoveEvent event, Size size) {
+  void move(PointerMoveEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (stroke.surface != size) {
-      cancel(event);
-      return;
-    }
-    if (!stroke.add(event) && !strokeLimitReached) {
+    if (!stroke.add(event, pagePosition) && !strokeLimitReached) {
       strokeLimitReached = true;
       notifyListeners();
     }
     _updatePreview();
   }
 
-  void end(PointerUpEvent event, Size size) {
+  void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (stroke.surface != size) {
-      cancel(event);
-      return;
-    }
-    if (!stroke.add(event)) strokeLimitReached = true;
+    if (!stroke.add(event, pagePosition)) strokeLimitReached = true;
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
       final points = stroke
@@ -209,8 +178,8 @@ class EditorController extends ChangeNotifier {
     unawaited(_savePending());
   }
 
-  void cancel(PointerEvent event) {
-    if (_active?.pointer != event.pointer) return;
+  void cancel(int pointer) {
+    if (_active?.pointer != pointer) return;
     _active = null;
     _updatePreview();
     notifyListeners();
