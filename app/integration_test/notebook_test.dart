@@ -159,8 +159,9 @@ void main() {
     expect(tester.getSize(_canvas), const Size(1200, 800));
     final controller = tester.widget<EditorScreen>(_editor).controller;
     final anchor = tester.getCenter(_canvas);
-    final toolbarCenter = tester.getCenter(find.byTooltip('Highlighter'));
-    expect(toolbarCenter.dx, closeTo(anchor.dx, 1));
+    final firstTool = tester.getCenter(find.byTooltip('Pen'));
+    final lastTool = tester.getCenter(find.byTooltip('Lasso'));
+    expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
 
     Future<void> draw(Offset from) async {
       await tester.dragFrom(
@@ -223,6 +224,68 @@ void main() {
     check.dispose();
   });
 
+  testWidgets('lasso moves selected ink and persists the edit', (tester) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Lasso notebook');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Lasso notebook'));
+    await _waitFor(tester, _canvas);
+    expect(find.text('Write with your stylus'), findsNothing);
+    expect(find.byTooltip('Reopen notebook'), findsNothing);
+
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final center = tester.getCenter(_canvas);
+    for (final offset in [const Offset(-95, -30), const Offset(120, 40)]) {
+      await tester.dragFrom(
+        center + offset,
+        const Offset(45, 15),
+        kind: PointerDeviceKind.stylus,
+      );
+      await _waitUntil(tester, () => controller.canReopen);
+    }
+    final original = controller.committed.value;
+    final first = original.first.path.getBounds();
+    final second = original.last.path.getBounds();
+
+    await _tap(tester, find.byTooltip('Lasso'));
+    final lasso = await tester.startGesture(center + const Offset(-115, -50));
+    await lasso.moveTo(center + const Offset(-25, -50));
+    await lasso.moveTo(center + const Offset(-25, 0));
+    await lasso.moveTo(center + const Offset(-115, 0));
+    await lasso.up();
+    await _waitFor(tester, find.byKey(lassoSelectionKey));
+    await tester.dragFrom(
+      center + const Offset(-74, -22),
+      const Offset(66, 45),
+    );
+    await _waitUntil(tester, () => controller.canReopen);
+    final moved = controller.committed.value.first.path.getBounds();
+    expect(moved.left, greaterThan(first.left));
+    expect(moved.top, greaterThan(first.top));
+    expect(controller.committed.value.last.path.getBounds(), second);
+    expect(controller.committed.value.map((ink) => ink.id), [1, 2]);
+
+    await _tap(tester, find.byTooltip('Undo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value.first.path.getBounds(), first);
+    await _tap(tester, find.byTooltip('Redo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value.first.path.getBounds(), moved);
+
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Lasso notebook'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.committed.value.first.path.getBounds(), moved);
+    expect(reopened.committed.value.last.path.getBounds(), second);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets('create, draw, navigate pages, and reopen from disk', (
     tester,
   ) async {
@@ -265,8 +328,7 @@ void main() {
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
     );
-    await _tap(tester, find.byTooltip('Reopen notebook'));
-    await _waitFor(tester, find.text('Reopened from this device'));
+    expect(find.byTooltip('Reopen notebook'), findsNothing);
     await _returnToLibrary(tester);
     await _restart(tester, app);
     await _tap(tester, find.text('Field notes'));

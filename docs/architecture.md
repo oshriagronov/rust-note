@@ -26,6 +26,8 @@ The editor opens the page at a uniform scale that covers the writing area, with 
 
 Each page has its own persistent undo and redo history. Rust tests the eraser sweep against visible stroke geometry and updates visibility by stable stroke ID. Ink stays in immutable stroke records. Undo, redo, erase, and paper changes publish a separate page journal, so every command has one atomic write and reopening can reconstruct both history stacks. The bridge returns removed IDs, restored geometry, and paper and history state. Flutter paints the paper beneath the ink and keeps the eraser trace transient.
 
+The lasso traces a page-relative polygon. Rust selects visible strokes whose rendered ink intersects the polygon, including partial overlaps. Flutter draws the outline and previews the drag at the current zoom. A completed drag publishes one page edit journal entry. Rust applies the offset to rendered geometry, eraser hit testing, and thumbnail ink while retaining the original stroke record.
+
 ## Local notebook library
 
 The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer. Hebrew mirrors the library and page navigation, while the handedness preference places the page controls on the chosen physical side. The floating writing palette stays centered in either direction.

@@ -21,6 +21,8 @@ class EditorController extends ChangeNotifier {
     List<int>? pageIds,
     this.loadPage,
     this.erase,
+    this.hitTestLasso,
+    this.translateSelection,
     this.setPaper,
     this.stepHistory,
     this.addPage,
@@ -40,6 +42,10 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<AddedPage> Function()? addPage;
   final Future<EditorUpdate> Function(List<EraserPoint>)? erase;
+  final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
+  final Future<EditorUpdate> Function(List<int>, Offset)? translateSelection;
+  bool get canLasso => hitTestLasso != null && translateSelection != null;
+
   final Future<EditorUpdate> Function(PagePaper)? setPaper;
   final Future<EditorUpdate> Function(PageEdit)? stepHistory;
   final bool leftHanded;
@@ -117,7 +123,11 @@ class EditorController extends ChangeNotifier {
   }
 
   bool start(PointerDownEvent event, Offset pagePosition) {
-    if (_active != null || reopening || editing || saveError != null) {
+    if (tool == WritingTool.lasso ||
+        _active != null ||
+        reopening ||
+        editing ||
+        saveError != null) {
       return false;
     }
     if (tool == WritingTool.eraser && (!canReopen || erase == null)) {
@@ -212,6 +222,28 @@ class EditorController extends ChangeNotifier {
     } finally {
       saving = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<List<int>> selectLasso(List<Offset> polygon) async {
+    final select = hitTestLasso;
+    if (!canReopen || select == null) return const [];
+    editError = null;
+    try {
+      return await select(
+        polygon.map((p) => EraserPoint(x: p.dx, y: p.dy)).toList(),
+      );
+    } catch (error) {
+      editError = error;
+      if (!_disposed) notifyListeners();
+      return const [];
+    }
+  }
+
+  Future<void> moveLasso(List<int> ids, Offset delta) async {
+    final move = translateSelection;
+    if (move != null && ids.isNotEmpty && delta != Offset.zero) {
+      await _applyEdit(() => move(ids, delta));
     }
   }
 

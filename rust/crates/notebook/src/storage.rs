@@ -205,6 +205,35 @@ impl Store {
             .filter(move |stroke| self.histories[index].visible(stroke.id)))
     }
 
+    pub fn stroke_offset(&self, page_id: u32, stroke_id: u32) -> Result<[f64; 2], StoreError> {
+        Ok(self.histories[self.index(page_id)?].offset(stroke_id))
+    }
+
+    pub fn select_ink(&self, page_id: u32, polygon: &[[f64; 2]]) -> Result<Vec<u32>, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].select(
+            &self.notebook.manifest.pages[index],
+            &self.notebook.page_strokes[index],
+            polygon,
+        )
+    }
+
+    pub fn move_selection(
+        &mut self,
+        page_id: u32,
+        ids: Vec<u32>,
+        delta: [f64; 2],
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].move_selection(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            &self.notebook.page_strokes[index],
+            ids,
+            delta,
+        )
+    }
+
     pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
         self.histories[index].erase(
@@ -242,7 +271,7 @@ fn load_histories(directory: &Path, notebook: &Notebook) -> Result<Vec<History>,
         .pages
         .iter()
         .zip(&notebook.page_strokes)
-        .map(|(page, strokes)| History::read(directory, page.id, strokes.len() as u32))
+        .map(|(page, strokes)| History::read(directory, page, strokes.len() as u32, Some(strokes)))
         .collect()
 }
 
@@ -397,7 +426,7 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
 pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Stroke>, StoreError> {
     let page = &manifest.pages[0];
     let mut ids = Vec::new();
-    if directory.join(edit::file_name(page.id)).try_exists()? {
+    let history = if directory.join(edit::file_name(page.id)).try_exists()? {
         let count = journal_entries(directory, &manifest.pages)?
             .into_iter()
             .take_while(|(page, _)| page.is_none())
@@ -408,11 +437,13 @@ pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Strok
                 }
                 Ok(id)
             })?;
-        let history = History::read(directory, page.id, count)?;
+        let history = History::read(directory, page, count, None)?;
         ids.extend((1..=count).filter(|&id| history.visible(id)).take(16));
+        Some(history)
     } else {
         ids.extend(1..=16);
-    }
+        None
+    };
     let mut strokes = Vec::new();
     for id in ids {
         let bytes = match read_limited(&directory.join(stroke_name(None, id)), MAX_STROKE_BYTES) {
@@ -420,11 +451,19 @@ pub(crate) fn preview(directory: &Path, manifest: &Manifest) -> Result<Vec<Strok
             Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => break,
             Err(error) => return Err(error),
         };
-        let stroke: Stroke = serde_json::from_slice(&bytes)?;
+        let mut stroke: Stroke = serde_json::from_slice(&bytes)?;
         if stroke.id != id {
             return Err(StoreError::Incomplete);
         }
         stroke.validate(page)?;
+        if let Some(history) = &history {
+            let [dx, dy] = history.offset(id);
+            for sample in &mut stroke.samples {
+                sample.x += dx;
+                sample.y += dy;
+            }
+            stroke.validate(page)?;
+        }
         strokes.push(stroke);
     }
     Ok(strokes)

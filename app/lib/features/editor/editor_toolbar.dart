@@ -44,6 +44,7 @@ class EditorToolbar extends StatelessWidget {
             (WritingTool.pen, label('Pen', 'עט')),
             (WritingTool.highlighter, label('Highlighter', 'מרקר')),
             (WritingTool.eraser, label('Eraser', 'מחק')),
+            (WritingTool.lasso, label('Lasso', 'לאסו')),
           ])
             IconButton(
               tooltip: name,
@@ -53,7 +54,9 @@ class EditorToolbar extends StatelessWidget {
                     ? colors.primaryContainer
                     : null,
               ),
-              onPressed: tool == WritingTool.eraser && controller.erase == null
+              onPressed:
+                  (tool == WritingTool.eraser && controller.erase == null) ||
+                      (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
               icon: _ToolIcon(tool: tool, selected: controller.tool == tool),
@@ -103,11 +106,6 @@ class EditorToolbar extends StatelessWidget {
                 ),
             ],
           ),
-          IconButton(
-            tooltip: label('Reopen notebook', 'פתיחה מחדש'),
-            onPressed: controller.canReopen ? controller.reopen : null,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
         ],
       ),
     );
@@ -130,7 +128,7 @@ class EditorToolbar extends StatelessWidget {
               ),
             ),
             if (compact) ...[const SizedBox(height: 8), tools],
-            if (showPresets && controller.tool != WritingTool.eraser) ...[
+            if (showPresets && controller.tool.hasPresets) ...[
               const SizedBox(height: 6),
               _Presets(controller: controller, label: label),
             ],
@@ -305,6 +303,17 @@ class _ToolPainter extends CustomPainter {
           line,
         );
         canvas.drawLine(const Offset(-4, 1), const Offset(4, 1), line);
+      case WritingTool.lasso:
+        final loop = Path()
+          ..moveTo(-3, 6)
+          ..cubicTo(-14, -2, -5, -11, 4, -8)
+          ..cubicTo(12, -5, 8, 3, 1, 7)
+          ..lineTo(-4, 10);
+        for (final metric in loop.computeMetrics()) {
+          for (double start = 0; start < metric.length; start += 4) {
+            canvas.drawPath(metric.extractPath(start, start + 2), line);
+          }
+        }
       case WritingTool.eraser:
         canvas.drawRRect(
           RRect.fromRectAndRadius(

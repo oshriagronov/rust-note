@@ -211,7 +211,7 @@ impl NotebookLibrary {
         let strokes = strokes
             .iter()
             .map(|stroke| {
-                let mut rendered = render(stroke);
+                let mut rendered = render(stroke, [0.0; 2]);
                 if rendered.points.len() > 128 {
                     let last = rendered.points.len() - 1;
                     rendered.points = (0..128)
@@ -357,6 +357,23 @@ impl NotebookSession {
         editor_update(&store, page_id, change)
     }
 
+    pub fn select_ink(&self, page_id: u32, polygon: Vec<EraserPoint>) -> Result<Vec<u32>> {
+        let points: Vec<_> = polygon.into_iter().map(|p| [p.x, p.y]).collect();
+        Ok(self.lock()?.select_ink(page_id, &points)?)
+    }
+
+    pub fn move_selection(
+        &self,
+        page_id: u32,
+        ids: Vec<u32>,
+        dx: f64,
+        dy: f64,
+    ) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.move_selection(page_id, ids, [dx, dy])?;
+        editor_update(&store, page_id, change)
+    }
+
     pub fn set_paper(&self, page_id: u32, paper: PagePaper) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
         let paper = match paper {
@@ -425,7 +442,7 @@ fn commit(store: &mut Store, page_id: u32, input: StrokeInput) -> Result<StrokeU
         .strokes_on(page_id)
         .ok_or(StoreError::PageNotFound)?[result.id as usize - 1];
     Ok(StrokeUpdate {
-        stroke: render(stroke),
+        stroke: render(stroke, [0.0; 2]),
         durable: result.durable,
     })
 }
@@ -445,8 +462,13 @@ fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<Edit
         restored: change
             .restored
             .into_iter()
-            .map(|id| render(&strokes[id as usize - 1]))
-            .collect(),
+            .map(|id| {
+                Ok(render(
+                    &strokes[id as usize - 1],
+                    store.stroke_offset(page_id, id)?,
+                ))
+            })
+            .collect::<Result<_>>()?,
         paper: page_paper(paper),
         can_undo,
         can_redo,
@@ -479,7 +501,9 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         width: page.width,
         height: page.height,
         max_stroke_samples: MAX_STROKE_SAMPLES as u32,
-        strokes: strokes.map(render).collect(),
+        strokes: strokes
+            .map(|stroke| Ok(render(stroke, store.stroke_offset(page_id, stroke.id)?)))
+            .collect::<Result<_>>()?,
         paper: page_paper(paper),
         can_undo,
         can_redo,
@@ -543,7 +567,7 @@ impl From<LocalPreferences> for Preferences {
     }
 }
 
-fn render(stroke: &Stroke) -> RenderedStroke {
+fn render(stroke: &Stroke, [dx, dy]: [f64; 2]) -> RenderedStroke {
     RenderedStroke {
         id: stroke.id,
         rgb: stroke.style.rgb,
@@ -552,8 +576,8 @@ fn render(stroke: &Stroke) -> RenderedStroke {
             .geometry()
             .into_iter()
             .map(|point| RenderPoint {
-                x: point.x,
-                y: point.y,
+                x: point.x + dx,
+                y: point.y + dy,
                 radius: point.radius,
             })
             .collect(),

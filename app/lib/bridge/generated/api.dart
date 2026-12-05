@@ -84,11 +84,23 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<PageSnapshot> loadSnapshot();
 
+  Future<EditorUpdate> moveSelection({
+    required int pageId,
+    required List<int> ids,
+    required double dx,
+    required double dy,
+  });
+
   Future<Uint32List> pageIds();
 
   Future<PageSnapshot> reopen();
 
   Future<PageSnapshot> reopenPage({required int pageId});
+
+  Future<Uint32List> selectInk({
+    required int pageId,
+    required List<EraserPoint> polygon,
+  });
 
   Future<EditorUpdate> setPaper({
     required int pageId,

@@ -223,3 +223,37 @@ fn failed_edit_publication_preserves_the_visible_page_and_history() {
     store.reopen().unwrap();
     assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
 }
+
+#[test]
+fn lasso_translates_ink_without_rewriting_samples() {
+    let temporary = tempfile::tempdir().unwrap();
+    let directory = temporary.path();
+    let mut store = Store::create(directory, &Manifest::default()).unwrap();
+    store
+        .commit(PEN, vec![sample(30.0, 20.0, 0), sample(90.0, 20.0, 1)])
+        .unwrap();
+    store.commit(PEN, vec![sample(150.0, 40.0, 0)]).unwrap();
+    let ink_file = directory.join("stroke-00000001.json");
+    let original = fs::read(&ink_file).unwrap();
+
+    let polygon = [[50., 10.], [70., 10.], [70., 30.], [50., 30.]];
+    let selected = store.select_ink(1, &polygon).unwrap();
+    assert_eq!(selected, [1]);
+    assert!(
+        store
+            .move_selection(1, selected.clone(), [-40., 0.])
+            .is_err()
+    );
+    let change = store.move_selection(1, selected, [20., 90.]).unwrap();
+    assert_eq!(change.removed, [1]);
+    assert_eq!(change.restored, [1]);
+    assert!(store.select_ink(1, &polygon).unwrap().is_empty());
+    assert_eq!(store.stroke_offset(1, 2).unwrap(), [0., 0.]);
+    store.reopen().unwrap();
+    assert_eq!(store.stroke_offset(1, 1).unwrap(), [20., 90.]);
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.stroke_offset(1, 1).unwrap(), [0., 0.]);
+    store.step_history(1, true).unwrap();
+    assert_eq!(store.erase(1, vec![[80., 110.]]).unwrap().removed, [1]);
+    assert_eq!(fs::read(ink_file).unwrap(), original);
+}

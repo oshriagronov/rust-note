@@ -65,7 +65,7 @@ Start after the Phase 1 quality pass.
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-201 | Planned | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, geometric elements, and geometric shape recognition. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
+| RN-201 | In progress | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, geometric elements, and geometric shape recognition. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
 | RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, additional paper templates, and continuous vertical scrolling with lazy page rendering. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on both tablets. |
 | RN-203 | Planned | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on device traces. | Compare against Phase 1 latency and memory baselines. Verify a portable backup restores editable data across both platforms. |
@@ -75,6 +75,10 @@ Start after the Phase 1 quality pass.
 - Give lasso a clearly marked toolbar mode. Show a live dashed outline while tracing, then highlight the selected elements and show a bounding box with resize and rotation handles.
 - Show a small contextual menu near the selection for actions such as delete and clear selection. Keep it within the viewport and away from the selection handles. Switch back to pen cleanly after selecting or canceling.
 - Preview transforms on the canvas while dragging and commit each completed transform as one Rust editing command. Test partial overlaps, empty selections, and mixed elements. Verify that selection and handles stay aligned under zoom, undo restores the previous geometry, and reopening preserves the committed edits.
+
+The first RN-201 slice supports lassoing ink and dragging the selection as one move. The move keeps stroke IDs and order and participates in persistent undo and redo. Resize, rotate, contextual actions, and mixed-element selection remain open.
+
+The Android 15 tablet emulator verified selecting one of two strokes, dragging it, undoing, redoing, and reopening the saved notebook. Host tests checked bounds, partial overlaps, erase after movement, and immutable source records. The unsigned iPad simulator build passed. Physical input and iPad runtime remain unverified.
 
 ## Updating the roadmap
 

@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    path::Path,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +28,7 @@ pub enum Paper {
 enum Action {
     Draw(u32),
     Erase(Vec<u32>),
+    Move(Vec<(u32, Point, Point)>),
     Paper { before: Paper, after: Paper },
 }
 
@@ -31,6 +36,7 @@ enum Action {
 #[serde(rename_all = "snake_case")]
 enum Command {
     Erase(Vec<u32>),
+    Move { ids: Vec<u32>, delta: Point },
     Paper(Paper),
     Undo,
     Redo,
@@ -55,6 +61,7 @@ pub(crate) struct History {
     undo: Vec<Action>,
     redo: Vec<Action>,
     hidden: BTreeSet<u32>,
+    offsets: BTreeMap<u32, Point>,
     paper: Paper,
 }
 
@@ -68,10 +75,11 @@ pub struct EditChange {
 impl History {
     pub(crate) fn read(
         directory: &Path,
-        page_id: u32,
+        page: &Page,
         stroke_count: u32,
+        strokes: Option<&[Stroke]>,
     ) -> Result<Self, StoreError> {
-        let journal = match read_limited(&directory.join(file_name(page_id)), MAX_BYTES) {
+        let journal = match read_limited(&directory.join(file_name(page.id)), MAX_BYTES) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
                 Journal::default()
@@ -88,7 +96,14 @@ impl History {
                 history.draw(id);
             }
             last = entry.after_stroke;
-            history.action(&entry.command, last)?;
+            history.action(&entry.command, last, page)?;
+            if let (Command::Move { ids, .. }, Some(strokes)) = (&entry.command, strokes)
+                && ids.iter().any(|&id| {
+                    !valid_translation(&strokes[id as usize - 1], history.offset(id), page)
+                })
+            {
+                return Err(StoreError::Incomplete);
+            }
         }
         for id in last + 1..=stroke_count {
             history.draw(id);
@@ -104,6 +119,99 @@ impl History {
 
     pub(crate) fn visible(&self, id: u32) -> bool {
         !self.hidden.contains(&id)
+    }
+
+    pub(crate) fn offset(&self, id: u32) -> Point {
+        self.offsets.get(&id).copied().unwrap_or_default()
+    }
+
+    fn valid_ids(&self, ids: &[u32], count: u32) -> bool {
+        !ids.is_empty()
+            && ids.windows(2).all(|pair| pair[0] < pair[1])
+            && ids
+                .iter()
+                .all(|&id| id != 0 && id <= count && self.visible(id))
+    }
+
+    pub(crate) fn select(
+        &self,
+        page: &Page,
+        strokes: &[Stroke],
+        polygon: &[Point],
+    ) -> Result<Vec<u32>, StoreError> {
+        if !(3..=256).contains(&polygon.len()) || polygon.iter().any(|&p| !in_page(p, page)) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let origin = polygon[0];
+        let Some(&direction) = polygon.iter().find(|&&point| point != origin) else {
+            return Ok(Vec::new());
+        };
+        if polygon
+            .iter()
+            .all(|&point| cross(origin, direction, point).abs() < 1e-9)
+        {
+            return Ok(Vec::new());
+        }
+        let (min, max) = polygon
+            .iter()
+            .fold((origin, origin), |(min, max), &[x, y]| {
+                (
+                    [min[0].min(x), min[1].min(y)],
+                    [max[0].max(x), max[1].max(y)],
+                )
+            });
+        let edges: Vec<_> = polygon
+            .iter()
+            .copied()
+            .zip(polygon.iter().copied().cycle().skip(1))
+            .collect();
+        let mut selected = Vec::new();
+        for stroke in strokes.iter().filter(|stroke| self.visible(stroke.id)) {
+            let [dx, dy] = self.offset(stroke.id);
+            let geometry = stroke.geometry();
+            let a = geometry[0];
+            if inside_polygon([a.x + dx, a.y + dy], &edges)
+                || geometry
+                    .iter()
+                    .zip(geometry.iter().skip(1).chain(geometry.last()))
+                    .any(|(a, b)| {
+                        let radius = a.radius.max(b.radius);
+                        let a = [a.x + dx, a.y + dy];
+                        let b = [b.x + dx, b.y + dy];
+                        bounds_overlap(a, b, min, max, radius)
+                            && edges.iter().any(|&(c, d)| touches(a, b, c, d, radius))
+                    })
+            {
+                selected.push(stroke.id);
+            }
+        }
+        Ok(selected)
+    }
+
+    pub(crate) fn move_selection(
+        &mut self,
+        directory: &Path,
+        page: &Page,
+        strokes: &[Stroke],
+        ids: Vec<u32>,
+        delta: Point,
+    ) -> Result<EditChange, StoreError> {
+        let count = strokes.len() as u32;
+        if !self.valid_ids(&ids, count)
+            || !valid_offset(delta, page)
+            || ids.iter().any(|&id| {
+                !valid_translation(&strokes[id as usize - 1], add(self.offset(id), delta), page)
+            })
+        {
+            return Err(StoreError::InvalidEdit);
+        }
+        if delta == [0.0; 2] {
+            return Ok(EditChange {
+                durable: true,
+                ..Default::default()
+            });
+        }
+        self.commit(directory, page, count, Command::Move { ids, delta })
     }
 
     pub(crate) fn state(&self) -> (Paper, bool, bool) {
@@ -123,7 +231,7 @@ impl History {
                 ..Default::default()
             });
         }
-        self.commit(directory, page.id, count, Command::Paper(paper))
+        self.commit(directory, page, count, Command::Paper(paper))
     }
 
     pub(crate) fn step(
@@ -141,7 +249,7 @@ impl History {
         }
         self.commit(
             directory,
-            page.id,
+            page,
             count,
             if redo { Command::Redo } else { Command::Undo },
         )
@@ -156,16 +264,16 @@ impl History {
     ) -> Result<EditChange, StoreError> {
         if points.is_empty()
             || points.len() > MAX_STROKE_SAMPLES
-            || points.iter().any(|&[x, y]| {
-                !(0.0..=page.width).contains(&x) || !(0.0..=page.height).contains(&y)
-            })
+            || points.iter().any(|&point| !in_page(point, page))
         {
             return Err(StoreError::InvalidEdit);
         }
         let segments: Vec<_> = segments(&points).collect();
         let ids: Vec<_> = strokes
             .iter()
-            .filter(|stroke| self.visible(stroke.id) && hits(stroke, &segments))
+            .filter(|stroke| {
+                self.visible(stroke.id) && hits(stroke, self.offset(stroke.id), &segments)
+            })
             .map(|stroke| stroke.id)
             .collect();
         if ids.is_empty() {
@@ -174,18 +282,13 @@ impl History {
                 ..Default::default()
             });
         }
-        self.commit(
-            directory,
-            page.id,
-            strokes.len() as u32,
-            Command::Erase(ids),
-        )
+        self.commit(directory, page, strokes.len() as u32, Command::Erase(ids))
     }
 
     fn commit(
         &mut self,
         directory: &Path,
-        page_id: u32,
+        page: &Page,
         count: u32,
         command: Command,
     ) -> Result<EditChange, StoreError> {
@@ -198,19 +301,24 @@ impl History {
             if bytes.len() as u64 > MAX_BYTES {
                 return Err(StoreError::Size);
             }
-            publish(directory, &file_name(page_id), &bytes, true)
+            publish(directory, &file_name(page.id), &bytes, true)
         })();
         let entry = self.journal.entries.pop().unwrap();
         let durable = result?;
         let mut change = self
-            .action(&entry.command, count)
+            .action(&entry.command, count, page)
             .expect("validated editor command");
         change.durable = durable;
         self.journal.entries.push(entry);
         Ok(change)
     }
 
-    fn action(&mut self, command: &Command, count: u32) -> Result<EditChange, StoreError> {
+    fn action(
+        &mut self,
+        command: &Command,
+        count: u32,
+        page: &Page,
+    ) -> Result<EditChange, StoreError> {
         let (action, forward, target) = match command {
             Command::Undo => (
                 self.undo.pop().ok_or(StoreError::Incomplete)?,
@@ -223,16 +331,32 @@ impl History {
                 &mut self.undo,
             ),
             Command::Erase(ids) => {
-                if ids.is_empty()
-                    || ids.windows(2).any(|pair| pair[0] >= pair[1])
-                    || ids
-                        .iter()
-                        .any(|&id| id == 0 || id > count || self.hidden.contains(&id))
-                {
+                if !self.valid_ids(ids, count) {
                     return Err(StoreError::Incomplete);
                 }
                 self.redo.clear();
                 (Action::Erase(ids.clone()), true, &mut self.undo)
+            }
+            Command::Move { ids, delta } => {
+                if !self.valid_ids(ids, count) || !valid_offset(*delta, page) || *delta == [0.0; 2]
+                {
+                    return Err(StoreError::Incomplete);
+                }
+                let offsets: Vec<_> = ids
+                    .iter()
+                    .map(|&id| {
+                        let before = self.offset(id);
+                        (id, before, add(before, *delta))
+                    })
+                    .collect();
+                if offsets
+                    .iter()
+                    .any(|&(_, _, after)| !valid_offset(after, page))
+                {
+                    return Err(StoreError::Incomplete);
+                }
+                self.redo.clear();
+                (Action::Move(offsets), true, &mut self.undo)
             }
             Command::Paper(after) => {
                 if *after == self.paper {
@@ -253,6 +377,19 @@ impl History {
         let (ids, show) = match &action {
             Action::Draw(id) => (std::slice::from_ref(id), forward),
             Action::Erase(ids) => (ids.as_slice(), !forward),
+            Action::Move(offsets) => {
+                for &(id, before, after) in offsets {
+                    let offset = if forward { after } else { before };
+                    if offset == [0.0; 2] {
+                        self.offsets.remove(&id);
+                    } else {
+                        self.offsets.insert(id, offset);
+                    }
+                    change.removed.push(id);
+                    change.restored.push(id);
+                }
+                (&[][..], false)
+            }
             Action::Paper { before, after } => {
                 self.paper = if forward { *after } else { *before };
                 (&[][..], false)
@@ -278,6 +415,46 @@ pub(crate) fn file_name(page_id: u32) -> String {
 
 type Point = [f64; 2];
 
+fn add([x, y]: Point, [dx, dy]: Point) -> Point {
+    [x + dx, y + dy]
+}
+
+pub(crate) fn in_page([x, y]: Point, page: &Page) -> bool {
+    (0.0..=page.width).contains(&x) && (0.0..=page.height).contains(&y)
+}
+
+fn valid_offset([x, y]: Point, page: &Page) -> bool {
+    (-page.width..=page.width).contains(&x) && (-page.height..=page.height).contains(&y)
+}
+
+fn valid_translation(stroke: &Stroke, offset: Point, page: &Page) -> bool {
+    valid_offset(offset, page)
+        && stroke
+            .samples
+            .iter()
+            .all(|sample| in_page(add([sample.x, sample.y], offset), page))
+}
+
+fn cross(p: Point, q: Point, r: Point) -> f64 {
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+}
+
+fn bounds_overlap(a: Point, b: Point, c: Point, d: Point, radius: f64) -> bool {
+    (0..2).all(|i| {
+        a[i].min(b[i]) <= c[i].max(d[i]) + radius && c[i].min(d[i]) <= a[i].max(b[i]) + radius
+    })
+}
+
+fn inside_polygon([x, y]: Point, edges: &[(Point, Point)]) -> bool {
+    edges.iter().fold(false, |inside, &([ax, ay], [bx, by])| {
+        if (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax {
+            !inside
+        } else {
+            inside
+        }
+    })
+}
+
 fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point)> {
     points
         .iter()
@@ -285,7 +462,7 @@ fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point)> {
         .zip(points.iter().skip(1).copied().chain(points.last().copied()))
 }
 
-fn hits(stroke: &Stroke, eraser: &[(Point, Point)]) -> bool {
+fn hits(stroke: &Stroke, [dx, dy]: Point, eraser: &[(Point, Point)]) -> bool {
     let geometry = stroke.geometry();
     geometry
         .iter()
@@ -294,19 +471,14 @@ fn hits(stroke: &Stroke, eraser: &[(Point, Point)]) -> bool {
             let radius = ERASER_RADIUS + a.radius.max(b.radius);
             eraser
                 .iter()
-                .any(|&(c, d)| touches([a.x, a.y], [b.x, b.y], c, d, radius))
+                .any(|&(c, d)| touches([a.x + dx, a.y + dy], [b.x + dx, b.y + dy], c, d, radius))
         })
 }
 
 fn touches(a: Point, b: Point, c: Point, d: Point, radius: f64) -> bool {
-    if (0..2).any(|i| {
-        a[i].min(b[i]) > c[i].max(d[i]) + radius || c[i].min(d[i]) > a[i].max(b[i]) + radius
-    }) {
+    if !bounds_overlap(a, b, c, d, radius) {
         return false;
     }
-    let cross = |p: Point, q: Point, r: Point| {
-        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    };
     (cross(a, b, c) * cross(a, b, d) < 0.0 && cross(c, d, a) * cross(c, d, b) < 0.0)
         || [(a, c, d), (b, c, d), (c, a, b), (d, a, b)]
             .into_iter()

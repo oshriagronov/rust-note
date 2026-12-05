@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -7,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'editor_controller.dart';
+import 'stroke_capture.dart';
 
 const writingSurfaceKey = ValueKey('writing-surface');
+const lassoSelectionKey = ValueKey('lasso-selection');
 
 class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
@@ -35,6 +38,131 @@ class _WritingCanvasState extends State<WritingCanvas> {
 
   EditorController get _controller => widget.controller;
 
+  static const _maxLassoPoints = 256;
+  Set<int> _selection = const {};
+  List<Offset> _outline = [];
+  Offset? _dragOrigin;
+  Rect? _dragBounds;
+  Offset _dragDelta = Offset.zero;
+  List<InkPath>? _selectionSource;
+  bool _selecting = false;
+  bool _lassoGesture = false;
+
+  bool get _usingLasso => _controller.tool == WritingTool.lasso;
+  bool get _fingerEdits => _controller.fingerDrawing || _usingLasso;
+
+  Rect? get _selectionBounds {
+    Rect? bounds;
+    for (final ink in _controller.committed.value) {
+      if (!_selection.contains(ink.id)) continue;
+      final pathBounds = ink.path.getBounds();
+      bounds = bounds?.expandToInclude(pathBounds) ?? pathBounds;
+    }
+    return bounds;
+  }
+
+  bool _startLasso(Offset position, _PageView view) {
+    if (!_controller.canReopen || !_controller.canLasso || _selecting) {
+      return false;
+    }
+    final bounds = _selectionBounds;
+    setState(() {
+      _lassoGesture = true;
+      _selectionSource = _controller.committed.value;
+      if (bounds != null &&
+          bounds.inflate(10 / view.scale).contains(position)) {
+        _dragOrigin = position;
+        _dragBounds = bounds;
+      } else {
+        _selection = const {};
+        _outline = [position];
+      }
+    });
+    return true;
+  }
+
+  void _updateLasso(Offset position, _PageView view) {
+    final origin = _dragOrigin;
+    final bounds = _dragBounds;
+    if (origin != null && bounds != null) {
+      final delta = position - origin;
+      final clamped = Offset(
+        delta.dx.clamp(
+          math.min(0.0, -bounds.left),
+          math.max(0.0, view.page.width - bounds.right),
+        ),
+        delta.dy.clamp(
+          math.min(0.0, -bounds.top),
+          math.max(0.0, view.page.height - bounds.bottom),
+        ),
+      );
+      if (clamped != _dragDelta) setState(() => _dragDelta = clamped);
+    } else if (_outline.isNotEmpty &&
+        (position - _outline.last).distance * view.scale >= 2) {
+      final clamped = Offset(
+        position.dx.clamp(0.0, view.page.width),
+        position.dy.clamp(0.0, view.page.height),
+      );
+      if (clamped != _outline.last) {
+        setState(() {
+          if (_outline.length == _maxLassoPoints) {
+            _outline = [
+              for (var i = 0; i < _outline.length; i += 2) _outline[i],
+              _outline.last,
+            ];
+          }
+          _outline.add(clamped);
+        });
+      }
+    }
+  }
+
+  Future<void> _finishLasso() async {
+    final ids = _controller.committed.value
+        .map((ink) => ink.id!)
+        .where(_selection.contains)
+        .toList();
+    final outline = _outline;
+    final move = _dragOrigin != null;
+    final delta = _dragDelta;
+    if (_selectionSource != _controller.committed.value || !_usingLasso) {
+      setState(_resetLassoGesture);
+      return;
+    }
+    setState(() {
+      _selecting = true;
+      _lassoGesture = false;
+    });
+    try {
+      if (move) {
+        await _controller.moveLasso(ids, delta);
+      } else if (outline.length >= 3) {
+        final selected = await _controller.selectLasso(outline);
+        if (mounted &&
+            _usingLasso &&
+            _selectionSource == _controller.committed.value) {
+          _selection = selected.toSet();
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _selecting = false;
+          _resetLassoGesture();
+        });
+      }
+    }
+  }
+
+  void _resetLassoGesture() {
+    _lassoGesture = false;
+    _outline = [];
+    _dragOrigin = null;
+    _dragBounds = null;
+    _dragDelta = Offset.zero;
+    _selectionSource = null;
+  }
+
   void _down(PointerDownEvent event, _PageView view) {
     widget.onContact();
     if (event.kind == PointerDeviceKind.touch) {
@@ -43,7 +171,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
-      if (_navigating || !_controller.fingerDrawing) return;
+      if (_navigating || !_fingerEdits) return;
     } else if (event.kind == PointerDeviceKind.stylus &&
         _ink?.kind == PointerDeviceKind.touch) {
       _cancelInk();
@@ -51,8 +179,13 @@ class _WritingCanvasState extends State<WritingCanvas> {
     }
 
     final position = view.toPage(event.localPosition);
-    if ((Offset.zero & view.page).contains(position) &&
-        _controller.start(event, position)) {
+    if (_ink != null || !(Offset.zero & view.page).contains(position)) return;
+    final editing = _usingLasso
+        ? (event.kind == PointerDeviceKind.touch ||
+                  event.kind == PointerDeviceKind.stylus) &&
+              _startLasso(position, view)
+        : _controller.start(event, position);
+    if (editing) {
       _ink = event;
       _inkView = view;
     }
@@ -67,7 +200,12 @@ class _WritingCanvasState extends State<WritingCanvas> {
       if (_inkView != view) {
         _cancelInk();
       } else {
-        _controller.move(event, view.toPage(event.localPosition));
+        final position = view.toPage(event.localPosition);
+        if (_lassoGesture) {
+          _updateLasso(position, view);
+        } else {
+          _controller.move(event, position);
+        }
       }
       return;
     }
@@ -75,7 +213,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
 
     final old = _touchMetrics();
     _fingers[event.pointer] = event.localPosition;
-    if (_ink != null || (_controller.fingerDrawing && !_navigating)) return;
+    if (_ink != null || (_fingerEdits && !_navigating)) return;
     final next = _touchMetrics();
     final factor = old.span >= 1 ? next.span / old.span : 1.0;
     final updated = view.zoomAndPan(old.center, next.center, factor);
@@ -97,7 +235,13 @@ class _WritingCanvasState extends State<WritingCanvas> {
     if (event is PointerUpEvent && _inkView == view) {
       _ink = null;
       _inkView = null;
-      _controller.end(event, view.toPage(event.localPosition));
+      final position = view.toPage(event.localPosition);
+      if (_lassoGesture) {
+        _updateLasso(position, view);
+        unawaited(_finishLasso());
+      } else {
+        _controller.end(event, position);
+      }
     } else {
       _cancelInk();
     }
@@ -107,7 +251,11 @@ class _WritingCanvasState extends State<WritingCanvas> {
     final ink = _ink!;
     _ink = null;
     _inkView = null;
-    _controller.cancel(ink.pointer);
+    if (_lassoGesture) {
+      setState(_resetLassoGesture);
+    } else {
+      _controller.cancel(ink.pointer);
+    }
   }
 
   _PageView _current(_PageView layout) {
@@ -136,6 +284,12 @@ class _WritingCanvasState extends State<WritingCanvas> {
         );
         if (_gestureView?.viewport != viewport) _gestureView = null;
         final view = _current(layout);
+        if (!_usingLasso) _selection = const {};
+        final translate =
+            _usingLasso && _selectionSource == _controller.committed.value
+            ? _dragDelta
+            : Offset.zero;
+        final selectionBounds = _usingLasso ? _selectionBounds : null;
         final ink = _ink;
         if (ink != null && _inkView != view) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,7 +316,12 @@ class _WritingCanvasState extends State<WritingCanvas> {
                   ),
                   RepaintBoundary(
                     child: CustomPaint(
-                      painter: _InkPainter(_controller.committed, view),
+                      painter: _InkPainter(
+                        _controller.committed,
+                        view,
+                        moving: _selection,
+                        delta: translate,
+                      ),
                     ),
                   ),
                   RepaintBoundary(
@@ -171,6 +330,18 @@ class _WritingCanvasState extends State<WritingCanvas> {
                       willChange: true,
                     ),
                   ),
+                  if (_usingLasso &&
+                      (_outline.isNotEmpty || selectionBounds != null))
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        key: selectionBounds == null ? null : lassoSelectionKey,
+                        painter: _LassoPainter(
+                          view,
+                          List.of(_outline),
+                          selectionBounds?.shift(translate),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -219,9 +390,16 @@ extension on _PageView {
 }
 
 class _InkPainter extends CustomPainter {
-  _InkPainter(this.ink, this.view) : super(repaint: ink);
+  _InkPainter(
+    this.ink,
+    this.view, {
+    this.moving = const {},
+    this.delta = Offset.zero,
+  }) : super(repaint: ink);
 
   final ValueListenable<List<InkPath>> ink;
+  final Set<int> moving;
+  final Offset delta;
   final _PageView view;
 
   @override
@@ -230,16 +408,64 @@ class _InkPainter extends CustomPainter {
     view.apply(canvas);
     final visible = view.visiblePage;
     for (final stroke in ink.value) {
-      if (visible.overlaps(stroke.path.getBounds())) {
-        canvas.drawPath(stroke.path, stroke.paint);
-      }
+      final shift = moving.contains(stroke.id) ? delta : Offset.zero;
+      if (!visible.overlaps(stroke.path.getBounds().shift(shift))) continue;
+      canvas.save();
+      canvas.translate(shift.dx, shift.dy);
+      canvas.drawPath(stroke.path, stroke.paint);
+      canvas.restore();
     }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
-      oldDelegate.ink != ink || oldDelegate.view != view;
+      oldDelegate.ink != ink ||
+      oldDelegate.view != view ||
+      oldDelegate.moving != moving ||
+      oldDelegate.delta != delta;
+}
+
+class _LassoPainter extends CustomPainter {
+  _LassoPainter(this.view, this.outline, this.bounds);
+
+  final _PageView view;
+  final List<Offset> outline;
+  final Rect? bounds;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    view.apply(canvas);
+    final path = Path();
+    if (bounds case final selection?) {
+      const color = Color(0xff6652aa);
+      final rect = selection.inflate(5 / view.scale);
+      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: .09));
+      path.addRect(rect);
+    } else if (outline.isNotEmpty) {
+      path.addPolygon(outline, outline.length >= 3);
+    }
+    final paint = Paint()
+      ..color = const Color(0xff6652aa)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5 / view.scale;
+    for (final metric in path.computeMetrics()) {
+      for (var start = 0.0; start < metric.length; start += 9 / view.scale) {
+        canvas.drawPath(
+          metric.extractPath(start, start + 5 / view.scale),
+          paint,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LassoPainter oldDelegate) =>
+      oldDelegate.view != view ||
+      oldDelegate.outline != outline ||
+      oldDelegate.bounds != bounds;
 }
 
 class _PaperPainter extends CustomPainter {

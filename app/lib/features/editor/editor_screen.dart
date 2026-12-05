@@ -36,7 +36,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!doubleTap) {
       _tapTimeout = Timer(kDoubleTapTimeout, () => _lastToolTap = null);
     }
-    setState(() => _showPresets = doubleTap && tool != WritingTool.eraser);
+    setState(() => _showPresets = doubleTap && tool.hasPresets);
     controller.selectTool(tool);
   }
 
@@ -106,10 +106,7 @@ class _EditorScreenState extends State<EditorScreen> {
             'Reopened from this device',
             'המחברת נטענה מהמכשיר',
           ),
-          _ when controller.committed.value.isEmpty => label(
-            'Write with your stylus',
-            'אפשר לכתוב באמצעות עט המגע',
-          ),
+          _ when controller.committed.value.isEmpty => null,
           _ => label('Saved on this device', 'נשמר במכשיר'),
         };
 
@@ -159,24 +156,25 @@ class _EditorScreenState extends State<EditorScreen> {
                                 ? CrossAxisAlignment.start
                                 : CrossAxisAlignment.end),
                       children: [
-                        EditorPalette(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            child: Semantics(
-                              liveRegion: storageError != null,
-                              child: Text(
-                                status,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
+                        if (status != null)
+                          EditorPalette(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              child: Semantics(
+                                liveRegion: storageError != null,
+                                child: Text(
+                                  status,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
+                        if (status != null) const SizedBox(height: 6),
                         EditorPalette(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

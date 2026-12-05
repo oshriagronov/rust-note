@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -235,6 +237,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
           addPage: session.addPage,
           erase: (points) =>
               session.erase(pageId: controller.page.id, points: points),
+          hitTestLasso: (points) =>
+              session.selectInk(pageId: controller.page.id, polygon: points),
+          translateSelection: (ids, delta) => session.moveSelection(
+            pageId: controller.page.id,
+            ids: Uint32List.fromList(ids),
+            dx: delta.dx,
+            dy: delta.dy,
+          ),
           setPaper: (paper) =>
               session.setPaper(pageId: controller.page.id, paper: paper),
           stepHistory: (command) =>
