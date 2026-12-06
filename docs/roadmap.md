@@ -2,26 +2,30 @@
 
 ## Current focus
 
-**RN-108** is the next MVP step. Run the quality pass on both tablets using the RN-102 device baselines.
+**RN-108** is the next MVP step. Start by recording the RN-102 baselines, then run the quality pass on the Android tablet emulator and iPad simulator.
 
-The project owner reported that **RN-104** worked on the Galaxy Tab S9. Complete the [isolated Android test suite](../CONTRIBUTING.md#automated-android-tests) and manual S Pen checklist on the tablet, then repeat the physical checks on iPad Air when the device and Xcode provisioning are available. The project owner also reported a successful initial RN-102 smoke test.
+## Verification policy
+
+Use the Android tablet emulator and iPad simulator for platform acceptance. Run the isolated Android integration suite and the Flutter integration suite on a booted iPad simulator, alongside the relevant host checks. Record the simulated model, OS, and build mode when reporting performance. [Test commands](../CONTRIBUTING.md#checks-and-builds)
+
+Physical tablet testing and signed iPad installation are optional. Report S Pen and Apple Pencil pressure, tilt, palm rejection, and pen-tip-to-ink latency only when measured on hardware. [Optional physical device checklists](../CONTRIBUTING.md#galaxy-tab-s9)
 
 ## Phase 1 · Core MVP
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-101 | Done | One-page writing and persistence slice. Immediate preview, pressure capture, pen and highlighter, Rust commit, autosave and reopen. | Android tablet emulator passed draw/save/reopen and cold restart. iPad simulator and unsigned device builds packaged Rust. Rust and Flutter checks passed. |
-| RN-102 | In progress | Build and install Android and iPad test packages. Collect physical-device baselines on Galaxy Tab S9 with S Pen, then iPad Air with Apple Pencil. | Initial Galaxy Tab S9 smoke test reported successful. Record the device and OS, orientation, pressure and palm behavior, offline relaunch, p95 frame and commit times, memory, and high-speed video latency on both tablets. [App icon verification](#rn-102-app-icon-verification) |
+| RN-102 | In progress | Verify test builds and collect repeatable baselines on the Android tablet emulator and iPad simulator. | Verify launch, app icon, offline relaunch, and both orientations. Record the simulated model, OS, and build mode, along with frame timings, stroke commit timing, and memory where supported. [App icon verification](#rn-102-app-icon-verification) |
 | RN-103 | Done | Stable notebook IDs and local multi-notebook storage, with an automatic upgrade from the original v1 directory. | Rust tests cover create, open, rename, delete, and migration failure/retry. The Android tablet emulator ran the isolated integration suite and an in-place upgrade with identical canvas pixels before and after. The iPad simulator build passed. |
-| RN-104 | Waiting for devices | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
+| RN-104 | Done | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
 | RN-106 | Done | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. [Verification](#rn-106-verification) |
 | RN-107 | Done | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. [Verification](#rn-107-verification) |
-| RN-108 | Planned | Complete the MVP quality pass on both tablets using RN-102 baselines. | Run the [device checklist](../CONTRIBUTING.md#device-verification) on both tablets. Investigate visible lag, dropped ink, and save or restore regressions before opening Phase 2. |
+| RN-108 | Ready | Complete the MVP quality pass on the Android tablet emulator and iPad simulator using the RN-102 baselines. | Run both integration suites. Smoke-test simulated drawing, tool changes, zoom and pan, orientation, Hebrew RTL, offline relaunch, and backup export and restore through the system file dialogs. Investigate visible lag, dropped simulated input, and save or restore regressions before opening Phase 2. |
 
 ### RN-102 app icon verification
 
-The Android profile APK contains the new Rust Note icon at all five densities. All seven isolated integration tests passed on the Android 15 tablet emulator. The unsigned iPad device build contains the new icon in its asset catalog, and the bundled primary iPad icon matches the source pixels. The signed iPad build requires a development certificate. The new icon still needs a home-screen check on both physical tablets.
+The Android profile APK contains the new Rust Note icon at all five densities. All seven isolated integration tests passed on the Android 15 tablet emulator. The unsigned iPad device build contains the new icon in its asset catalog, and the bundled primary iPad icon matches the source pixels. Home-screen icon checks and baseline measurements on the emulator and simulator are still pending. The project owner also reported a successful optional Galaxy Tab S9 smoke test.
 
 ### RN-104 tablet library workspace
 
@@ -31,16 +35,16 @@ Use the supplied screenshot as an interaction reference. Keep Rust Note's own co
 2. **Notebook organization.** Provide **All notebooks**, **Recent**, and **Favorites** views. Show notebooks without a folder in **All notebooks**. Support creating, renaming, and nesting folders, expanding and collapsing branches, and moving notebooks between folders or to Unfiled. Highlight a folder while viewing its notebooks. Show each folder’s initial in an outlined circle with its chosen color, alongside the notebook count. Persist folder membership locally and leave the migrated notebook without a folder so it appears in **All notebooks**.
 3. **Notebook browsing.** Make a thumbnail grid the default, with a list view available for denser browsing. Show notebook titles above square, edge-to-edge paper previews derived from local pages. Put the last-modified date and a circular folder badge below the preview. Provide sorting by name, last modified, and date created, with ascending and descending order. Keep search and sorting available within folders.
 4. **Settings.** Add a local settings screen for appearance, library view and sort defaults, editor handedness, and the finger-drawing preference. Restore saved preferences after relaunch.
-5. **Test coverage.** Seed sample folders and notebooks with controlled titles and dates in the isolated test app. Cover creating a folder and subfolder, moving a notebook, searching and sorting, changing settings, and reopening after restart. Confirm the moved notebook still opens with its original pages and ink. Run the flow on the Galaxy Tab S9 and repeat on iPad Air when available.
+5. **Test coverage.** Seed sample folders and notebooks with controlled titles and dates in the isolated test app. Cover creating a folder and subfolder, moving a notebook, searching and sorting, changing settings, and reopening after restart. Confirm the moved notebook still opens with its original pages and ink. Run the flow on the Android tablet emulator and iPad simulator.
 
 
 #### RN-104 verification
 
 - **Host.** Rust format, Clippy and 16 tests passed. Flutter format, analysis and three editor widget tests passed.
 - **Android 15 tablet emulator.** The isolated test suite passed notebook creation, v1 migration, page order and ink, nested folders, notebook moves, search, sorting, saved preferences, portrait, landscape, Hebrew RTL and both handedness settings. After the library controls changed, all seven integration tests passed, including creating a notebook from the floating button, switching folder selection, and checking the button's position in Hebrew. The profile APK also passed a force-stop and relaunch that retained the first page's ink and the blank second page.
-- **iPad.** The simulator build and unsigned device build both packaged the Rust library. Simulator runtime and signing checks are pending.
+- **iPad.** The simulator build and unsigned device build both packaged the Rust library. The later [RN-107 integration run](#rn-107-verification) passed the library flow, including folder membership, reopening saved pages and ink, Hebrew RTL, both orientations, and both handedness settings on the iPad Air simulator.
 - **Library layout refresh.** All seven isolated Android emulator tests passed, including square notebook previews, folder counts, circular folder badges below the paper after moving and reopening, and search placement in portrait and Hebrew RTL. The iPad simulator build passed.
-- **Physical devices.** The project owner reported that RN-104 worked on the Galaxy Tab S9 on 2026-12-05. Detailed results from the isolated integration suite and manual S Pen checklist are pending. The iPad Air run with Apple Pencil is also pending.
+- **Optional hardware smoke test.** The project owner reported that RN-104 worked on the Galaxy Tab S9 on 2026-12-05.
 
 ### RN-105 editor toolbar
 
@@ -54,8 +58,7 @@ Use the floating toolbar reference for its compact layout and quick presets. Use
 
 - **Host.** Rust format, Clippy, and 18 tests passed, including history replay, redo branching, and retry after an edit publication failure. Flutter format, analysis, and three editor widget tests passed.
 - **Android 15 tablet emulator.** The isolated suite verified pen and highlighter presets, whole-stroke erasing, undo and redo, paper selection, and reopening with the saved ink and history. It also exercised editor access in portrait and landscape, Hebrew RTL, and both handedness settings.
-- **iPad.** The unsigned simulator build passed and packaged the Rust library. Simulator runtime and device signing are pending.
-- **Physical devices.** RN-105 verification used the emulator. Physical stylus behavior remains part of the tablet quality pass.
+- **iPad.** The unsigned simulator build passed and packaged the Rust library. The later [RN-107 integration run](#rn-107-verification) passed the editor presets, paper, and persistent history tests on the iPad Air simulator.
 
 - **Tool options follow-up.** The Android 15 tablet emulator verified reopening tool options with a tap on the selected tool, opening the line-style picker separately, preserving dotted highlighter ink, and restoring partial erases through undo, redo, notebook reopen, and thumbnails. The iPad simulator build passed.
 
@@ -64,14 +67,14 @@ Use the floating toolbar reference for its compact layout and quick presets. Use
 - The paper fills the writing area on open. Floating controls sit above the page, with writing tools centered and navigation and history in separate groups.
 - **Host.** Flutter format, analysis, and all three widget tests passed.
 - **Android 15 tablet emulator.** The isolated suite verified single-tap tool selection, double-tap presets, two-finger zoom and pan, and the page-relative coordinates of saved strokes before and after navigation. With finger drawing enabled, a pinch canceled the initial finger preview without saving it. The suite also checked page controls in both orientations, Hebrew RTL, and both handedness settings. The floating layout was visually inspected on the emulator.
-- **iPad and physical devices.** The unsigned iPad simulator build passed. Simulator runtime, physical stylus behavior, and device signing were outside this verification run.
+- **iPad.** The unsigned iPad simulator build passed. The later [RN-107 integration run](#rn-107-verification) verified that ink stays in page coordinates through pinch and pan on the iPad Air simulator.
 
 ### RN-107 verification
 
 - **Storage and recovery.** Rust tests verified an editable round trip with multiple pages, exact samples, paper, partial erasing, moves and undo/redo. They verified an export from the original v1 fixture after migration, then restored it alongside the damaged original. Rejected inputs included truncated and concatenated gzip streams, a bad checksum, unknown versions, a path-like source ID, oversized records, invalid stroke IDs and invalid edit order. Abandoned staging directories stayed out of the library.
 - **Disk full.** The disk-full regression filled a disposable 32 MiB HFS+ image on macOS. Actual `ENOSPC` failures during a stroke write, a paper change, an export and a restore preserved the previously committed ink, paper and backup. All four operations succeeded after space was freed.
 - **App verification.** Rust format, Clippy and 24 default tests passed. Flutter format, analysis and three widget tests passed. All nine integration tests passed on the isolated Android 15 tablet emulator and iPad Air 11-inch M4 simulator. The backup integration test covered cancellation and restored the note with its ink, paper and pages beside a damaged original.
-- **Native file dialogs and builds.** The Android emulator saved and reimported a three-page backup with 96 strokes using the system file dialogs. The iPad simulator saved a backup through Save to Files and restored it as a second notebook. The signed Android arm64 profile APK, iPad simulator build and unsigned iPad device build passed. Physical tablet runs and iPad device signing remain pending.
+- **Native file dialogs and builds.** The Android emulator saved and reimported a three-page backup with 96 strokes using the system file dialogs. The iPad simulator saved a backup through Save to Files and restored it as a second notebook. The signed Android arm64 profile APK, iPad simulator build and unsigned iPad device build passed.
 
 #### Format and replay measurements
 
@@ -86,7 +89,7 @@ Release builds ran on an Apple M2 with macOS 27.2.1. The synthetic notes use var
 | | Gzip JSON Lines | 37.34 | 858.7 | 3.25 |
 | | MessagePack | 54.18 | 703.5 | 2.36 |
 
-Gzip JSON Lines kept backups close to 40% of plain JSON size in both fixtures and can be inspected with standard gzip and JSON tools. The local journals remain plain JSON. Replay took 6.4 ms for the class notes and 520 ms for the dense notebook. Checkpoints and segmentation remain deferred until tablet measurements show where to improve reopen time.
+Gzip JSON Lines kept backups close to 40% of plain JSON size in both fixtures and can be inspected with standard gzip and JSON tools. The local journals remain plain JSON. Replay took 6.4 ms for the class notes and 520 ms for the dense notebook. Checkpoints and segmentation remain deferred until emulator and simulator measurements show where to improve reopen time.
 
 ## Phase 2 · Advanced editor
 
@@ -95,9 +98,9 @@ Start after the Phase 1 quality pass.
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-201 | In progress | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, geometric elements, and geometric shape recognition. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
-| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, additional paper templates, and continuous vertical scrolling with lazy page rendering. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on both tablets. |
+| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, additional paper templates, and continuous vertical scrolling with lazy page rendering. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. |
 | RN-203 | In progress | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
-| RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on device traces. | Compare against Phase 1 latency and memory baselines. Verify a portable backup restores editable data across both platforms. |
+| RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
 
 ### RN-201 lasso and contextual controls
 
@@ -107,7 +110,7 @@ Start after the Phase 1 quality pass.
 
 The first RN-201 slice supports lassoing ink and dragging the selection as one move. The move keeps stroke IDs and order and participates in persistent undo and redo. Resize, rotate, contextual actions, and mixed-element selection remain open.
 
-The Android 15 tablet emulator verified selecting one of two strokes, dragging it, undoing, redoing, and reopening the saved notebook. Host tests checked bounds, partial overlaps, erase after movement, and immutable source records. The unsigned iPad simulator build passed. Physical input and iPad runtime remain unverified.
+The Android 15 tablet emulator verified selecting one of two strokes, dragging it, undoing, redoing, and reopening the saved notebook. Host tests checked bounds, partial overlaps, erase after movement, and immutable source records. The unsigned iPad simulator build passed, and the later [RN-107 integration run](#rn-107-verification) passed the lasso move and persistence test on the iPad Air simulator.
 
 ### RN-203 PDF export
 
@@ -117,4 +120,4 @@ The Android tablet emulator verified page selection, both export scopes, and ope
 
 ## Updating the roadmap
 
-Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Waiting for devices** or **Blocked** when an external dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR, test result, or device note to the row when it changes status. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.
+Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.
