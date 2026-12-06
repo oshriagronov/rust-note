@@ -2,30 +2,42 @@
 
 ## Current focus
 
-**RN-108** is the next MVP step. Start by recording the RN-102 baselines, then run the quality pass on the Android tablet emulator and iPad simulator.
+The Phase 1 quality pass is complete. Continue Phase 2 with the lasso work in **RN-201** and PDF export in **RN-203**.
 
 ## Verification policy
 
 Use the Android tablet emulator and iPad simulator for platform acceptance. Run the isolated Android integration suite and the Flutter integration suite on a booted iPad simulator, alongside the relevant host checks. Record the simulated model, OS, and build mode when reporting performance. [Test commands](../CONTRIBUTING.md#checks-and-builds)
 
-Physical tablet testing and signed iPad installation are optional. Report S Pen and Apple Pencil pressure, tilt, palm rejection, and pen-tip-to-ink latency only when measured on hardware. [Optional physical device checklists](../CONTRIBUTING.md#galaxy-tab-s9)
+Physical tablet testing and signed iPad installation are optional. Report S Pen and Apple Pencil pressure, tilt, palm rejection, and pen-tip-to-ink latency only when measured on hardware. [Optional physical device checklists](../CONTRIBUTING.md#optional-galaxy-tab-s9-checks)
 
 ## Phase 1 · Core MVP
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-101 | Done | One-page writing and persistence slice. Immediate preview, pressure capture, pen and highlighter, Rust commit, autosave and reopen. | Android tablet emulator passed draw/save/reopen and cold restart. iPad simulator and unsigned device builds packaged Rust. Rust and Flutter checks passed. |
-| RN-102 | In progress | Verify test builds and collect repeatable baselines on the Android tablet emulator and iPad simulator. | Verify launch, app icon, offline relaunch, and both orientations. Record the simulated model, OS, and build mode, along with frame timings, stroke commit timing, and memory where supported. [App icon verification](#rn-102-app-icon-verification) |
+| RN-102 | Done | Verify test builds and collect repeatable baselines on the Android tablet emulator and iPad simulator. | Verify launch, app icon, offline relaunch, and both orientations. Record the simulated model, OS, and build mode, along with frame timings, stroke commit timing, and memory where supported. [App icon verification](#rn-102-app-icon-verification) · [Baseline](#simulated-performance-baseline) |
 | RN-103 | Done | Stable notebook IDs and local multi-notebook storage, with an automatic upgrade from the original v1 directory. | Rust tests cover create, open, rename, delete, and migration failure/retry. The Android tablet emulator ran the isolated integration suite and an in-place upgrade with identical canvas pixels before and after. The iPad simulator build passed. |
 | RN-104 | Done | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
 | RN-106 | Done | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. [Verification](#rn-106-verification) |
 | RN-107 | Done | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. [Verification](#rn-107-verification) |
-| RN-108 | Ready | Complete the MVP quality pass on the Android tablet emulator and iPad simulator using the RN-102 baselines. | Run both integration suites. Smoke-test simulated drawing, tool changes, zoom and pan, orientation, Hebrew RTL, offline relaunch, and backup export and restore through the system file dialogs. Investigate visible lag, dropped simulated input, and save or restore regressions before opening Phase 2. |
+| RN-108 | Done | Complete the MVP quality pass on the Android tablet emulator and iPad simulator using the RN-102 baselines. | Run both integration suites. Smoke-test simulated drawing, tool changes, zoom and pan, orientation, Hebrew RTL, offline relaunch, and backup export and restore through the system file dialogs. Investigate visible lag, dropped simulated input, and save or restore regressions before opening Phase 2. [Verification](#rn-108-verification) |
 
 ### RN-102 app icon verification
 
-The Android profile APK contains the new Rust Note icon at all five densities. All seven isolated integration tests passed on the Android 15 tablet emulator. The unsigned iPad device build contains the new icon in its asset catalog, and the bundled primary iPad icon matches the source pixels. Home-screen icon checks and baseline measurements on the emulator and simulator are still pending. The project owner also reported a successful optional Galaxy Tab S9 smoke test.
+The Android profile APK contains the Rust Note icon at all five densities. The unsigned iPad device build contains the icon in its asset catalog. RN-108 confirmed the icon in the Android emulator launcher and the iPad simulator App Library. The project owner also reported a successful optional Galaxy Tab S9 smoke test.
+
+#### Simulated performance baseline
+
+These runs used Flutter 3.50.2 on an Apple M2 with macOS 27.2.1. The `RustNoteTablet` ARM64 emulator ran Android 15 (API 35) with a 2560 × 1600 display. The iPad Air 11-inch (M4) simulator ran iPadOS 27.0. The [dense-page test](../CONTRIBUTING.md#required-emulator-and-simulator-checks) used the same 1200 × 800 Flutter view in each run. It timed 180 bridge commits for 64-sample strokes and then drew 24 simulated strokes on the 200-stroke page while sampling Flutter frame timings.
+
+| Environment | Build mode | Frame samples | Build p95 (ms) | Bridge commit p95 (ms) | Process RSS (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Android tablet emulator | Debug | 103 | 21.9 | 23.5 | 469 |
+| Android tablet emulator | Profile | 102 | 3.2 | 17.0 | 248 |
+| iPad Air simulator | Debug | 103 | 14.3 | 9.7 | 496 |
+
+Flutter reported a raster p95 of about 1 µs in the integration runner on both platforms. This reading is unsuitable for a raster baseline. These samples describe the simulated workload and vary with host load.
 
 ### RN-104 tablet library workspace
 
@@ -90,6 +102,14 @@ Release builds ran on an Apple M2 with macOS 27.2.1. The synthetic notes use var
 | | MessagePack | 54.18 | 703.5 | 2.36 |
 
 Gzip JSON Lines kept backups close to 40% of plain JSON size in both fixtures and can be inspected with standard gzip and JSON tools. The local journals remain plain JSON. Replay took 6.4 ms for the class notes and 520 ms for the dense notebook. Checkpoints and segmentation remain deferred until emulator and simulator measurements show where to improve reopen time.
+
+### RN-108 verification
+
+- **Host.** Rust format, Clippy, 24 default tests and the separate real `ENOSPC` test passed. Flutter format, analysis and three widget tests passed.
+- **Integration.** Ten cases passed on the isolated Android 15 tablet emulator and iPadOS 27 simulator. The dense-page test checked that all 24 new strokes preserved their order and that the final stroke geometry survived reopening. The suite also covered tool and paper changes, zoom and pan, portrait and landscape layouts, Hebrew RTL, and backup recovery beside a damaged original.
+- **Android profile follow-up.** The ten integration cases also passed in Android profile mode. The dense-page Flutter build p95 was 3.2 ms, and debug mode reported 21.9 to 37.9 ms across two runs. All strokes survived reopening in both modes. The integration harness uses simulated text entry to avoid native keyboard animations during dialog taps. A separate native Android check created a notebook through the real keyboard and Create button.
+- **Offline relaunch.** Android had no active default network in airplane mode and reopened a saved three-page notebook after a force-stop. On iPad, an app-process test shim blocked IPv4 and IPv6 sockets, as verified with a socket probe. The simulator cold-launched and reopened the same imported notebook, with visible ink and page navigation in portrait and landscape.
+- **System file dialogs.** The Android emulator saved and reimported a backup through its system dialogs. The iPad simulator imported an Android backup through Files and saved it back to local Files. Decoding both backups confirmed the same three pages, 96 strokes, and edit records after accounting for the new notebook ID.
 
 ## Phase 2 · Advanced editor
 

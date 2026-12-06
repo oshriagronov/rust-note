@@ -59,7 +59,7 @@ Rust exports from a locked snapshot of the session. PDF page boxes use the noteb
 
 ## Initial measurements
 
-The release-mode Rust benchmark on the Apple Silicon development Mac measured a mean of 0.8 µs to generate geometry for a 256-point stroke, an 8.1 ms p95 local commit, and 17.6 ms to reopen 200 such strokes. Device runs need their own baseline. See the [profiling procedure](../CONTRIBUTING.md#device-verification) for measuring frame times, memory and pen-tip-to-ink.
+The release-mode Rust benchmark on the Apple Silicon development Mac measured a mean of 0.8 µs to generate geometry for a 256-point stroke, an 8.1 ms p95 local commit, and 17.6 ms to reopen 200 such strokes. The [RN-102 baseline](roadmap.md#simulated-performance-baseline) records Flutter frame and Rust bridge timings on the emulator and simulator. Use the [verification procedures](../CONTRIBUTING.md#device-verification) to repeat the simulated workload or measure pen-tip-to-ink on hardware.
 
 ## Dependency and license choices
 

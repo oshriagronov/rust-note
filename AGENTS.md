@@ -1,6 +1,6 @@
 # Working on Rust Note
 
-Rust Note is a free, open-source, local-first handwriting notebook for Android tablets and iPad. The Galaxy Tab S9 with S Pen is the first physical test device. Repeat tablet verification on iPad Air with Apple Pencil as it becomes available. Keep both platforms buildable without a paid Apple account.
+Rust Note is a free, open-source, local-first handwriting notebook for Android tablets and iPad. Use the Android tablet emulator and iPad simulator for acceptance. Physical testing is optional on the Galaxy Tab S9 with S Pen and iPad Air with Apple Pencil. Keep both platforms buildable without a paid Apple account.
 
 ## Start here
 
@@ -30,7 +30,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 ## Verification and updates
 
 - Use the pinned toolchains and the relevant formatter, linter, tests, and build commands in [CONTRIBUTING.md](CONTRIBUTING.md). For packaging changes, exercise the [device build script](scripts/build-device.sh) and check the artifacts it reports.
-- Run Android integration tests on an existing tablet install with [scripts/test-android-device.sh](scripts/test-android-device.sh) so Flutter runs against the test package ID and sandbox.
+- Run Android emulator integration tests with [scripts/test-android-device.sh](scripts/test-android-device.sh) so Flutter uses the isolated test package ID and sandbox. Run the Flutter integration suite on a booted iPad simulator.
 - State which paths were verified on a host, emulator or simulator, or physical device. Report untested signing or device-dependent behavior explicitly. Use device measurements for handwriting latency, pressure, and palm rejection claims.
 - Update the affected [roadmap](docs/roadmap.md) row and its verification evidence when the task changes status. Revise this guide when repository paths, build commands, team practices, or established constraints change. Record long-lived design decisions in the architecture document.
 - When a roadmap step passes its acceptance checks, commit that step's changes and roadmap update together. Use a concise, clear Git commit message that describes what changed, such as `RN-104 Add notebook folders and page navigation`.

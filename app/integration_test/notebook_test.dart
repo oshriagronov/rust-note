@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show FrameTiming;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
@@ -43,8 +44,129 @@ class _BackupPicker extends FileSelectorPlatform {
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
+    // Drive text entry without native keyboard animations moving dialog targets.
+    binding.testTextInput.register();
+    addTearDown(binding.testTextInput.unregister);
     binding.platformDispatcher.localesTestValue = const [Locale('en')];
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+  });
+
+  testWidgets('keeps dense-page stroke bursts in order across reopen', (
+    tester,
+  ) async {
+    const seedCount = 200;
+    const sampleCount = 64;
+    const warmupCount = 20;
+    const burstCount = 3;
+    const strokesPerBurst = 8;
+    const title = 'Dense notebook baseline';
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final book = await library.create(title: title);
+    final session = await library.openNotebook(id: book.entry.id);
+    final commitTimes = <int>[];
+    for (var stroke = 0; stroke < seedCount; stroke++) {
+      final input = StrokeInput(
+        width: 3.2,
+        rgb: 0x292842,
+        opacity: 1,
+        highlighter: false,
+        line: StrokeLine.variable,
+        samples: List.generate(
+          sampleCount,
+          (index) => PointerSample(
+            x: 28 + (stroke ~/ 25) * 88 + index * 1.1,
+            y: 36 + (stroke % 25) * 19 + ((index % 10) - 5).abs() * 1.2,
+            pressure: 0.3 + (index % 16) * 0.04,
+            timeMs: index * 8,
+          ),
+        ),
+      );
+      final timer = Stopwatch()..start();
+      final update = await session.commitPageStroke(pageId: 1, input: input);
+      timer.stop();
+      if (stroke >= warmupCount) commitTimes.add(timer.elapsedMicroseconds);
+      expect(update.stroke.id, stroke + 1);
+      expect(update.durable, isTrue);
+    }
+    session.dispose();
+    library.dispose();
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.padding = const FakeViewPadding();
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text(title));
+    await _waitFor(tester, _canvas);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    expect(controller.committed.value, hasLength(seedCount));
+    final anchor = tester.getCenter(_canvas);
+
+    // Flutter can deliver frame timings in one-second batches.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final frames = <FrameTiming>[];
+    final recordFrames = frames.addAll;
+    binding.addTimingsCallback(recordFrames);
+    try {
+      for (var burst = 0; burst < burstCount; burst++) {
+        for (var stroke = 0; stroke < strokesPerBurst; stroke++) {
+          final pen = await tester.startGesture(
+            anchor + Offset(-90 + burst * 86, -85 + stroke * 20),
+            kind: PointerDeviceKind.stylus,
+          );
+          for (var move = 0; move < 4; move++) {
+            await pen.moveBy(Offset(16, move.isEven ? 3 : -3));
+            await tester.pump();
+          }
+          await pen.up();
+        }
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.saveError, isNull);
+        expect(
+          controller.committed.value,
+          hasLength(seedCount + (burst + 1) * strokesPerBurst),
+        );
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    } finally {
+      binding.removeTimingsCallback(recordFrames);
+    }
+
+    final rss = ProcessInfo.currentRss;
+    final strokeIds = controller.committed.value.map((ink) => ink.id).toList();
+    expect(
+      strokeIds,
+      List.generate(seedCount + burstCount * strokesPerBurst, (i) => i + 1),
+    );
+    final lastInkBounds = controller.committed.value.last.path.getBounds();
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text(title));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.committed.value.map((ink) => ink.id), strokeIds);
+    expect(reopened.committed.value.last.path.getBounds(), lastInkBounds);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+
+    final baseline = {
+      'frames': frames.length,
+      'build_p95_us': _p95(
+        frames.map((frame) => frame.buildDuration.inMicroseconds),
+      ),
+      'raster_p95_us': _p95(
+        frames.map((frame) => frame.rasterDuration.inMicroseconds),
+      ),
+      'commit_samples': commitTimes.length,
+      'commit_p95_us': _p95(commitTimes),
+      'process_rss_bytes': rss,
+    };
+    debugPrint('RN102_BASELINE ${jsonEncode(baseline)}');
   });
 
   testWidgets(
@@ -954,6 +1076,11 @@ void main() {
       await _unmount(tester);
     },
   );
+}
+
+int? _p95(Iterable<int> values) {
+  final sorted = values.toList()..sort();
+  return sorted.isEmpty ? null : sorted[(sorted.length * 0.95).ceil() - 1];
 }
 
 Future<Directory> _scratch() async {

@@ -94,20 +94,25 @@ rm -rf "$ipa_install_dir"
 
 ## Device verification
 
-### Automated Android tests
+### Required emulator and simulator checks
 
-Enable USB debugging and authorize this Mac on the tablet. For a wireless connection, enable **Wireless debugging**, pair the Mac from **Pair device with pairing code**, and make sure both devices are on the same network. Use the pairing address with `adb pair <ip>:<pairing-port>`. If the paired tablet does not appear automatically, use the separate connection address shown on the Wireless debugging screen with `adb connect <ip>:<connection-port>`. [Android device setup](https://developer.android.com/studio/run/device)
-
-From the repository root:
+Boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
 
 ```sh
 adb devices -l
-./scripts/test-android-device.sh <adb-serial>
+./scripts/test-android-device.sh <emulator-serial>
+
+cd app
+flutter test integration_test/notebook_test.dart -d <ipad-simulator-id>
 ```
 
-The script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, page navigation, nested folders, title search, sorting, saved preferences, Hebrew RTL, page-relative ink after pinch and pan, and exporting and restoring a portable backup beside a damaged original. Use the system file dialogs for a native backup smoke test, and keep the physical S Pen checklist for pressure, palm rejection and latency. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
+The Android script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, page navigation, nested folders, title search, sorting, saved preferences, Hebrew RTL, page-relative ink after pinch and pan, and exporting and restoring a portable backup beside a damaged original. Use the system file dialogs for a native backup smoke test. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
 
-### Galaxy Tab S9
+The dense-page test prints one `RN102_BASELINE` JSON record. It records the p95 of 180 Rust bridge commits after 20 warmup strokes, Flutter's reported p95 build and raster times during 24 simulated strokes on the 200-stroke page, and the process resident memory after drawing. The test uses a 1200 × 800 Flutter view at device pixel ratio 1. Use the same build mode and host conditions for comparisons. Treat the integration runner's near-zero raster readings as uninformative. The optional hardware checks cover physical pen latency, pressure, and palm rejection.
+
+### Optional Galaxy Tab S9 checks
+
+Enable USB debugging and authorize this Mac on the tablet. For a wireless connection, enable **Wireless debugging** and pair the Mac from **Pair device with pairing code**. Use `adb pair <ip>:<pairing-port>` and, if needed, connect with the separate address shown on the Wireless debugging screen using `adb connect <ip>:<connection-port>`. Pass the tablet serial to `scripts/test-android-device.sh` for an isolated integration run. [Android device setup](https://developer.android.com/studio/run/device)
 
 1. Enable Developer options and USB debugging. Connect the tablet, authorize the Mac, and check `adb devices -l`. Run `flutter run -d <device-id>` from `app/`, or install the Android arm64 debug APK.
 2. In portrait and landscape, draw dots, slow curves, fast diagonals, crosshatching and strokes with light-to-heavy pressure. Rest a palm on the display before and during S Pen contact. Try touch with **Draw with finger** off, then on.
@@ -115,6 +120,6 @@ The script uses `rsync` and a temporary checkout. It installs **Rust Note Device
 4. In the library, create a nested folder, move a notebook into it and open it from that folder. After relaunch, check folder membership, page order and the saved library preferences. Repeat in portrait, landscape, dark appearance and Hebrew. Toggle the writing hand in Settings and check that the page controls move to the chosen side while the writing tools stay centered. Pinch and pan before and after writing, and check that ink stays aligned. Repeat the pinch with finger drawing enabled and confirm that it does not leave a stroke.
 5. For measurements use `flutter run --profile -d <device-id>`. Record model, OS, refresh mode, Flutter version and commit. From DevTools record p50/p95/p99 build and raster frame times, memory after warming up and reopening a dense page, and the `Commit notebook stroke` timeline spans. Record pen-tip-to-ink with a high-speed external camera, measuring both median and p95 over at least 30 comparable strokes. At 120 Hz each frame is 8.33 ms and at 60 Hz it is 16.67 ms. The Rust benchmark measures core processing and filesystem costs on the machine running it.
 
-### iPad Air
+### Optional iPad Air checks
 
-Run the same checks with Apple Pencil, using the iPad's reported refresh rate. Verify pressure and tilt on the exact Pencil and iPad combination. Run the integration test on a booted iPad simulator for programmatic pointer and persistence coverage. The simulator does not supply representative Pencil latency, pressure or palm behavior.
+Run the same checks with Apple Pencil, using the iPad's reported refresh rate. Verify pressure and tilt on the exact Pencil and iPad combination.
