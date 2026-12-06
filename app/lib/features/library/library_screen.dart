@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/file_share.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
 import 'library_dialogs.dart';
@@ -172,6 +174,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _notebookAction(
     WorkspaceBook book,
     NotebookAction action,
+    Rect shareOrigin,
   ) async {
     switch (action) {
       case NotebookAction.favorite:
@@ -199,6 +202,79 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 (await library.rename(id: book.id, title: title)).durable,
           );
         }
+      case NotebookAction.backup:
+        await _exportBackup(book, shareOrigin);
+    }
+  }
+
+  Future<void> _exportBackup(WorkspaceBook book, Rect origin) async {
+    final library = _library;
+    if (library == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await exportFile(
+        type: ExportFileType.backup,
+        title: book.title,
+        origin: origin,
+        write: (file) =>
+            library.exportBackup(id: book.id, destination: file.path),
+      );
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not export the backup', 'לא ניתן לייצא את הגיבוי'),
+          error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final library = _library;
+    if (library == null || _busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _busy = true);
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            mimeTypes: ['*/*'],
+            uniformTypeIdentifiers: ['public.data'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      final restored = await library.restoreBackup(source: file.path);
+      if (!mounted) return;
+      final workspace = await library.workspace();
+      if (!mounted) return;
+      setState(() {
+        _folder = null;
+        _filter = LibraryFilter.all;
+      });
+      _search.clear();
+      _showWorkspace(workspace);
+      if (restored.durable) {
+        _message(
+          _label(
+            'Backup restored as a new notebook',
+            'הגיבוי שוחזר כמחברת חדשה',
+          ),
+        );
+      } else {
+        _warnDurability();
+      }
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not restore the backup', 'לא ניתן לשחזר את הגיבוי'),
+          error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -567,6 +643,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             style: theme.textTheme.headlineSmall,
                           ),
                         ),
+                        IconButton(
+                          tooltip: _label('Restore backup', 'שחזור גיבוי'),
+                          onPressed: _busy ? null : _restoreBackup,
+                          icon: const Icon(Icons.file_open_outlined),
+                        ),
                         PopupMenuButton<NotebookSort>(
                           tooltip: _label('Sort by', 'מיון לפי'),
                           enabled: !_busy,
@@ -634,6 +715,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ? const LinearProgressIndicator(minHeight: 2)
                         : null,
                   ),
+                  if (workspace.unreadableNotebooks > 0)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                      child: Text(
+                        _label(
+                          'Some notebooks could not be read. You can restore a backup.',
+                          'לא ניתן לקרוא חלק מהמחברות. אפשר לשחזר גיבוי.',
+                        ),
+                        style: TextStyle(color: colors.error),
+                      ),
+                    ),
                   Expanded(
                     child: books.isEmpty
                         ? Center(

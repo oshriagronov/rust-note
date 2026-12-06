@@ -13,11 +13,11 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let channel = FlutterMethodChannel(
-      name: "org.rustnote/pdf_share",
+      name: "org.rustnote/file_share",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     channel.setMethodCallHandler { call, result in
-      guard call.method == "sharePdf" else {
+      guard call.method == "shareFile" else {
         result(FlutterMethodNotImplemented)
         return
       }

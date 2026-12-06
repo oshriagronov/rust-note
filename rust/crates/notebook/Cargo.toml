@@ -6,12 +6,20 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+flate2 = { version = "1", default-features = false, features = ["miniz_oxide"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 
+[dev-dependencies]
+rmp-serde = "1"
+
 [[bench]]
 name = "ink_and_storage"
+harness = false
+
+[[bench]]
+name = "portable_storage"
 harness = false

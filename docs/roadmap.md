@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**RN-107** is the next implementation step. Harden storage and evaluate a portable notebook format.
+**RN-108** is the next MVP step. Run the quality pass on both tablets using the RN-102 device baselines.
 
 The project owner reported that **RN-104** worked on the Galaxy Tab S9. Complete the [isolated Android test suite](../CONTRIBUTING.md#automated-android-tests) and manual S Pen checklist on the tablet, then repeat the physical checks on iPad Air when the device and Xcode provisioning are available. The project owner also reported a successful initial RN-102 smoke test.
 
@@ -16,7 +16,7 @@ The project owner reported that **RN-104** worked on the Galaxy Tab S9. Complete
 | RN-104 | Waiting for devices | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
 | RN-106 | Done | Add pinch-to-zoom and pan with finger gestures and keep stylus input in page coordinates. Depends on RN-104. | Ink stays aligned at different zoom levels and orientations. Preview stays responsive during saves and pen and finger input route correctly. [Verification](#rn-106-verification) |
-| RN-107 | Planned | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. |
+| RN-107 | Done | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. [Verification](#rn-107-verification) |
 | RN-108 | Planned | Complete the MVP quality pass on both tablets using RN-102 baselines. | Run the [device checklist](../CONTRIBUTING.md#device-verification) on both tablets. Investigate visible lag, dropped ink, and save or restore regressions before opening Phase 2. |
 
 ### RN-102 app icon verification
@@ -65,6 +65,28 @@ Use the floating toolbar reference for its compact layout and quick presets. Use
 - **Host.** Flutter format, analysis, and all three widget tests passed.
 - **Android 15 tablet emulator.** The isolated suite verified single-tap tool selection, double-tap presets, two-finger zoom and pan, and the page-relative coordinates of saved strokes before and after navigation. With finger drawing enabled, a pinch canceled the initial finger preview without saving it. The suite also checked page controls in both orientations, Hebrew RTL, and both handedness settings. The floating layout was visually inspected on the emulator.
 - **iPad and physical devices.** The unsigned iPad simulator build passed. Simulator runtime, physical stylus behavior, and device signing were outside this verification run.
+
+### RN-107 verification
+
+- **Storage and recovery.** Rust tests verified an editable round trip with multiple pages, exact samples, paper, partial erasing, moves and undo/redo. They verified an export from the original v1 fixture after migration, then restored it alongside the damaged original. Rejected inputs included truncated and concatenated gzip streams, a bad checksum, unknown versions, a path-like source ID, oversized records, invalid stroke IDs and invalid edit order. Abandoned staging directories stayed out of the library.
+- **Disk full.** The disk-full regression filled a disposable 32 MiB HFS+ image on macOS. Actual `ENOSPC` failures during a stroke write, a paper change, an export and a restore preserved the previously committed ink, paper and backup. All four operations succeeded after space was freed.
+- **App verification.** Rust format, Clippy and 24 default tests passed. Flutter format, analysis and three widget tests passed. All nine integration tests passed on the isolated Android 15 tablet emulator and iPad Air 11-inch M4 simulator. The backup integration test covered cancellation and restored the note with its ink, paper and pages beside a damaged original.
+- **Native file dialogs and builds.** The Android emulator saved and reimported a three-page backup with 96 strokes using the system file dialogs. The iPad simulator saved a backup through Save to Files and restored it as a second notebook. The signed Android arm64 profile APK, iPad simulator build and unsigned iPad device build passed. Physical tablet runs and iPad device signing remain pending.
+
+#### Format and replay measurements
+
+Release builds ran on an Apple M2 with macOS 27.2.1. The synthetic notes use varied stroke lengths, pressure and angles, pen and highlighter styles, and edits on each page. Times below are medians of seven warm runs. Peak RSS measures a separate streaming decoder process for each format. The codec comparison decodes equivalent records to generic values and excludes filesystem publication and history validation. Local replay measures opening the journal and rebuilding edit history. [Reproduction commands](../CONTRIBUTING.md#checks-and-builds)
+
+| Notebook | Encoding | Size (MiB) | Decode (ms) | Peak RSS (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| Class notes, 3 pages and 96 strokes | Plain JSON Lines | 1.38 | 8.0 | 2.70 |
+| | Gzip JSON Lines | 0.55 | 23.3 | 2.91 |
+| | MessagePack | 0.80 | 5.8 | 2.27 |
+| Dense notebook, 18 pages and 2,988 strokes | Plain JSON Lines | 93.87 | 491.3 | 3.17 |
+| | Gzip JSON Lines | 37.34 | 858.7 | 3.25 |
+| | MessagePack | 54.18 | 703.5 | 2.36 |
+
+Gzip JSON Lines kept backups close to 40% of plain JSON size in both fixtures and can be inspected with standard gzip and JSON tools. The local journals remain plain JSON. Replay took 6.4 ms for the class notes and 520 ms for the dense notebook. Checkpoints and segmentation remain deferred until tablet measurements show where to improve reopen time.
 
 ## Phase 2 · Advanced editor
 

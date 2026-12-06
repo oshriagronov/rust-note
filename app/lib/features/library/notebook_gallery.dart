@@ -7,7 +7,7 @@ import '../../rendering/ink_path.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum NotebookAction { favorite, move, rename }
+enum NotebookAction { favorite, move, rename, backup }
 
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
@@ -27,7 +27,7 @@ class NotebookGallery extends StatelessWidget {
   final NotebookView view;
   final Future<NotebookThumbnail> Function(WorkspaceBook) thumbnail;
   final ValueChanged<WorkspaceBook> onOpen;
-  final void Function(WorkspaceBook, NotebookAction) onAction;
+  final void Function(WorkspaceBook, NotebookAction, Rect) onAction;
   final bool interactive;
   final String location;
 
@@ -49,7 +49,9 @@ class NotebookGallery extends StatelessWidget {
         footerHeight: footerHeight,
         thumbnail: thumbnail(book),
         onOpen: interactive ? () => onOpen(book) : null,
-        onAction: interactive ? (action) => onAction(book, action) : null,
+        onAction: interactive
+            ? (action, origin) => onAction(book, action, origin)
+            : null,
       );
     }
 
@@ -113,7 +115,7 @@ class _NotebookTile extends StatelessWidget {
   final double footerHeight;
   final Future<NotebookThumbnail> thumbnail;
   final VoidCallback? onOpen;
-  final ValueChanged<NotebookAction>? onAction;
+  final void Function(NotebookAction, Rect)? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -134,28 +136,39 @@ class _NotebookTile extends StatelessWidget {
         ),
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
-        PopupMenuButton<NotebookAction>(
-          enabled: onAction != null,
-          tooltip: label('Notebook options', 'אפשרויות מחברת'),
-          onSelected: onAction,
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: NotebookAction.favorite,
-              child: Text(
-                book.favorite
-                    ? label('Remove from favorites', 'הסרה מהמועדפים')
-                    : label('Add to favorites', 'הוספה למועדפים'),
+        Builder(
+          builder: (menuContext) => PopupMenuButton<NotebookAction>(
+            enabled: onAction != null,
+            tooltip: label('Notebook options', 'אפשרויות מחברת'),
+            onSelected: (action) {
+              final box = menuContext.findRenderObject() as RenderBox;
+              onAction?.call(action, box.localToGlobal(Offset.zero) & box.size);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: NotebookAction.favorite,
+                child: Text(
+                  book.favorite
+                      ? label('Remove from favorites', 'הסרה מהמועדפים')
+                      : label('Add to favorites', 'הוספה למועדפים'),
+                ),
               ),
-            ),
-            PopupMenuItem(
-              value: NotebookAction.move,
-              child: Text(label('Move notebook', 'העברת מחברת')),
-            ),
-            PopupMenuItem(
-              value: NotebookAction.rename,
-              child: Text(label('Rename notebook', 'שינוי שם המחברת')),
-            ),
-          ],
+              PopupMenuItem(
+                value: NotebookAction.move,
+                child: Text(label('Move notebook', 'העברת מחברת')),
+              ),
+              PopupMenuItem(
+                value: NotebookAction.rename,
+                child: Text(label('Rename notebook', 'שינוי שם המחברת')),
+              ),
+              PopupMenuItem(
+                value: NotebookAction.backup,
+                child: Text(
+                  label('Export notebook backup', 'ייצוא גיבוי מחברת'),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

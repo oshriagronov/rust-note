@@ -14,7 +14,7 @@ use crate::{
     storage::{StoreError, publish, read_limited},
 };
 
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 8 * 1024 * 1024;
 #[derive(Clone, Copy)]
 pub struct Eraser {
     pub width: f64,
@@ -68,7 +68,7 @@ struct Entry {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Journal {
+pub(crate) struct Journal {
     entries: Vec<Entry>,
 }
 
@@ -91,6 +91,10 @@ pub struct EditChange {
 }
 
 impl History {
+    pub(crate) fn archive_journal(&self) -> Option<&Journal> {
+        (!self.journal.entries.is_empty()).then_some(&self.journal)
+    }
+
     pub(crate) fn read(
         directory: &Path,
         page: &Page,

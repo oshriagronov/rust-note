@@ -27,6 +27,7 @@ cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo +1.99.1 clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml --workspace
 cargo +1.99.1 bench --locked --manifest-path rust/Cargo.toml -p notebook --bench ink_and_storage
+cargo +1.99.1 bench --locked --manifest-path rust/Cargo.toml -p notebook --bench portable_storage
 ```
 
 ```sh
@@ -49,6 +50,14 @@ cd app
 flutter_rust_bridge_codegen generate
 cd ..
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all
+```
+
+Pass an empty scratch directory after `--` to keep the portable benchmark's three encodings for each synthetic notebook. The benchmark prints the executable path. Run that executable with `decode json`, `decode gzip`, or `decode msgpack` followed by the matching fixture path to measure one format's peak process memory with the platform's `time` command.
+
+The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
+
+```sh
+cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml -p notebook --test backup full_volume_preserves_ink_history_and_backup_until_retry -- --ignored
 ```
 
 ## Test packages for real devices
@@ -96,7 +105,7 @@ adb devices -l
 ./scripts/test-android-device.sh <adb-serial>
 ```
 
-The script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, page navigation, nested folders, title search, sorting, saved preferences, Hebrew RTL, and page-relative ink after pinch and pan. Keep the physical S Pen checklist for pressure, palm rejection and latency. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
+The script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, page navigation, nested folders, title search, sorting, saved preferences, Hebrew RTL, page-relative ink after pinch and pan, and exporting and restoring a portable backup beside a damaged original. Use the system file dialogs for a native backup smoke test, and keep the physical S Pen checklist for pressure, palm rejection and latency. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
 
 ### Galaxy Tab S9
 

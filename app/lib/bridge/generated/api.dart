@@ -38,6 +38,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
     int? color,
   });
 
+  Future<void> exportBackup({required String id, required String destination});
+
   Future<List<LibraryEntry>> list();
 
   Future<bool> markOpened({required String id});
@@ -49,6 +51,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
   Future<NotebookSession> openNotebook({required String id});
 
   Future<LibraryChange> rename({required String id, required String title});
+
+  Future<LibraryChange> restoreBackup({required String source});
 
   Future<bool> setFavorite({required String id, required bool favorite});
 
@@ -612,18 +616,23 @@ class WorkspaceBook {
 
 class WorkspaceState {
   final List<WorkspaceBook> notebooks;
+  final int unreadableNotebooks;
   final List<LibraryFolder> folders;
   final LocalPreferences preferences;
 
   const WorkspaceState({
     required this.notebooks,
+    required this.unreadableNotebooks,
     required this.folders,
     required this.preferences,
   });
 
   @override
   int get hashCode =>
-      notebooks.hashCode ^ folders.hashCode ^ preferences.hashCode;
+      notebooks.hashCode ^
+      unreadableNotebooks.hashCode ^
+      folders.hashCode ^
+      preferences.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -631,6 +640,7 @@ class WorkspaceState {
       other is WorkspaceState &&
           runtimeType == other.runtimeType &&
           notebooks == other.notebooks &&
+          unreadableNotebooks == other.unreadableNotebooks &&
           folders == other.folders &&
           preferences == other.preferences;
 }

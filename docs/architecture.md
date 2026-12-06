@@ -6,7 +6,7 @@
 | --- | --- |
 | Rust document module | Notebook and page metadata, ordered strokes, stable IDs, and document limits |
 | Rust ink module | Page-space sample validation, pressure-to-radius mapping, and bounded smoothing |
-| Rust library, workspace, and storage modules | Notebook and folder IDs, membership, preferences, version 1 migration, writer locks, and atomic publication |
+| Rust library, workspace, storage, and archive modules | Notebook and folder IDs, membership, preferences, version 1 migration, portable backups, writer locks, and atomic publication |
 | Rust bridge crate | Typed Flutter-facing DTOs, one opaque session, and mapping of failures and incremental updates |
 | Flutter features | Editor controls, stylus and touch routing, page transforms, active and pending input, and accessibility |
 | Flutter rendering | Canvas paths, clipping, and independent committed and preview layers |
@@ -36,6 +36,10 @@ The Rust library owns create, list, open, rename and delete. The migrated notebo
 
 Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The manifest determines page order, while each page has its own ordered stroke journal. A page command can publish an empty page with one atomic manifest update. The editor gets geometry for the active page and incremental updates for each completed stroke. [Library layout and upgrade](file-format.md#library-layout-and-upgrade)
 
+## Portable backups and recovery
+
+Rust exports a locked snapshot as gzip-compressed JSON Lines. Flutter stages the result in the export cache. Android writes the backup to the location selected in the system Save dialog, and iPad offers Save to Files through its share sheet. On restore, the file picker passes a local copy to Rust, which streams the records into a staging directory under the library root. The normal store reader validates every stroke and replays the edit journals before the library publishes the directory in one rename. Each restore receives a fresh ID and appears unfiled. A damaged active manifest is preserved and counted in the library warning, so other notebooks and the restore action remain available. [Portable backup format](file-format.md#portable-backups)
+
 ## Page overview and PDF sharing
 
 The editor uses a vertical action rail. The page browser loads bounded Rust thumbnails as rows enter the viewport and keeps the existing writing viewport in place. The current page thumbnail refreshes after editing.
@@ -59,6 +63,6 @@ The release-mode Rust benchmark on the Apple Silicon development Mac measured a 
 
 ## Dependency and license choices
 
-Serde and serde_json cover readable, versioned data with exact `f64` round trips. Tempfile supplies same-directory staging and no-clobber publication. The UUID crate supplies new notebook IDs through the OS random source. Thiserror defines core failure types and Anyhow carries errors through the bridge. Flutter Material supplies standard focus and accessibility semantics. Path Provider supplies private storage roots. Flutter Rust Bridge 2.13.0 uses typed asynchronous calls and Flutter Native Assets packaging. Pin related bridge versions together and verify both mobile builds before updating. Keep dependency choices grounded in active maintenance, licensing and measured resource use. [Flutter Rust Bridge](https://pub.dev/packages/flutter_rust_bridge/versions) · [Flutter Native Assets integration](https://cjycode.com/flutter_rust_bridge/manual/integrate/builtin)
+Serde and serde_json cover readable, versioned data with exact `f64` round trips. Tempfile supplies same-directory staging and no-clobber publication. The UUID crate supplies new notebook IDs through the OS random source. Thiserror defines core failure types and Anyhow carries errors through the bridge. Flate2 uses the pure-Rust miniz_oxide backend for gzip (MIT or Apache-2.0), and rmp-serde (MIT) is used by the format benchmark. Flutter's file_selector plugin (BSD-3-Clause) supplies the Android and iPad document pickers. Flutter Material supplies standard focus and accessibility semantics. Path Provider supplies private storage roots. Flutter Rust Bridge 2.13.0 uses typed asynchronous calls and Flutter Native Assets packaging. Pin related bridge versions together and verify both mobile builds before updating. Keep dependency choices grounded in active maintenance, licensing and measured resource use. [Flutter Rust Bridge](https://pub.dev/packages/flutter_rust_bridge/versions) · [Flutter Native Assets integration](https://cjycode.com/flutter_rust_bridge/manual/integrate/builtin)
 
 Rust Note source code and documentation are distributed under the [MIT License](../LICENSE). Third-party dependencies retain their respective licenses.

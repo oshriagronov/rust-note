@@ -20,9 +20,9 @@ use crate::{
 pub(crate) const MANIFEST: &str = "manifest.json";
 const LOCK_FILE: &str = ".writer.lock";
 pub(crate) const PENDING_PREFIX: &str = ".pending-";
-const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-const MAX_STROKE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_STROKE_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -38,6 +38,10 @@ pub enum StoreError {
     UnsupportedVersion(u32),
     #[error("The notebook journal is incomplete or contains unexpected data.")]
     Incomplete,
+    #[error("The notebook backup is incomplete or contains unexpected data.")]
+    InvalidArchive,
+    #[error("Notebook backup version {0} is unsupported.")]
+    UnsupportedArchiveVersion(u32),
     #[error("The notebook exceeds the supported size.")]
     Size,
     #[error("The notebook metadata is invalid.")]
@@ -122,6 +126,19 @@ impl Store {
 
     pub fn notebook(&self) -> &Notebook {
         &self.notebook
+    }
+
+    pub(crate) fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
+        let directory = destination.parent().filter(|p| !p.as_os_str().is_empty());
+        let directory = directory.unwrap_or(Path::new("."));
+        let name = destination.file_name().ok_or(StoreError::InvalidArchive)?;
+        let durable = publish_with(directory, name, false, |file| {
+            crate::archive::write(file, &self.notebook, &self.histories)
+        })?;
+        if !durable {
+            File::open(directory)?.sync_all()?;
+        }
+        Ok(())
     }
 
     pub fn reopen(&mut self) -> Result<(), StoreError> {
@@ -567,7 +584,7 @@ fn journal_entries(
     Ok(ids)
 }
 
-fn stroke_name(page: Option<u32>, id: u32) -> String {
+pub(crate) fn stroke_name(page: Option<u32>, id: u32) -> String {
     match page {
         Some(page) => format!("page-{page:010}-stroke-{id:08}.json"),
         None => format!("stroke-{id:08}.json"),
@@ -618,11 +635,23 @@ pub(crate) fn publish(
     bytes: &[u8],
     replace: bool,
 ) -> Result<bool, StoreError> {
+    publish_with(directory, name.as_ref(), replace, |file| {
+        file.write_all(bytes)?;
+        Ok(())
+    })
+}
+
+fn publish_with(
+    directory: &Path,
+    name: &std::ffi::OsStr,
+    replace: bool,
+    write: impl FnOnce(&mut File) -> Result<(), StoreError>,
+) -> Result<bool, StoreError> {
     let parent = File::open(directory)?;
     let mut temporary = Builder::new()
         .prefix(PENDING_PREFIX)
         .tempfile_in(directory)?;
-    temporary.write_all(bytes)?;
+    write(temporary.as_file_mut())?;
     temporary.as_file().sync_all()?;
     let target = directory.join(name);
     if replace {

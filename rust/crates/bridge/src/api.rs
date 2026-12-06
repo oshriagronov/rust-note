@@ -32,6 +32,7 @@ pub struct LibraryChange {
 
 pub struct WorkspaceState {
     pub notebooks: Vec<WorkspaceBook>,
+    pub unreadable_notebooks: u32,
     pub folders: Vec<LibraryFolder>,
     pub preferences: LocalPreferences,
 }
@@ -217,6 +218,7 @@ impl NotebookLibrary {
                     page_count: book.page_count,
                 })
                 .collect(),
+            unreadable_notebooks: state.unreadable_notebooks,
             folders: state.folders.into_iter().map(library_folder).collect(),
             preferences: state.preferences.into(),
         })
@@ -267,6 +269,14 @@ impl NotebookLibrary {
 
     pub fn open_notebook(&self, id: String) -> Result<NotebookSession> {
         Ok(notebook_session(self.library.open_notebook(&id)?))
+    }
+
+    pub fn export_backup(&self, id: String, destination: String) -> Result<()> {
+        Ok(self.library.export_backup(&id, destination)?)
+    }
+
+    pub fn restore_backup(&self, source: String) -> Result<LibraryChange> {
+        Ok(library_change(self.library.restore_backup(source)?))
     }
 
     pub fn create(&self, title: String) -> Result<LibraryChange> {

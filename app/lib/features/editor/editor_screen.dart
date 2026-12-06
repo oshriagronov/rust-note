@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'page_browser.dart';
-import 'pdf_share.dart';
+import '../../platform/file_share.dart';
 import 'stroke_capture.dart';
 import 'writing_canvas.dart';
 
@@ -60,7 +60,16 @@ class _EditorScreenState extends State<EditorScreen> {
     });
     try {
       final bytes = await export(current ? controller.page.id : null);
-      if (mounted) await sharePdf(bytes, title, origin);
+      if (mounted) {
+        await exportFile(
+          type: ExportFileType.pdf,
+          title: title,
+          origin: origin,
+          write: (file) async {
+            await file.writeAsBytes(bytes, flush: true);
+          },
+        );
+      }
     } catch (error, stack) {
       developer.log(
         'PDF share failed',

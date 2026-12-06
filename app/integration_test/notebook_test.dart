@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
@@ -25,12 +26,126 @@ final _libraryLocation = find.byKey(const ValueKey('library-location'));
 final _canvas = find.byKey(writingSurfaceKey);
 final _editor = find.byType(EditorScreen);
 
+class _BackupPicker extends FileSelectorPlatform {
+  File? selection;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async => switch (selection) {
+    final file? => XFile(file.path),
+    null => null,
+  };
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     binding.platformDispatcher.localesTestValue = const [Locale('en')];
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
+
+  testWidgets(
+    'exports a notebook backup and restores it beside a damaged original',
+    (tester) async {
+      final scratch = await _scratch();
+      final app = _app(scratch);
+      final library = await openLibraryIn(scratch.path);
+      final original = await library.create(title: 'Field notes');
+      final notebook = await library.openNotebook(id: original.entry.id);
+      await notebook.commitPageStroke(
+        pageId: 1,
+        input: const StrokeInput(
+          width: 4,
+          rgb: 0x3364c2,
+          opacity: 1,
+          highlighter: false,
+          line: StrokeLine.fixed,
+          samples: [PointerSample(x: 80, y: 90, pressure: .8, timeMs: 0)],
+        ),
+      );
+      final second = await notebook.addPage();
+      expect(second.page.pageId, 2);
+      await notebook.setPaper(pageId: 1, paper: PagePaper.grid);
+      notebook.dispose();
+      library.dispose();
+
+      final selector = FileSelectorPlatform.instance;
+      final picker = _BackupPicker();
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = selector);
+      const channel = MethodChannel('org.rustnote/file_share');
+      String? exportMethod;
+      File? backup;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        exportMethod = call.method;
+        final staged = File(call.arguments['path'] as String);
+        backup = await staged.copy(
+          '${scratch.path}/${staged.uri.pathSegments.last}',
+        );
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+
+      await _launch(tester, app);
+      await _tap(tester, find.byTooltip('Notebook options'));
+      await _tap(tester, find.text('Export notebook backup'));
+      final error = find.byType(SnackBar);
+      await _waitUntil(
+        tester,
+        () => backup != null || error.evaluate().isNotEmpty,
+      );
+      if (backup == null) {
+        fail((tester.widget<SnackBar>(error).content as Text).data!);
+      }
+      expect(exportMethod, Platform.isAndroid ? 'saveBackup' : 'shareFile');
+      expect(backup!.path, endsWith('.rustnote'));
+      expect(await backup!.exists(), isTrue);
+      await _waitFor(tester, _enabledNewNotebook());
+
+      final damaged = File(
+        '${scratch.path}/notebooks-v1/${original.entry.id}/manifest.json',
+      );
+      await damaged.writeAsString('{damaged');
+      await _restart(tester, app);
+      expect(
+        find.textContaining('Some notebooks could not be read'),
+        findsOneWidget,
+      );
+      expect(find.text('Field notes'), findsNothing);
+
+      final restore = find.byTooltip('Restore backup');
+      await _tap(tester, restore);
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(find.text('Field notes'), findsNothing);
+
+      picker.selection = backup;
+      await _tap(tester, restore);
+      await _waitFor(tester, find.text('Field notes'));
+      await _tap(tester, find.text('Field notes'));
+      await _waitFor(tester, _canvas);
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      expect(controller.paper, PagePaper.grid);
+      expect(controller.committed.value.single.id, 1);
+      expect(
+        controller.committed.value.single.paint.color.toARGB32(),
+        0xff3364c2,
+      );
+      expect(find.text('Page 1 of 2'), findsOneWidget);
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      expect(await damaged.readAsString(), '{damaged');
+    },
+  );
 
   testWidgets(
     'editor presets, whole-stroke history and paper survive reopening',
@@ -400,7 +515,7 @@ void main() {
     library.dispose();
 
     final exports = <File>[];
-    const channel = MethodChannel('org.rustnote/pdf_share');
+    const channel = MethodChannel('org.rustnote/file_share');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {

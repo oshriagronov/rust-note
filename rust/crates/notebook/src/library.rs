@@ -49,6 +49,7 @@ pub struct WorkspaceNotebook {
 
 pub struct WorkspaceSnapshot {
     pub notebooks: Vec<WorkspaceNotebook>,
+    pub unreadable_notebooks: u32,
     pub folders: Vec<Folder>,
     pub preferences: Preferences,
 }
@@ -81,8 +82,8 @@ impl Library {
     pub fn workspace(&self) -> Result<WorkspaceSnapshot, StoreError> {
         let _lock = self.lock()?;
         let mut workspace = Workspace::read(&self.directory)?;
-        let notebooks = self
-            .manifests_locked()?
+        let (manifests, unreadable_notebooks) = self.manifests_locked(true)?;
+        let notebooks = manifests
             .into_iter()
             .map(|manifest| {
                 Ok(WorkspaceNotebook {
@@ -102,6 +103,7 @@ impl Library {
             .collect::<Result<_, StoreError>>()?;
         Ok(WorkspaceSnapshot {
             notebooks,
+            unreadable_notebooks,
             folders: workspace.folders.into_values().collect(),
             preferences: workspace.preferences,
         })
@@ -252,6 +254,27 @@ impl Library {
         self.open_locked(id)
     }
 
+    pub fn export_backup(&self, id: &str, destination: impl AsRef<Path>) -> Result<(), StoreError> {
+        self.open_notebook(id)?.write_archive(destination.as_ref())
+    }
+
+    /// Restore as a new, unfiled notebook. The source and existing notebook IDs stay intact.
+    pub fn restore_backup(&self, source: impl AsRef<Path>) -> Result<NotebookChange, StoreError> {
+        let _lock = self.lock()?;
+        let (id, path) = self.new_notebook_path()?;
+        let temporary = Builder::new()
+            .prefix(CREATE_PREFIX)
+            .tempdir_in(&self.directory)?;
+        crate::archive::stage(source.as_ref(), temporary.path(), id)?;
+        let mut store = Store::open(temporary.path())?;
+        File::open(temporary.path())?.sync_all()?;
+        store.relocate(&path)?;
+        Ok(NotebookChange {
+            entry: entry_from_manifest(store.notebook().manifest()),
+            durable: sync_directory(&self.directory),
+        })
+    }
+
     pub fn rename(&self, id: &str, title: &str) -> Result<NotebookChange, StoreError> {
         let _library_lock = self.lock()?;
         let path = self.active_path(id)?;
@@ -295,7 +318,8 @@ impl Library {
 
     fn list_locked(&self) -> Result<Vec<NotebookEntry>, StoreError> {
         let mut entries: Vec<_> = self
-            .manifests_locked()?
+            .manifests_locked(false)?
+            .0
             .iter()
             .map(entry_from_manifest)
             .collect();
@@ -305,8 +329,9 @@ impl Library {
         Ok(entries)
     }
 
-    fn manifests_locked(&self) -> Result<Vec<Manifest>, StoreError> {
+    fn manifests_locked(&self, skip_unreadable: bool) -> Result<(Vec<Manifest>, u32), StoreError> {
         let mut manifests = Vec::new();
+        let mut unreadable = 0;
         for child in fs::read_dir(&self.directory)? {
             let child = child?;
             let name = child.file_name();
@@ -322,16 +347,16 @@ impl Library {
             if !child.file_type()?.is_dir() {
                 return Err(StoreError::Incomplete);
             }
-            manifests.push(manifest_for_id(&child.path(), id)?);
+            match manifest_for_id(&child.path(), id) {
+                Ok(manifest) => manifests.push(manifest),
+                Err(error) if skip_unreadable && unreadable_manifest(&error) => unreadable += 1,
+                Err(error) => return Err(error),
+            }
         }
-        Ok(manifests)
+        Ok((manifests, unreadable))
     }
 
-    fn create_store_locked(
-        &self,
-        title: &str,
-        folder_id: Option<&str>,
-    ) -> Result<(Store, bool), StoreError> {
+    fn new_notebook_path(&self) -> Result<(String, PathBuf), StoreError> {
         let id = Uuid::new_v4().to_string();
         let path = self.directory.join(&id);
         if path_exists(&path)?
@@ -339,7 +364,15 @@ impl Library {
         {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
         }
+        Ok((id, path))
+    }
 
+    fn create_store_locked(
+        &self,
+        title: &str,
+        folder_id: Option<&str>,
+    ) -> Result<(Store, bool), StoreError> {
+        let (id, path) = self.new_notebook_path()?;
         let temporary = Builder::new()
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
@@ -445,6 +478,18 @@ fn manifest_for_id(path: &Path, id: &str) -> Result<Manifest, StoreError> {
         return Err(StoreError::InvalidManifest);
     }
     Ok(manifest)
+}
+
+fn unreadable_manifest(error: &StoreError) -> bool {
+    match error {
+        StoreError::Io(error) => error.kind() == io::ErrorKind::NotFound,
+        StoreError::Json(_)
+        | StoreError::Incomplete
+        | StoreError::Size
+        | StoreError::UnsupportedVersion(_)
+        | StoreError::InvalidManifest => true,
+        _ => false,
+    }
 }
 
 fn entry_from_manifest(manifest: &Manifest) -> NotebookEntry {

@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+const _shareChannel = MethodChannel('org.rustnote/file_share');
+
+enum ExportFileType {
+  pdf('pdf', 'application/pdf'),
+  backup('rustnote', 'application/octet-stream');
+
+  const ExportFileType(this.extension, this.mimeType);
+
+  final String extension;
+  final String mimeType;
+}
+
+Future<void> exportFile({
+  required ExportFileType type,
+  required String title,
+  required Rect origin,
+  required Future<void> Function(File) write,
+}) async {
+  final cache = await getTemporaryDirectory();
+  final exports = Directory('${cache.path}/file-shares');
+  await exports.create(recursive: true);
+
+  // Keep recent files available to share targets that read after the chooser
+  // closes. Only remove old files created in the export cache.
+  final cutoff = DateTime.now().subtract(const Duration(days: 1));
+  await for (final entry in exports.list(followLinks: false)) {
+    if (entry is! Directory ||
+        !entry.path.split(Platform.pathSeparator).last.startsWith('export-')) {
+      continue;
+    }
+    try {
+      if ((await entry.stat()).modified.isBefore(cutoff)) {
+        await entry.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // Cache cleanup must not interfere with a new share.
+    }
+  }
+
+  final directory = await exports.createTemp('export-');
+  final clean = title.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').trim();
+  final filename = clean.isEmpty
+      ? 'Rust Note'
+      : String.fromCharCodes(clean.runes.take(60));
+  final file = File('${directory.path}/$filename.${type.extension}');
+  try {
+    await write(file);
+    if (Platform.isAndroid && type == ExportFileType.backup) {
+      await _shareChannel.invokeMethod<void>('saveBackup', {'path': file.path});
+      await _deleteExport(directory);
+    } else {
+      await _shareChannel.invokeMethod<void>('shareFile', {
+        'path': file.path,
+        'mimeType': type.mimeType,
+        'x': origin.left,
+        'y': origin.top,
+        'width': origin.width,
+        'height': origin.height,
+      });
+    }
+  } catch (_) {
+    await _deleteExport(directory);
+    rethrow;
+  }
+}
+
+Future<void> _deleteExport(Directory directory) async {
+  try {
+    await directory.delete(recursive: true);
+  } on FileSystemException {
+    // The OS can reclaim the cache later.
+  }
+}

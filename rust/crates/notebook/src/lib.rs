@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod archive;
 pub mod document;
 pub mod edit;
 mod erase;

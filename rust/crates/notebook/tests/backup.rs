@@ -1,0 +1,322 @@
+use std::{
+    fs::{self, File},
+    io::{ErrorKind, Read, Write},
+    path::Path,
+};
+
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use notebook::{
+    edit::{Eraser, Paper},
+    ink::{Brush, LineStyle, Sample, Style},
+    library::Library,
+    storage::StoreError,
+};
+
+const PEN: Style = Style {
+    width: 3.2,
+    rgb: 0x292842,
+    opacity: 1.0,
+    brush: Brush::Pen,
+    line_style: LineStyle::Variable,
+};
+
+fn sample(x: f64, y: f64, time_ms: u32) -> Sample {
+    Sample {
+        x,
+        y,
+        time_ms,
+        pressure: 0.371_412_357_126_347_1,
+        tilt: Some(0.25),
+        orientation: Some(-0.5),
+    }
+}
+
+#[test]
+fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("מחברת פיזיקה").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    let path = support.path().join("Physics.rustnote");
+    assert!(matches!(
+        library.export_backup(&original.id, &path),
+        Err(StoreError::Busy)
+    ));
+
+    store
+        .commit(PEN, vec![sample(10., 30., 0), sample(110., 30., 8)])
+        .unwrap();
+    store
+        .erase_with(
+            1,
+            vec![[60., 10.], [60., 55.]],
+            Eraser {
+                width: 16.,
+                partial: true,
+            },
+        )
+        .unwrap();
+    store.move_selection(1, vec![1], [2.0, 20.0]).unwrap();
+    store.commit(PEN, vec![sample(51.1, 160.3, 0)]).unwrap();
+    store.erase(1, vec![[51., 160.]]).unwrap();
+    store.change_paper(1, Paper::Grid).unwrap();
+    store.step_history(1, false).unwrap();
+    let second = store.add_page().unwrap().id;
+    let style = Style {
+        brush: Brush::Highlighter,
+        line_style: LineStyle::Dotted,
+        opacity: 0.45,
+        ..PEN
+    };
+    store
+        .commit_on_page(second, style, vec![sample(12.374_318_817_465_12, 87.2, 0)])
+        .unwrap();
+    store.change_paper(second, Paper::Lined).unwrap();
+    let expected_strokes = store.notebook().strokes().to_vec();
+    let expected_second = store.notebook().strokes_on(second).unwrap().to_vec();
+    let expected_geometry = store.render_stroke(1, 1).unwrap().paths;
+    let mut expected_manifest = store.notebook().manifest().clone();
+    drop(store);
+
+    library.export_backup(&original.id, &path).unwrap();
+    let backup = fs::read(&path).unwrap();
+    assert!(library.export_backup(&original.id, &path).is_err());
+    let restored = library.restore_backup(&path).unwrap();
+    assert!(restored.durable);
+    assert_ne!(restored.entry.id, original.id);
+    assert_eq!(fs::read(path).unwrap(), backup);
+    assert_eq!(library.list().unwrap().len(), 2);
+
+    let library = Library::open(support.path()).unwrap();
+    let mut store = library.open_notebook(&restored.entry.id).unwrap();
+    expected_manifest.notebook_id = restored.entry.id;
+    assert_eq!(store.notebook().manifest(), &expected_manifest);
+    assert_eq!(store.notebook().strokes(), expected_strokes);
+    assert_eq!(
+        store.notebook().strokes_on(second).unwrap(),
+        expected_second
+    );
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths, expected_geometry);
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
+    assert_eq!(
+        store.edit_state(second).unwrap(),
+        (Paper::Lined, true, false)
+    );
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, true));
+    store.step_history(1, true).unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.step_history(1, false).unwrap().restored, [2]);
+    assert_eq!(store.commit(PEN, vec![sample(14., 25., 0)]).unwrap().id, 3);
+}
+
+#[test]
+fn restores_a_preserved_copy_of_migrated_v1_ink_when_the_original_manifest_is_damaged() {
+    let support = tempfile::tempdir().unwrap();
+    let source = support.path().join("notebook-v1");
+    fs::create_dir(&source).unwrap();
+    let legacy_manifest = include_bytes!("fixtures/v1-notebook/manifest.json");
+    let legacy_stroke = include_bytes!("fixtures/v1-notebook/stroke-00000001.json");
+    fs::write(source.join("manifest.json"), legacy_manifest).unwrap();
+    fs::write(source.join("stroke-00000001.json"), legacy_stroke).unwrap();
+
+    let library = Library::open(support.path()).unwrap();
+    let migrated = support.path().join("notebooks-v1/first-notebook");
+    let expected = library.open_notebook("first-notebook").unwrap();
+    let created = expected.notebook().manifest().created_ms;
+    let strokes = expected.notebook().strokes().to_vec();
+    drop(expected);
+    let backup = support.path().join("legacy.rustnote");
+    library.export_backup("first-notebook", &backup).unwrap();
+    assert_eq!(
+        fs::read(migrated.join("manifest.json")).unwrap(),
+        legacy_manifest
+    );
+    assert_eq!(
+        fs::read(migrated.join("stroke-00000001.json")).unwrap(),
+        legacy_stroke
+    );
+
+    fs::write(migrated.join("manifest.json"), b"{damaged").unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert_eq!(library.workspace().unwrap().unreadable_notebooks, 1);
+    let restored = library.restore_backup(backup).unwrap();
+    let store = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(store.notebook().manifest().format_version, 2);
+    assert_eq!(store.notebook().manifest().created_ms, created);
+    assert_eq!(store.notebook().strokes(), strokes);
+    assert_eq!(library.workspace().unwrap().notebooks.len(), 1);
+    assert_eq!(
+        fs::read(migrated.join("manifest.json")).unwrap(),
+        b"{damaged"
+    );
+    assert_eq!(
+        fs::read(migrated.join("stroke-00000001.json")).unwrap(),
+        legacy_stroke
+    );
+}
+
+#[test]
+fn rejects_incomplete_malformed_and_oversized_backups_before_publication() {
+    let support = tempfile::tempdir().unwrap();
+    let directory = support.path().join("notebooks-v1");
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Original").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    store.commit(PEN, vec![sample(10., 20., 0)]).unwrap();
+    store.change_paper(1, Paper::Lined).unwrap();
+    drop(store);
+    let interrupted = directory.join(".creating-interrupted");
+    fs::create_dir(&interrupted).unwrap();
+    fs::write(interrupted.join("manifest.json"), b"{unfinished").unwrap();
+
+    let path = support.path().join("original.rustnote");
+    library.export_backup(&original.id, &path).unwrap();
+    let backup = fs::read(path).unwrap();
+    let mut expanded = String::new();
+    GzDecoder::new(backup.as_slice())
+        .read_to_string(&mut expanded)
+        .unwrap();
+    let (missing_last_record, _) = expanded
+        .strip_suffix('\n')
+        .unwrap()
+        .rsplit_once('\n')
+        .unwrap();
+    let invalid_path = support.path().join("invalid.rustnote");
+    for (case, bytes) in [
+        ("truncated gzip", backup[..backup.len() - 4].to_vec()),
+        ("checksum", {
+            let mut bad_crc = backup.clone();
+            bad_crc[backup.len() - 8] ^= 1;
+            bad_crc
+        }),
+        (
+            "trailing gzip member",
+            [backup.as_slice(), backup.as_slice()].concat(),
+        ),
+        ("trailing record", gzip(&format!("{expanded}{{}}\n"))),
+        (
+            "truncated records",
+            gzip(&format!("{missing_last_record}\n")),
+        ),
+        (
+            "archive version",
+            gzip(&expanded.replace("\"archive_version\":1", "\"archive_version\":9")),
+        ),
+        (
+            "document version",
+            gzip(&expanded.replace("\"format_version\":2", "\"format_version\":1")),
+        ),
+        (
+            "path-like source ID",
+            gzip(&expanded.replace(&original.id, "../outside")),
+        ),
+        (
+            "record count",
+            gzip(&expanded.replace("\"strokes\":1", "\"strokes\":20001")),
+        ),
+        (
+            "wrong stroke ID",
+            gzip(&expanded.replace("\n{\"id\":1", "\n{\"id\":2")),
+        ),
+        (
+            "invalid edit order",
+            gzip(&expanded.replace("\"after_stroke\":1", "\"after_stroke\":2")),
+        ),
+    ] {
+        fs::write(&invalid_path, bytes).unwrap();
+        assert!(
+            library.restore_backup(&invalid_path).is_err(),
+            "accepted {case}"
+        );
+        assert_eq!(library.list().unwrap(), std::slice::from_ref(&original));
+        assert_eq!(directory.read_dir().unwrap().count(), 3);
+    }
+    let header = expanded.lines().next().unwrap();
+    fs::write(
+        &invalid_path,
+        gzip(&format!("{header}\n{}\n", " ".repeat(4 * 1024 * 1024 + 1))),
+    )
+    .unwrap();
+    assert!(matches!(
+        library.restore_backup(&invalid_path),
+        Err(StoreError::Size)
+    ));
+    assert_eq!(library.list().unwrap(), [original]);
+}
+
+fn gzip(value: &str) -> Vec<u8> {
+    let mut zip = GzEncoder::new(Vec::new(), Compression::fast());
+    zip.write_all(value.as_bytes()).unwrap();
+    zip.finish().unwrap()
+}
+
+#[test]
+#[ignore = "requires RN107_SMALL_VOLUME to point to a disposable small filesystem"]
+fn full_volume_preserves_ink_history_and_backup_until_retry() {
+    let mount = std::env::var("RN107_SMALL_VOLUME").unwrap();
+    let support = tempfile::tempdir_in(Path::new(&mount)).unwrap();
+    let host = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let book = library.create("Disk recovery").unwrap().entry;
+    let mut store = library.open_notebook(&book.id).unwrap();
+    let samples = vec![sample(10., 20., 0); 16_384];
+    store.commit(PEN, samples.clone()).unwrap();
+    store.change_paper(1, Paper::Grid).unwrap();
+    drop(store);
+
+    let backup = host.path().join("saved.rustnote");
+    library.export_backup(&book.id, &backup).unwrap();
+    let saved_bytes = fs::read(&backup).unwrap();
+    let mut store = library.open_notebook(&book.id).unwrap();
+    let filler_path = support.path().join("filler");
+    let mut filler = File::create_new(&filler_path).unwrap();
+    let block = [0x5a; 64 * 1024];
+    for size in [block.len(), 512] {
+        let error = loop {
+            if let Err(error) = filler.write_all(&block[..size]) {
+                break error;
+            }
+            assert!(
+                filler.metadata().unwrap().len() < 128 * 1024 * 1024,
+                "use a small test volume"
+            );
+        };
+        assert_eq!(error.kind(), ErrorKind::StorageFull);
+    }
+    drop(filler);
+
+    expect_disk_full(store.commit(PEN, samples.clone()));
+    expect_disk_full(store.change_paper(1, Paper::Lined));
+    assert_eq!(store.notebook().strokes().len(), 1);
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
+    expect_disk_full(library.restore_backup(&backup));
+    assert_eq!(library.list().unwrap(), std::slice::from_ref(&book));
+    assert_eq!(fs::read(&backup).unwrap(), saved_bytes);
+    drop(store);
+    let failed_export = support.path().join("failed.rustnote");
+    expect_disk_full(library.export_backup(&book.id, &failed_export));
+    assert!(!failed_export.exists());
+
+    fs::remove_file(filler_path).unwrap();
+    let mut store = library.open_notebook(&book.id).unwrap();
+    assert_eq!(store.notebook().strokes().len(), 1);
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
+    assert_eq!(store.commit(PEN, samples).unwrap().id, 2);
+    assert!(store.change_paper(1, Paper::Lined).unwrap().durable);
+    drop(store);
+    library.export_backup(&book.id, &failed_export).unwrap();
+    let restored = library.restore_backup(&backup).unwrap();
+    assert!(restored.durable);
+    let copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(copy.notebook().strokes().len(), 1);
+    assert_eq!(copy.edit_state(1).unwrap(), (Paper::Grid, true, false));
+}
+
+fn expect_disk_full<T>(result: Result<T, StoreError>) {
+    match result {
+        Err(StoreError::Io(error)) => assert_eq!(error.kind(), ErrorKind::StorageFull),
+        Err(error) => panic!("unexpected storage error: {error}"),
+        Ok(_) => panic!("write succeeded on full test volume"),
+    }
+}

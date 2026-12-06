@@ -1,33 +1,50 @@
 package org.rustnote.rust_note
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
+
+private const val SAVE_BACKUP_REQUEST = 3407
 
 class MainActivity : FlutterActivity() {
+    private var pendingBackup: Pair<File, MethodChannel.Result>? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/pdf_share")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/file_share")
             .setMethodCallHandler { call, result ->
-                if (call.method != "sharePdf") {
+                if (call.method == "saveBackup") {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("save_failed", null, null)
+                    } else {
+                        chooseBackupDestination(File(path), result)
+                    }
+                    return@setMethodCallHandler
+                }
+                if (call.method != "shareFile") {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
                 val path = call.argument<String>("path")
-                if (path == null) {
+                val mimeType = call.argument<String>("mimeType")
+                if (path == null || mimeType == null) {
                     result.error("share_failed", null, null)
                     return@setMethodCallHandler
                 }
                 try {
-                    val uri = FileProvider.getUriForFile(this, "$packageName.pdf", File(path))
+                    val uri = FileProvider.getUriForFile(this, "$packageName.shares", File(path))
                     val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/pdf"
+                        type = mimeType
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri("PDF", uri)
+                        clipData = ClipData.newRawUri(File(path).name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(send, null))
@@ -36,5 +53,56 @@ class MainActivity : FlutterActivity() {
                     result.error("share_failed", error.message, null)
                 }
             }
+    }
+
+    private fun chooseBackupDestination(source: File, result: MethodChannel.Result) {
+        if (pendingBackup != null) {
+            result.error("save_failed", "A backup save is already open.", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, source.name)
+        }
+        pendingBackup = source to result
+        try {
+            startActivityForResult(intent, SAVE_BACKUP_REQUEST)
+        } catch (error: Exception) {
+            pendingBackup = null
+            result.error("save_failed", error.message, null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SAVE_BACKUP_REQUEST) return
+        val (source, result) = pendingBackup ?: return
+        pendingBackup = null
+        if (resultCode != Activity.RESULT_OK) {
+            result.success(null)
+            return
+        }
+        val destination = data?.data
+        if (destination == null) {
+            result.error("save_failed", "The file picker did not return a destination.", null)
+            return
+        }
+        Thread {
+            try {
+                val stream = contentResolver.openOutputStream(destination)
+                    ?: throw IOException("The selected location could not be opened.")
+                stream.use { output -> source.inputStream().use { it.copyTo(output) } }
+                runOnUiThread { result.success(null) }
+            } catch (error: Exception) {
+                // The picker creates a new document. Remove an incomplete copy if supported.
+                try {
+                    DocumentsContract.deleteDocument(contentResolver, destination)
+                } catch (_: Exception) {
+                    // Providers can decline deletion.
+                }
+                runOnUiThread { result.error("save_failed", error.message, null) }
+            }
+        }.start()
     }
 }
