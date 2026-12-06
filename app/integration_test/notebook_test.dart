@@ -10,6 +10,7 @@ import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/writing_canvas.dart';
+import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
 
 const _legacyManifest =
@@ -454,6 +455,11 @@ void main() {
     await _tap(tester, _enabledNewNotebook());
     await _name(tester, 'Notebook title', 'Field notes', 'Create');
     await _waitFor(tester, _enabledNewNotebook());
+    final paper = find.byKey(const ValueKey('notebook-paper-preview'));
+    final card = find.ancestor(of: paper, matching: find.byType(Card));
+    final paperSize = tester.getSize(paper);
+    expect(paperSize.width, closeTo(paperSize.height, 0.01));
+    expect(paperSize.width, tester.getSize(card).width);
     await _tap(tester, find.text('Field notes'));
     await _waitFor(tester, _canvas);
 
@@ -579,6 +585,10 @@ void main() {
 
       final search = find.widgetWithText(TextField, 'Search notebooks');
       expect(search, findsOneWidget);
+      expect(
+        tester.getCenter(search).dx,
+        greaterThan(tester.getCenter(find.text('Settings')).dx),
+      );
       await _tap(tester, find.byTooltip('Sort by'));
       await _tap(tester, _menuItem('Date created'));
       await _waitFor(tester, _enabledNewNotebook());
@@ -614,7 +624,7 @@ void main() {
       await _tap(tester, find.byTooltip('Folder options'));
       await _tap(tester, _menuItem('New subfolder'));
       await _name(tester, 'Folder name', 'Science', 'Create');
-      await _waitFor(tester, find.text('Science'));
+      await _waitFor(tester, find.widgetWithText(ListTile, 'Science'));
       expect(_folderTile(tester, 'School').selected, isFalse);
       expect(_folderTile(tester, 'Science').selected, isFalse);
       expect(tester.widget<Text>(_libraryLocation).data, 'All notebooks');
@@ -646,22 +656,53 @@ void main() {
       expect(secondInkBounds, isNot(firstInkBounds));
       await _returnToLibrary(tester);
       expect(tester.widget<TextField>(search).controller!.text, 'phys');
+      expect(find.byKey(const ValueKey('notebook-folder-label')), findsNothing);
 
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, _menuItem('Add to favorites'));
       await _waitFor(tester, _enabledNewNotebook());
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, _menuItem('Move notebook'));
+      expect(find.text('Unfiled'), findsOneWidget);
       await _tap(tester, find.text('School / Science'));
       await _waitFor(tester, _enabledNewNotebook());
-      await _tap(tester, find.text('Unfiled'));
-      expect(find.text('Physics'), findsNothing);
+      final physics = find.byKey(const ValueKey('first-notebook'));
+      final folderLabel = find.descendant(
+        of: physics,
+        matching: find.byKey(const ValueKey('notebook-folder-label')),
+      );
+      final paper = find.descendant(
+        of: physics,
+        matching: find.byKey(const ValueKey('notebook-paper-preview')),
+      );
+      expect(tester.widget<FolderBadge>(folderLabel).folder.name, 'Science');
+      expect(
+        find.descendant(of: folderLabel, matching: find.text('S')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Science'),
+          matching: find.byType(FolderBadge),
+        ),
+        findsOneWidget,
+      );
+      final previewBounds = tester.getRect(paper);
+      final badgeBounds = tester.getRect(folderLabel);
+      expect(badgeBounds.top, greaterThanOrEqualTo(previewBounds.bottom));
+      expect(badgeBounds.center.dx, greaterThan(previewBounds.center.dx));
+      expect(
+        tester.getRect(find.text('Physics')).bottom,
+        lessThan(previewBounds.top),
+      );
+      expect(find.text('Unfiled'), findsNothing);
+      expect(find.text('Physics'), findsOneWidget);
       await _tap(tester, find.text('Favorites'));
       expect(find.text('Physics'), findsOneWidget);
       await _tap(tester, find.text('Recent'));
       expect(find.text('Physics'), findsOneWidget);
       await _tap(tester, find.byTooltip('Collapse folder'));
-      expect(find.text('Science'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Science'), findsNothing);
       await _tap(tester, find.byTooltip('Expand folder'));
       expect(_folderTile(tester, 'School').selected, isFalse);
       expect(_folderTile(tester, 'Science').selected, isFalse);
@@ -669,13 +710,24 @@ void main() {
       expect(_folderTile(tester, 'School').selected, isTrue);
       expect(_folderTile(tester, 'Science').selected, isFalse);
       expect(find.text('Physics'), findsNothing);
-      await _tap(tester, find.text('Science'));
+      await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       expect(_folderTile(tester, 'School').selected, isFalse);
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextField, 'Search in "Science"'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Science'),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
       await _tap(tester, find.text('Favorites'));
       expect(_folderTile(tester, 'Science').selected, isFalse);
-      await _tap(tester, find.text('Science'));
+      await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(tester, _enabledNewNotebook());
       await _name(tester, 'Notebook title', 'Lab journal', 'Create');
       await _waitFor(tester, find.text('Lab journal'));
@@ -692,6 +744,7 @@ void main() {
       await _waitFor(tester, find.byTooltip('Switch to grid view'));
 
       await _restart(tester, app);
+      expect(folderLabel, findsOneWidget);
       expect(
         Theme.of(tester.element(_libraryLocation)).brightness,
         Brightness.dark,
@@ -715,7 +768,7 @@ void main() {
       check.dispose();
 
       await _tap(tester, find.byTooltip('Expand folder'));
-      await _tap(tester, find.text('Science'));
+      await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(
         tester,
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
@@ -746,23 +799,32 @@ void main() {
 
       binding.platformDispatcher.localesTestValue = const [Locale('he')];
       await tester.pumpAndSettle();
-      final rtlSearch = find.widgetWithText(TextField, 'חיפוש מחברות');
+      final rtlSearch = find.widgetWithText(
+        TextField,
+        'חיפוש בתיקייה "Science"',
+      );
       expect(
         Directionality.of(tester.element(_libraryLocation)),
         TextDirection.rtl,
       );
       expect(
         tester.getCenter(rtlSearch).dx,
-        greaterThan(tester.getCenter(_libraryLocation).dx),
+        lessThan(tester.getCenter(find.text('הגדרות')).dx),
       );
       tester.view.physicalSize = const Size(800, 1200);
       await tester.pumpAndSettle();
-      expect(rtlSearch, findsNothing);
+      expect(rtlSearch, findsOneWidget);
       final addPosition = tester.getCenter(_enabledNewNotebook('מחברת חדשה'));
       expect(addPosition.dx, greaterThan(600));
       expect(addPosition.dy, greaterThan(900));
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
-      expect(rtlSearch, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
       await _tap(tester, find.byTooltip('סגירת ניווט בספרייה'));
       await _tap(
         tester,

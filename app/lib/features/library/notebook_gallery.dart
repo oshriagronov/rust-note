@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import 'folder_badge.dart';
 import 'library_settings.dart';
 
 enum NotebookAction { favorite, move, rename }
@@ -9,6 +12,7 @@ enum NotebookAction { favorite, move, rename }
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
     required this.notebooks,
+    required this.folders,
     required this.view,
     required this.thumbnail,
     required this.onOpen,
@@ -19,6 +23,7 @@ class NotebookGallery extends StatelessWidget {
   });
 
   final List<WorkspaceBook> notebooks;
+  final List<LibraryFolder> folders;
   final NotebookView view;
   final Future<NotebookThumbnail> Function(WorkspaceBook) thumbnail;
   final ValueChanged<WorkspaceBook> onOpen;
@@ -29,12 +34,19 @@ class NotebookGallery extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final grid = view == NotebookView.grid;
+    final foldersById = {for (final folder in folders) folder.id: folder};
+    final textScaler = MediaQuery.textScalerOf(context);
+    final headerHeight = math.max(52.0, textScaler.scale(22) + 16);
+    final footerHeight = math.max(40.0, textScaler.scale(18) + 14);
     Widget item(BuildContext context, int index) {
       final book = notebooks[index];
       return _NotebookTile(
         key: ValueKey(book.id),
         book: book,
+        folder: foldersById[book.folderId],
         grid: grid,
+        headerHeight: headerHeight,
+        footerHeight: footerHeight,
         thumbnail: thumbnail(book),
         onOpen: interactive ? () => onOpen(book) : null,
         onAction: interactive ? (action) => onAction(book, action) : null,
@@ -44,17 +56,32 @@ class NotebookGallery extends StatelessWidget {
     // Let the last notebook scroll clear of the floating create button.
     const padding = EdgeInsetsDirectional.fromSTEB(20, 8, 20, 88);
     return grid
-        ? GridView.builder(
-            key: PageStorageKey((location, view)),
-            padding: padding,
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 250,
-              mainAxisExtent: 234,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-            ),
-            itemCount: notebooks.length,
-            itemBuilder: item,
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 12.0;
+              final availableWidth = math.max(
+                0.0,
+                constraints.maxWidth - padding.horizontal,
+              );
+              final columns = math.max(
+                1,
+                ((availableWidth + spacing) / (250 + spacing)).ceil(),
+              );
+              final paperSize =
+                  (availableWidth - spacing * (columns - 1)) / columns;
+              return GridView.builder(
+                key: PageStorageKey((location, view)),
+                padding: padding,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisExtent: headerHeight + paperSize + footerHeight,
+                  crossAxisSpacing: spacing,
+                  mainAxisSpacing: spacing,
+                ),
+                itemCount: notebooks.length,
+                itemBuilder: item,
+              );
+            },
           )
         : ListView.separated(
             key: PageStorageKey((location, view)),
@@ -69,7 +96,10 @@ class NotebookGallery extends StatelessWidget {
 class _NotebookTile extends StatelessWidget {
   const _NotebookTile({
     required this.book,
+    required this.folder,
     required this.grid,
+    required this.headerHeight,
+    required this.footerHeight,
     required this.thumbnail,
     this.onOpen,
     this.onAction,
@@ -77,7 +107,10 @@ class _NotebookTile extends StatelessWidget {
   });
 
   final WorkspaceBook book;
+  final LibraryFolder? folder;
   final bool grid;
+  final double headerHeight;
+  final double footerHeight;
   final Future<NotebookThumbnail> thumbnail;
   final VoidCallback? onOpen;
   final ValueChanged<NotebookAction>? onAction;
@@ -87,33 +120,16 @@ class _NotebookTile extends StatelessWidget {
     String label(String en, String he) => libraryLabel(context, en, he);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final details = Row(
+    final title = Row(
       children: [
         Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                book.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall,
-              ),
-              Text(
-                book.pageCount == 1
-                    ? label('1 page', 'עמוד אחד')
-                    : label(
-                        '${book.pageCount} pages',
-                        '${book.pageCount} עמודים',
-                      ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
+          child: Text(
+            book.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         if (book.favorite)
@@ -143,6 +159,33 @@ class _NotebookTile extends StatelessWidget {
         ),
       ],
     );
+    final metadataStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final subtitle = grid
+        ? MaterialLocalizations.of(context).formatShortDate(
+            DateTime.fromMillisecondsSinceEpoch(book.modifiedMs.toInt()),
+          )
+        : book.pageCount == 1
+        ? label('1 page', 'עמוד אחד')
+        : label('${book.pageCount} pages', '${book.pageCount} עמודים');
+    final metadata = Row(
+      children: [
+        Expanded(
+          child: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: metadataStyle,
+          ),
+        ),
+        if (folder case final folder?)
+          FolderBadge(
+            folder: folder,
+            key: const ValueKey('notebook-folder-label'),
+          ),
+      ],
+    );
     final preview = _Preview(thumbnail: thumbnail);
     return Card(
       margin: EdgeInsets.zero,
@@ -155,24 +198,53 @@ class _NotebookTile extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
-          child: grid
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: grid
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: headerHeight,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12,
+                        end: 4,
+                      ),
+                      child: title,
+                    ),
+                  ),
+                  Expanded(child: preview),
+                  SizedBox(
+                    height: footerHeight,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                      ),
+                      child: metadata,
+                    ),
+                  ),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+                child: Row(
                   children: [
-                    Expanded(child: preview),
-                    details,
-                  ],
-                )
-              : Row(
-                  children: [
-                    SizedBox(width: 55, height: 60, child: preview),
+                    SizedBox.square(
+                      dimension: 56,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: preview,
+                      ),
+                    ),
                     const SizedBox(width: 12),
-                    Expanded(child: details),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [title, metadata],
+                      ),
+                    ),
                   ],
                 ),
-        ),
+              ),
       ),
     );
   }
@@ -185,40 +257,19 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return ExcludeSemantics(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(9),
-        ),
+      child: ColoredBox(
+        key: const ValueKey('notebook-paper-preview'),
+        color: const Color(0xfffffefa),
         child: FutureBuilder(
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            // A blank page also gives unloaded thumbnails their final book shape.
-            return Padding(
-              padding: const EdgeInsets.all(5),
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: preview == null
-                      ? 0.75
-                      : preview.width / preview.height,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xfffffefa),
-                      border: Border.all(color: colors.outlineVariant),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: preview == null || preview.strokes.isEmpty
-                        ? null
-                        : ClipRRect(
-                            borderRadius: BorderRadius.circular(3),
-                            child: CustomPaint(painter: _ThumbnailInk(preview)),
-                          ),
-                  ),
-                ),
-              ),
+            return CustomPaint(
+              painter: preview == null || preview.strokes.isEmpty
+                  ? null
+                  : _ThumbnailInk(preview),
+              child: const SizedBox.expand(),
             );
           },
         ),
@@ -236,8 +287,16 @@ class _ThumbnailInk extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final scale = math.min(
+      size.width / preview.width,
+      size.height / preview.height,
+    );
     canvas.save();
-    canvas.scale(size.width / preview.width, size.height / preview.height);
+    canvas.translate(
+      (size.width - preview.width * scale) / 2,
+      (size.height - preview.height * scale) / 2,
+    );
+    canvas.scale(scale);
     for (final stroke in strokes) {
       canvas.drawPath(stroke.path, stroke.paint);
     }

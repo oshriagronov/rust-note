@@ -1,22 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum LibraryFilter { all, recent, favorites, unfiled }
+enum LibraryFilter { all, recent, favorites }
 
 extension FilterLabel on LibraryFilter {
   String label(BuildContext context) => switch (this) {
     LibraryFilter.all => libraryLabel(context, 'All notebooks', 'כל המחברות'),
     LibraryFilter.recent => libraryLabel(context, 'Recent', 'אחרונות'),
     LibraryFilter.favorites => libraryLabel(context, 'Favorites', 'מועדפות'),
-    LibraryFilter.unfiled => libraryLabel(context, 'Unfiled', 'ללא תיקייה'),
   };
 }
 
 class LibrarySidebar extends StatelessWidget {
   const LibrarySidebar({
-    required this.search,
+    required this.notebookCounts,
     required this.folders,
     required this.filter,
     required this.selectedFolder,
@@ -27,12 +27,11 @@ class LibrarySidebar extends StatelessWidget {
     required this.onEditFolder,
     required this.onNewFolder,
     required this.onSettings,
-    required this.onSearchSubmitted,
     required this.enabled,
     super.key,
   });
 
-  final TextEditingController search;
+  final Map<String, int> notebookCounts;
   final List<LibraryFolder> folders;
   final LibraryFilter filter;
   final String? selectedFolder;
@@ -43,7 +42,6 @@ class LibrarySidebar extends StatelessWidget {
   final ValueChanged<LibraryFolder> onEditFolder;
   final ValueChanged<String?> onNewFolder;
   final VoidCallback onSettings;
-  final VoidCallback onSearchSubmitted;
   final bool enabled;
 
   @override
@@ -66,14 +64,16 @@ class LibrarySidebar extends StatelessWidget {
           in childrenByParent[parent] ?? const <LibraryFolder>[]) {
         final open = expanded.contains(folder.id);
         final selected = selectedFolder == folder.id;
+        final count = MaterialLocalizations.of(context)
+            .formatDecimal(notebookCounts[folder.id] ?? 0);
         yield Padding(
           padding: EdgeInsetsDirectional.only(
             start: (depth * 12).clamp(0, 60).toDouble(),
           ),
           child: ListTile(
             key: ValueKey('folder-${folder.id}'),
-            contentPadding: const EdgeInsetsDirectional.only(start: 2),
-            minLeadingWidth: 40,
+            contentPadding: const EdgeInsetsDirectional.only(start: 10, end: 2),
+            minLeadingWidth: 24,
             horizontalTitleGap: 4,
             dense: true,
             selected: selected,
@@ -94,15 +94,11 @@ class LibrarySidebar extends StatelessWidget {
                       textDirection: Directionality.of(context),
                     ),
                   )
-                : const SizedBox(width: 40),
+                : null,
             title: Row(
               children: [
-                Icon(
-                  selected ? Icons.folder_open_outlined : Icons.folder_outlined,
-                  size: 20,
-                  color: selected
-                      ? colors.onSecondaryContainer
-                      : colors.onSurfaceVariant,
+                ExcludeSemantics(
+                  child: FolderBadge(folder: folder, diameter: 22),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -115,28 +111,40 @@ class LibrarySidebar extends StatelessWidget {
                         : null,
                   ),
                 ),
-                if (folder.color case final color?)
-                  Icon(Icons.circle, size: 8, color: Color(0xff000000 | color)),
               ],
             ),
-            trailing: PopupMenuButton<bool>(
-              enabled: enabled,
-              tooltip: label('Folder options', 'אפשרויות תיקייה'),
-              onSelected: (newFolder) {
-                if (newFolder) {
-                  onNewFolder(folder.id);
-                } else {
-                  onEditFolder(folder);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: true,
-                  child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  count,
+                  semanticsLabel: label('$count notebooks', '$count מחברות'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: selected
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                  ),
                 ),
-                PopupMenuItem(
-                  value: false,
-                  child: Text(label('Edit folder', 'עריכת תיקייה')),
+                PopupMenuButton<bool>(
+                  enabled: enabled,
+                  tooltip: label('Folder options', 'אפשרויות תיקייה'),
+                  onSelected: (newFolder) {
+                    if (newFolder) {
+                      onNewFolder(folder.id);
+                    } else {
+                      onEditFolder(folder);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: true,
+                      child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
+                    ),
+                    PopupMenuItem(
+                      value: false,
+                      child: Text(label('Edit folder', 'עריכת תיקייה')),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -155,43 +163,21 @@ class LibrarySidebar extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 8),
           child: Column(
             children: [
-              ValueListenableBuilder(
-                valueListenable: search,
-                builder: (context, value, _) => TextField(
-                  controller: search,
-                  enabled: enabled,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => onSearchSubmitted(),
-                  decoration: InputDecoration(
-                    labelText: label('Search notebooks', 'חיפוש מחברות'),
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: value.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: label('Clear search', 'ניקוי החיפוש'),
-                            onPressed: enabled ? search.clear : null,
-                            icon: const Icon(Icons.clear),
-                          ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
               Expanded(
                 child: ListView(
                   primary: false,
                   children: [
                     for (final location in LibraryFilter.values)
                       ListTile(
-                        dense: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        selectedTileColor: colors.secondaryContainer,
+                        selectedColor: colors.onSecondaryContainer,
                         leading: Icon(switch (location) {
-                          LibraryFilter.all => Icons.auto_stories_outlined,
-                          LibraryFilter.recent => Icons.schedule,
-                          LibraryFilter.favorites => Icons.star_outline,
-                          LibraryFilter.unfiled => Icons.inbox_outlined,
+                          LibraryFilter.all => Icons.menu_book_outlined,
+                          LibraryFilter.recent => Icons.history,
+                          LibraryFilter.favorites => Icons.star_border_rounded,
                         }),
                         title: Text(location.label(context)),
                         selected: selectedFolder == null && filter == location,
@@ -207,7 +193,7 @@ class LibrarySidebar extends StatelessWidget {
                       trailing: IconButton(
                         tooltip: label('New folder', 'תיקייה חדשה'),
                         onPressed: enabled ? () => onNewFolder(null) : null,
-                        icon: const Icon(Icons.create_new_folder_outlined),
+                        icon: const Icon(Icons.add),
                       ),
                     ),
                     ...rows(null, 0),

@@ -136,7 +136,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           : await library.createInFolder(title: title, folderId: folder.id);
       if (mounted) {
         _search.clear();
-        if (folder == null && _filter != LibraryFilter.unfiled) {
+        if (folder == null && _filter != LibraryFilter.all) {
           setState(() => _filter = LibraryFilter.all);
         }
       }
@@ -348,7 +348,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         LibraryFilter.all => true,
         LibraryFilter.recent => (book.openedMs ?? 0) >= recentSince,
         LibraryFilter.favorites => book.favorite,
-        LibraryFilter.unfiled => book.folderId == null,
       };
     }).toList();
     int byName(WorkspaceBook a, WorkspaceBook b) =>
@@ -418,8 +417,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final device = MediaQuery.sizeOf(context);
     final persistentSidebar =
         device.width > device.height && device.width >= 620;
+    final notebookCounts = <String, int>{};
+    for (final book in workspace.notebooks) {
+      if (book.folderId case final folderId?) {
+        notebookCounts.update(
+          folderId,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+    }
     final sidebar = LibrarySidebar(
-      search: _search,
+      notebookCounts: notebookCounts,
       folders: workspace.folders,
       filter: _filter,
       selectedFolder: _folder?.id,
@@ -442,7 +451,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),
       onSettings: _settings,
-      onSearchSubmitted: () => _scaffold.currentState?.closeDrawer(),
     );
     final books = _visibleBooks(workspace, preferences);
     final location = _folder?.id ?? _filter.name;
@@ -495,6 +503,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Expanded(
               child: Column(
                 children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      16,
+                      20,
+                      0,
+                    ),
+                    child: TextField(
+                      controller: _search,
+                      enabled: !_busy,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        labelText: _folder == null
+                            ? _label('Search notebooks', 'חיפוש מחברות')
+                            : _label(
+                                'Search in "$heading"',
+                                'חיפוש בתיקייה "$heading"',
+                              ),
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: _label('Clear search', 'ניקוי החיפוש'),
+                                onPressed: _busy ? null : _search.clear,
+                                icon: const Icon(Icons.clear),
+                              ),
+                        filled: true,
+                        fillColor: colors.surfaceContainer,
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
                   Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(
                       persistentSidebar ? 20 : 12,
@@ -590,27 +634,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ? const LinearProgressIndicator(minHeight: 2)
                         : null,
                   ),
-                  if (_search.text.trim().isNotEmpty && !persistentSidebar)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 20,
-                      ),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: InputChip(
-                          avatar: const Icon(Icons.search),
-                          label: Text(
-                            _search.text.trim(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          deleteButtonTooltipMessage: _label(
-                            'Clear search',
-                            'ניקוי החיפוש',
-                          ),
-                          onDeleted: _busy ? null : _search.clear,
-                        ),
-                      ),
-                    ),
                   Expanded(
                     child: books.isEmpty
                         ? Center(
@@ -635,6 +658,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           )
                         : NotebookGallery(
                             notebooks: books,
+                            folders: workspace.folders,
                             view: preferences.view,
                             thumbnail: _thumbnail,
                             onOpen: _openBook,
