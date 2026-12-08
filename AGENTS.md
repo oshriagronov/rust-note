@@ -8,6 +8,12 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 2. Read the relevant sections of the [architecture](docs/architecture.md), [file format](docs/file-format.md), and [development guide](CONTRIBUTING.md) before editing.
 3. Check the worktree before writing. Preserve local changes and keep patches focused on the requested task.
 
+## Feature workflow
+
+- Work on one feature from the roadmap at a time, on a separate branch created from an up-to-date `main`. Use a different branch for each feature.
+- When the feature is complete and its acceptance checks pass, commit its changes and roadmap update together, then push the feature branch.
+- When ready to merge, incorporate the latest `main` and resolve any conflicts while preserving both the feature and existing functionality. After resolving conflicts, run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass.
+
 ## Code ownership
 
 | Location | Responsibility |

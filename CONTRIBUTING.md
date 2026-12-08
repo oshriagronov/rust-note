@@ -1,5 +1,11 @@
 # Development
 
+## Feature workflow
+
+Choose one feature from the [roadmap](docs/roadmap.md) and create a separate branch from an up-to-date `main` for that feature. Use a different branch for each feature.
+
+When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. When ready to merge, incorporate the latest `main` and resolve conflicts without losing existing functionality. After resolving conflicts, run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass.
+
 ## Toolchain
 
 - Flutter **3.50.2** with Dart 3.14. Set its `bin` directory on your PATH. This checkout was set up with the SDK at `~/develop/flutter` on macOS.
