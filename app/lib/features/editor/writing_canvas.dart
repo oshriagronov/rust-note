@@ -68,12 +68,15 @@ class WritingCanvasState extends State<WritingCanvas> {
   _SelectionDrag? _drag;
   SelectionTransform _transform = identityTransform;
   List<InkPath>? _selectionSource;
+  WritingTool? _tapSelectionTool;
   bool _selecting = false;
   WritingTool? _inkTool;
   ShapeInput? _shape;
   List<InkPath>? _shapeSource;
 
   bool get _usingLasso => _controller.tool == WritingTool.lasso;
+  bool get _selectionToolActive =>
+      (_tapSelectionTool ?? WritingTool.lasso) == _controller.tool;
   bool get _textTool => _controller.tool == WritingTool.text;
   bool get _fingerEdits =>
       _controller.fingerDrawing || _usingLasso || _textTool;
@@ -119,36 +122,19 @@ class WritingCanvasState extends State<WritingCanvas> {
     view.viewport,
   );
 
-  bool _startLasso(Offset position, PaperViewport view) {
+  bool _startLassoTrace(Offset position, PaperViewport view) {
     if (!_controller.canReopen || !_controller.canLasso || _selecting) {
       return false;
     }
-    final bounds = _selectionBounds;
-    if (bounds != null) {
-      final handle = _frame(
-        bounds,
-        view,
-        identityTransform,
-      ).hit(view.toScreen(position));
-      final frame = _frameBounds(bounds, view);
-      if (handle != null || frame.contains(position)) {
-        setState(() {
-          _drag = _SelectionDrag(position, bounds, frame, handle);
-        });
-        return true;
-      }
-    }
     setState(() {
-      if (_selectionSource != _controller.committed.value) {
-        _selection = const {};
-      }
+      if (_selectionSource != _controller.committed.value) _resetSelection();
       _selectionSource = _controller.committed.value;
       _outline = [_clampToPage(position, view.page)];
     });
     return true;
   }
 
-  void _updateLasso(Offset position, PaperViewport view) {
+  void _updateSelectionGesture(Offset position, PaperViewport view) {
     if (_drag case final drag?) {
       final transform = drag.transform(position, view.page);
       if (transform != null && transform != _transform) {
@@ -170,9 +156,10 @@ class WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
-  Future<void> _finishLasso() async {
-    if (_selectionSource != _controller.committed.value || !_usingLasso) {
-      setState(_resetLassoGesture);
+  Future<void> _finishSelectionGesture() async {
+    if (_selectionSource != _controller.committed.value ||
+        !_selectionToolActive) {
+      setState(_resetSelectionGesture);
       return;
     }
     final outline = _outline;
@@ -181,7 +168,7 @@ class WritingCanvasState extends State<WritingCanvas> {
     try {
       if (_drag != null && transform != identityTransform) {
         await _controller.transformLasso(_selectedIds, transform);
-        if (mounted && _usingLasso) {
+        if (mounted && _selectionToolActive) {
           _selectionSource = _controller.committed.value;
         }
       } else if (_drag == null) {
@@ -191,6 +178,7 @@ class WritingCanvasState extends State<WritingCanvas> {
         if (mounted &&
             _usingLasso &&
             _selectionSource == _controller.committed.value) {
+          _tapSelectionTool = null;
           _selection = selected.toSet();
         }
       }
@@ -198,32 +186,36 @@ class WritingCanvasState extends State<WritingCanvas> {
       if (mounted) {
         setState(() {
           _selecting = false;
-          _resetLassoGesture();
+          _resetSelectionGesture();
         });
       }
     }
   }
 
-  void _resetLassoGesture() {
+  void _resetSelectionGesture() {
     _outline = [];
     _drag = null;
     _transform = identityTransform;
   }
 
-  void _clearSelection() {
-    setState(() {
-      _selection = const {};
-      _selectionSource = null;
-    });
-    _controller.selectTool(WritingTool.pen);
+  void _resetSelection() {
+    _selection = const {};
+    _selectionSource = null;
+    _tapSelectionTool = null;
+  }
+
+  void _clearSelection({required bool keepTool}) {
+    setState(_resetSelection);
+    if (!keepTool && _usingLasso) _controller.selectTool(WritingTool.pen);
   }
 
   Future<void> _deleteSelection() async {
-    final source = _selectionSource;
-    if (source != _controller.committed.value) return;
+    if (_selectionSource != _controller.committed.value) return;
+    final tool = _controller.tool;
+    final keepTool = _tapSelectionTool != null;
     await _controller.deleteLasso(_selectedIds);
-    if (mounted && _usingLasso && _controller.editError == null) {
-      _clearSelection();
+    if (mounted && tool == _controller.tool && _controller.editError == null) {
+      _clearSelection(keepTool: keepTool);
     }
   }
 
@@ -302,17 +294,26 @@ class WritingCanvasState extends State<WritingCanvas> {
 
     if (_ink != null) return;
     final current = _controller.pageNumber - 1;
+    final penOrTouch =
+        event.kind == PointerDeviceKind.touch ||
+        event.kind == PointerDeviceKind.stylus;
+    final bounds =
+        penOrTouch &&
+            _selectionToolActive &&
+            _controller.canReopen &&
+            _controller.canLasso &&
+            !_selecting
+        ? _selectionBounds
+        : null;
     final currentView = document.pageAt(current);
-    final onHandle =
-        _usingLasso &&
-        _selectionBounds != null &&
-        _frame(
-              _selectionBounds!,
-              currentView,
-              identityTransform,
-            ).hit(event.localPosition) !=
-            null;
-    final index = onHandle
+    final handle = bounds == null
+        ? null
+        : _frame(
+            bounds,
+            currentView,
+            identityTransform,
+          ).hit(event.localPosition);
+    final index = handle != null
         ? current
         : document.visible
               .where(
@@ -329,11 +330,16 @@ class WritingCanvasState extends State<WritingCanvas> {
     final view = document.pageAt(index);
     final position = view.toPage(event.localPosition);
     final tool = _controller.tool;
-    if (event.kind == PointerDeviceKind.touch) {
-      if (!onHandle &&
-          _controller.canReopen &&
-          _controller.canLasso &&
-          !_selecting) {
+    final frame = bounds != null && index == current
+        ? _frameBounds(bounds, view)
+        : null;
+    final drag =
+        frame != null &&
+        (handle != null ||
+            (event.kind == PointerDeviceKind.touch || _usingLasso) &&
+                frame.contains(position));
+    if (event.kind == PointerDeviceKind.touch && !drag) {
+      if (_controller.canReopen && _controller.canLasso && !_selecting) {
         // Marks paint in journal order, so the last matching media is on top.
         final mark = _pageMarks(index).reversed
             .where((mark) => mark.containsMedia(position))
@@ -353,18 +359,18 @@ class WritingCanvasState extends State<WritingCanvas> {
     }
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final isPage = (Offset.zero & view.page).contains(position);
-    final penOrTouch =
-        event.kind == PointerDeviceKind.touch ||
-        event.kind == PointerDeviceKind.stylus;
-    final editing = switch (tool) {
-      WritingTool.lasso =>
-        penOrTouch &&
-            (isPage || _selectionBounds != null) &&
-            _startLasso(position, view),
-      WritingTool.shape => isPage && penOrTouch && _startShape(position),
-      WritingTool.text => isPage && penOrTouch && _controller.canReopen,
-      _ => isPage && _controller.start(event, position),
-    };
+    if (drag) {
+      setState(() => _drag = _SelectionDrag(position, bounds!, frame, handle));
+    }
+    final editing =
+        drag ||
+        switch (tool) {
+          WritingTool.lasso =>
+            penOrTouch && isPage && _startLassoTrace(position, view),
+          WritingTool.shape => isPage && penOrTouch && _startShape(position),
+          WritingTool.text => isPage && penOrTouch && _controller.canReopen,
+          _ => isPage && _controller.start(event, position),
+        };
     if (editing) {
       _ink = event;
       _inkView = view;
@@ -393,17 +399,19 @@ class WritingCanvasState extends State<WritingCanvas> {
         _cancelInk();
       } else {
         final position = view.toPage(event.localPosition);
-        if (_textTool &&
+        if (_drag == null &&
+            _textTool &&
             (event.localPosition - _ink!.localPosition).distance > 12) {
           _cancelInk();
           _navigating = true;
         }
         switch (_inkTool) {
+          case _ when _drag != null:
+          case WritingTool.lasso:
+            _updateSelectionGesture(position, view);
           case WritingTool.text:
           case null:
             break;
-          case WritingTool.lasso:
-            _updateLasso(position, view);
           case WritingTool.shape:
             _updateShape(position, view);
           default:
@@ -447,11 +455,12 @@ class WritingCanvasState extends State<WritingCanvas> {
       _inkView = null;
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
+        case _ when _drag != null:
+        case WritingTool.lasso:
+          _updateSelectionGesture(position, view);
+          unawaited(_finishSelectionGesture());
         case WritingTool.text:
           widget.onInsertText(position);
-        case WritingTool.lasso:
-          _updateLasso(position, view);
-          unawaited(_finishLasso());
         case WritingTool.shape:
           _updateShape(position, view);
           unawaited(_finishShape(view.scale));
@@ -482,8 +491,8 @@ class WritingCanvasState extends State<WritingCanvas> {
         !_controller.activatePage(_controller.pageIdAt(tap.pageIndex))) {
       return false;
     }
-    _controller.selectTool(WritingTool.lasso);
     setState(() {
+      _tapSelectionTool = tap.tool;
       _selection = {tap.mark.id!};
       _selectionSource = _controller.committed.value;
     });
@@ -495,10 +504,11 @@ class WritingCanvasState extends State<WritingCanvas> {
     _ink = null;
     _inkView = null;
     switch (_inkTool) {
+      case _ when _drag != null:
+      case WritingTool.lasso:
+        setState(_resetSelectionGesture);
       case WritingTool.text:
         break;
-      case WritingTool.lasso:
-        setState(_resetLassoGesture);
       case WritingTool.shape:
         setState(_resetShape);
       default:
@@ -578,16 +588,13 @@ class WritingCanvasState extends State<WritingCanvas> {
           document,
           reset || jumped || changedPages ? index : document.primary,
         );
-        if (!_usingLasso ||
+        if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
                 _selectionSource != _controller.committed.value)) {
-          _selection = const {};
-          _selectionSource = null;
+          _resetSelection();
         }
-        final selectionBounds = _usingLasso && _outline.isEmpty
-            ? _selectionBounds
-            : null;
+        final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
         final frame =
             selectionBounds == null || !document.visible.contains(index)
             ? null
@@ -672,7 +679,7 @@ class WritingCanvasState extends State<WritingCanvas> {
                             painter: _ShapePainter(view, shape),
                           ),
                         ),
-                      if (_usingLasso && (_outline.isNotEmpty || frame != null))
+                      if ((_usingLasso && _outline.isNotEmpty) || frame != null)
                         LassoOverlay(
                           trace: _outline.map(view.toScreen).toList(),
                           frame: frame,
@@ -705,7 +712,9 @@ class WritingCanvasState extends State<WritingCanvas> {
                               'Clear selection',
                               'ביטול הבחירה',
                             ),
-                            onPressed: _clearSelection,
+                            onPressed: () => _clearSelection(
+                              keepTool: _tapSelectionTool != null,
+                            ),
                             icon: const Icon(Icons.close),
                           ),
                         ],

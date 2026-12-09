@@ -9,6 +9,7 @@ import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
+import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 
 const _blankPage = PageSnapshot(
@@ -180,6 +181,8 @@ void main() {
     );
     final canvas = find.byKey(writingSurfaceKey);
     final center = tester.getCenter(canvas);
+    await tester.tap(find.byTooltip('Highlighter'));
+    await tester.pumpAndSettle();
 
     final first = await tester.startGesture(center);
     final second = await tester.startGesture(center + const Offset(150, 0));
@@ -192,12 +195,14 @@ void main() {
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    expect(controller.tool, WritingTool.highlighter);
     final frame = tester.widget<LassoOverlay>(find.byType(LassoOverlay)).frame!;
     final frameWidth = frame.corners[1].dx - frame.corners[0].dx;
     expect(frameWidth, closeTo((52 + 30) * diagonal * (800 / 768) + 10, 0.01));
     expect(drawn, isEmpty);
     await tester.tap(find.byTooltip('Clear selection'));
     await tester.pumpAndSettle();
+    expect(controller.tool, WritingTool.highlighter);
 
     // Inside the rotated mark's bounding box but outside its actual corners.
     await tester.tapAt(center - const Offset(0, 25));
@@ -205,14 +210,22 @@ void main() {
     await tester.tap(find.byTooltip('Delete selection'));
     await tester.pumpAndSettle();
     expect(deleted, [1]);
+    expect(controller.tool, WritingTool.highlighter);
     expect(controller.committed.value.single.id, upper.id);
 
     await tester.tapAt(center);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Delete selection'));
-    await tester.pumpAndSettle();
-    expect(deleted, [1, 2]);
+    expect(find.byKey(lassoSelectionKey), findsOneWidget);
     expect(drawn, isEmpty);
+    await tester.dragFrom(
+      center,
+      const Offset(32, 0),
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pumpAndSettle();
+    expect(drawn.single.highlighter, isTrue);
+    expect(find.byKey(lassoSelectionKey), findsNothing);
+    expect(controller.tool, WritingTool.highlighter);
   });
 
   testWidgets('keeps failed ink visible and retries without losing it', (

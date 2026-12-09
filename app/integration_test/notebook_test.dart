@@ -15,6 +15,7 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
+import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
@@ -954,8 +955,10 @@ void main() {
       }
 
       final beforeText = controller.committed.value[100].bounds;
+      await _tap(tester, find.byTooltip('Highlighter'));
       await tester.tapAt(canvasCenter);
       await _waitFor(tester, find.byKey(lassoSelectionKey));
+      expect(controller.tool, WritingTool.highlighter);
       await dragSelection(canvasCenter, const Offset(55, 64));
       final moved = controller.committed.value.last.bounds;
       expect(moved.center.dx, greaterThan(galleryPhoto.bounds.center.dx));
@@ -980,12 +983,16 @@ void main() {
       await _tap(tester, find.byTooltip('Delete selection'));
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       expect(controller.committed.value.last.media?.label, mixed);
+      expect(controller.tool, WritingTool.highlighter);
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
       expect(controller.committed.value.last.bounds, rotated);
 
+      await _tap(tester, find.byTooltip('Text'));
       await tester.tapAt(onCanvas(beforeText.center));
       await _waitFor(tester, find.byKey(lassoSelectionKey));
+      expect(controller.tool, WritingTool.text);
+      expect(find.text('Add text'), findsNothing);
       await dragSelection(onCanvas(beforeText.center), const Offset(-24, -32));
       expect(
         controller.committed.value[100].bounds.center.dy,
@@ -993,6 +1000,8 @@ void main() {
       );
       expect(controller.committed.value.last.bounds, rotated);
       await _tap(tester, find.byTooltip('Clear selection'));
+      expect(controller.tool, WritingTool.text);
+      await _tap(tester, find.byTooltip('Pen'));
 
       final mixedBounds = controller.committed.value
           .skip(100)
