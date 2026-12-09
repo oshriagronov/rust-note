@@ -1,12 +1,13 @@
 import 'dart:developer' as developer;
 
-import 'package:file_selector/file_selector.dart';
+import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'page_browser.dart';
 import '../../platform/file_share.dart';
+import '../../platform/photo_picker.dart';
 import 'stroke_capture.dart';
 import 'writing_canvas.dart';
 
@@ -25,6 +26,7 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
+  final _canvas = GlobalKey<WritingCanvasState>();
   bool _showPresets = false;
   bool _showPages = false;
   bool _exporting = false;
@@ -49,47 +51,41 @@ class _EditorScreenState extends State<EditorScreen> {
     _showPresets = false;
   });
 
-  Future<void> _insert(
-    WritingTool tool,
-    Offset position,
-    EditorLabel label,
-  ) async {
+  Future<void> _enterText(Offset position, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;
-    final id = controller.page.id;
     setState(() => _inserting = true);
     try {
-      if (tool == WritingTool.text) {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => _TextEntry(
-            label: label,
-            insert: (text, size) => controller.insertText(position, text, size),
-          ),
-        );
-      } else {
-        final file = await openFile(
-          acceptedTypeGroups: [
-            const XTypeGroup(
-              label: 'PNG and JPEG',
-              extensions: ['png', 'jpg', 'jpeg'],
-              mimeTypes: ['image/png', 'image/jpeg'],
-              uniformTypeIdentifiers: ['public.png', 'public.jpeg'],
-            ),
-          ],
-        );
-        if (file == null || !mounted || controller.page.id != id) return;
-        if (await file.length() > 16 * 1024 * 1024) {
-          throw const FormatException('Image exceeds 16 MiB');
-        }
-        final bytes = await file.readAsBytes();
-        if (mounted && controller.page.id == id) {
-          await controller.insertImage(position, bytes);
-        }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _TextEntry(
+          label: label,
+          insert: (text, size) => controller.insertText(position, text, size),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _inserting = false);
+    }
+  }
+
+  Future<void> _addPhoto(ImageSource source, EditorLabel label) async {
+    if (_inserting || _exporting || _showPages || !controller.canReopen) return;
+    final placement = _canvas.currentState?.photoPlacement;
+    if (placement == null || !controller.activatePage(placement.pageId)) return;
+    setState(() {
+      _inserting = true;
+      _showPresets = false;
+    });
+    try {
+      final bytes = await pickPhoto(source);
+      if (bytes != null &&
+          mounted &&
+          controller.activatePage(placement.pageId)) {
+        await controller.insertImage(placement.center, bytes);
       }
     } catch (error, stack) {
       developer.log(
-        'Image import failed',
+        'Photo import failed',
         name: 'rust_note',
         error: error,
         stackTrace: stack,
@@ -97,12 +93,16 @@ class _EditorScreenState extends State<EditorScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              label(
-                'Could not open the image. Choose a PNG or JPEG under 16 MiB.',
-                'לא ניתן לפתוח את התמונה. יש לבחור קובץ PNG או JPEG קטן מ־16 MiB.',
+            content: Text(switch (source) {
+              ImageSource.camera => label(
+                'Could not take a picture',
+                'לא ניתן לצלם תמונה',
               ),
-            ),
+              ImageSource.gallery => label(
+                'Could not open the selected photo',
+                'לא ניתן לפתוח את התמונה שנבחרה',
+              ),
+            }),
           ),
         );
       }
@@ -201,11 +201,12 @@ class _EditorScreenState extends State<EditorScreen> {
                       AbsorbPointer(
                         absorbing: _exporting || _inserting || _showPages,
                         child: WritingCanvas(
+                          key: _canvas,
                           controller: controller,
                           label: label,
                           onContact: _closePresets,
-                          onInsert: (tool, position) =>
-                              _insert(tool, position, label),
+                          onInsertText: (position) =>
+                              _enterText(position, label),
                           accessibilityLabel: label(
                             'Writing canvas, page $pageNumber',
                             'אזור כתיבה, עמוד $pageNumber',
@@ -228,6 +229,10 @@ class _EditorScreenState extends State<EditorScreen> {
                             showLibrary: widget.showLibrary,
                             showPresets: _showPresets,
                             onToolTap: _tapTool,
+                            onPhotoSelected:
+                                _showPages || _exporting || _inserting
+                                ? null
+                                : (source) => _addPhoto(source, label),
                             onShapeSelected: (kind) {
                               _closePresets();
                               controller.selectShape(kind);
@@ -296,10 +301,6 @@ class _EditorScreenState extends State<EditorScreen> {
                                     WritingTool.text => label(
                                       'Tap the page to add text',
                                       'יש להקיש על הדף להוספת טקסט',
-                                    ),
-                                    WritingTool.image => label(
-                                      'Tap the page to add an image',
-                                      'יש להקיש על הדף להוספת תמונה',
                                     ),
                                     _ => label(
                                       'Page $pageNumber of $pageCount',

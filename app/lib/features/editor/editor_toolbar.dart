@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -14,6 +15,7 @@ class EditorToolbar extends StatelessWidget {
     required this.showPresets,
     required this.onToolTap,
     required this.onShapeSelected,
+    required this.onPhotoSelected,
     super.key,
   });
 
@@ -23,6 +25,7 @@ class EditorToolbar extends StatelessWidget {
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
   final ValueChanged<ShapeKind> onShapeSelected;
+  final ValueChanged<ImageSource>? onPhotoSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -49,8 +52,6 @@ class EditorToolbar extends StatelessWidget {
             (WritingTool.lasso, label('Lasso', 'לאסו')),
             if (controller.commitText != null)
               (WritingTool.text, label('Text', 'טקסט')),
-            if (controller.commitImage != null)
-              (WritingTool.image, label('Image', 'תמונה')),
           ]) ...[
             if (tool == WritingTool.lasso && controller.commitShape != null)
               PopupMenuButton<ShapeKind>(
@@ -111,11 +112,44 @@ class EditorToolbar extends StatelessWidget {
                   : () => onToolTap(tool),
               icon: switch (tool) {
                 WritingTool.text => const Icon(Icons.title),
-                WritingTool.image => const Icon(Icons.image_outlined),
                 _ => _ToolIcon(tool: tool, selected: controller.tool == tool),
               },
             ),
           ],
+          if (controller.commitImage != null)
+            PopupMenuButton<ImageSource>(
+              tooltip: label('Add photo', 'הוספת תמונה'),
+              icon: const Icon(Icons.add),
+              enabled:
+                  onPhotoSelected != null &&
+                  controller.canReopen &&
+                  controller.pageReady,
+              onSelected: onPhotoSelected,
+              itemBuilder: (_) => [
+                for (final (source, title, icon) in [
+                  (
+                    ImageSource.camera,
+                    label('Take a picture', 'צילום תמונה'),
+                    Icons.photo_camera_outlined,
+                  ),
+                  (
+                    ImageSource.gallery,
+                    label('Choose from gallery', 'בחירה מהגלריה'),
+                    Icons.photo_library_outlined,
+                  ),
+                ])
+                  PopupMenuItem(
+                    value: source,
+                    child: Row(
+                      children: [
+                        Icon(icon),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(title)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -706,7 +740,7 @@ class _ToolPainter extends CustomPainter {
           line,
         );
         canvas.drawLine(const Offset(-5, 3), const Offset(5, 3), line);
-      case WritingTool.shape || WritingTool.text || WritingTool.image:
+      case WritingTool.shape || WritingTool.text:
         break;
     }
     canvas.restore();

@@ -92,7 +92,7 @@ impl Media {
         Ok(Self::Text { bounds, text, size })
     }
 
-    pub(crate) fn image(page: &Page, position: [f64; 2], bytes: Vec<u8>) -> Result<Self, InkError> {
+    pub(crate) fn image(page: &Page, [x, y]: [f64; 2], bytes: Vec<u8>) -> Result<Self, InkError> {
         if bytes.len() > MAX_IMAGE_INPUT {
             return Err(InkError::Image);
         }
@@ -126,7 +126,8 @@ impl Media {
         let scale = (page.width.min(320.0) / width)
             .min(page.height.min(320.0) / height)
             .min(1.0);
-        let bounds = place(page, position, width * scale, height * scale)?;
+        let (width, height) = (width * scale, height * scale);
+        let bounds = place(page, [x - width / 2.0, y - height / 2.0], width, height)?;
         let image = if image.color().has_alpha() {
             DynamicImage::ImageRgba8(image.into_rgba8())
         } else {

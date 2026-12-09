@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
+    hide XFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -41,6 +43,20 @@ class _BackupPicker extends FileSelectorPlatform {
     final file? => XFile(file.path),
     null => null,
   };
+}
+
+class _PhotoPicker extends ImagePickerPlatform {
+  XFile? selection;
+  final sources = <ImageSource>[];
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    sources.add(source);
+    return selection;
+  }
 }
 
 void main() {
@@ -405,7 +421,7 @@ void main() {
     final controller = tester.widget<EditorScreen>(_editor).controller;
     final anchor = tester.getCenter(_canvas);
     final firstTool = tester.getCenter(find.byTooltip('Pen'));
-    final lastTool = tester.getCenter(find.byTooltip('Image'));
+    final lastTool = tester.getCenter(find.byTooltip('Add photo'));
     expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
 
     Future<void> draw(Offset from) async {
@@ -868,18 +884,19 @@ void main() {
       book.dispose();
       library.dispose();
 
-      final picker = _BackupPicker();
-      final selector = FileSelectorPlatform.instance;
-      FileSelectorPlatform.instance = picker;
-      addTearDown(() => FileSelectorPlatform.instance = selector);
-      picker.selection = File('${scratch.path}/chart.png');
-      await picker.selection!.writeAsBytes(
+      final picker = _PhotoPicker();
+      final selector = ImagePickerPlatform.instance;
+      ImagePickerPlatform.instance = picker;
+      addTearDown(() => ImagePickerPlatform.instance = selector);
+      final photo = File('${scratch.path}/chart.png');
+      await photo.writeAsBytes(
         base64Decode(
           'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAYAAABOzvzpAAAAa0lEQVR4nO3QMREAIBDAsNeC'
           'SlRiCWRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqAD'
           'tAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BQyIHaZ4qBT4AAAAASUVORK5CYII=',
         ),
       );
+      picker.selection = XFile(photo.path);
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 1200);
@@ -907,10 +924,20 @@ void main() {
       expect(controller.committed.value.last.media?.label, mixed);
       expect(controller.committed.value.last.path.getBounds().isEmpty, isFalse);
 
-      await _tap(tester, find.byTooltip('Image'));
-      await tester.tapAt(tester.getCenter(_canvas) + const Offset(90, 110));
-      await _waitUntil(tester, () => controller.committed.value.length == 102);
-      expect(controller.committed.value.last.media?.png, isNotEmpty);
+      await _tap(tester, find.byTooltip('Pen'));
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Choose from gallery'));
+      expect(picker.sources, [ImageSource.gallery]);
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 102 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      final galleryPhoto = controller.committed.value.last;
+      expect(galleryPhoto.media?.png, isNotEmpty);
+      expect(galleryPhoto.bounds.center, const Offset(384, 512));
       final mixedBounds = controller.committed.value
           .skip(100)
           .map((mark) => mark.bounds)
@@ -919,7 +946,6 @@ void main() {
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       await _tap(tester, find.byTooltip('Redo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
-      await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Add page'));
       await _waitFor(tester, find.text('Page 1 of 7'));
 
@@ -932,6 +958,25 @@ void main() {
       tester.view.physicalSize = const Size(1200, 800);
       await tester.pumpAndSettle();
       expect(controller.page.id, 2);
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Take a picture'));
+      expect(picker.sources, [ImageSource.gallery, ImageSource.camera]);
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 101 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      final cameraPhoto = controller.committed.value.last;
+      expect(cameraPhoto.media?.png, isNotEmpty);
+      expect(cameraPhoto.bounds.center, const Offset(384, 256));
+
+      picker.selection = null;
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Choose from gallery'));
+      expect(picker.sources.last, ImageSource.gallery);
+      expect(controller.committed.value, hasLength(101));
       for (var number = 3; number <= 6; number++) {
         await _scrollPages(tester, 1);
         await _waitFor(tester, find.text('Page $number of 7'));

@@ -27,7 +27,7 @@ class WritingCanvas extends StatefulWidget {
     required this.label,
     required this.accessibilityLabel,
     required this.onContact,
-    required this.onInsert,
+    required this.onInsertText,
     super.key,
   });
 
@@ -35,13 +35,13 @@ class WritingCanvas extends StatefulWidget {
   final EditorLabel label;
   final String accessibilityLabel;
   final VoidCallback onContact;
-  final void Function(WritingTool, Offset) onInsert;
+  final ValueChanged<Offset> onInsertText;
 
   @override
-  State<WritingCanvas> createState() => _WritingCanvasState();
+  State<WritingCanvas> createState() => WritingCanvasState();
 }
 
-class _WritingCanvasState extends State<WritingCanvas> {
+class WritingCanvasState extends State<WritingCanvas> {
   final _fingers = <int, Offset>{};
   DocumentView? _document;
   DocumentView? _reported;
@@ -64,11 +64,18 @@ class _WritingCanvasState extends State<WritingCanvas> {
   List<InkPath>? _shapeSource;
 
   bool get _usingLasso => _controller.tool == WritingTool.lasso;
-  bool get _mediaTool =>
-      _controller.tool == WritingTool.text ||
-      _controller.tool == WritingTool.image;
+  bool get _textTool => _controller.tool == WritingTool.text;
   bool get _fingerEdits =>
-      _controller.fingerDrawing || _usingLasso || _mediaTool;
+      _controller.fingerDrawing || _usingLasso || _textTool;
+
+  ({int pageId, Offset center})? get photoPlacement {
+    final document = _document;
+    if (document == null || _ink != null || _selecting) return null;
+    final index = document.primary;
+    final visible = document.pageAt(index).visiblePage;
+    if (visible.isEmpty) return null;
+    return (pageId: _controller.pageIdAt(index), center: visible.center);
+  }
 
   Rect? get _selectionBounds {
     if (_selection.isEmpty || _selectionSource != _controller.committed.value) {
@@ -320,8 +327,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
             (isPage || _selectionBounds != null) &&
             _startLasso(position, view),
       WritingTool.shape => isPage && penOrTouch && _startShape(position),
-      WritingTool.text ||
-      WritingTool.image => isPage && penOrTouch && _controller.canReopen,
+      WritingTool.text => isPage && penOrTouch && _controller.canReopen,
       _ => isPage && _controller.start(event, position),
     };
     if (editing) {
@@ -341,13 +347,13 @@ class _WritingCanvasState extends State<WritingCanvas> {
         _cancelInk();
       } else {
         final position = view.toPage(event.localPosition);
-        if (_mediaTool &&
+        if (_textTool &&
             (event.localPosition - _ink!.localPosition).distance > 12) {
           _cancelInk();
           _navigating = true;
         }
         switch (_inkTool) {
-          case WritingTool.text || WritingTool.image:
+          case WritingTool.text:
           case null:
             break;
           case WritingTool.lasso:
@@ -389,8 +395,8 @@ class _WritingCanvasState extends State<WritingCanvas> {
       _inkView = null;
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
-        case WritingTool.text || WritingTool.image:
-          widget.onInsert(_inkTool!, position);
+        case WritingTool.text:
+          widget.onInsertText(position);
         case WritingTool.lasso:
           _updateLasso(position, view);
           unawaited(_finishLasso());
@@ -411,7 +417,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _ink = null;
     _inkView = null;
     switch (_inkTool) {
-      case WritingTool.text || WritingTool.image:
+      case WritingTool.text:
         break;
       case WritingTool.lasso:
         setState(_resetLassoGesture);

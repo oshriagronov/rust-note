@@ -220,11 +220,11 @@ impl Store {
     pub fn commit_image(
         &mut self,
         page_id: u32,
-        position: [f64; 2],
+        center: [f64; 2],
         bytes: Vec<u8>,
     ) -> Result<Commit, StoreError> {
         let page = &self.notebook.manifest.pages[self.index(page_id)?];
-        let media = crate::media::Media::image(page, position, bytes)?;
+        let media = crate::media::Media::image(page, center, bytes)?;
         self.commit_media(page_id, media, 0)
     }
 

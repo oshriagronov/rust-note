@@ -69,7 +69,7 @@ Text and image records use the same journal file names and IDs as ink. They carr
 
 Text stores Unicode in logical order, including line breaks. It is limited to 1,024 Unicode scalars and 4,096 UTF-8 bytes. Font sizes range from 8 to 72 page units. Rust uses the bundled DejaVu Sans face and the paragraph's first strong character to shape and wrap a text box. It derives visual glyphs for the editor and PDF from the saved text and width.
 
-Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is standard padded Base64 of a normalized PNG. Imports accept PNG or JPEG up to 16 MiB and 20 million source pixels, apply orientation, and reduce the longest edge to at most 800 pixels. PNG transparency is retained. The saved copy is self-contained and remains available after the source file moves or disappears.
+Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is standard padded Base64 of a normalized PNG. The Rust importer accepts PNG or JPEG up to 16 MiB and 20 million source pixels, apply orientation, and reduce the longest edge to at most 800 pixels. PNG transparency is retained. The saved copy is self-contained and remains available after the source file moves or disappears.
 
 A media rectangle and all its transformed corners must fit inside its page. Text and images use the same append, undo, redo, erase, and transform commands as ink. Whole-element erasing can remove them. Partial erasing only trims ink and shapes. Existing v1 and v2 ink and shape records remain readable. App builds that predate the optional media field require an update to open a notebook or backup with media records.
 

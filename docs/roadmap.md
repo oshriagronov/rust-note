@@ -154,13 +154,15 @@ Rust tests covered partial overlaps, page bounds, malformed transforms, erasing 
 
 ### RN-202 mixed media and continuous pages
 
-The toolbar adds text boxes with Hebrew and English bidirectional layout and embeds PNG or JPEG images from a local file. Text and images share undo, redo, lasso transforms, backup, and display order with ink and shapes. The editor loads snapshots near the viewport, keeps the current sheet in place when appending pages, and uses the page browser for direct jumps.
+The toolbar adds text boxes with Hebrew and English bidirectional layout. The plus menu takes a picture or opens the gallery, then embeds the photo at the center of the visible page. Text and images share undo, redo, lasso transforms, backup, and display order with ink and shapes. The editor loads snapshots near the viewport, keeps the current sheet in place when appending pages, and uses the page browser for direct jumps.
 
 The integration fixture opened a six-page notebook with 600 strokes, inserted Hebrew and English text and a PNG through the editor, exercised undo and redo, appended a blank page, and scrolled in portrait and landscape. It reopened the mixed page from local storage with the same order and bounds. It supplied the PNG via a picker test double. Rust tests also covered invalid inputs, grapheme-safe wrapping, lasso and erasing, and portable backup and restore.
 
 Poppler and Apple PDFKit rendered the same image placement, transparency, and layering in the reference notebook. In each viewer, the first page of the notebook rendered identically to the standalone export of that page. The Hebrew and English glyphs were selectable, and PDFKit found Hebrew and English words by search. The viewers ordered some words and punctuation differently when extracting a full mixed-direction line.
 
 All 12 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The Rust suite, Flutter analysis and host tests, regular Android ARM64 debug build, and unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
+
+The updated photo flow was checked through the native iPad Photos picker and through automated camera, gallery, placement, and cancellation scenarios on both simulated platforms. The native Android camera attempt stalled the tablet emulator before capture completed.
 
 ### RN-203 PDF export
 

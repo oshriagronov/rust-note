@@ -15,6 +15,9 @@ dependencies:
   flutter_rust_bridge_hooks: 2.13.0
   path_provider: ^2.1.5
   file_selector: ^1.1.0
+  image_picker: ^1.2.4
+  image_picker_android: ^0.8.13+25
+  image_picker_platform_interface: ^2.11.2
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

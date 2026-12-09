@@ -52,7 +52,7 @@ fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
         .commit(PEN, vec![sample(80.0, 0), sample(290.0, 1)])
         .unwrap();
     let image = store
-        .commit_image(1, [100.0, 100.0], reference_image())
+        .commit_image(1, [160.0, 140.0], reference_image())
         .unwrap();
     let text = store
         .commit_text(1, [100.0, 200.0], MIXED.into(), 30.0, 0x27304a)

@@ -13,8 +13,7 @@ enum WritingTool {
   eraser(width: 16, rgb: 0xba493c, opacity: 0.3),
   lasso(width: 0, rgb: 0, opacity: 0),
   shape(width: 0, rgb: 0, opacity: 0),
-  text(width: 0, rgb: 0, opacity: 0),
-  image(width: 0, rgb: 0, opacity: 0);
+  text(width: 0, rgb: 0, opacity: 0);
 
   const WritingTool({
     required this.width,
