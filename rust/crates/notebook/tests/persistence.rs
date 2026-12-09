@@ -1,8 +1,9 @@
-use std::fs;
+use std::{fs, io::Read};
 
+use flate2::read::ZlibDecoder;
 use notebook::{
     document::Manifest,
-    edit::{Eraser, Transform},
+    edit::{Eraser, Paper, Transform},
     ink::{Brush, LineStyle, Sample, Shape, Style},
     storage::{Store, StoreError},
 };
@@ -24,6 +25,53 @@ fn sample(x: f64, y: f64, time_ms: u32) -> Sample {
         tilt: Some(0.2),
         orientation: Some(-1.1),
     }
+}
+
+fn pdf_page_streams(pdf: &[u8]) -> Vec<String> {
+    let marker = b"/Filter /FlateDecode>>\nstream\n";
+    pdf.windows(marker.len())
+        .enumerate()
+        .filter(|(_, window)| *window == marker)
+        .map(|(offset, _)| {
+            let mut content = String::new();
+            ZlibDecoder::new(&pdf[offset + marker.len()..])
+                .read_to_string(&mut content)
+                .unwrap();
+            content
+        })
+        .collect()
+}
+
+#[test]
+fn pdf_exports_only_the_selected_page_or_all_pages_in_order() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut manifest = Manifest::default();
+    let mut second = manifest.pages[0].clone();
+    second.id = 2;
+    second.width = 540.25;
+    second.height = 720.5;
+    manifest.pages.push(second);
+    let mut store = Store::create(temporary.path(), &manifest).unwrap();
+    store.change_paper(1, Paper::Grid).unwrap();
+    store.change_paper(2, Paper::Lined).unwrap();
+    store.commit(PEN, vec![sample(100.0, 100.0, 0)]).unwrap();
+
+    let all = notebook::pdf::export(&store, None).unwrap();
+    let selected = notebook::pdf::export(&store, Some(2)).unwrap();
+    let contents = pdf_page_streams(&all);
+    let [grid, lined] = contents.as_slice() else {
+        panic!("expected two page streams");
+    };
+    assert_eq!(pdf_page_streams(&selected), [lined.as_str()]);
+    assert!(grid.contains("32 0 m 32 1024.000 l"));
+    assert!(grid.contains(" f\n") && grid.contains("f Q\n"));
+    assert!(lined.contains("0 32 m 540.250 32 l"));
+    assert!(!lined.contains("32 0 m") && !lined.contains("f Q\n"));
+    assert!(String::from_utf8_lossy(&selected).contains("/MediaBox [0 0 540.250 720.500]"));
+    assert!(matches!(
+        notebook::pdf::export(&store, Some(3)),
+        Err(StoreError::PageNotFound)
+    ));
 }
 
 #[test]
@@ -380,10 +428,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
 
     let pdf = notebook::pdf::export(&store, Some(1)).unwrap();
-    assert!(
-        pdf.windows(b"123.200 110.000 m".len())
-            .any(|part| part == b"123.200 110.000 m")
-    );
+    assert!(pdf_page_streams(&pdf)[0].contains("123.200 110.000 m"));
     assert_eq!(store.delete_selection(1, selected).unwrap().removed, [1, 2]);
     store.reopen().unwrap();
     assert_eq!(

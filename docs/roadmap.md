@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass and **RN-201** lasso and shapes are complete. PDF export in **RN-203** is in progress.
+The Phase 1 quality pass, **RN-201** lasso and shapes, and **RN-203** PDF export are complete.
 
 ## Verification policy
 
@@ -118,8 +118,8 @@ Start after the Phase 1 quality pass.
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-201 | Done | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, and geometric elements. Shape correction is tracked in RN-205. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. [Verification](#rn-201-lasso-and-contextual-controls) |
-| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. |
-| RN-203 | In progress | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
+| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Extend PDF export to include both new element types. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. Compare PDF viewers for selectable bidirectional text, image placement, and mixed-media appearance. |
+| RN-203 | Done | Export a single page or a full notebook to PDF from Rust. Preserve page order, dimensions, paper templates, vector ink and shapes, color, and opacity. | Both export scopes and native sharing passed on the Android tablet emulator and iPad simulator. Poppler and PDFKit verified the reference output. [Verification](#rn-203-pdf-export) |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
 | RN-205 | Planned | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | A held circle becomes a perfect circle; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. |
 | RN-206 | Planned | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. |
@@ -154,9 +154,11 @@ Rust tests covered partial overlaps, page bounds, malformed transforms, erasing 
 
 ### RN-203 PDF export
 
-The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes the page dimensions, paper template, and committed vector ink in notebook order. Text and image export depend on RN-202.
+The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 tracks export of selectable typed text and embedded images alongside support for those elements in the editor.
 
-The Android tablet emulator verified page selection, both export scopes, and opening the native PDF share sheet. Poppler and Apple PDFKit confirmed the page counts and sizes and rendered grid paper, lined paper, dashed ink, and translucent highlighting. The signed Android profile APK and the unsigned iPad simulator build passed.
+Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page reference notebook and rendered the selected page identically to its counterpart within each viewer. The reference exercised grid, lined and blank paper, colored dashed ink, translucent highlighting over pen ink, a rotated shape, a partial erasure, and hidden ink. A separate three-page notebook with 720,000 samples exported as a 67.9 MiB PDF from 199.4 MiB of drawing commands.
+
+All 11 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. Both native share sheets opened for the current page and entire notebook, and the staged files matched the reference PDFs byte for byte. Host Rust and Flutter checks, the Android ARM64 debug APK, the iPad simulator build, and the unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
 
 ## Updating the roadmap
 

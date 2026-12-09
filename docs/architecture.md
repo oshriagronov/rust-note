@@ -46,7 +46,7 @@ Rust exports a locked snapshot as gzip-compressed JSON Lines. Flutter stages the
 
 The editor uses a vertical action rail. The page browser loads bounded Rust thumbnails as rows enter the viewport and keeps the existing writing viewport in place. The current page thumbnail refreshes after editing.
 
-Rust exports from a locked snapshot of the session. PDF page boxes use the notebook dimensions, with one point per page unit. Each stroke or shape uses committed geometry and one vector fill, so translucent segments keep a consistent opacity. The export includes the effective paper template and honors current transforms, trims, and visibility. Flutter stages the result in the application cache and opens the platform share sheet. Android grants read access to the selected PDF through a non-exported FileProvider, and iPad anchors its share popover to the rail. Export does not update any notebook records.
+Rust exports from a locked snapshot of the session. PDF page boxes use the notebook dimensions, with one point per page unit. Each stroke or shape uses committed geometry and one vector fill, so translucent segments keep a consistent opacity. The export includes the effective paper template and honors current transforms, trims, and visibility. Rust compresses each page's drawing commands as it writes them and limits the resulting PDF to 128 MiB. Flutter stages the result in the application cache and opens the platform share sheet. Android grants read access to the selected PDF through a non-exported FileProvider, and iPad anchors its share popover to the rail. Export does not update any notebook records.
 
 ## Technical risks and decisions
 

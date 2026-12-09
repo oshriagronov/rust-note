@@ -1,6 +1,11 @@
 //! Vector PDF export of the committed notebook, using page units as PDF points.
 
-use std::{collections::BTreeMap, io::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{self, BufWriter, Write},
+};
+
+use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
     edit::Paper,
@@ -37,13 +42,13 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
     let mut children = Vec::new();
     let mut opacity_objects = BTreeMap::new();
     for page in pages {
-        let mut content = Vec::new();
+        let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
         let width = page.width;
         let height = page.height;
         // Page-space coordinates, with positive y pointing down.
-        writeln!(content, "1 0 0 -1 0 {height:.3} cm").unwrap();
-        write_paper(&mut content, width, height, store.edit_state(page.id)?.0);
-        let mut resources = BTreeMap::new();
+        writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
+        write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
+        let mut resources = BTreeSet::new();
         for stroke in store.visible_strokes(page.id)? {
             let stroke = store.render_stroke(page.id, stroke.id)?;
             let opacity = stroke.style.opacity;
@@ -52,22 +57,34 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
                 pdf.object(id, format!("<</Type /ExtGState /ca {opacity:.6}>>"));
                 id
             });
-            resources.insert(state, ());
-            write_ink(&mut content, &stroke, state);
-            if content.len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
+            resources.insert(state);
+            write_ink(&mut content, &stroke, state)?;
+            if content.get_ref().get_ref().len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
                 return Err(StoreError::Size);
             }
         }
+        let content = content
+            .into_inner()
+            .map_err(io::IntoInnerError::into_error)?
+            .finish()?;
+        if content.len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
+            return Err(StoreError::Size);
+        }
         let stream = pdf.reserve();
         pdf.start(stream);
-        writeln!(pdf.bytes, "<</Length {}>>\nstream", content.len()).unwrap();
+        writeln!(
+            pdf.bytes,
+            "<</Length {} /Filter /FlateDecode>>\nstream",
+            content.len()
+        )
+        .unwrap();
         pdf.bytes.extend_from_slice(&content);
         pdf.bytes.extend_from_slice(b"\nendstream\nendobj\n");
 
         let id = pdf.reserve();
         children.push(format!("{id} 0 R"));
         let states: Vec<_> = resources
-            .keys()
+            .iter()
             .map(|id| format!("/A{id} {id} 0 R"))
             .collect();
         pdf.object(
@@ -89,43 +106,41 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
     pdf.finish(catalog, info)
 }
 
-fn write_paper(content: &mut Vec<u8>, width: f64, height: f64, paper: Paper) {
+fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) -> io::Result<()> {
     writeln!(
         content,
         "1 .996078 .980392 rg 0 0 {width:.3} {height:.3} re f"
-    )
-    .unwrap();
+    )?;
     if paper == Paper::Blank {
-        return;
+        return Ok(());
     }
-    content.extend_from_slice(b".847059 .866667 .913725 RG .9 w\n");
-    let mut y = 32.0;
+    content.write_all(b".847059 .866667 .913725 RG .9 w\n")?;
+    let mut y = 0.0;
     while y < height {
-        writeln!(content, "0 {y} m {width:.3} {y} l").unwrap();
+        writeln!(content, "0 {y} m {width:.3} {y} l")?;
         y += 32.0;
     }
     if paper == Paper::Grid {
-        let mut x = 32.0;
+        let mut x = 0.0;
         while x < width {
-            writeln!(content, "{x} 0 m {x} {height:.3} l").unwrap();
+            writeln!(content, "{x} 0 m {x} {height:.3} l")?;
             x += 32.0;
         }
     }
-    content.extend_from_slice(b"S\n");
+    content.write_all(b"S\n")
 }
 
-fn write_ink(content: &mut Vec<u8>, stroke: &StrokeGeometry, state: usize) {
+fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) -> io::Result<()> {
     let [_, red, green, blue] = stroke.style.rgb.to_be_bytes();
     let rgb = [red, green, blue].map(|color| f64::from(color) / 255.0);
     writeln!(
         content,
         "q /A{state} gs {:.6} {:.6} {:.6} rg",
         rgb[0], rgb[1], rgb[2]
-    )
-    .unwrap();
+    )?;
     for path in &stroke.paths {
         for point in path {
-            write_circle(content, *point);
+            write_circle(content, *point)?;
         }
         for pair in path.windows(2) {
             let [a, b] = [pair[0], pair[1]];
@@ -148,18 +163,17 @@ fn write_ink(content: &mut Vec<u8>, stroke: &StrokeGeometry, state: usize) {
                 b.y + ny * b.radius,
                 a.x + nx * a.radius,
                 a.y + ny * a.radius,
-            )
-            .unwrap();
+            )?;
         }
     }
     // One fill per stroke keeps overlapping pieces at the stroke's opacity.
-    content.extend_from_slice(b"f Q\n");
+    content.write_all(b"f Q\n")
 }
 
-fn write_circle(content: &mut Vec<u8>, point: InkPoint) {
+fn write_circle(content: &mut impl Write, point: InkPoint) -> io::Result<()> {
     let (x, y, r) = (point.x, point.y, point.radius);
     let c = r * CIRCLE_CONTROL;
-    writeln!(content, "{:.3} {y:.3} m", x + r).unwrap();
+    writeln!(content, "{:.3} {y:.3} m", x + r)?;
     for &(a, b, d, e, g, h) in &[
         (r, c, c, r, 0.0, r),
         (-c, r, -r, c, -r, 0.0),
@@ -175,10 +189,9 @@ fn write_circle(content: &mut Vec<u8>, point: InkPoint) {
             y + e,
             x + g,
             y + h
-        )
-        .unwrap();
+        )?;
     }
-    content.extend_from_slice(b"h\n");
+    content.write_all(b"h\n")
 }
 
 struct Pdf {

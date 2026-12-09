@@ -4,7 +4,7 @@ import 'dart:ui' show FrameTiming;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -782,13 +782,12 @@ void main() {
     book.dispose();
     library.dispose();
 
-    final exports = <File>[];
+    final exports = <MethodCall>[];
     const channel = MethodChannel('org.rustnote/file_share');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
-      final path = call.arguments['path'] as String;
-      exports.add(File(path));
+      exports.add(call);
       return null;
     });
     addTearDown(
@@ -809,15 +808,22 @@ void main() {
     await _tap(tester, find.bySemanticsLabel('Open page 2'));
     await _waitFor(tester, find.text('Page 2 of 2'));
 
-    for (final (index, scope) in [
-      'Current page as PDF',
-      'Entire notebook as PDF',
+    for (final (index, (scope, filename)) in [
+      ('Current page as PDF', 'PDF sample - Page 2.pdf'),
+      ('Entire notebook as PDF', 'PDF sample.pdf'),
     ].indexed) {
       await _tap(tester, share);
       await _tap(tester, _menuItem(scope));
       await _waitUntil(tester, () => exports.length == index + 1);
       await tester.pumpAndSettle();
-      final pdf = latin1.decode(await exports.last.readAsBytes());
+      final call = exports.last;
+      expect(call.method, 'shareFile');
+      expect(call.arguments['mimeType'], 'application/pdf');
+      expect(call.arguments['width'], greaterThan(0));
+      expect(call.arguments['height'], greaterThan(0));
+      final file = File(call.arguments['path'] as String);
+      expect(file.uri.pathSegments.last, filename);
+      final pdf = latin1.decode(await file.readAsBytes());
       expect(pdf, startsWith('%PDF-1.7'));
       expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
       expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
