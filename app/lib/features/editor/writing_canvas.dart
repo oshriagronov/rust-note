@@ -21,13 +21,12 @@ export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
-typedef _MediaTap = ({
+typedef _SelectionTap = ({
   int pointer,
   Offset origin,
-  int pageIndex,
-  PaperViewport view,
+  DocumentView document,
   WritingTool tool,
-  InkPath mark,
+  ({int pageIndex, InkPath mark})? media,
 });
 
 class WritingCanvas extends StatefulWidget {
@@ -57,7 +56,7 @@ class WritingCanvasState extends State<WritingCanvas> {
   int _lastJump = 0;
   PaperViewport? _inkView;
   PointerDownEvent? _ink;
-  _MediaTap? _mediaTap;
+  _SelectionTap? _selectionTap;
   bool _navigating = false;
 
   EditorController get _controller => widget.controller;
@@ -279,13 +278,13 @@ class WritingCanvasState extends State<WritingCanvas> {
     if (event.kind == PointerDeviceKind.touch) {
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
-        _mediaTap = null;
+        _selectionTap = null;
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
       if (_navigating) return;
     } else if (event.kind == PointerDeviceKind.stylus) {
-      _mediaTap = null;
+      _selectionTap = null;
       if (_ink?.kind == PointerDeviceKind.touch) {
         _cancelInk();
         _navigating = true;
@@ -325,6 +324,9 @@ class WritingCanvasState extends State<WritingCanvas> {
               .firstOrNull;
     if (index == null) {
       _navigating = event.kind == PointerDeviceKind.touch;
+      if (_navigating && bounds != null) {
+        _trackSelectionTap(event, document, null, canDismiss: true);
+      }
       return;
     }
     final view = document.pageAt(index);
@@ -339,22 +341,7 @@ class WritingCanvasState extends State<WritingCanvas> {
             (event.kind == PointerDeviceKind.touch || _usingLasso) &&
                 frame.contains(position));
     if (event.kind == PointerDeviceKind.touch && !drag) {
-      if (_controller.canReopen && _controller.canLasso && !_selecting) {
-        // Marks paint in journal order, so the last matching media is on top.
-        final mark = _pageMarks(index).reversed
-            .where((mark) => mark.containsMedia(position))
-            .firstOrNull;
-        if (mark != null) {
-          _mediaTap = (
-            pointer: event.pointer,
-            origin: event.localPosition,
-            pageIndex: index,
-            view: view,
-            tool: tool,
-            mark: mark,
-          );
-        }
-      }
+      _trackSelectionTap(event, document, index, canDismiss: bounds != null);
       if (!_fingerEdits) return;
     }
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
@@ -378,14 +365,40 @@ class WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
+  void _trackSelectionTap(
+    PointerDownEvent event,
+    DocumentView document,
+    int? index, {
+    required bool canDismiss,
+  }) {
+    if (!_controller.canReopen || !_controller.canLasso || _selecting) return;
+    ({int pageIndex, InkPath mark})? media;
+    if (index != null) {
+      final position = document.pageAt(index).toPage(event.localPosition);
+      // Marks paint in journal order, so the last matching media is on top.
+      final mark = _pageMarks(index).reversed
+          .where((mark) => mark.containsMedia(position))
+          .firstOrNull;
+      if (mark != null) media = (pageIndex: index, mark: mark);
+    }
+    if (media == null && !canDismiss) return;
+    _selectionTap = (
+      pointer: event.pointer,
+      origin: event.localPosition,
+      document: document,
+      tool: _controller.tool,
+      media: media,
+    );
+  }
+
   List<InkPath> _pageMarks(int index) => index == _controller.pageNumber - 1
       ? _controller.committed.value
       : _controller.artworkAt(_controller.pageIdAt(index))?.ink ?? const [];
 
   void _move(PointerMoveEvent event, DocumentView document) {
-    if (_mediaTap case final tap? when tap.pointer == event.pointer) {
+    if (_selectionTap case final tap? when tap.pointer == event.pointer) {
       if ((event.localPosition - tap.origin).distance > kTouchSlop) {
-        _mediaTap = null;
+        _selectionTap = null;
       } else if (_ink == null) {
         return;
       }
@@ -440,9 +453,10 @@ class WritingCanvasState extends State<WritingCanvas> {
   void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
     if (_fingers.isEmpty) _navigating = false;
-    if (_mediaTap case final tap? when tap.pointer == event.pointer) {
-      _mediaTap = null;
-      if (event is PointerUpEvent && _selectTappedMedia(tap, event, document)) {
+    if (_selectionTap case final tap? when tap.pointer == event.pointer) {
+      _selectionTap = null;
+      if (event is PointerUpEvent &&
+          _finishSelectionTap(tap, event, document)) {
         return;
       }
     }
@@ -473,27 +487,34 @@ class WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
-  bool _selectTappedMedia(
-    _MediaTap tap,
+  bool _finishSelectionTap(
+    _SelectionTap tap,
     PointerUpEvent event,
     DocumentView document,
   ) {
     if (_selecting ||
         _drag != null ||
         tap.tool != _controller.tool ||
-        tap.view != document.pageAt(tap.pageIndex) ||
-        (event.localPosition - tap.origin).distance > kTouchSlop ||
-        !_pageMarks(tap.pageIndex).contains(tap.mark)) {
+        tap.document != document ||
+        (event.localPosition - tap.origin).distance > kTouchSlop) {
+      return false;
+    }
+    final media = tap.media;
+    if (media != null && !_pageMarks(media.pageIndex).contains(media.mark)) {
       return false;
     }
     if (_ink?.pointer == tap.pointer) _cancelInk();
+    if (media == null) {
+      _clearSelection(keepTool: true);
+      return true;
+    }
     if (!_controller.canReopen ||
-        !_controller.activatePage(_controller.pageIdAt(tap.pageIndex))) {
+        !_controller.activatePage(_controller.pageIdAt(media.pageIndex))) {
       return false;
     }
     setState(() {
       _tapSelectionTool = tap.tool;
-      _selection = {tap.mark.id!};
+      _selection = {media.mark.id!};
       _selectionSource = _controller.committed.value;
     });
     return true;

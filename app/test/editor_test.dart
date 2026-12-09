@@ -156,7 +156,7 @@ void main() {
       fingerDrawing: true,
       commitStroke: (input) async {
         drawn.add(input);
-        return _update(input, 3);
+        return _update(input, 2 + drawn.length);
       },
       reopenPage: () async => _blankPage,
       hitTestLasso: (_) async =>
@@ -181,6 +181,7 @@ void main() {
     );
     final canvas = find.byKey(writingSurfaceKey);
     final center = tester.getCenter(canvas);
+    final outside = center + const Offset(140, 65);
     await tester.tap(find.byTooltip('Highlighter'));
     await tester.pumpAndSettle();
 
@@ -200,8 +201,10 @@ void main() {
     final frameWidth = frame.corners[1].dx - frame.corners[0].dx;
     expect(frameWidth, closeTo((52 + 30) * diagonal * (800 / 768) + 10, 0.01));
     expect(drawn, isEmpty);
-    await tester.tap(find.byTooltip('Clear selection'));
+    await tester.tapAt(outside);
     await tester.pumpAndSettle();
+    expect(find.byKey(lassoSelectionKey), findsNothing);
+    expect(drawn, isEmpty);
     expect(controller.tool, WritingTool.highlighter);
 
     // Inside the rotated mark's bounding box but outside its actual corners.
@@ -226,6 +229,15 @@ void main() {
     expect(drawn.single.highlighter, isTrue);
     expect(find.byKey(lassoSelectionKey), findsNothing);
     expect(controller.tool, WritingTool.highlighter);
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    await tester.dragFrom(outside, const Offset(54, 16));
+    await tester.pumpAndSettle();
+    expect(drawn, hasLength(2));
+    expect(drawn.last.highlighter, isTrue);
+    expect(find.byKey(lassoSelectionKey), findsNothing);
   });
 
   testWidgets('keeps failed ink visible and retries without losing it', (

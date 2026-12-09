@@ -622,10 +622,11 @@ void main() {
       expect(find.byKey(lassoSelectionKey), findsNothing);
       final corner = center + const Offset(-85, -39);
       await trace(corner);
-      await _waitFor(tester, find.byTooltip('Clear selection'));
-      await _tap(tester, find.byTooltip('Clear selection'));
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await tester.tapAt(center + const Offset(-275, 180));
+      await tester.pumpAndSettle();
       expect(find.byKey(lassoSelectionKey), findsNothing);
-      await _tap(tester, find.byTooltip('Lasso'));
+      expect(controller.tool, WritingTool.lasso);
       await trace(corner);
       final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
       await _waitFor(tester, resize);
@@ -959,6 +960,12 @@ void main() {
       await tester.tapAt(canvasCenter);
       await _waitFor(tester, find.byKey(lassoSelectionKey));
       expect(controller.tool, WritingTool.highlighter);
+      await tester.tapAt(canvasCenter + const Offset(-240, 170));
+      await tester.pumpAndSettle();
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      expect(controller.tool, WritingTool.highlighter);
+      await tester.tapAt(canvasCenter);
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
       await dragSelection(canvasCenter, const Offset(55, 64));
       final moved = controller.committed.value.last.bounds;
       expect(moved.center.dx, greaterThan(galleryPhoto.bounds.center.dx));
@@ -999,8 +1006,15 @@ void main() {
         lessThan(beforeText.center.dy),
       );
       expect(controller.committed.value.last.bounds, rotated);
-      await _tap(tester, find.byTooltip('Clear selection'));
+      final outside = canvasCenter + const Offset(-240, 170);
+      await tester.tapAt(outside);
+      await tester.pumpAndSettle();
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      expect(find.text('Add text'), findsNothing);
       expect(controller.tool, WritingTool.text);
+      await tester.tapAt(outside);
+      await _waitFor(tester, find.text('Add text'));
+      await _tap(tester, find.text('Cancel'));
       await _tap(tester, find.byTooltip('Pen'));
 
       final mixedBounds = controller.committed.value

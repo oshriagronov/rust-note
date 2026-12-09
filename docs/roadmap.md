@@ -166,6 +166,8 @@ The updated photo flow was checked through the native iPad Photos picker and thr
 
 The tap-selection update passed all 12 integration tests on the Android tablet emulator and iPad Air simulator. The mixed-media test taps both element types, moves, resizes, rotates, deletes, and restores the selected photo, moves the text independently, and scrolls from a touch that starts on the photo. The editor widget test checks overlapping and rotated hit areas and cancels selection when a second finger touches the page. The tablet suites also verify that Highlighter and Text stay active during tap selection and its editing actions. Host checks cover clearing or deleting a selection while Highlighter stays active, and writing over selected media with a stylus.
 
+The outside-tap update passed all 12 integration tests on the Android tablet emulator and iPad Air simulator. An outside finger tap clears the selection while Lasso, Highlighter, or Text stays active. With Text active, the next tap opens the text dialog. The host editor test verifies that the dismissing tap leaves no ink and a drag still draws when finger drawing is enabled.
+
 ### RN-203 PDF export
 
 The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 extends export to selectable typed text and embedded images.
