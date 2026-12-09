@@ -6,7 +6,8 @@ use notebook::{
     edit::{EditChange, Eraser, Paper, Transform},
     ink::{Brush, LineStyle, MAX_STROKE_SAMPLES, Sample, Shape, StrokeGeometry, Style},
     library::{Library, NotebookChange, NotebookEntry},
-    storage::{Store, StoreError},
+    media::{self, Media},
+    storage::{Commit, Store, StoreError},
     workspace::{Appearance, Folder, LibraryView, Preferences, SortBy},
 };
 
@@ -149,6 +150,12 @@ pub struct EditorUpdate {
     pub durable: bool,
 }
 
+pub struct PageSize {
+    pub id: u32,
+    pub width: f64,
+    pub height: f64,
+}
+
 pub struct PageSnapshot {
     pub notebook_id: String,
     pub title: String,
@@ -199,6 +206,18 @@ pub struct RenderedStroke {
     pub rgb: u32,
     pub opacity: f64,
     pub points: Vec<RenderPoint>,
+    pub media: Option<RenderedMedia>,
+}
+
+pub struct RenderedMedia {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub transform: SelectionTransform,
+    pub label: Option<String>,
+    pub outline: Option<Vec<f32>>,
+    pub png: Option<Vec<u8>>,
 }
 
 pub struct StrokeUpdate {
@@ -351,6 +370,21 @@ impl NotebookSession {
             .collect())
     }
 
+    pub fn page_sizes(&self) -> Result<Vec<PageSize>> {
+        Ok(self
+            .lock()?
+            .notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|page| PageSize {
+                id: page.id,
+                width: page.width,
+                height: page.height,
+            })
+            .collect())
+    }
+
     pub fn load_snapshot(&self) -> Result<PageSnapshot> {
         let store = self.lock()?;
         snapshot(&store, first_page_id(&store))
@@ -428,15 +462,31 @@ impl NotebookSession {
             kind,
             [[input.start.x, input.start.y], [input.end.x, input.end.y]],
         )?;
-        editor_update(
-            &store,
-            page_id,
-            EditChange {
-                restored: vec![result.id],
-                durable: result.durable,
-                ..Default::default()
-            },
-        )
+        inserted(&store, page_id, result)
+    }
+
+    pub fn commit_text(
+        &self,
+        page_id: u32,
+        position: EraserPoint,
+        text: String,
+        size: f64,
+        rgb: u32,
+    ) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let result = store.commit_text(page_id, [position.x, position.y], text, size, rgb)?;
+        inserted(&store, page_id, result)
+    }
+
+    pub fn commit_image(
+        &self,
+        page_id: u32,
+        position: EraserPoint,
+        bytes: Vec<u8>,
+    ) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let result = store.commit_image(page_id, [position.x, position.y], bytes)?;
+        inserted(&store, page_id, result)
     }
 
     pub fn erase(
@@ -578,6 +628,18 @@ fn first_page_id(store: &Store) -> u32 {
     store.notebook().manifest().pages[0].id
 }
 
+fn inserted(store: &Store, page_id: u32, result: Commit) -> Result<EditorUpdate> {
+    editor_update(
+        store,
+        page_id,
+        EditChange {
+            restored: vec![result.id],
+            durable: result.durable,
+            ..Default::default()
+        },
+    )
+}
+
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(EditorUpdate {
@@ -696,6 +758,11 @@ fn render_thumbnail(mut stroke: StrokeGeometry) -> RenderedStroke {
         }
     }
     stroke.paths = paths;
+    if let Some((Media::Image { png, .. }, _)) = &mut stroke.media
+        && let Ok(thumbnail) = media::thumbnail_png(png)
+    {
+        *png = thumbnail;
+    }
     render(stroke)
 }
 
@@ -704,6 +771,31 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
         id: stroke.id,
         rgb: stroke.style.rgb,
         opacity: stroke.style.opacity,
+        media: stroke.media.map(|(media, transform)| {
+            let bounds = media.bounds();
+            let (label, outline, png) = match media {
+                Media::Text { text, size, .. } => {
+                    let outline = media::text_outline(&text, size, bounds.width);
+                    (Some(text), Some(outline), None)
+                }
+                Media::Image { png, .. } => (None, None, Some(png)),
+            };
+            RenderedMedia {
+                x: bounds.x,
+                y: bounds.y,
+                width: bounds.width,
+                height: bounds.height,
+                transform: SelectionTransform {
+                    a: transform.a,
+                    b: transform.b,
+                    tx: transform.tx,
+                    ty: transform.ty,
+                },
+                label,
+                outline,
+                png,
+            }
+        }),
         points: stroke
             .paths
             .into_iter()

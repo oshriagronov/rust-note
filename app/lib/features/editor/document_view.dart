@@ -1,0 +1,130 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
+
+class DocumentLayout {
+  DocumentLayout(this.pages) {
+    var bottom = 0.0;
+    var widest = 0.0;
+    for (final page in pages) {
+      tops.add(bottom);
+      bottom += page.height + 16;
+      widest = math.max(widest, page.width);
+    }
+    size = Size(widest, bottom - 16);
+  }
+
+  final List<Size> pages;
+  final List<double> tops = [];
+  late final Size size;
+
+  double left(int index) => (size.width - pages[index].width) / 2;
+}
+
+class DocumentView {
+  const DocumentView(this.layout, this.viewport, this.scale, this.offset);
+
+  factory DocumentView.open(DocumentLayout layout, Size viewport, int index) {
+    final scale = math.max(
+      viewport.width / layout.size.width,
+      viewport.height / layout.pages[index].height,
+    );
+    return DocumentView(
+      layout,
+      viewport,
+      scale,
+      Offset((viewport.width - layout.size.width * scale) / 2, 0),
+    ).jumpTo(index);
+  }
+
+  final DocumentLayout layout;
+  final Size viewport;
+  final double scale;
+  final Offset offset;
+
+  PaperViewport pageAt(int index) => (
+    page: layout.pages[index],
+    viewport: viewport,
+    scale: scale,
+    offset: offset + Offset(layout.left(index), layout.tops[index]) * scale,
+  );
+
+  Iterable<int> get visible sync* {
+    final top = -offset.dy / scale;
+    final bottom = (viewport.height - offset.dy) / scale;
+    for (var i = 0; i < layout.pages.length && layout.tops[i] < bottom; i++) {
+      if (layout.tops[i] + layout.pages[i].height > top) yield i;
+    }
+  }
+
+  int get primary {
+    final center = Offset(viewport.width / 2, viewport.height / 2);
+    var best = 0;
+    var distance = double.infinity;
+    final candidates = visible.toList();
+    for (final index
+        in candidates.isEmpty ? layout.pages.asMap().keys : candidates) {
+      final rect = pageAt(index).screenRect;
+      final gap = math.max(rect.top - center.dy, center.dy - rect.bottom);
+      if (gap < distance) {
+        best = index;
+        distance = gap;
+      }
+    }
+    return best;
+  }
+
+  DocumentView jumpTo(int index) =>
+      _constrain(scale, Offset(offset.dx, -layout.tops[index] * scale));
+
+  DocumentView withLayout(DocumentLayout updated) =>
+      DocumentView(updated, viewport, scale, offset)._constrain(scale, offset);
+
+  DocumentView zoomAndPan(Offset from, Offset to, double factor, int index) {
+    final widthFit = viewport.width / layout.size.width;
+    final heightFit = viewport.height / layout.pages[index].height;
+    final zoom = factor == 1
+        ? scale
+        : (scale * factor)
+              .clamp(
+                math.min(widthFit, heightFit),
+                math.max(widthFit, heightFit) * 5,
+              )
+              .toDouble();
+    return _constrain(zoom, to - (from - offset) * (zoom / scale));
+  }
+
+  DocumentView _constrain(double zoom, Offset proposed) {
+    double constrain(double origin, double extent) =>
+        extent >= 0 ? extent / 2 : origin.clamp(extent, 0.0);
+    final next = Offset(
+      constrain(proposed.dx, viewport.width - layout.size.width * zoom),
+      constrain(proposed.dy, viewport.height - layout.size.height * zoom),
+    );
+    if (next == offset && zoom == scale) return this;
+    return DocumentView(layout, viewport, zoom, next);
+  }
+}
+
+typedef PaperViewport = ({
+  Size page,
+  Size viewport,
+  double scale,
+  Offset offset,
+});
+
+extension PageCoordinates on PaperViewport {
+  Offset toPage(Offset point) => (point - offset) / scale;
+  Offset toScreen(Offset point) => point * scale + offset;
+
+  Rect get screenRect => offset & (page * scale);
+
+  Rect get visiblePage =>
+      (toPage(Offset.zero) & (viewport / scale)).intersect(Offset.zero & page);
+
+  void apply(Canvas canvas) {
+    canvas.translate(offset.dx, offset.dy);
+    canvas.scale(scale);
+    canvas.clipRect(Offset.zero & page);
+  }
+}

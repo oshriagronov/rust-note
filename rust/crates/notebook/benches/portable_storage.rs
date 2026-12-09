@@ -158,6 +158,7 @@ fn sample_stroke(page: u32, id: u32, max_samples: u32) -> Stroke {
     let column = f64::from(id % 5);
     Stroke {
         shape: None,
+        media: None,
         id,
         style: Style {
             width: if highlighter { 16. } else { 3.2 },

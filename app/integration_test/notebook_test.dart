@@ -405,7 +405,7 @@ void main() {
     final controller = tester.widget<EditorScreen>(_editor).controller;
     final anchor = tester.getCenter(_canvas);
     final firstTool = tester.getCenter(find.byTooltip('Pen'));
-    final lastTool = tester.getCenter(find.byTooltip('Lasso'));
+    final lastTool = tester.getCenter(find.byTooltip('Image'));
     expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
 
     Future<void> draw(Offset from) async {
@@ -832,6 +832,139 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets(
+    'inserts mixed media and scrolls a dense notebook in both orientations',
+    (tester) async {
+      const title = 'Mixed media';
+      const mixed = 'שלום Rust 123 (מחברת)\nNotes 42 שלום';
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final entry = await library.create(title: title);
+      final book = await library.openNotebook(id: entry.entry.id);
+      for (var page = 1; page <= 6; page++) {
+        if (page > 1) await book.addPage();
+        for (var stroke = 0; stroke < 100; stroke++) {
+          await book.commitPageStroke(
+            pageId: page,
+            input: StrokeInput(
+              width: 3.2,
+              rgb: 0x292842,
+              opacity: 1,
+              highlighter: false,
+              line: StrokeLine.variable,
+              samples: List.generate(
+                24,
+                (index) => PointerSample(
+                  x: 20.0 + stroke % 4 * 120 + index * 2,
+                  y: 70.0 + stroke ~/ 4 * 30 + index % 5,
+                  pressure: 0.5,
+                  timeMs: index * 8,
+                ),
+              ),
+            ),
+          );
+        }
+      }
+      book.dispose();
+      library.dispose();
+
+      final picker = _BackupPicker();
+      final selector = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = selector);
+      picker.selection = File('${scratch.path}/chart.png');
+      await picker.selection!.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAYAAABOzvzpAAAAa0lEQVR4nO3QMREAIBDAsNeC'
+          'SlRiCWRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqAD'
+          'tAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BQyIHaZ4qBT4AAAAASUVORK5CYII=',
+        ),
+      );
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      expect(controller.artworkAt(6), isNull);
+      await _tap(tester, find.byTooltip('Text'));
+      await tester.tapAt(tester.getCenter(_canvas) - const Offset(100, 120));
+      await _waitFor(tester, find.text('Add text'));
+      await tester.enterText(find.byType(TextField), mixed);
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).textDirection,
+        TextDirection.rtl,
+      );
+      await _tap(tester, find.text('Insert text'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      expect(controller.committed.value.last.media?.label, mixed);
+      expect(controller.committed.value.last.path.getBounds().isEmpty, isFalse);
+
+      await _tap(tester, find.byTooltip('Image'));
+      await tester.tapAt(tester.getCenter(_canvas) + const Offset(90, 110));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+      expect(controller.committed.value.last.media?.png, isNotEmpty);
+      final mixedBounds = controller.committed.value
+          .skip(100)
+          .map((mark) => mark.bounds)
+          .toList();
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+      await _tap(tester, find.byTooltip('Pen'));
+      await _tap(tester, find.byTooltip('Add page'));
+      await _waitFor(tester, find.text('Page 1 of 7'));
+
+      final touch = await tester.startGesture(tester.getCenter(_canvas));
+      await touch.moveBy(const Offset(0, -1100));
+      await touch.up();
+      await _waitFor(tester, find.text('Page 2 of 7'));
+      expect(controller.committed.value, hasLength(100));
+
+      tester.view.physicalSize = const Size(1200, 800);
+      await tester.pumpAndSettle();
+      expect(controller.page.id, 2);
+      for (var number = 3; number <= 6; number++) {
+        await _scrollPages(tester, 1);
+        await _waitFor(tester, find.text('Page $number of 7'));
+        expect(controller.committed.value, hasLength(100));
+      }
+      expect(controller.artworkAt(1), isNull);
+      await _scrollPages(tester, 1);
+      await _waitFor(tester, find.text('Page 7 of 7'));
+      expect(controller.committed.value, isEmpty);
+
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, find.text('Page 1 of 7'));
+      final reopen = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopen.committed.value.skip(100).map((mark) => mark.id), [
+        101,
+        102,
+      ]);
+      expect(
+        reopen.committed.value.skip(100).map((mark) => mark.bounds),
+        mixedBounds,
+      );
+      expect(reopen.committed.value[100].media?.label, mixed);
+      final pdf = latin1.decode(await reopen.exportPdf!(reopen.page.id));
+      expect(pdf, contains('/Count 1'));
+      expect(pdf, contains('/ToUnicode'));
+      expect(pdf, contains('/Subtype /Image'));
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
+
   testWidgets('create, draw, navigate pages, and reopen from disk', (
     tester,
   ) async {
@@ -873,12 +1006,16 @@ void main() {
     );
 
     await _tap(tester, find.byTooltip('Add page'));
+    await _waitFor(tester, find.text('Page 1 of 2'));
+    expect(find.byTooltip('Previous page'), findsNothing);
+    expect(find.byTooltip('Next page'), findsNothing);
+    await _scrollPages(tester, 1);
     await _waitFor(tester, find.text('Page 2 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       isEmpty,
     );
-    await _tap(tester, find.byTooltip('Previous page'));
+    await _scrollPages(tester, -1);
     await _waitFor(tester, find.text('Page 1 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
@@ -893,7 +1030,7 @@ void main() {
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
     );
-    await _tap(tester, find.byTooltip('Next page'));
+    await _scrollPages(tester, 1);
     await _waitFor(tester, find.text('Page 2 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
@@ -1033,6 +1170,8 @@ void main() {
       expect(editor.leftHanded, isFalse);
       final rightToolbarX = tester.getCenter(find.byTooltip('Add page')).dx;
       await _tap(tester, find.byTooltip('Add page'));
+      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _scrollPages(tester, 1);
       await _waitFor(tester, find.text('Page 2 of 2'));
       final secondPen = await tester.startGesture(
         tester.getCenter(_canvas),
@@ -1180,7 +1319,7 @@ void main() {
       final reopened = tester.widget<EditorScreen>(_editor).controller;
       expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
 
-      await _tap(tester, find.byTooltip('Next page'));
+      await _scrollPages(tester, 1);
       await _waitFor(tester, find.text('Page 2 of 2'));
       expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
       await _returnToLibrary(tester);
@@ -1343,6 +1482,19 @@ Future<void> _returnToLibrary(
       .backButtonTooltip;
   await _tap(tester, find.byTooltip(back));
   await _waitFor(tester, _enabledNewNotebook(newNotebook));
+}
+
+Future<void> _scrollPages(WidgetTester tester, int direction) async {
+  final size = tester.getSize(_canvas);
+  final offset = (size.width / 768 * 1040).clamp(size.height, double.infinity);
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      kind: PointerDeviceKind.mouse,
+      position: tester.getCenter(_canvas),
+      scrollDelta: Offset(0, direction * offset),
+    ),
+  );
+  await tester.pump();
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {

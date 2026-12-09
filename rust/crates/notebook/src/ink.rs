@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::document::Page;
+use crate::{document::Page, edit::Transform, media::Media};
 
 pub const MAX_STROKE_SAMPLES: usize = 16_384;
 pub(crate) const MAX_RENDER_POINTS: usize = 65_536;
@@ -69,6 +69,8 @@ pub struct Stroke {
     pub samples: Vec<Sample>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<Shape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Media>,
 }
 
 #[derive(Debug, Error)]
@@ -83,11 +85,22 @@ pub enum InkError {
     TimeOrder,
     #[error("A shape needs two distinct endpoints and a fixed-width outline.")]
     Shape,
+    #[error("The text or image does not fit on the page.")]
+    MediaBounds,
+    #[error("Enter 1 to 1024 characters of text using a supported font size.")]
+    Text,
+    #[error("Choose a readable PNG or JPEG image under 16 MiB.")]
+    Image,
 }
 
 impl Stroke {
     pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
-        if self.samples.is_empty() || self.samples.len() > MAX_STROKE_SAMPLES {
+        if let Some(media) = &self.media {
+            if self.shape.is_some() || !self.samples.is_empty() {
+                return Err(InkError::MediaBounds);
+            }
+            media.validate(page)?;
+        } else if self.samples.is_empty() || self.samples.len() > MAX_STROKE_SAMPLES {
             return Err(InkError::SampleCount);
         }
         let style = self.style;
@@ -276,6 +289,7 @@ pub struct StrokeGeometry {
     pub id: u32,
     pub style: Style,
     pub paths: InkPaths,
+    pub media: Option<(Media, Transform)>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -314,6 +328,7 @@ mod tests {
     fn smoothing_keeps_endpoints_and_limits_motion() {
         let stroke = Stroke {
             shape: None,
+            media: None,
             id: 1,
             style: Style {
                 width: 4.0,
@@ -367,6 +382,7 @@ mod tests {
     fn a_single_highlighter_sample_keeps_its_full_width() {
         let stroke = Stroke {
             shape: None,
+            media: None,
             id: 1,
             style: Style {
                 width: 18.0,

@@ -290,7 +290,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       EditorController? editor;
       try {
         final page = await session.loadSnapshot();
-        final ids = await session.pageIds();
+        final pages = await session.pageSizes();
         if (!mounted) return;
         try {
           if (!await library.markOpened(id: book.id) && mounted) {
@@ -303,7 +303,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         late final EditorController controller;
         controller = EditorController(
           page: page,
-          pageIds: ids,
+          pages: pages,
           commitStroke: (input) => session.commitPageStroke(
             pageId: controller.page.id,
             input: input,
@@ -332,6 +332,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           commitShape: (input) =>
               session.commitShape(pageId: controller.page.id, input: input),
+          commitText: (position, text, size, rgb) => session.commitText(
+            pageId: controller.page.id,
+            position: position,
+            text: text,
+            size: size,
+            rgb: rgb,
+          ),
+          commitImage: (position, bytes) => session.commitImage(
+            pageId: controller.page.id,
+            position: position,
+            bytes: bytes,
+          ),
           setPaper: (paper) =>
               session.setPaper(pageId: controller.page.id, paper: paper),
           stepHistory: (command) =>

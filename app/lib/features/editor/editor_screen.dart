@@ -1,5 +1,6 @@
 import 'dart:developer' as developer;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
@@ -27,6 +28,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _showPresets = false;
   bool _showPages = false;
   bool _exporting = false;
+  bool _inserting = false;
 
   EditorController get controller => widget.controller;
 
@@ -46,6 +48,68 @@ class _EditorScreenState extends State<EditorScreen> {
     _showPages = !_showPages;
     _showPresets = false;
   });
+
+  Future<void> _insert(
+    WritingTool tool,
+    Offset position,
+    EditorLabel label,
+  ) async {
+    if (_inserting || _exporting || !controller.canReopen) return;
+    final id = controller.page.id;
+    setState(() => _inserting = true);
+    try {
+      if (tool == WritingTool.text) {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _TextEntry(
+            label: label,
+            insert: (text, size) => controller.insertText(position, text, size),
+          ),
+        );
+      } else {
+        final file = await openFile(
+          acceptedTypeGroups: [
+            const XTypeGroup(
+              label: 'PNG and JPEG',
+              extensions: ['png', 'jpg', 'jpeg'],
+              mimeTypes: ['image/png', 'image/jpeg'],
+              uniformTypeIdentifiers: ['public.png', 'public.jpeg'],
+            ),
+          ],
+        );
+        if (file == null || !mounted || controller.page.id != id) return;
+        if (await file.length() > 16 * 1024 * 1024) {
+          throw const FormatException('Image exceeds 16 MiB');
+        }
+        final bytes = await file.readAsBytes();
+        if (mounted && controller.page.id == id) {
+          await controller.insertImage(position, bytes);
+        }
+      }
+    } catch (error, stack) {
+      developer.log(
+        'Image import failed',
+        name: 'rust_note',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                'Could not open the image. Choose a PNG or JPEG under 16 MiB.',
+                'לא ניתן לפתוח את התמונה. יש לבחור קובץ PNG או JPEG קטן מ־16 MiB.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _inserting = false);
+    }
+  }
 
   Future<void> _export(PdfScope scope, Rect origin, EditorLabel label) async {
     final export = controller.exportPdf;
@@ -109,11 +173,13 @@ class _EditorScreenState extends State<EditorScreen> {
         final pageCount = controller.pageCount;
         final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
-          canPop: controller.canReopen && !_exporting && !_showPages,
+          canPop:
+              controller.canReopen && !_exporting && !_inserting && !_showPages,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && _showPages && !_exporting) _togglePages();
           },
           child: Scaffold(
+            resizeToAvoidBottomInset: false,
             backgroundColor: dark
                 ? const Color(0xff202025)
                 : const Color(0xffecebf1),
@@ -123,44 +189,57 @@ class _EditorScreenState extends State<EditorScreen> {
                   final panelWidth = _showPages
                       ? (bounds.maxWidth * .55).clamp(0.0, 264.0)
                       : 0.0;
+                  final railOnLeft = controller.leftHanded;
+                  final narrow = bounds.maxWidth - panelWidth < 600;
+                  final railSharesLeadingSide = railOnLeft != he;
+                  final symmetricInset = !narrow && railSharesLeadingSide;
+                  final panelOnLeft = he ? panelWidth : 0.0;
+                  final panelOnRight = he ? 0.0 : panelWidth;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       AbsorbPointer(
-                        absorbing: _exporting || _showPages,
+                        absorbing: _exporting || _inserting || _showPages,
                         child: WritingCanvas(
-                          key: ValueKey(controller.page.id),
                           controller: controller,
                           label: label,
                           onContact: _closePresets,
+                          onInsert: (tool, position) =>
+                              _insert(tool, position, label),
                           accessibilityLabel: label(
                             'Writing canvas, page $pageNumber',
                             'אזור כתיבה, עמוד $pageNumber',
                           ),
                         ),
                       ),
-                      PositionedDirectional(
+                      Positioned(
                         top: 10,
-                        start: 10,
-                        end:
-                            panelWidth +
-                            (bounds.maxWidth - panelWidth < 600 ? 62 : 10),
-                        child: EditorToolbar(
-                          controller: controller,
-                          label: label,
-                          showLibrary: widget.showLibrary,
-                          showPresets: _showPresets,
-                          onToolTap: _tapTool,
-                          onShapeSelected: (kind) {
-                            _closePresets();
-                            controller.selectShape(kind);
-                          },
+                        left:
+                            panelOnLeft +
+                            (symmetricInset || narrow && railOnLeft ? 62 : 10),
+                        right:
+                            panelOnRight +
+                            (symmetricInset || narrow && !railOnLeft ? 62 : 10),
+                        child: AbsorbPointer(
+                          absorbing: _inserting,
+                          child: EditorToolbar(
+                            controller: controller,
+                            label: label,
+                            showLibrary: widget.showLibrary,
+                            showPresets: _showPresets,
+                            onToolTap: _tapTool,
+                            onShapeSelected: (kind) {
+                              _closePresets();
+                              controller.selectShape(kind);
+                            },
+                          ),
                         ),
                       ),
-                      PositionedDirectional(
+                      Positioned(
                         top: 10,
                         bottom: 10,
-                        end: panelWidth + 10,
+                        left: railOnLeft ? panelOnLeft + 10 : null,
+                        right: railOnLeft ? null : panelOnRight + 10,
                         child: SingleChildScrollView(
                           primary: false,
                           child: EditorActions(
@@ -169,6 +248,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             showPages: _showPages,
                             onTogglePages: _togglePages,
                             exporting: _exporting,
+                            inserting: _inserting,
                             onExport: (scope, rect) =>
                                 _export(scope, rect, label),
                           ),
@@ -205,68 +285,28 @@ class _EditorScreenState extends State<EditorScreen> {
                                     ? CrossAxisAlignment.start
                                     : CrossAxisAlignment.end),
                           children: [
-                            EditorPalette(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (controller.loadPage != null)
-                                    IconButton(
-                                      tooltip: label(
-                                        'Previous page',
-                                        'העמוד הקודם',
-                                      ),
-                                      onPressed:
-                                          !_exporting &&
-                                              controller.canReopen &&
-                                              pageNumber > 1
-                                          ? () => controller.goToPage(
-                                              pageNumber - 1,
-                                            )
-                                          : null,
-                                      icon: Icon(
-                                        he
-                                            ? Icons.chevron_right
-                                            : Icons.chevron_left,
-                                      ),
-                                    ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    child: Text(
-                                      label(
-                                        'Page $pageNumber of $pageCount',
-                                        'עמוד $pageNumber מתוך $pageCount',
-                                      ),
-                                    ),
+                            IgnorePointer(
+                              child: EditorPalette(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
                                   ),
-                                  if (controller.loadPage != null)
-                                    IconButton(
-                                      tooltip: label('Next page', 'העמוד הבא'),
-                                      onPressed:
-                                          !_exporting &&
-                                              controller.canReopen &&
-                                              pageNumber < pageCount
-                                          ? () => controller.goToPage(
-                                              pageNumber + 1,
-                                            )
-                                          : null,
-                                      icon: Icon(
-                                        he
-                                            ? Icons.chevron_left
-                                            : Icons.chevron_right,
-                                      ),
+                                  child: Text(switch (controller.tool) {
+                                    WritingTool.text => label(
+                                      'Tap the page to add text',
+                                      'יש להקיש על הדף להוספת טקסט',
                                     ),
-                                  if (controller.addPage != null)
-                                    IconButton(
-                                      tooltip: label('Add page', 'הוספת עמוד'),
-                                      onPressed:
-                                          !_exporting && controller.canReopen
-                                          ? controller.createPage
-                                          : null,
-                                      icon: const Icon(Icons.note_add_outlined),
+                                    WritingTool.image => label(
+                                      'Tap the page to add an image',
+                                      'יש להקיש על הדף להוספת תמונה',
                                     ),
-                                ],
+                                    _ => label(
+                                      'Page $pageNumber of $pageCount',
+                                      'עמוד $pageNumber מתוך $pageCount',
+                                    ),
+                                  }),
+                                ),
                               ),
                             ),
                             if (storageError != null ||
@@ -352,6 +392,118 @@ class _StorageMessage extends StatelessWidget {
               TextButton(onPressed: retry, child: Text(retryLabel)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TextEntry extends StatefulWidget {
+  const _TextEntry({required this.label, required this.insert});
+
+  final EditorLabel label;
+  final Future<bool> Function(String, double) insert;
+
+  @override
+  State<_TextEntry> createState() => _TextEntryState();
+}
+
+class _TextEntryState extends State<_TextEntry> {
+  final _text = TextEditingController();
+  double _size = 24;
+  bool _busy = false;
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    final saved = await widget.insert(_text.text, _size);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _busy = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.label;
+    final firstStrong = RegExp(r'[A-Za-z\u0590-\u08FF]')
+        .firstMatch(_text.text)
+        ?.group(0);
+    final direction = firstStrong == null
+        ? Directionality.of(context)
+        : firstStrong.codeUnitAt(0) >= 0x590
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(label('Add text', 'הוספת טקסט')),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                autofocus: true,
+                controller: _text,
+                textDirection: direction,
+                minLines: 3,
+                maxLines: 6,
+                maxLength: 1024,
+                readOnly: _busy,
+                onChanged: (_) => setState(() => _failed = false),
+                decoration: InputDecoration(
+                  labelText: label('Text', 'טקסט'),
+                  errorText: _failed
+                      ? label(
+                          'Could not save the text. Check the length and try again.',
+                          'לא ניתן לשמור את הטקסט. יש לבדוק את האורך ולנסות שוב.',
+                        )
+                      : null,
+                ),
+              ),
+              DropdownButton<double>(
+                value: _size,
+                onChanged: _busy
+                    ? null
+                    : (size) => setState(() => _size = size!),
+                items: [
+                  for (final (size, title) in [
+                    (16.0, label('Small', 'קטן')),
+                    (24.0, label('Medium', 'בינוני')),
+                    (36.0, label('Large', 'גדול')),
+                  ])
+                    DropdownMenuItem(value: size, child: Text(title)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          ),
+          FilledButton(
+            onPressed: !_busy && _text.text.trim().isNotEmpty ? _submit : null,
+            child: Text(label('Insert text', 'הכנסת טקסט')),
+          ),
+        ],
       ),
     );
   }

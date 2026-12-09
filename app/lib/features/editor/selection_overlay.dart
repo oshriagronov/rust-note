@@ -2,36 +2,12 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../bridge/generated/api.dart';
+import '../../rendering/ink_path.dart';
 
 const lassoSelectionKey = ValueKey('lasso-selection');
 const _selectionColor = Color(0xff6652aa);
 
 enum SelectionHandle { topLeft, topRight, bottomRight, bottomLeft, rotate }
-
-const identityTransform = SelectionTransform(a: 1, b: 0, tx: 0, ty: 0);
-
-extension SelectionGeometry on SelectionTransform {
-  Offset apply(Offset p) =>
-      Offset(a * p.dx - b * p.dy + tx, b * p.dx + a * p.dy + ty);
-
-  void applyTo(Canvas canvas) {
-    canvas.translate(tx, ty);
-    canvas.rotate(math.atan2(b, a));
-    canvas.scale(math.sqrt(a * a + b * b));
-  }
-}
-
-List<Offset> rectCorners(Rect rect) => [
-  rect.topLeft,
-  rect.topRight,
-  rect.bottomRight,
-  rect.bottomLeft,
-];
-
-Rect boundsOf(List<Offset> corners) => corners
-    .map((p) => Rect.fromPoints(p, p))
-    .reduce((a, b) => a.expandToInclude(b));
 
 class SelectionFrame {
   SelectionFrame(this.corners, Size viewport) {

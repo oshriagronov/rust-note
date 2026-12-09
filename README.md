@@ -15,7 +15,7 @@ flutter devices
 flutter run -d <device-id>
 ```
 
-Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Use **Add page** in the editor and the page arrows to move between pages. Enable **Draw with finger** in the toolbar or Settings for touch input. To check persistence, return to the library after writing, then relaunch and reopen the notebook. See the [emulator and simulator checks](CONTRIBUTING.md#required-emulator-and-simulator-checks) and [optional physical tablet checklists](CONTRIBUTING.md#optional-galaxy-tab-s9-checks).
+Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Scroll vertically between pages or jump to one from **Pages**. **Add page** appends a sheet below the existing pages. Choose **Text** or **Image** and tap the paper to insert typed text or a PNG or JPEG. Use **Share PDF** to export the current page or the whole notebook. Enable **Draw with finger** in Settings for touch input and use two fingers to navigate while it is enabled. To check persistence, return to the library after writing, then relaunch and reopen the notebook. See the [emulator and simulator checks](CONTRIBUTING.md#required-emulator-and-simulator-checks) and [optional physical tablet checklists](CONTRIBUTING.md#optional-galaxy-tab-s9-checks).
 
 For installable physical-device packages, run `./scripts/build-device.sh android` for the Galaxy Tab S9 or `./scripts/build-device.sh ios` after setting up iPad signing. See [test packages for real devices](CONTRIBUTING.md#test-packages-for-real-devices).
 

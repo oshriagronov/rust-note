@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** lasso and shapes, and **RN-203** PDF export are complete.
+The Phase 1 quality pass and **RN-201** through **RN-203** are complete.
 
 ## Verification policy
 
@@ -118,7 +118,7 @@ Start after the Phase 1 quality pass.
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-201 | Done | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, and geometric elements. Shape correction is tracked in RN-205. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. [Verification](#rn-201-lasso-and-contextual-controls) |
-| RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Extend PDF export to include both new element types. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. Compare PDF viewers for selectable bidirectional text, image placement, and mixed-media appearance. |
+| RN-202 | Done | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Extend PDF export to include both new element types. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. Compare PDF viewers for selectable bidirectional text, image placement, and mixed-media appearance. [Verification](#rn-202-mixed-media-and-continuous-pages) |
 | RN-203 | Done | Export a single page or a full notebook to PDF from Rust. Preserve page order, dimensions, paper templates, vector ink and shapes, color, and opacity. | Both export scopes and native sharing passed on the Android tablet emulator and iPad simulator. Poppler and PDFKit verified the reference output. [Verification](#rn-203-pdf-export) |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
 | RN-205 | Planned | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | A held circle becomes a perfect circle; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. |
@@ -152,9 +152,19 @@ The Flutter integration suite passed all 11 tests on both the Android 15 ARM64 t
 
 Rust tests covered partial overlaps, page bounds, malformed transforms, erasing transformed outlines, immutable source records, transformed vector coordinates in the PDF, and restoring transformed shapes from a portable backup. Physical tablets and signed iPad installation were outside this verification.
 
+### RN-202 mixed media and continuous pages
+
+The toolbar adds text boxes with Hebrew and English bidirectional layout and embeds PNG or JPEG images from a local file. Text and images share undo, redo, lasso transforms, backup, and display order with ink and shapes. The editor loads snapshots near the viewport, keeps the current sheet in place when appending pages, and uses the page browser for direct jumps.
+
+The integration fixture opened a six-page notebook with 600 strokes, inserted Hebrew and English text and a PNG through the editor, exercised undo and redo, appended a blank page, and scrolled in portrait and landscape. It reopened the mixed page from local storage with the same order and bounds. It supplied the PNG via a picker test double. Rust tests also covered invalid inputs, grapheme-safe wrapping, lasso and erasing, and portable backup and restore.
+
+Poppler and Apple PDFKit rendered the same image placement, transparency, and layering in the reference notebook. In each viewer, the first page of the notebook rendered identically to the standalone export of that page. The Hebrew and English glyphs were selectable, and PDFKit found Hebrew and English words by search. The viewers ordered some words and punctuation differently when extracting a full mixed-direction line.
+
+All 12 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The Rust suite, Flutter analysis and host tests, regular Android ARM64 debug build, and unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
+
 ### RN-203 PDF export
 
-The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 tracks export of selectable typed text and embedded images alongside support for those elements in the editor.
+The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 extends export to selectable typed text and embedded images.
 
 Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page reference notebook and rendered the selected page identically to its counterpart within each viewer. The reference exercised grid, lined and blank paper, colored dashed ink, translucent highlighting over pen ink, a rotated shape, a partial erasure, and hidden ink. A separate three-page notebook with 720,000 samples exported as a 67.9 MiB PDF from 199.4 MiB of drawing commands.
 

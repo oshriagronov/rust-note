@@ -33,7 +33,7 @@ pub struct Transform {
 }
 
 impl Transform {
-    const IDENTITY: Self = Self::translation([0.0; 2]);
+    pub(crate) const IDENTITY: Self = Self::translation([0.0; 2]);
 
     const fn translation([tx, ty]: Point) -> Self {
         Self {
@@ -44,7 +44,7 @@ impl Transform {
         }
     }
 
-    fn point(self, [x, y]: Point) -> Point {
+    pub(crate) fn point(self, [x, y]: Point) -> Point {
         [
             self.a * x - self.b * y + self.tx,
             self.b * x + self.a * y + self.ty,
@@ -205,6 +205,15 @@ impl History {
                 history.draw(id);
             }
             last = entry.after_stroke;
+            if let (Command::Trim(trims), Some(strokes)) = (&entry.command, strokes)
+                && trims.iter().any(|trim| {
+                    strokes
+                        .get(trim.id.wrapping_sub(1) as usize)
+                        .is_some_and(|stroke| stroke.media.is_some())
+                })
+            {
+                return Err(StoreError::Incomplete);
+            }
             history.action(&entry.command, last, page)?;
             if let (Some((ids, _)), Some(strokes)) = (entry.command.transformation(page), strokes)
                 && ids.iter().any(|&id| {
@@ -234,7 +243,7 @@ impl History {
         self.transform(id).point([0.0; 2])
     }
 
-    fn transform(&self, id: u32) -> Transform {
+    pub(crate) fn transform(&self, id: u32) -> Transform {
         self.transforms
             .get(&id)
             .copied()
@@ -262,11 +271,15 @@ impl History {
             id: stroke.id,
             style: stroke.style,
             paths,
+            media: stroke.media.clone().map(|media| (media, transform)),
         }
     }
 
     fn fits_page(&self, stroke: &Stroke, transform: Transform, page: &Page) -> bool {
         let fits = |x, y| in_transformed_page(transform.point([x, y]), page);
+        if let Some(media) = &stroke.media {
+            return media.bounds().corners().iter().all(|&[x, y]| fits(x, y));
+        }
         match self.trimmed.get(&stroke.id) {
             Some(paths) => paths.iter().flatten().all(|p| fits(p.x, p.y)),
             None if stroke.shape.is_some() => stroke.geometry().iter().all(|p| fits(p.x, p.y)),
@@ -328,6 +341,19 @@ impl History {
         let mut selected = Vec::new();
         for stroke in strokes.iter().filter(|stroke| self.visible(stroke.id)) {
             let transform = self.transform(stroke.id);
+            if let Some(media) = &stroke.media {
+                let corners = media.bounds().corners().map(|p| transform.point(p));
+                let border = rectangle_edges(corners);
+                if corners.iter().any(|&p| inside_polygon(p, &edges))
+                    || polygon.iter().any(|&p| inside_polygon(p, &border))
+                    || border
+                        .iter()
+                        .any(|&(a, b)| edges.iter().any(|&(c, d)| touches(a, b, c, d, 0.0)))
+                {
+                    selected.push(stroke.id);
+                }
+                continue;
+            }
             let scale = transform.scale();
             if self.paths(stroke).iter().any(|geometry| {
                 let a = geometry[0];
@@ -484,7 +510,7 @@ impl History {
             let mut trims = Vec::new();
             // Bound geometry accumulated before the journal's serialized size check.
             let mut points_left = MAX_BYTES as usize / std::mem::size_of::<crate::ink::InkPoint>();
-            for stroke in visible {
+            for stroke in visible.filter(|stroke| stroke.media.is_none()) {
                 let transform = self.transform(stroke.id);
                 let local_sweep = transform.inverse_sweep(&sweep);
                 if let Some(paths) = erase::remaining(
@@ -516,11 +542,20 @@ impl History {
             let ids: Vec<_> = visible
                 .filter(|stroke| {
                     let transform = self.transform(stroke.id);
-                    hits(
-                        &self.paths(stroke),
-                        &transform.inverse_sweep(&sweep),
-                        radius / transform.scale(),
-                    )
+                    let local_sweep = transform.inverse_sweep(&sweep);
+                    let local_radius = radius / transform.scale();
+                    if let Some(media) = &stroke.media {
+                        let border = rectangle_edges(media.bounds().corners());
+                        local_sweep.iter().any(|&(a, b)| {
+                            inside_polygon(a, &border)
+                                || inside_polygon(b, &border)
+                                || border
+                                    .iter()
+                                    .any(|&(c, d)| touches(a, b, c, d, local_radius))
+                        })
+                    } else {
+                        hits(&self.paths(stroke), &local_sweep, local_radius)
+                    }
                 })
                 .map(|stroke| stroke.id)
                 .collect();
@@ -715,6 +750,10 @@ fn in_transformed_page([x, y]: Point, page: &Page) -> bool {
 
 fn valid_offset([x, y]: Point, page: &Page) -> bool {
     (-page.width..=page.width).contains(&x) && (-page.height..=page.height).contains(&y)
+}
+
+fn rectangle_edges([a, b, c, d]: [Point; 4]) -> [(Point, Point); 4] {
+    [(a, b), (b, c), (c, d), (d, a)]
 }
 
 fn cross(p: Point, q: Point, r: Point) -> f64 {

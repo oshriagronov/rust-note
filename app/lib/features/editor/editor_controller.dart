@@ -11,6 +11,14 @@ import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'stroke_capture.dart';
 
+typedef PageArtwork = ({PagePaper paper, List<InkPath> ink});
+typedef _CachedPage = ({
+  PageDetails details,
+  PageArtwork artwork,
+  bool canUndo,
+  bool canRedo,
+});
+
 typedef PageDetails = ({String title, int id, Size size, int maxStrokeSamples});
 
 class EditorController extends ChangeNotifier {
@@ -18,7 +26,7 @@ class EditorController extends ChangeNotifier {
     required PageSnapshot page,
     required this.commitStroke,
     required this.reopenPage,
-    List<int>? pageIds,
+    List<PageSize>? pages,
     this.loadPage,
     this.loadPagePreview,
     this.exportPdf,
@@ -27,13 +35,22 @@ class EditorController extends ChangeNotifier {
     this.transformSelection,
     this.deleteSelection,
     this.commitShape,
+    this.commitText,
+    this.commitImage,
     this.setPaper,
     this.stepHistory,
     this.addPage,
     this.leftHanded = false,
     this.fingerDrawing = false,
-  }) : _pageIds = [
-         ...(pageIds ?? [page.pageId]),
+  }) : _pages = [
+         ...(pages ??
+             [
+               PageSize(
+                 id: page.pageId,
+                 width: page.width,
+                 height: page.height,
+               ),
+             ]),
        ],
        page = _pageDetails(page),
        paper = page.paper,
@@ -54,12 +71,21 @@ class EditorController extends ChangeNotifier {
   transformSelection;
   final Future<EditorUpdate> Function(List<int>)? deleteSelection;
   final Future<EditorUpdate> Function(ShapeInput)? commitShape;
+  final Future<EditorUpdate> Function(EraserPoint, String, double, int)?
+  commitText;
+  final Future<EditorUpdate> Function(EraserPoint, Uint8List)? commitImage;
   bool get canLasso => hitTestLasso != null && transformSelection != null;
 
   final Future<EditorUpdate> Function(PagePaper)? setPaper;
   final Future<EditorUpdate> Function(PageEdit)? stepHistory;
   final bool leftHanded;
-  final List<int> _pageIds;
+  final List<PageSize> _pages;
+  final _cachedPages = <int, _CachedPage>{};
+  Set<int> _nearby = const {};
+  final _failedPages = <int>{};
+  bool _loadingNearby = false;
+  int? _viewportTarget;
+  int pageJump = 0;
   final ValueNotifier<List<InkPath>> committed;
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
@@ -118,30 +144,113 @@ class EditorController extends ChangeNotifier {
 
   bool get canReopen =>
       _active == null && _pending.isEmpty && !reopening && !editing;
-  int get pageNumber => _pageIds.indexOf(page.id) + 1;
-  int get pageCount => _pageIds.length;
-  int pageIdAt(int index) => _pageIds[index];
+  bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
+  int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
+  int get pageCount => _pages.length;
+  int pageIdAt(int index) => _pages[index].id;
+  Size pageSizeAt(int index) => Size(_pages[index].width, _pages[index].height);
+  PageArtwork? artworkAt(int id) => _cachedPages[id]?.artwork;
 
-  Future<void> goToPage(int number) async {
-    if (!canReopen ||
-        number < 1 ||
-        number > pageCount ||
-        number == pageNumber) {
+  void syncViewport(Set<int> nearby, int primary) {
+    if (_viewportTarget == primary && setEquals(_nearby, nearby)) {
+      _activateViewportPage();
       return;
     }
+    _nearby = nearby;
+    _viewportTarget = primary;
+    _cachedPages.removeWhere((id, _) => !nearby.contains(id));
+    _failedPages.retainAll(nearby);
+    if (!_activateViewportPage()) notifyListeners();
+    unawaited(_loadNearby());
+  }
+
+  bool activatePage(int id) {
+    if (id == page.id) {
+      _viewportTarget = id;
+      return true;
+    }
+    final cached = _cachedPages[id];
+    if (!canReopen || cached == null) return false;
+    if (_nearby.contains(page.id)) _cachedPages[page.id] = _currentPage();
+    _viewportTarget = id;
+    _usePage(cached);
+    _cachedPages.remove(id);
+    notifyListeners();
+    return true;
+  }
+
+  bool _activateViewportPage() {
+    final target = _viewportTarget;
+    return target != null && target != page.id && activatePage(target);
+  }
+
+  Future<void> _loadNearby() async {
     final load = loadPage;
-    if (load != null) await _replacePage(() => load(_pageIds[number - 1]));
+    if (_loadingNearby || load == null) return;
+    _loadingNearby = true;
+    try {
+      while (!_disposed) {
+        final next = [_viewportTarget, ..._nearby]
+            .whereType<int>()
+            .where(
+              (id) =>
+                  id != page.id &&
+                  !_cachedPages.containsKey(id) &&
+                  !_failedPages.contains(id),
+            )
+            .firstOrNull;
+        if (next == null) return;
+        try {
+          final snapshot = await load(next);
+          if (_disposed) return;
+          if (next != page.id && _nearby.contains(next)) {
+            _cachedPages[next] = _cache(snapshot);
+          }
+        } catch (error) {
+          if (_disposed) return;
+          _failedPages.add(next);
+          if (_viewportTarget == next) pageError = error;
+        }
+        if (!_activateViewportPage()) notifyListeners();
+      }
+    } finally {
+      _loadingNearby = false;
+    }
+  }
+
+  Future<void> goToPage(int number) async {
+    if (!canReopen || number < 1 || number > pageCount) return;
+    final id = pageIdAt(number - 1);
+    final load = loadPage;
+    if (!activatePage(id) && load != null) {
+      await _replacePage(() => load(id));
+    }
+    if (!_disposed && page.id == id) {
+      pageJump++;
+      notifyListeners();
+    }
   }
 
   Future<void> createPage() async {
     final create = addPage;
     if (!canReopen || create == null) return;
-    await _replacePage(() async {
+    editing = true;
+    pageError = null;
+    notifyListeners();
+    try {
       final result = await create();
-      _pageIds.add(result.page.pageId);
+      if (_disposed) return;
+      final added = result.page;
+      _pages.add(
+        PageSize(id: added.pageId, width: added.width, height: added.height),
+      );
       pageDurabilityWarning = !result.durable;
-      return result.page;
-    });
+    } catch (error) {
+      pageError = error;
+    } finally {
+      editing = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   void selectTool(WritingTool value) {
@@ -155,8 +264,7 @@ class EditorController extends ChangeNotifier {
   }
 
   bool start(PointerDownEvent event, Offset pagePosition) {
-    if (tool == WritingTool.lasso ||
-        tool == WritingTool.shape ||
+    if (!tool.hasPresets ||
         _active != null ||
         reopening ||
         editing ||
@@ -292,6 +400,28 @@ class EditorController extends ChangeNotifier {
     if (draw != null) await _applyEdit(() => draw(input));
   }
 
+  Future<bool> insertText(Offset position, String text, double size) async {
+    final insert = commitText;
+    if (!canReopen || insert == null) return false;
+    await _applyEdit(
+      () => insert(
+        EraserPoint(x: position.dx, y: position.dy),
+        text,
+        size,
+        shapeColor,
+      ),
+    );
+    return editError == null;
+  }
+
+  Future<void> insertImage(Offset position, Uint8List bytes) async {
+    final insert = commitImage;
+    if (insert == null) return;
+    await _applyEdit(
+      () => insert(EraserPoint(x: position.dx, y: position.dy), bytes),
+    );
+  }
+
   Future<void> changePaper(PagePaper value) async {
     final command = setPaper;
     if (command != null && value != paper) {
@@ -369,11 +499,12 @@ class EditorController extends ChangeNotifier {
     try {
       final snapshot = await load();
       if (_disposed) return;
-      page = _pageDetails(snapshot);
-      paper = snapshot.paper;
-      canUndo = snapshot.canUndo;
-      canRedo = snapshot.canRedo;
-      committed.value = snapshot.strokes.map(InkPath.committed).toList();
+      if (page.id != snapshot.pageId && _nearby.contains(page.id)) {
+        _cachedPages[page.id] = _currentPage();
+      }
+      _viewportTarget = snapshot.pageId;
+      _cachedPages.remove(snapshot.pageId);
+      _usePage(_cache(snapshot));
       if (fromDisk) pageDurabilityWarning = false;
     } catch (error) {
       if (fromDisk) {
@@ -385,6 +516,37 @@ class EditorController extends ChangeNotifier {
       reopening = false;
       if (!_disposed) notifyListeners();
     }
+  }
+
+  _CachedPage _currentPage() => (
+    details: page,
+    artwork: (paper: paper, ink: committed.value),
+    canUndo: canUndo,
+    canRedo: canRedo,
+  );
+
+  static _CachedPage _cache(PageSnapshot page) => (
+    details: _pageDetails(page),
+    artwork: (
+      paper: page.paper,
+      ink: page.strokes.map(InkPath.committed).toList(),
+    ),
+    canUndo: page.canUndo,
+    canRedo: page.canRedo,
+  );
+
+  void _usePage(_CachedPage cached) {
+    page = cached.details;
+    paper = cached.artwork.paper;
+    committed.value = cached.artwork.ink;
+    canUndo = cached.canUndo;
+    canRedo = cached.canRedo;
+    editError = null;
+    pageError = null;
+  }
+
+  void followViewport() {
+    _activateViewportPage();
   }
 
   static PageDetails _pageDetails(PageSnapshot page) => (
