@@ -49,8 +49,15 @@ class InkPath {
   Rect get bounds {
     final item = media;
     if (item == null) return path.getBounds();
-    final rect = Rect.fromLTWH(item.x, item.y, item.width, item.height);
-    return boundsOf(rectCorners(rect).map(item.transform.apply).toList());
+    return boundsOf(
+      rectCorners(item.localBounds).map(item.transform.apply).toList(),
+    );
+  }
+
+  bool containsMedia(Offset pagePosition) {
+    final item = media;
+    return item != null &&
+        item.localBounds.contains(item.transform.inverseApply(pagePosition));
   }
 
   void draw(Canvas canvas, Map<int, Image> images) {
@@ -107,11 +114,25 @@ class InkPath {
   }
 }
 
+extension on RenderedMedia {
+  Rect get localBounds => Rect.fromLTWH(x, y, width, height);
+}
+
 const identityTransform = SelectionTransform(a: 1, b: 0, tx: 0, ty: 0);
 
 extension SelectionGeometry on SelectionTransform {
   Offset apply(Offset p) =>
       Offset(a * p.dx - b * p.dy + tx, b * p.dx + a * p.dy + ty);
+
+  Offset inverseApply(Offset p) {
+    final x = p.dx - tx;
+    final y = p.dy - ty;
+    final squaredScale = a * a + b * b;
+    return Offset(
+      (a * x + b * y) / squaredScale,
+      (a * y - b * x) / squaredScale,
+    );
+  }
 
   void applyTo(Canvas canvas) {
     canvas.translate(tx, ty);

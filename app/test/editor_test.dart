@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/selection_overlay.dart'
+    show LassoOverlay;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 
 const _blankPage = PageSnapshot(
@@ -95,6 +98,121 @@ void main() {
     await tester.tap(find.widgetWithText(MenuItemButton, 'Dashed'));
     await tester.pumpAndSettle();
     expect(controller.line, StrokeLine.dashed);
+  });
+
+  testWidgets('finger taps select the topmost media without drawing a dot', (
+    tester,
+  ) async {
+    const lower = RenderedStroke(
+      id: 1,
+      rgb: 0,
+      opacity: 1,
+      points: [],
+      media: RenderedMedia(
+        x: 344,
+        y: 244,
+        width: 80,
+        height: 88,
+        label: 'Lower text',
+        transform: SelectionTransform(a: 1, b: 0, tx: 0, ty: 0),
+      ),
+    );
+    const diagonal = .7071067811865476;
+    const upper = RenderedStroke(
+      id: 2,
+      rgb: 0,
+      opacity: 1,
+      points: [],
+      media: RenderedMedia(
+        x: 0,
+        y: 0,
+        width: 52,
+        height: 30,
+        label: 'Rotated text',
+        transform: SelectionTransform(
+          a: diagonal,
+          b: diagonal,
+          tx: 384 - 11 * diagonal,
+          ty: 288 - 41 * diagonal,
+        ),
+      ),
+    );
+    final deleted = <int>[];
+    final drawn = <StrokeInput>[];
+    final controller = EditorController(
+      page: const PageSnapshot(
+        paper: PagePaper.blank,
+        canUndo: false,
+        canRedo: false,
+        notebookId: 'test-notebook',
+        title: 'Test notebook',
+        pageId: 1,
+        width: 768,
+        height: 1024,
+        maxStrokeSamples: 16_384,
+        strokes: [lower, upper],
+      ),
+      fingerDrawing: true,
+      commitStroke: (input) async {
+        drawn.add(input);
+        return _update(input, 3);
+      },
+      reopenPage: () async => _blankPage,
+      hitTestLasso: (_) async =>
+          throw StateError('A tap does not trace a lasso'),
+      transformSelection: (_, _) async =>
+          throw StateError('Unexpected transform'),
+      deleteSelection: (ids) async {
+        deleted.addAll(ids);
+        return EditorUpdate(
+          removed: Uint32List.fromList(ids),
+          restored: [],
+          paper: PagePaper.blank,
+          canUndo: true,
+          canRedo: false,
+          durable: true,
+        );
+      },
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final canvas = find.byKey(writingSurfaceKey);
+    final center = tester.getCenter(canvas);
+
+    final first = await tester.startGesture(center);
+    final second = await tester.startGesture(center + const Offset(150, 0));
+    await second.up();
+    await first.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(lassoSelectionKey), findsNothing);
+    expect(drawn, isEmpty);
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    final frame = tester.widget<LassoOverlay>(find.byType(LassoOverlay)).frame!;
+    final frameWidth = frame.corners[1].dx - frame.corners[0].dx;
+    expect(frameWidth, closeTo((52 + 30) * diagonal * (800 / 768) + 10, 0.01));
+    expect(drawn, isEmpty);
+    await tester.tap(find.byTooltip('Clear selection'));
+    await tester.pumpAndSettle();
+
+    // Inside the rotated mark's bounding box but outside its actual corners.
+    await tester.tapAt(center - const Offset(0, 25));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete selection'));
+    await tester.pumpAndSettle();
+    expect(deleted, [1]);
+    expect(controller.committed.value.single.id, upper.id);
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete selection'));
+    await tester.pumpAndSettle();
+    expect(deleted, [1, 2]);
+    expect(drawn, isEmpty);
   });
 
   testWidgets('keeps failed ink visible and retries without losing it', (

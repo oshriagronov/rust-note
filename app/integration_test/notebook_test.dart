@@ -938,21 +938,74 @@ void main() {
       final galleryPhoto = controller.committed.value.last;
       expect(galleryPhoto.media?.png, isNotEmpty);
       expect(galleryPhoto.bounds.center, const Offset(384, 512));
-      final mixedBounds = controller.committed.value
-          .skip(100)
-          .map((mark) => mark.bounds)
-          .toList();
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       await _tap(tester, find.byTooltip('Redo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
+
+      final canvasCenter = tester.getCenter(_canvas);
+      final scale = tester.getSize(_canvas).height / 1024;
+      Offset onCanvas(Offset point) =>
+          canvasCenter + (point - const Offset(384, 512)) * scale;
+      Future<void> dragSelection(Offset from, Offset delta) async {
+        await tester.dragFrom(from, delta);
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.editError, isNull);
+      }
+
+      final beforeText = controller.committed.value[100].bounds;
+      await tester.tapAt(canvasCenter);
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await dragSelection(canvasCenter, const Offset(55, 64));
+      final moved = controller.committed.value.last.bounds;
+      expect(moved.center.dx, greaterThan(galleryPhoto.bounds.center.dx));
+      expect(moved.center.dy, greaterThan(galleryPhoto.bounds.center.dy));
+
+      final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+      await dragSelection(tester.getCenter(resize), const Offset(32, 25));
+      final resized = controller.committed.value.last.bounds;
+      expect(resized.width, greaterThan(moved.width));
+
+      final rotate = find.byKey(const ValueKey(SelectionHandle.rotate));
+      final pivot = onCanvas(resized.center);
+      final arm = tester.getCenter(rotate) - pivot;
+      await dragSelection(
+        tester.getCenter(rotate),
+        Offset(-arm.dy, arm.dx) - arm,
+      );
+      final rotated = controller.committed.value.last.bounds;
+      expect(rotated.height, closeTo(resized.width, .05));
+      expect(controller.committed.value[100].bounds, beforeText);
+
+      await _tap(tester, find.byTooltip('Delete selection'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      expect(controller.committed.value.last.media?.label, mixed);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+      expect(controller.committed.value.last.bounds, rotated);
+
+      await tester.tapAt(onCanvas(beforeText.center));
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await dragSelection(onCanvas(beforeText.center), const Offset(-24, -32));
+      expect(
+        controller.committed.value[100].bounds.center.dy,
+        lessThan(beforeText.center.dy),
+      );
+      expect(controller.committed.value.last.bounds, rotated);
+      await _tap(tester, find.byTooltip('Clear selection'));
+
+      final mixedBounds = controller.committed.value
+          .skip(100)
+          .map((mark) => mark.bounds)
+          .toList();
       await _tap(tester, find.byTooltip('Add page'));
       await _waitFor(tester, find.text('Page 1 of 7'));
 
-      final touch = await tester.startGesture(tester.getCenter(_canvas));
+      final touch = await tester.startGesture(onCanvas(rotated.center));
       await touch.moveBy(const Offset(0, -1100));
       await touch.up();
       await _waitFor(tester, find.text('Page 2 of 7'));
+      expect(find.byKey(lassoSelectionKey), findsNothing);
       expect(controller.committed.value, hasLength(100));
 
       tester.view.physicalSize = const Size(1200, 800);

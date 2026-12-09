@@ -21,6 +21,15 @@ export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
+typedef _MediaTap = ({
+  int pointer,
+  Offset origin,
+  int pageIndex,
+  PaperViewport view,
+  WritingTool tool,
+  InkPath mark,
+});
+
 class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
     required this.controller,
@@ -48,6 +57,7 @@ class WritingCanvasState extends State<WritingCanvas> {
   int _lastJump = 0;
   PaperViewport? _inkView;
   PointerDownEvent? _ink;
+  _MediaTap? _mediaTap;
   bool _navigating = false;
 
   EditorController get _controller => widget.controller;
@@ -277,14 +287,17 @@ class WritingCanvasState extends State<WritingCanvas> {
     if (event.kind == PointerDeviceKind.touch) {
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
+        _mediaTap = null;
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
-      if (_navigating || !_fingerEdits) return;
-    } else if (event.kind == PointerDeviceKind.stylus &&
-        _ink?.kind == PointerDeviceKind.touch) {
-      _cancelInk();
-      _navigating = true;
+      if (_navigating) return;
+    } else if (event.kind == PointerDeviceKind.stylus) {
+      _mediaTap = null;
+      if (_ink?.kind == PointerDeviceKind.touch) {
+        _cancelInk();
+        _navigating = true;
+      }
     }
 
     if (_ink != null) return;
@@ -313,10 +326,32 @@ class WritingCanvasState extends State<WritingCanvas> {
       _navigating = event.kind == PointerDeviceKind.touch;
       return;
     }
-    if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final view = document.pageAt(index);
     final position = view.toPage(event.localPosition);
     final tool = _controller.tool;
+    if (event.kind == PointerDeviceKind.touch) {
+      if (!onHandle &&
+          _controller.canReopen &&
+          _controller.canLasso &&
+          !_selecting) {
+        // Marks paint in journal order, so the last matching media is on top.
+        final mark = _pageMarks(index).reversed
+            .where((mark) => mark.containsMedia(position))
+            .firstOrNull;
+        if (mark != null) {
+          _mediaTap = (
+            pointer: event.pointer,
+            origin: event.localPosition,
+            pageIndex: index,
+            view: view,
+            tool: tool,
+            mark: mark,
+          );
+        }
+      }
+      if (!_fingerEdits) return;
+    }
+    if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final isPage = (Offset.zero & view.page).contains(position);
     final penOrTouch =
         event.kind == PointerDeviceKind.touch ||
@@ -337,7 +372,18 @@ class WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
+  List<InkPath> _pageMarks(int index) => index == _controller.pageNumber - 1
+      ? _controller.committed.value
+      : _controller.artworkAt(_controller.pageIdAt(index))?.ink ?? const [];
+
   void _move(PointerMoveEvent event, DocumentView document) {
+    if (_mediaTap case final tap? when tap.pointer == event.pointer) {
+      if ((event.localPosition - tap.origin).distance > kTouchSlop) {
+        _mediaTap = null;
+      } else if (_ink == null) {
+        return;
+      }
+    }
     final view = document.pageAt(_controller.pageNumber - 1);
     if (event.pointer == _ink?.pointer) {
       if (_fingers.containsKey(event.pointer)) {
@@ -386,6 +432,12 @@ class WritingCanvasState extends State<WritingCanvas> {
   void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
     if (_fingers.isEmpty) _navigating = false;
+    if (_mediaTap case final tap? when tap.pointer == event.pointer) {
+      _mediaTap = null;
+      if (event is PointerUpEvent && _selectTappedMedia(tap, event, document)) {
+        return;
+      }
+    }
     if (event.pointer != _ink?.pointer) return;
     final view = document.pageAt(_controller.pageNumber - 1);
     if (event is PointerUpEvent &&
@@ -410,6 +462,32 @@ class WritingCanvasState extends State<WritingCanvas> {
     } else {
       _cancelInk();
     }
+  }
+
+  bool _selectTappedMedia(
+    _MediaTap tap,
+    PointerUpEvent event,
+    DocumentView document,
+  ) {
+    if (_selecting ||
+        _drag != null ||
+        tap.tool != _controller.tool ||
+        tap.view != document.pageAt(tap.pageIndex) ||
+        (event.localPosition - tap.origin).distance > kTouchSlop ||
+        !_pageMarks(tap.pageIndex).contains(tap.mark)) {
+      return false;
+    }
+    if (_ink?.pointer == tap.pointer) _cancelInk();
+    if (!_controller.canReopen ||
+        !_controller.activatePage(_controller.pageIdAt(tap.pageIndex))) {
+      return false;
+    }
+    _controller.selectTool(WritingTool.lasso);
+    setState(() {
+      _selection = {tap.mark.id!};
+      _selectionSource = _controller.committed.value;
+    });
+    return true;
   }
 
   void _cancelInk() {
