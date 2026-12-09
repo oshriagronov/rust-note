@@ -2,9 +2,9 @@
 
 ## Feature workflow
 
-Choose one feature from the [roadmap](docs/roadmap.md) and create a separate branch from an up-to-date `main` for that feature. Use a different branch for each feature.
+Choose one feature from the [roadmap](docs/roadmap.md). Before starting, pull the latest changes into `main` and check local and remote branches for an existing branch for that feature. Continue on the existing branch if one exists; otherwise, create a branch from the updated `main` named exactly after the roadmap ID, such as `RN-103`. Use a different branch for each feature.
 
-When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. When ready to merge, incorporate the latest `main` and resolve conflicts without losing existing functionality. After resolving conflicts, run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass.
+When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. Before merging, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass.
 
 ## Toolchain
 
