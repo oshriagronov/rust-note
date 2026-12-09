@@ -72,7 +72,17 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required StrokeInput input,
   });
 
+  Future<EditorUpdate> commitShape({
+    required int pageId,
+    required ShapeInput input,
+  });
+
   Future<StrokeUpdate> commitStroke({required StrokeInput input});
+
+  Future<EditorUpdate> deleteSelection({
+    required int pageId,
+    required List<int> ids,
+  });
 
   Future<EditorUpdate> editHistory({
     required int pageId,
@@ -115,6 +125,12 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<EditorUpdate> setPaper({
     required int pageId,
     required PagePaper paper,
+  });
+
+  Future<EditorUpdate> transformSelection({
+    required int pageId,
+    required List<int> ids,
+    required SelectionTransform transform,
   });
 }
 
@@ -507,6 +523,70 @@ class RenderedStroke {
           opacity == other.opacity &&
           points == other.points;
 }
+
+class SelectionTransform {
+  final double a;
+  final double b;
+  final double tx;
+  final double ty;
+
+  const SelectionTransform({
+    required this.a,
+    required this.b,
+    required this.tx,
+    required this.ty,
+  });
+
+  @override
+  int get hashCode => a.hashCode ^ b.hashCode ^ tx.hashCode ^ ty.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SelectionTransform &&
+          runtimeType == other.runtimeType &&
+          a == other.a &&
+          b == other.b &&
+          tx == other.tx &&
+          ty == other.ty;
+}
+
+class ShapeInput {
+  final ShapeKind kind;
+  final EraserPoint start;
+  final EraserPoint end;
+  final double width;
+  final int rgb;
+
+  const ShapeInput({
+    required this.kind,
+    required this.start,
+    required this.end,
+    required this.width,
+    required this.rgb,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      width.hashCode ^
+      rgb.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShapeInput &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          start == other.start &&
+          end == other.end &&
+          width == other.width &&
+          rgb == other.rgb;
+}
+
+enum ShapeKind { line, rectangle, ellipse }
 
 class StrokeInput {
   final double width;

@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 354122120;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1904702378;
 
 // Section: executor
 
@@ -1088,6 +1088,63 @@ fn wire__crate__api__NotebookSession_commit_page_stroke_impl(
         },
     )
 }
+fn wire__crate__api__NotebookSession_commit_shape_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_commit_shape",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_page_id = <u32>::sse_decode(&mut deserializer);
+            let api_input = <crate::api::ShapeInput>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::NotebookSession::commit_shape(
+                            &*api_that_guard,
+                            api_page_id,
+                            api_input,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__NotebookSession_commit_stroke_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1135,6 +1192,63 @@ fn wire__crate__api__NotebookSession_commit_stroke_impl(
                         let output_ok = crate::api::NotebookSession::commit_stroke(
                             &*api_that_guard,
                             api_input,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__NotebookSession_delete_selection_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_delete_selection",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_page_id = <u32>::sse_decode(&mut deserializer);
+            let api_ids = <Vec<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::NotebookSession::delete_selection(
+                            &*api_that_guard,
+                            api_page_id,
+                            api_ids,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -1806,6 +1920,65 @@ fn wire__crate__api__NotebookSession_set_paper_impl(
         },
     )
 }
+fn wire__crate__api__NotebookSession_transform_selection_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_transform_selection",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_page_id = <u32>::sse_decode(&mut deserializer);
+            let api_ids = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_transform = <crate::api::SelectionTransform>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::NotebookSession::transform_selection(
+                            &*api_that_guard,
+                            api_page_id,
+                            api_ids,
+                            api_transform,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__open_library_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2345,6 +2518,53 @@ impl SseDecode for crate::api::RenderedStroke {
     }
 }
 
+impl SseDecode for crate::api::SelectionTransform {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_a = <f64>::sse_decode(deserializer);
+        let mut var_b = <f64>::sse_decode(deserializer);
+        let mut var_tx = <f64>::sse_decode(deserializer);
+        let mut var_ty = <f64>::sse_decode(deserializer);
+        return crate::api::SelectionTransform {
+            a: var_a,
+            b: var_b,
+            tx: var_tx,
+            ty: var_ty,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ShapeInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::ShapeKind>::sse_decode(deserializer);
+        let mut var_start = <crate::api::EraserPoint>::sse_decode(deserializer);
+        let mut var_end = <crate::api::EraserPoint>::sse_decode(deserializer);
+        let mut var_width = <f64>::sse_decode(deserializer);
+        let mut var_rgb = <u32>::sse_decode(deserializer);
+        return crate::api::ShapeInput {
+            kind: var_kind,
+            start: var_start,
+            end: var_end,
+            width: var_width,
+            rgb: var_rgb,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ShapeKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ShapeKind::Line,
+            1 => crate::api::ShapeKind::Rectangle,
+            2 => crate::api::ShapeKind::Ellipse,
+            _ => unreachable!("Invalid variant for ShapeKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::StrokeInput {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2515,29 +2735,44 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         20 => {
-            wire__crate__api__NotebookSession_commit_stroke_impl(port, ptr, rust_vec_len, data_len)
+            wire__crate__api__NotebookSession_commit_shape_impl(port, ptr, rust_vec_len, data_len)
         }
         21 => {
+            wire__crate__api__NotebookSession_commit_stroke_impl(port, ptr, rust_vec_len, data_len)
+        }
+        22 => wire__crate__api__NotebookSession_delete_selection_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        23 => {
             wire__crate__api__NotebookSession_edit_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        22 => wire__crate__api__NotebookSession_erase_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
-        25 => {
+        24 => wire__crate__api__NotebookSession_erase_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
+        27 => {
             wire__crate__api__NotebookSession_load_snapshot_impl(port, ptr, rust_vec_len, data_len)
         }
-        26 => {
+        28 => {
             wire__crate__api__NotebookSession_move_selection_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
-        28 => {
+        29 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__NotebookSession_preview_page_impl(port, ptr, rust_vec_len, data_len)
         }
-        29 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__NotebookSession_transform_selection_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        36 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2907,6 +3142,65 @@ impl flutter_rust_bridge::IntoDart for crate::api::RenderedStroke {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::RenderedStroke {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderedStroke> for crate::api::RenderedStroke {
     fn into_into_dart(self) -> crate::api::RenderedStroke {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SelectionTransform {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.a.into_into_dart().into_dart(),
+            self.b.into_into_dart().into_dart(),
+            self.tx.into_into_dart().into_dart(),
+            self.ty.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::SelectionTransform
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SelectionTransform>
+    for crate::api::SelectionTransform
+{
+    fn into_into_dart(self) -> crate::api::SelectionTransform {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ShapeInput {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.start.into_into_dart().into_dart(),
+            self.end.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.rgb.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ShapeInput {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ShapeInput> for crate::api::ShapeInput {
+    fn into_into_dart(self) -> crate::api::ShapeInput {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ShapeKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Line => 0.into_dart(),
+            Self::Rectangle => 1.into_dart(),
+            Self::Ellipse => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ShapeKind {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ShapeKind> for crate::api::ShapeKind {
+    fn into_into_dart(self) -> crate::api::ShapeKind {
         self
     }
 }
@@ -3409,6 +3703,44 @@ impl SseEncode for crate::api::RenderedStroke {
         <u32>::sse_encode(self.rgb, serializer);
         <f64>::sse_encode(self.opacity, serializer);
         <Vec<crate::api::RenderPoint>>::sse_encode(self.points, serializer);
+    }
+}
+
+impl SseEncode for crate::api::SelectionTransform {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.a, serializer);
+        <f64>::sse_encode(self.b, serializer);
+        <f64>::sse_encode(self.tx, serializer);
+        <f64>::sse_encode(self.ty, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ShapeInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ShapeKind>::sse_encode(self.kind, serializer);
+        <crate::api::EraserPoint>::sse_encode(self.start, serializer);
+        <crate::api::EraserPoint>::sse_encode(self.end, serializer);
+        <f64>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.rgb, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ShapeKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ShapeKind::Line => 0,
+                crate::api::ShapeKind::Rectangle => 1,
+                crate::api::ShapeKind::Ellipse => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

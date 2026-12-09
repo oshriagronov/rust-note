@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/selection_overlay.dart'
+    show LassoOverlay;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
@@ -528,6 +530,150 @@ void main() {
     await _returnToLibrary(tester);
     await _unmount(tester);
   });
+
+  testWidgets(
+    'lasso resizes and rotates mixed elements across zoom and reopen',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      const title = 'Shapes and ink';
+      await library.create(title: title);
+      library.dispose();
+      final app = _app(scratch);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      final center = tester.getCenter(_canvas);
+      List<Rect> bounds() => controller.committed.value
+          .map((ink) => ink.path.getBounds())
+          .toList();
+      List<int?> ids() =>
+          controller.committed.value.map((ink) => ink.id).toList();
+
+      Future<void> drag(Offset from, Offset by, {bool stylus = false}) async {
+        await tester.dragFrom(
+          from,
+          by,
+          kind: stylus ? PointerDeviceKind.stylus : PointerDeviceKind.touch,
+        );
+        await _waitUntil(tester, () => controller.canReopen);
+        await tester.pump();
+        expect(controller.editError, isNull);
+      }
+
+      await drag(
+        center + const Offset(-70, -25),
+        const Offset(45, 10),
+        stylus: true,
+      );
+      await drag(
+        center + const Offset(170, 70),
+        const Offset(24, 16),
+        stylus: true,
+      );
+      await _tap(tester, find.byTooltip('Shapes'));
+      await _tap(tester, find.text('Rectangle'));
+      await drag(
+        center + const Offset(-14, -10),
+        const Offset(61, 33),
+        stylus: true,
+      );
+      expect(ids(), [1, 2, 3]);
+      final original = bounds();
+
+      Future<void> trace(Offset corner) async {
+        final lasso = await tester.startGesture(corner);
+        await lasso.moveTo(corner + const Offset(90, 0));
+        await lasso.moveTo(corner + const Offset(90, 78));
+        await lasso.moveTo(corner + const Offset(0, 78));
+        await lasso.up();
+        await tester.pump();
+      }
+
+      await _tap(tester, find.byTooltip('Lasso'));
+      await trace(center + const Offset(-280, 20));
+      await _waitUntil(
+        tester,
+        () => find.byType(LassoOverlay).evaluate().isEmpty,
+      );
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      final corner = center + const Offset(-85, -39);
+      await trace(corner);
+      await _waitFor(tester, find.byTooltip('Clear selection'));
+      await _tap(tester, find.byTooltip('Clear selection'));
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      await _tap(tester, find.byTooltip('Lasso'));
+      await trace(corner);
+      final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+      await _waitFor(tester, resize);
+      await drag(tester.getCenter(resize), const Offset(42, 18));
+      final resized = bounds();
+      expect(resized[0].width, greaterThan(original[0].width));
+      expect(resized[1], original[1]);
+      expect(resized[2].width, greaterThan(original[2].width));
+      expect(ids(), [1, 2, 3]);
+
+      final beforePinch = tester.getCenter(resize);
+      final left = await tester.startGesture(center - const Offset(95, 0));
+      final right = await tester.startGesture(center + const Offset(95, 0));
+      await left.moveTo(center - const Offset(135, 0));
+      await right.moveTo(center + const Offset(135, 0));
+      await left.up();
+      await right.up();
+      await tester.pump();
+      expect(bounds(), resized);
+      expect(tester.getCenter(resize).dx, greaterThan(beforePinch.dx));
+
+      final rotation = tester.getCenter(
+        find.byKey(const ValueKey(SelectionHandle.rotate)),
+      );
+      final topLeft = tester.getCenter(
+        find.byKey(const ValueKey(SelectionHandle.topLeft)),
+      );
+      final pivot = (topLeft + tester.getCenter(resize)) / 2;
+      final arm = rotation - pivot;
+      await drag(
+        rotation,
+        pivot + Offset(-arm.dy, arm.dx) - rotation,
+        stylus: true,
+      );
+      final rotated = bounds();
+      expect(rotated[0].height, closeTo(resized[0].width, 0.05));
+      expect(rotated[1], original[1]);
+      expect(rotated[2].height, closeTo(resized[2].width, 0.05));
+
+      await _tap(tester, find.byTooltip('Delete selection'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(ids(), [2]);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(ids(), [1, 2, 3]);
+      expect(bounds(), rotated);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(bounds(), resized);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(bounds(), rotated);
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text(title));
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopened.committed.value.map((ink) => ink.id), [1, 2, 3]);
+      expect(
+        reopened.committed.value.map((ink) => ink.path.getBounds()),
+        rotated,
+      );
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
 
   testWidgets('partial eraser cuts a gap and preserves the stroke', (
     tester,

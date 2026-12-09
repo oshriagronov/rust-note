@@ -6,8 +6,8 @@ use std::{
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use notebook::{
-    edit::{Eraser, Paper},
-    ink::{Brush, LineStyle, Sample, Style},
+    edit::{Eraser, Paper, Transform},
+    ink::{Brush, LineStyle, Sample, Shape, Style},
     library::Library,
     storage::StoreError,
 };
@@ -71,10 +71,35 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
     store
         .commit_on_page(second, style, vec![sample(12.374_318_817_465_12, 87.2, 0)])
         .unwrap();
+    let shape = store
+        .commit_shape(
+            second,
+            Style {
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            Shape::Ellipse,
+            [[35.0, 50.0], [70.0, 110.0]],
+        )
+        .unwrap()
+        .id;
+    store
+        .transform_selection(
+            second,
+            vec![shape],
+            Transform {
+                a: 0.0,
+                b: 1.5,
+                tx: 280.0,
+                ty: 20.0,
+            },
+        )
+        .unwrap();
     store.change_paper(second, Paper::Lined).unwrap();
     let expected_strokes = store.notebook().strokes().to_vec();
     let expected_second = store.notebook().strokes_on(second).unwrap().to_vec();
     let expected_geometry = store.render_stroke(1, 1).unwrap().paths;
+    let expected_shape = store.render_stroke(second, shape).unwrap().paths;
     let mut expected_manifest = store.notebook().manifest().clone();
     drop(store);
 
@@ -97,6 +122,10 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
         expected_second
     );
     assert_eq!(store.render_stroke(1, 1).unwrap().paths, expected_geometry);
+    assert_eq!(
+        store.render_stroke(second, shape).unwrap().paths,
+        expected_shape
+    );
     assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
     assert_eq!(
         store.edit_state(second).unwrap(),

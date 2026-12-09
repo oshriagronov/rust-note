@@ -24,7 +24,9 @@ class EditorController extends ChangeNotifier {
     this.exportPdf,
     this.erase,
     this.hitTestLasso,
-    this.translateSelection,
+    this.transformSelection,
+    this.deleteSelection,
+    this.commitShape,
     this.setPaper,
     this.stepHistory,
     this.addPage,
@@ -48,8 +50,11 @@ class EditorController extends ChangeNotifier {
   final Future<AddedPage> Function()? addPage;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
-  final Future<EditorUpdate> Function(List<int>, Offset)? translateSelection;
-  bool get canLasso => hitTestLasso != null && translateSelection != null;
+  final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
+  transformSelection;
+  final Future<EditorUpdate> Function(List<int>)? deleteSelection;
+  final Future<EditorUpdate> Function(ShapeInput)? commitShape;
+  bool get canLasso => hitTestLasso != null && transformSelection != null;
 
   final Future<EditorUpdate> Function(PagePaper)? setPaper;
   final Future<EditorUpdate> Function(PageEdit)? stepHistory;
@@ -61,6 +66,7 @@ class EditorController extends ChangeNotifier {
   StrokeCapture? _active;
   PageDetails page;
   WritingTool tool = WritingTool.pen;
+  ShapeKind shape = ShapeKind.rectangle;
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
@@ -82,6 +88,8 @@ class EditorController extends ChangeNotifier {
 
   int get color => _colors[tool] ?? tool.rgb;
   double get width => _widths[tool] ?? tool.width;
+  int get shapeColor => _colors[WritingTool.pen] ?? WritingTool.pen.rgb;
+  double get shapeWidth => _widths[WritingTool.pen] ?? WritingTool.pen.width;
 
   void selectColor(int value) {
     _colors[tool] = value;
@@ -141,8 +149,14 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void selectShape(ShapeKind value) {
+    shape = value;
+    selectTool(WritingTool.shape);
+  }
+
   bool start(PointerDownEvent event, Offset pagePosition) {
     if (tool == WritingTool.lasso ||
+        tool == WritingTool.shape ||
         _active != null ||
         reopening ||
         editing ||
@@ -258,11 +272,24 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> moveLasso(List<int> ids, Offset delta) async {
-    final move = translateSelection;
-    if (move != null && ids.isNotEmpty && delta != Offset.zero) {
-      await _applyEdit(() => move(ids, delta));
+  Future<void> transformLasso(
+    List<int> ids,
+    SelectionTransform transform,
+  ) async {
+    final apply = transformSelection;
+    if (apply != null && ids.isNotEmpty) {
+      await _applyEdit(() => apply(ids, transform));
     }
+  }
+
+  Future<void> deleteLasso(List<int> ids) async {
+    final delete = deleteSelection;
+    if (delete != null && ids.isNotEmpty) await _applyEdit(() => delete(ids));
+  }
+
+  Future<void> drawShape(ShapeInput input) async {
+    final draw = commitShape;
+    if (draw != null) await _applyEdit(() => draw(input));
   }
 
   Future<void> changePaper(PagePaper value) async {

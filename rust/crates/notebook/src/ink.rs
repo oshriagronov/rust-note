@@ -53,12 +53,22 @@ pub enum Brush {
     Highlighter,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Line,
+    Rectangle,
+    Ellipse,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stroke {
     pub id: u32,
     pub style: Style,
     pub samples: Vec<Sample>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
 }
 
 #[derive(Debug, Error)]
@@ -71,6 +81,8 @@ pub enum InkError {
     Sample(usize),
     #[error("Stroke samples must start at time zero and be ordered by time.")]
     TimeOrder,
+    #[error("A shape needs two distinct endpoints and a fixed-width outline.")]
+    Shape,
 }
 
 impl Stroke {
@@ -105,10 +117,27 @@ impl Stroke {
             }
             previous_time = sample.time_ms;
         }
+        if let Some(shape) = self.shape {
+            let [a, b] = self.samples.as_slice() else {
+                return Err(InkError::Shape);
+            };
+            if style.line_style != LineStyle::Fixed
+                || if shape == Shape::Line {
+                    a.x == b.x && a.y == b.y
+                } else {
+                    a.x == b.x || a.y == b.y
+                }
+            {
+                return Err(InkError::Shape);
+            }
+        }
         Ok(())
     }
 
     pub fn geometry(&self) -> Vec<InkPoint> {
+        if let Some(shape) = self.shape {
+            return self.shape_geometry(shape);
+        }
         self.samples
             .iter()
             .enumerate()
@@ -144,6 +173,55 @@ impl Stroke {
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn point_budget(&self) -> usize {
+        match self.shape {
+            None | Some(Shape::Line) => self.samples.len(),
+            Some(Shape::Rectangle) => 5,
+            Some(Shape::Ellipse) => self.ellipse_segments() + 1,
+        }
+    }
+
+    fn ellipse_segments(&self) -> usize {
+        let a = &self.samples[0];
+        let b = &self.samples[1];
+        let radius = (b.x - a.x).abs().max((b.y - a.y).abs()) / 2.0;
+        (radius.sqrt() as usize * 4).clamp(32, 512)
+    }
+
+    fn shape_geometry(&self, shape: Shape) -> Vec<InkPoint> {
+        let a = &self.samples[0];
+        let b = &self.samples[1];
+        let point = |x, y| InkPoint {
+            x,
+            y,
+            radius: self.style.width / 2.0,
+        };
+        match shape {
+            Shape::Line => vec![point(a.x, a.y), point(b.x, b.y)],
+            Shape::Rectangle => vec![
+                point(a.x, a.y),
+                point(b.x, a.y),
+                point(b.x, b.y),
+                point(a.x, b.y),
+                point(a.x, a.y),
+            ],
+            Shape::Ellipse => {
+                let (rx, ry) = ((b.x - a.x).abs() / 2.0, (b.y - a.y).abs() / 2.0);
+                let (cx, cy) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                let segments = self.ellipse_segments();
+                let mut points: Vec<_> = (0..segments)
+                    .map(|index| {
+                        let angle = std::f64::consts::TAU * index as f64 / segments as f64;
+                        let (sin, cos) = angle.sin_cos();
+                        point(cx + rx * cos, cy + ry * sin)
+                    })
+                    .collect();
+                points.push(points[0]);
+                points
+            }
+        }
     }
 
     pub(crate) fn paths(&self) -> InkPaths {
@@ -235,6 +313,7 @@ mod tests {
     #[test]
     fn smoothing_keeps_endpoints_and_limits_motion() {
         let stroke = Stroke {
+            shape: None,
             id: 1,
             style: Style {
                 width: 4.0,
@@ -287,6 +366,7 @@ mod tests {
     #[test]
     fn a_single_highlighter_sample_keeps_its_full_width() {
         let stroke = Stroke {
+            shape: None,
             id: 1,
             style: Style {
                 width: 18.0,

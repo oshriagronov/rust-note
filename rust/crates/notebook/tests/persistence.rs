@@ -2,7 +2,8 @@ use std::fs;
 
 use notebook::{
     document::Manifest,
-    ink::{Brush, LineStyle, Sample, Style},
+    edit::{Eraser, Transform},
+    ink::{Brush, LineStyle, Sample, Shape, Style},
     storage::{Store, StoreError},
 };
 
@@ -260,9 +261,149 @@ fn lasso_translates_ink_without_rewriting_samples() {
 }
 
 #[test]
-fn partial_erase_keeps_a_gap_through_history_and_restart() {
-    use notebook::edit::Eraser;
+fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
+    let scratch = tempfile::tempdir().unwrap();
+    let directory = scratch.path();
+    let mut store = Store::create(directory, &Manifest::default()).unwrap();
+    let outline = Style {
+        line_style: LineStyle::Fixed,
+        ..PEN
+    };
+    store
+        .commit(PEN, vec![sample(20.0, 30.0, 0), sample(80.0, 30.0, 1)])
+        .unwrap();
+    store
+        .commit_shape(1, outline, Shape::Rectangle, [[45.0, 40.0], [80.0, 65.0]])
+        .unwrap();
+    store
+        .commit_shape(1, outline, Shape::Ellipse, [[130.0, 90.0], [190.0, 140.0]])
+        .unwrap();
+    assert!(
+        store
+            .commit_shape(1, outline, Shape::Line, [[20.0, 50.0]; 2])
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .commit_shape(1, outline, Shape::Line, [[20.0, 50.0], [20.0, 60.0]])
+            .unwrap()
+            .id,
+        4
+    );
 
+    // The polygon crosses the pen and one side of the rectangle.
+    let selected = store
+        .select_ink(1, &[[40., 28.], [50., 28.], [50., 47.], [40., 47.]])
+        .unwrap();
+    assert_eq!(selected, [1, 2]);
+    // A lasso wholly inside an outline does not touch it.
+    assert!(
+        store
+            .select_ink(1, &[[55., 46.], [70., 46.], [70., 60.], [55., 60.]])
+            .unwrap()
+            .is_empty()
+    );
+    let source = fs::read(directory.join("stroke-00000002.json")).unwrap();
+    let original = store.render_stroke(1, 2).unwrap().paths;
+    let transform = Transform {
+        a: 0.0,
+        b: 2.0,
+        tx: 200.0,
+        ty: 20.0,
+    };
+    assert!(
+        store
+            .transform_selection(
+                1,
+                selected.clone(),
+                Transform {
+                    tx: 0.0,
+                    ..transform
+                }
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .transform_selection(
+                1,
+                selected.clone(),
+                Transform {
+                    b: f64::NAN,
+                    ..transform
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(store.render_stroke(1, 2).unwrap().paths, original);
+    assert_eq!(
+        store
+            .transform_selection(1, selected.clone(), transform)
+            .unwrap()
+            .restored,
+        [1, 2]
+    );
+    let transformed = store.render_stroke(1, 2).unwrap().paths;
+    assert_eq!(transformed[0][0].x, 120.0);
+    assert_eq!(transformed[0][0].y, 110.0);
+    assert_eq!(transformed[0][0].radius, original[0][0].radius * 2.0);
+    assert_eq!(
+        store
+            .select_ink(1, &[[117., 123.], [122., 123.], [122., 151.], [117., 151.]])
+            .unwrap(),
+        [2]
+    );
+
+    let trimmed = store
+        .erase_with(
+            1,
+            vec![[120.0, 140.0]],
+            Eraser {
+                width: 8.0,
+                partial: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(trimmed.restored, [2]);
+    assert!(
+        store
+            .select_ink(1, &[[119., 139.], [121., 139.], [121., 141.], [119., 141.]])
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(store.step_history(1, false).unwrap().restored, [2]);
+    assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
+    assert_eq!(store.step_history(1, false).unwrap().restored, [1, 2]);
+    assert_eq!(store.render_stroke(1, 2).unwrap().paths, original);
+    store.reopen().unwrap();
+    assert_eq!(store.step_history(1, true).unwrap().restored, [1, 2]);
+    assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
+
+    let pdf = notebook::pdf::export(&store, Some(1)).unwrap();
+    assert!(
+        pdf.windows(b"123.200 110.000 m".len())
+            .any(|part| part == b"123.200 110.000 m")
+    );
+    assert_eq!(store.delete_selection(1, selected).unwrap().removed, [1, 2]);
+    store.reopen().unwrap();
+    assert_eq!(
+        store
+            .visible_strokes(1)
+            .unwrap()
+            .map(|stroke| stroke.id)
+            .collect::<Vec<_>>(),
+        [3, 4]
+    );
+    assert_eq!(store.step_history(1, false).unwrap().restored, [1, 2]);
+    assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
+    assert_eq!(
+        fs::read(directory.join("stroke-00000002.json")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn partial_erase_keeps_a_gap_through_history_and_restart() {
     let temporary = tempfile::tempdir().unwrap();
     let directory = temporary.path();
     let mut store = Store::create(directory, &Manifest::default()).unwrap();

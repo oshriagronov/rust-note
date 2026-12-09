@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 354122120;
+  int get rustContentHash => 1904702378;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -180,9 +180,21 @@ abstract class RustLibApi extends BaseApi {
     required StrokeInput input,
   });
 
+  Future<EditorUpdate> crateApiNotebookSessionCommitShape({
+    required NotebookSession that,
+    required int pageId,
+    required ShapeInput input,
+  });
+
   Future<StrokeUpdate> crateApiNotebookSessionCommitStroke({
     required NotebookSession that,
     required StrokeInput input,
+  });
+
+  Future<EditorUpdate> crateApiNotebookSessionDeleteSelection({
+    required NotebookSession that,
+    required int pageId,
+    required List<int> ids,
   });
 
   Future<EditorUpdate> crateApiNotebookSessionEditHistory({
@@ -249,6 +261,13 @@ abstract class RustLibApi extends BaseApi {
     required NotebookSession that,
     required int pageId,
     required PagePaper paper,
+  });
+
+  Future<EditorUpdate> crateApiNotebookSessionTransformSelection({
+    required NotebookSession that,
+    required int pageId,
+    required List<int> ids,
+    required SelectionTransform transform,
   });
 
   Future<NotebookLibrary> crateApiOpenLibrary({
@@ -1019,6 +1038,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EditorUpdate> crateApiNotebookSessionCommitShape({
+    required NotebookSession that,
+    required int pageId,
+    required ShapeInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_box_autoadd_shape_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionCommitShapeConstMeta,
+        argValues: [that, pageId, input],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionCommitShapeConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_commit_shape",
+        argNames: ["that", "pageId", "input"],
+      );
+
+  @override
   Future<StrokeUpdate> crateApiNotebookSessionCommitStroke({
     required NotebookSession that,
     required StrokeInput input,
@@ -1035,7 +1094,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1057,6 +1116,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EditorUpdate> crateApiNotebookSessionDeleteSelection({
+    required NotebookSession that,
+    required int pageId,
+    required List<int> ids,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_list_prim_u_32_loose(ids, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionDeleteSelectionConstMeta,
+        argValues: [that, pageId, ids],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionDeleteSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_delete_selection",
+        argNames: ["that", "pageId", "ids"],
+      );
+
+  @override
   Future<EditorUpdate> crateApiNotebookSessionEditHistory({
     required NotebookSession that,
     required int pageId,
@@ -1075,7 +1174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1119,7 +1218,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1157,7 +1256,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1195,7 +1294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1231,7 +1330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1275,7 +1374,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1311,7 +1410,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1349,7 +1448,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1385,7 +1484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1423,7 +1522,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1463,7 +1562,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1503,7 +1602,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1525,6 +1624,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EditorUpdate> crateApiNotebookSessionTransformSelection({
+    required NotebookSession that,
+    required int pageId,
+    required List<int> ids,
+    required SelectionTransform transform,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(pageId, serializer);
+          sse_encode_list_prim_u_32_loose(ids, serializer);
+          sse_encode_box_autoadd_selection_transform(transform, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_editor_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookSessionTransformSelectionConstMeta,
+        argValues: [that, pageId, ids, transform],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookSessionTransformSelectionConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookSession_transform_selection",
+        argNames: ["that", "pageId", "ids", "transform"],
+      );
+
+  @override
   Future<NotebookLibrary> crateApiOpenLibrary({
     required String applicationSupport,
   }) {
@@ -1536,7 +1677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1673,6 +1814,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_local_preferences(raw);
+  }
+
+  @protected
+  SelectionTransform dco_decode_box_autoadd_selection_transform(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_selection_transform(raw);
+  }
+
+  @protected
+  ShapeInput dco_decode_box_autoadd_shape_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_shape_input(raw);
   }
 
   @protected
@@ -1972,6 +2125,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionTransform dco_decode_selection_transform(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return SelectionTransform(
+      a: dco_decode_f_64(arr[0]),
+      b: dco_decode_f_64(arr[1]),
+      tx: dco_decode_f_64(arr[2]),
+      ty: dco_decode_f_64(arr[3]),
+    );
+  }
+
+  @protected
+  ShapeInput dco_decode_shape_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ShapeInput(
+      kind: dco_decode_shape_kind(arr[0]),
+      start: dco_decode_eraser_point(arr[1]),
+      end: dco_decode_eraser_point(arr[2]),
+      width: dco_decode_f_64(arr[3]),
+      rgb: dco_decode_u_32(arr[4]),
+    );
+  }
+
+  @protected
+  ShapeKind dco_decode_shape_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShapeKind.values[raw as int];
+  }
+
+  @protected
   StrokeInput dco_decode_stroke_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2180,6 +2368,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_local_preferences(deserializer));
+  }
+
+  @protected
+  SelectionTransform sse_decode_box_autoadd_selection_transform(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_selection_transform(deserializer));
+  }
+
+  @protected
+  ShapeInput sse_decode_box_autoadd_shape_input(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_shape_input(deserializer));
   }
 
   @protected
@@ -2568,6 +2770,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SelectionTransform sse_decode_selection_transform(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_a = sse_decode_f_64(deserializer);
+    var var_b = sse_decode_f_64(deserializer);
+    var var_tx = sse_decode_f_64(deserializer);
+    var var_ty = sse_decode_f_64(deserializer);
+    return SelectionTransform(a: var_a, b: var_b, tx: var_tx, ty: var_ty);
+  }
+
+  @protected
+  ShapeInput sse_decode_shape_input(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_shape_kind(deserializer);
+    var var_start = sse_decode_eraser_point(deserializer);
+    var var_end = sse_decode_eraser_point(deserializer);
+    var var_width = sse_decode_f_64(deserializer);
+    var var_rgb = sse_decode_u_32(deserializer);
+    return ShapeInput(
+      kind: var_kind,
+      start: var_start,
+      end: var_end,
+      width: var_width,
+      rgb: var_rgb,
+    );
+  }
+
+  @protected
+  ShapeKind sse_decode_shape_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ShapeKind.values[inner];
+  }
+
+  @protected
   StrokeInput sse_decode_stroke_input(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_width = sse_decode_f_64(deserializer);
@@ -2790,6 +3028,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_local_preferences(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_selection_transform(
+    SelectionTransform self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_selection_transform(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_shape_input(
+    ShapeInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_shape_input(self, serializer);
   }
 
   @protected
@@ -3112,6 +3368,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_selection_transform(
+    SelectionTransform self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.a, serializer);
+    sse_encode_f_64(self.b, serializer);
+    sse_encode_f_64(self.tx, serializer);
+    sse_encode_f_64(self.ty, serializer);
+  }
+
+  @protected
+  void sse_encode_shape_input(ShapeInput self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_shape_kind(self.kind, serializer);
+    sse_encode_eraser_point(self.start, serializer);
+    sse_encode_eraser_point(self.end, serializer);
+    sse_encode_f_64(self.width, serializer);
+    sse_encode_u_32(self.rgb, serializer);
+  }
+
+  @protected
+  void sse_encode_shape_kind(ShapeKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_stroke_input(StrokeInput self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self.width, serializer);
@@ -3333,10 +3617,28 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
     input: input,
   );
 
+  Future<EditorUpdate> commitShape({
+    required int pageId,
+    required ShapeInput input,
+  }) => RustLib.instance.api.crateApiNotebookSessionCommitShape(
+    that: this,
+    pageId: pageId,
+    input: input,
+  );
+
   Future<StrokeUpdate> commitStroke({required StrokeInput input}) => RustLib
       .instance
       .api
       .crateApiNotebookSessionCommitStroke(that: this, input: input);
+
+  Future<EditorUpdate> deleteSelection({
+    required int pageId,
+    required List<int> ids,
+  }) => RustLib.instance.api.crateApiNotebookSessionDeleteSelection(
+    that: this,
+    pageId: pageId,
+    ids: ids,
+  );
 
   Future<EditorUpdate> editHistory({
     required int pageId,
@@ -3410,5 +3712,16 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
     that: this,
     pageId: pageId,
     paper: paper,
+  );
+
+  Future<EditorUpdate> transformSelection({
+    required int pageId,
+    required List<int> ids,
+    required SelectionTransform transform,
+  }) => RustLib.instance.api.crateApiNotebookSessionTransformSelection(
+    that: this,
+    pageId: pageId,
+    ids: ids,
+    transform: transform,
   );
 }

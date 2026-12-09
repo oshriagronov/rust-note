@@ -321,12 +321,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           hitTestLasso: (points) =>
               session.selectInk(pageId: controller.page.id, polygon: points),
-          translateSelection: (ids, delta) => session.moveSelection(
+          transformSelection: (ids, transform) => session.transformSelection(
             pageId: controller.page.id,
             ids: Uint32List.fromList(ids),
-            dx: delta.dx,
-            dy: delta.dy,
+            transform: transform,
           ),
+          deleteSelection: (ids) => session.deleteSelection(
+            pageId: controller.page.id,
+            ids: Uint32List.fromList(ids),
+          ),
+          commitShape: (input) =>
+              session.commitShape(pageId: controller.page.id, input: input),
           setPaper: (paper) =>
               session.setPaper(pageId: controller.page.id, paper: paper),
           stepHistory: (command) =>

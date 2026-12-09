@@ -14,7 +14,6 @@ pub(crate) fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point)>
 
 pub(crate) fn remaining(
     paths: &[Vec<InkPoint>],
-    offset: Point,
     sweep: &[(Point, Point)],
     radius: f64,
 ) -> Result<Option<InkPaths>, StoreError> {
@@ -27,7 +26,7 @@ pub(crate) fn remaining(
         for (a, b) in path.iter().zip(path.iter().skip(1).chain(path.last())) {
             cuts.clear();
             cuts.extend(sweep.iter().filter_map(|&(c, d)| {
-                capsule_interval(*a, *b, offset, c, d, radius + a.radius.max(b.radius))
+                capsule_interval(*a, *b, c, d, radius + a.radius.max(b.radius))
             }));
             cuts.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
             let mut cursor: f64 = 0.0;
@@ -74,16 +73,9 @@ fn append_piece(run: &mut Vec<InkPoint>, a: InkPoint, b: InkPoint) {
     }
 }
 
-fn capsule_interval(
-    a: InkPoint,
-    b: InkPoint,
-    [dx, dy]: Point,
-    c: Point,
-    d: Point,
-    radius: f64,
-) -> Option<Point> {
-    let a = [a.x + dx, a.y + dy];
-    let b = [b.x + dx, b.y + dy];
+fn capsule_interval(a: InkPoint, b: InkPoint, c: Point, d: Point, radius: f64) -> Option<Point> {
+    let a = [a.x, a.y];
+    let b = [b.x, b.y];
     if (0..2).any(|i| {
         a[i].min(b[i]) > c[i].max(d[i]) + radius || c[i].min(d[i]) > a[i].max(b[i]) + radius
     }) {

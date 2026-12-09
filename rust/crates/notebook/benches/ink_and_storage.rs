@@ -8,6 +8,7 @@ use notebook::{
 
 fn main() {
     let stroke = Stroke {
+        shape: None,
         id: 1,
         style: Style {
             width: 3.2,

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass is complete. Continue Phase 2 with the lasso work in **RN-201** and PDF export in **RN-203**.
+The Phase 1 quality pass and **RN-201** lasso and shapes are complete. PDF export in **RN-203** is in progress.
 
 ## Verification policy
 
@@ -117,7 +117,7 @@ Start after the Phase 1 quality pass.
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-201 | In progress | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, and geometric elements. Shape correction is tracked in RN-205. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. |
+| RN-201 | Done | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, and geometric elements. Shape correction is tracked in RN-205. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. [Verification](#rn-201-lasso-and-contextual-controls) |
 | RN-202 | Planned | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. |
 | RN-203 | In progress | Export a single page or a full notebook to PDF from Rust. Preserve vectors where practical, page dimensions, backgrounds, ink, text, images, color, and opacity. | Compare reference exports across PDF viewers for page order, dimensions, selectable text, and appearance. |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
@@ -146,9 +146,11 @@ Start after the Phase 1 quality pass.
 - Show a small contextual menu near the selection for actions such as delete and clear selection. Keep it within the viewport and away from the selection handles. Switch back to pen cleanly after selecting or canceling.
 - Preview transforms on the canvas while dragging and commit each completed transform as one Rust editing command. Test partial overlaps, empty selections, and mixed elements. Verify that selection and handles stay aligned under zoom, undo restores the previous geometry, and reopening preserves the committed edits.
 
-The first RN-201 slice supports lassoing ink and dragging the selection as one move. The move keeps stroke IDs and order and participates in persistent undo and redo. Resize, rotate, contextual actions, and mixed-element selection remain open.
+The Shapes tool draws lines, rectangles, and ellipses using the pen's color and width. The lasso selects both shapes and freehand ink. Drag inside the frame to move the selection, drag a corner to resize proportionally, and drag the round handle to rotate. The contextual controls delete the selection or clear it and return to the pen. Each committed edit preserves element IDs and page order and participates in persistent undo and redo.
 
-The Android 15 tablet emulator verified selecting one of two strokes, dragging it, undoing, redoing, and reopening the saved notebook. Host tests checked bounds, partial overlaps, erase after movement, and immutable source records. The unsigned iPad simulator build passed, and the later [RN-107 integration run](#rn-107-verification) passed the lasso move and persistence test on the iPad Air simulator.
+The Flutter integration suite passed all 11 tests on both the Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0 in debug mode. It covered empty and mixed selections, moving ink, resizing at the opening scale, rotating after pinch zoom, clearing and deleting a selection, undo and redo, and reopening with the same bounds and IDs. The regular Android ARM64 debug build and unsigned iOS device build passed.
+
+Rust tests covered partial overlaps, page bounds, malformed transforms, erasing transformed outlines, immutable source records, transformed vector coordinates in the PDF, and restoring transformed shapes from a portable backup. Physical tablets and signed iPad installation were outside this verification.
 
 ### RN-203 PDF export
 

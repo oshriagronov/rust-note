@@ -102,7 +102,7 @@ impl Notebook {
     pub(crate) fn append(&mut self, page_index: usize, stroke: Stroke) {
         debug_assert_eq!(stroke.id, self.next_stroke_id(page_index));
         self.stroke_count += 1;
-        self.sample_count += stroke.samples.len();
+        self.sample_count += stroke.point_budget();
         self.page_strokes[page_index].push(stroke);
     }
 }

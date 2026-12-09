@@ -4,8 +4,8 @@
 
 | Boundary | Ownership |
 | --- | --- |
-| Rust document module | Notebook and page metadata, ordered strokes, stable IDs, and document limits |
-| Rust ink module | Page-space sample validation, pressure-to-radius mapping, and bounded smoothing |
+| Rust document module | Notebook and page metadata, ordered page elements, stable IDs, and document limits |
+| Rust ink module | Page-space sample validation, pressure-to-radius mapping, bounded smoothing, and geometric outlines |
 | Rust library, workspace, storage, and archive modules | Notebook and folder IDs, membership, preferences, version 1 migration, portable backups, writer locks, and atomic publication |
 | Rust bridge crate | Typed Flutter-facing DTOs, one opaque session, and mapping of failures and incremental updates |
 | Flutter features | Editor controls, stylus and touch routing, page transforms, active and pending input, and accessibility |
@@ -26,7 +26,9 @@ The editor opens the page at a uniform scale that covers the writing area, with 
 
 Each page has its own persistent undo and redo history. Rust tests the eraser sweep against visible stroke geometry and updates visibility by stable stroke ID. Ink stays in immutable stroke records. Undo, redo, erase, and paper changes publish a separate page journal, so every command has one atomic write and reopening can reconstruct both history stacks. The bridge returns removed IDs, restored geometry, and paper and history state. Flutter paints the paper beneath the ink and keeps the eraser trace transient. The eraser width controls the sweep in both modes. Whole-stroke erasing hides touched strokes. Partial erasing splits the visible geometry at the edges of the sweep and records the remaining fragments as a single undoable command. The bridge marks fragment boundaries so the editor and thumbnails leave the erased areas open.
 
-The lasso traces a page-relative polygon. Rust selects visible strokes whose rendered ink intersects the polygon, including partial overlaps. Flutter draws the outline and previews the drag at the current zoom. A completed drag publishes one page edit journal entry. Rust applies the offset to rendered geometry, eraser hit testing, and thumbnail ink while retaining the original stroke record.
+The Shapes tool draws lines, rectangles, and ellipses from two page-relative endpoints using the pen's color and width. Flutter paints a transient outline during the drag. Rust stores the shape kind and endpoints in an immutable element record. Shapes share page order, IDs, history, and rendering with freehand ink.
+
+The lasso traces a page-relative polygon. Rust selects visible outline and ink geometry that intersects it, including partial overlaps. Flutter keeps the selection handles at a consistent screen size and previews the move, proportional resize, or rotation. Each completed gesture publishes one edit for the whole selection. Rust composes the scale, rotation, and translation in page coordinates and retains the original records. The eraser maps its sweep through the inverse transform so trimmed fragments stay in their original coordinate space. The editor, thumbnails, and PDF export all use the transformed geometry.
 
 ## Local notebook library
 
@@ -44,7 +46,7 @@ Rust exports a locked snapshot as gzip-compressed JSON Lines. Flutter stages the
 
 The editor uses a vertical action rail. The page browser loads bounded Rust thumbnails as rows enter the viewport and keeps the existing writing viewport in place. The current page thumbnail refreshes after editing.
 
-Rust exports from a locked snapshot of the session. PDF page boxes use the notebook dimensions, with one point per page unit. Each stroke uses committed geometry and one vector fill, so its translucent segments keep a consistent opacity. The export includes the effective paper template and honors current moves, trims, and visibility. Flutter stages the result in the application cache and opens the platform share sheet. Android grants read access to the selected PDF through a non-exported FileProvider, and iPad anchors its share popover to the rail. Export does not update any notebook records.
+Rust exports from a locked snapshot of the session. PDF page boxes use the notebook dimensions, with one point per page unit. Each stroke or shape uses committed geometry and one vector fill, so translucent segments keep a consistent opacity. The export includes the effective paper template and honors current transforms, trims, and visibility. Flutter stages the result in the application cache and opens the platform share sheet. Android grants read access to the selected PDF through a non-exported FileProvider, and iPad anchors its share popover to the rail. Export does not update any notebook records.
 
 ## Technical risks and decisions
 

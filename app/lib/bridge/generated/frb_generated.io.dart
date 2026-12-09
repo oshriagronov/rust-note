@@ -87,6 +87,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
 
   @protected
+  SelectionTransform dco_decode_box_autoadd_selection_transform(dynamic raw);
+
+  @protected
+  ShapeInput dco_decode_box_autoadd_shape_input(dynamic raw);
+
+  @protected
   StrokeInput dco_decode_box_autoadd_stroke_input(dynamic raw);
 
   @protected
@@ -186,6 +192,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RenderedStroke dco_decode_rendered_stroke(dynamic raw);
 
   @protected
+  SelectionTransform dco_decode_selection_transform(dynamic raw);
+
+  @protected
+  ShapeInput dco_decode_shape_input(dynamic raw);
+
+  @protected
+  ShapeKind dco_decode_shape_kind(dynamic raw);
+
+  @protected
   StrokeInput dco_decode_stroke_input(dynamic raw);
 
   @protected
@@ -270,6 +285,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences sse_decode_box_autoadd_local_preferences(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SelectionTransform sse_decode_box_autoadd_selection_transform(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShapeInput sse_decode_box_autoadd_shape_input(SseDeserializer deserializer);
 
   @protected
   StrokeInput sse_decode_box_autoadd_stroke_input(SseDeserializer deserializer);
@@ -381,6 +404,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RenderedStroke sse_decode_rendered_stroke(SseDeserializer deserializer);
 
   @protected
+  SelectionTransform sse_decode_selection_transform(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShapeInput sse_decode_shape_input(SseDeserializer deserializer);
+
+  @protected
+  ShapeKind sse_decode_shape_kind(SseDeserializer deserializer);
+
+  @protected
   StrokeInput sse_decode_stroke_input(SseDeserializer deserializer);
 
   @protected
@@ -476,6 +510,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_local_preferences(
     LocalPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_selection_transform(
+    SelectionTransform self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_shape_input(
+    ShapeInput self,
     SseSerializer serializer,
   );
 
@@ -619,6 +665,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RenderedStroke self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_selection_transform(
+    SelectionTransform self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_shape_input(ShapeInput self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shape_kind(ShapeKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_stroke_input(StrokeInput self, SseSerializer serializer);

@@ -131,6 +131,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         child: WritingCanvas(
                           key: ValueKey(controller.page.id),
                           controller: controller,
+                          label: label,
                           onContact: _closePresets,
                           accessibilityLabel: label(
                             'Writing canvas, page $pageNumber',
@@ -150,6 +151,10 @@ class _EditorScreenState extends State<EditorScreen> {
                           showLibrary: widget.showLibrary,
                           showPresets: _showPresets,
                           onToolTap: _tapTool,
+                          onShapeSelected: (kind) {
+                            _closePresets();
+                            controller.selectShape(kind);
+                          },
                         ),
                       ),
                       PositionedDirectional(

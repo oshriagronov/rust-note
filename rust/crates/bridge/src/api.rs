@@ -3,8 +3,8 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::{Result, anyhow};
 use flutter_rust_bridge::frb;
 use notebook::{
-    edit::{EditChange, Eraser, Paper},
-    ink::{Brush, LineStyle, MAX_STROKE_SAMPLES, Sample, StrokeGeometry, Style},
+    edit::{EditChange, Eraser, Paper, Transform},
+    ink::{Brush, LineStyle, MAX_STROKE_SAMPLES, Sample, Shape, StrokeGeometry, Style},
     library::{Library, NotebookChange, NotebookEntry},
     storage::{Store, StoreError},
     workspace::{Appearance, Folder, LibraryView, Preferences, SortBy},
@@ -117,6 +117,27 @@ pub enum PageEdit {
 pub struct EraserPoint {
     pub x: f64,
     pub y: f64,
+}
+
+pub enum ShapeKind {
+    Line,
+    Rectangle,
+    Ellipse,
+}
+
+pub struct ShapeInput {
+    pub kind: ShapeKind,
+    pub start: EraserPoint,
+    pub end: EraserPoint,
+    pub width: f64,
+    pub rgb: u32,
+}
+
+pub struct SelectionTransform {
+    pub a: f64,
+    pub b: f64,
+    pub tx: f64,
+    pub ty: f64,
 }
 
 pub struct EditorUpdate {
@@ -388,6 +409,36 @@ impl NotebookSession {
         commit(&mut *self.lock()?, page_id, input)
     }
 
+    pub fn commit_shape(&self, page_id: u32, input: ShapeInput) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let kind = match input.kind {
+            ShapeKind::Line => Shape::Line,
+            ShapeKind::Rectangle => Shape::Rectangle,
+            ShapeKind::Ellipse => Shape::Ellipse,
+        };
+        let result = store.commit_shape(
+            page_id,
+            Style {
+                width: input.width,
+                rgb: input.rgb,
+                opacity: 1.0,
+                brush: Brush::Pen,
+                line_style: LineStyle::Fixed,
+            },
+            kind,
+            [[input.start.x, input.start.y], [input.end.x, input.end.y]],
+        )?;
+        editor_update(
+            &store,
+            page_id,
+            EditChange {
+                restored: vec![result.id],
+                durable: result.durable,
+                ..Default::default()
+            },
+        )
+    }
+
     pub fn erase(
         &self,
         page_id: u32,
@@ -418,6 +469,32 @@ impl NotebookSession {
     ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
         let change = store.move_selection(page_id, ids, [dx, dy])?;
+        editor_update(&store, page_id, change)
+    }
+
+    pub fn transform_selection(
+        &self,
+        page_id: u32,
+        ids: Vec<u32>,
+        transform: SelectionTransform,
+    ) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.transform_selection(
+            page_id,
+            ids,
+            Transform {
+                a: transform.a,
+                b: transform.b,
+                tx: transform.tx,
+                ty: transform.ty,
+            },
+        )?;
+        editor_update(&store, page_id, change)
+    }
+
+    pub fn delete_selection(&self, page_id: u32, ids: Vec<u32>) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.delete_selection(page_id, ids)?;
         editor_update(&store, page_id, change)
     }
 

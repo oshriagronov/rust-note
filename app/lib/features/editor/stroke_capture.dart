@@ -11,7 +11,8 @@ enum WritingTool {
   pen(width: 3.2, rgb: 0x292842, opacity: 1),
   highlighter(width: 18, rgb: 0xf1be49, opacity: 0.45),
   eraser(width: 16, rgb: 0xba493c, opacity: 0.3),
-  lasso(width: 0, rgb: 0, opacity: 0);
+  lasso(width: 0, rgb: 0, opacity: 0),
+  shape(width: 0, rgb: 0, opacity: 0);
 
   const WritingTool({
     required this.width,
@@ -22,7 +23,7 @@ enum WritingTool {
   final double width;
   final int rgb;
   final double opacity;
-  bool get hasPresets => this != lasso;
+  bool get hasPresets => this != lasso && this != shape;
 }
 
 class StrokeCapture {

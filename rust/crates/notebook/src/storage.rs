@@ -13,8 +13,8 @@ use crate::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGES, MAX_STROKES,
         Manifest, Notebook, Page, unix_ms,
     },
-    edit::{self, EditChange, Eraser, History, Paper},
-    ink::{InkError, Sample, Stroke, StrokeGeometry, Style},
+    edit::{self, EditChange, Eraser, History, Paper, Transform},
+    ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
 };
 
 pub(crate) const MANIFEST: &str = "manifest.json";
@@ -180,12 +180,48 @@ impl Store {
         style: Style,
         samples: Vec<Sample>,
     ) -> Result<Commit, StoreError> {
+        self.commit_element(page_id, style, samples, None)
+    }
+
+    pub fn commit_shape(
+        &mut self,
+        page_id: u32,
+        style: Style,
+        shape: Shape,
+        endpoints: [[f64; 2]; 2],
+    ) -> Result<Commit, StoreError> {
+        let samples = endpoints
+            .into_iter()
+            .map(|[x, y]| Sample {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+                tilt: None,
+                orientation: None,
+            })
+            .collect();
+        self.commit_element(page_id, style, samples, Some(shape))
+    }
+
+    fn commit_element(
+        &mut self,
+        page_id: u32,
+        style: Style,
+        samples: Vec<Sample>,
+        shape: Option<Shape>,
+    ) -> Result<Commit, StoreError> {
         let page_index = self
             .notebook
             .page_index(page_id)
             .ok_or(StoreError::PageNotFound)?;
         let id = self.notebook.next_stroke_id(page_index);
-        let stroke = Stroke { id, style, samples };
+        let stroke = Stroke {
+            id,
+            style,
+            samples,
+            shape,
+        };
         validate_next_stroke(&self.notebook, page_index, &stroke)?;
 
         let bytes = serde_json::to_vec(&stroke)?;
@@ -260,6 +296,36 @@ impl Store {
             &self.notebook.page_strokes[index],
             ids,
             delta,
+        )
+    }
+
+    pub fn transform_selection(
+        &mut self,
+        page_id: u32,
+        ids: Vec<u32>,
+        transform: Transform,
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].transform_selection(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            &self.notebook.page_strokes[index],
+            ids,
+            transform,
+        )
+    }
+
+    pub fn delete_selection(
+        &mut self,
+        page_id: u32,
+        ids: Vec<u32>,
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        self.histories[index].delete_selection(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            self.notebook.page_strokes[index].len() as u32,
+            ids,
         )
     }
 
@@ -527,12 +593,13 @@ fn validate_next_stroke(
     if stroke.id != notebook.next_stroke_id(page_index) {
         return Err(StoreError::Incomplete);
     }
-    if notebook.stroke_count >= MAX_STROKES
-        || notebook.sample_count + stroke.samples.len() > MAX_NOTEBOOK_SAMPLES
-    {
+    if notebook.stroke_count >= MAX_STROKES {
         return Err(StoreError::Size);
     }
     stroke.validate(&notebook.manifest.pages[page_index])?;
+    if notebook.sample_count + stroke.point_budget() > MAX_NOTEBOOK_SAMPLES {
+        return Err(StoreError::Size);
+    }
     Ok(())
 }
 

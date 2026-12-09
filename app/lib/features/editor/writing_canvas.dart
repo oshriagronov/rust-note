@@ -9,20 +9,25 @@ import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
 import 'editor_controller.dart';
+import 'editor_toolbar.dart';
+import 'selection_overlay.dart';
 import 'stroke_capture.dart';
 
+export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
+
 const writingSurfaceKey = ValueKey('writing-surface');
-const lassoSelectionKey = ValueKey('lasso-selection');
 
 class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
     required this.controller,
+    required this.label,
     required this.accessibilityLabel,
     required this.onContact,
     super.key,
   });
 
   final EditorController controller;
+  final EditorLabel label;
   final String accessibilityLabel;
   final VoidCallback onContact;
 
@@ -42,17 +47,21 @@ class _WritingCanvasState extends State<WritingCanvas> {
   static const _maxLassoPoints = 256;
   Set<int> _selection = const {};
   List<Offset> _outline = [];
-  Offset? _dragOrigin;
-  Rect? _dragBounds;
-  Offset _dragDelta = Offset.zero;
+  _SelectionDrag? _drag;
+  SelectionTransform _transform = identityTransform;
   List<InkPath>? _selectionSource;
   bool _selecting = false;
-  bool _lassoGesture = false;
+  WritingTool? _inkTool;
+  ShapeInput? _shape;
+  List<InkPath>? _shapeSource;
 
   bool get _usingLasso => _controller.tool == WritingTool.lasso;
   bool get _fingerEdits => _controller.fingerDrawing || _usingLasso;
 
   Rect? get _selectionBounds {
+    if (_selection.isEmpty || _selectionSource != _controller.committed.value) {
+      return null;
+    }
     Rect? bounds;
     for (final ink in _controller.committed.value) {
       if (!_selection.contains(ink.id)) continue;
@@ -62,83 +71,94 @@ class _WritingCanvasState extends State<WritingCanvas> {
     return bounds;
   }
 
+  List<int> get _selectedIds => _selection.toList()..sort();
+
+  Rect _frameBounds(Rect ink, _PageView view) => Rect.fromCenter(
+    center: ink.center,
+    width: math.max(28 / view.scale, ink.width + 10 / view.scale),
+    height: math.max(28 / view.scale, ink.height + 10 / view.scale),
+  );
+
+  SelectionFrame _frame(
+    Rect bounds,
+    _PageView view,
+    SelectionTransform transform,
+  ) => SelectionFrame(
+    rectCorners(_frameBounds(bounds, view))
+        .map((p) => view.toScreen(transform.apply(p)))
+        .toList(),
+    view.viewport,
+  );
+
   bool _startLasso(Offset position, _PageView view) {
     if (!_controller.canReopen || !_controller.canLasso || _selecting) {
       return false;
     }
     final bounds = _selectionBounds;
-    setState(() {
-      _lassoGesture = true;
-      _selectionSource = _controller.committed.value;
-      if (bounds != null &&
-          bounds.inflate(10 / view.scale).contains(position)) {
-        _dragOrigin = position;
-        _dragBounds = bounds;
-      } else {
-        _selection = const {};
-        _outline = [position];
+    if (bounds != null) {
+      final handle = _frame(
+        bounds,
+        view,
+        identityTransform,
+      ).hit(view.toScreen(position));
+      final frame = _frameBounds(bounds, view);
+      if (handle != null || frame.contains(position)) {
+        setState(() {
+          _drag = _SelectionDrag(position, bounds, frame, handle);
+        });
+        return true;
       }
+    }
+    setState(() {
+      if (_selectionSource != _controller.committed.value) {
+        _selection = const {};
+      }
+      _selectionSource = _controller.committed.value;
+      _outline = [_clampToPage(position, view.page)];
     });
     return true;
   }
 
   void _updateLasso(Offset position, _PageView view) {
-    final origin = _dragOrigin;
-    final bounds = _dragBounds;
-    if (origin != null && bounds != null) {
-      final delta = position - origin;
-      final clamped = Offset(
-        delta.dx.clamp(
-          math.min(0.0, -bounds.left),
-          math.max(0.0, view.page.width - bounds.right),
-        ),
-        delta.dy.clamp(
-          math.min(0.0, -bounds.top),
-          math.max(0.0, view.page.height - bounds.bottom),
-        ),
-      );
-      if (clamped != _dragDelta) setState(() => _dragDelta = clamped);
+    if (_drag case final drag?) {
+      final transform = drag.transform(position, view.page);
+      if (transform != null && transform != _transform) {
+        setState(() => _transform = transform);
+      }
     } else if (_outline.isNotEmpty &&
         (position - _outline.last).distance * view.scale >= 2) {
-      final clamped = Offset(
-        position.dx.clamp(0.0, view.page.width),
-        position.dy.clamp(0.0, view.page.height),
-      );
-      if (clamped != _outline.last) {
-        setState(() {
-          if (_outline.length == _maxLassoPoints) {
-            _outline = [
-              for (var i = 0; i < _outline.length; i += 2) _outline[i],
-              _outline.last,
-            ];
-          }
-          _outline.add(clamped);
-        });
-      }
+      final clamped = _clampToPage(position, view.page);
+      if (clamped == _outline.last) return;
+      setState(() {
+        if (_outline.length == _maxLassoPoints) {
+          _outline = [
+            for (var i = 0; i < _outline.length; i += 2) _outline[i],
+            _outline.last,
+          ];
+        }
+        _outline.add(clamped);
+      });
     }
   }
 
   Future<void> _finishLasso() async {
-    final ids = _controller.committed.value
-        .map((ink) => ink.id!)
-        .where(_selection.contains)
-        .toList();
-    final outline = _outline;
-    final move = _dragOrigin != null;
-    final delta = _dragDelta;
     if (_selectionSource != _controller.committed.value || !_usingLasso) {
       setState(_resetLassoGesture);
       return;
     }
-    setState(() {
-      _selecting = true;
-      _lassoGesture = false;
-    });
+    final outline = _outline;
+    final transform = _transform;
+    setState(() => _selecting = true);
     try {
-      if (move) {
-        await _controller.moveLasso(ids, delta);
-      } else if (outline.length >= 3) {
-        final selected = await _controller.selectLasso(outline);
+      if (_drag != null && transform != identityTransform) {
+        await _controller.transformLasso(_selectedIds, transform);
+        if (mounted && _usingLasso) {
+          _selectionSource = _controller.committed.value;
+        }
+      } else if (_drag == null) {
+        final selected = outline.length >= 3
+            ? await _controller.selectLasso(outline)
+            : const <int>[];
         if (mounted &&
             _usingLasso &&
             _selectionSource == _controller.committed.value) {
@@ -156,12 +176,81 @@ class _WritingCanvasState extends State<WritingCanvas> {
   }
 
   void _resetLassoGesture() {
-    _lassoGesture = false;
     _outline = [];
-    _dragOrigin = null;
-    _dragBounds = null;
-    _dragDelta = Offset.zero;
-    _selectionSource = null;
+    _drag = null;
+    _transform = identityTransform;
+  }
+
+  void _clearSelection() {
+    setState(() {
+      _selection = const {};
+      _selectionSource = null;
+    });
+    _controller.selectTool(WritingTool.pen);
+  }
+
+  Future<void> _deleteSelection() async {
+    final source = _selectionSource;
+    if (source != _controller.committed.value) return;
+    await _controller.deleteLasso(_selectedIds);
+    if (mounted && _usingLasso && _controller.editError == null) {
+      _clearSelection();
+    }
+  }
+
+  bool _startShape(Offset position) {
+    if (!_controller.canReopen ||
+        _controller.commitShape == null ||
+        _shape != null) {
+      return false;
+    }
+    final point = EraserPoint(x: position.dx, y: position.dy);
+    setState(() {
+      _shapeSource = _controller.committed.value;
+      _shape = ShapeInput(
+        kind: _controller.shape,
+        start: point,
+        end: point,
+        width: _controller.shapeWidth,
+        rgb: _controller.shapeColor,
+      );
+    });
+    return true;
+  }
+
+  void _updateShape(Offset position, _PageView view) {
+    final draft = _shape!;
+    final end = _clampToPage(position, view.page);
+    setState(
+      () => _shape = ShapeInput(
+        kind: draft.kind,
+        start: draft.start,
+        end: EraserPoint(x: end.dx, y: end.dy),
+        width: draft.width,
+        rgb: draft.rgb,
+      ),
+    );
+  }
+
+  Future<void> _finishShape(double scale) async {
+    final shape = _shape!;
+    final dx = (shape.start.x - shape.end.x).abs() * scale;
+    final dy = (shape.start.y - shape.end.y).abs() * scale;
+    try {
+      if (_shapeSource == _controller.committed.value &&
+          (shape.kind == ShapeKind.line
+              ? math.max(dx, dy) >= 3
+              : dx >= 3 && dy >= 3)) {
+        await _controller.drawShape(shape);
+      }
+    } finally {
+      if (mounted) setState(_resetShape);
+    }
+  }
+
+  void _resetShape() {
+    _shape = null;
+    _shapeSource = null;
   }
 
   void _down(PointerDownEvent event, _PageView view) {
@@ -180,15 +269,24 @@ class _WritingCanvasState extends State<WritingCanvas> {
     }
 
     final position = view.toPage(event.localPosition);
-    if (_ink != null || !(Offset.zero & view.page).contains(position)) return;
-    final editing = _usingLasso
-        ? (event.kind == PointerDeviceKind.touch ||
-                  event.kind == PointerDeviceKind.stylus) &&
-              _startLasso(position, view)
-        : _controller.start(event, position);
+    if (_ink != null) return;
+    final tool = _controller.tool;
+    final isPage = (Offset.zero & view.page).contains(position);
+    final penOrTouch =
+        event.kind == PointerDeviceKind.touch ||
+        event.kind == PointerDeviceKind.stylus;
+    final editing = switch (tool) {
+      WritingTool.lasso =>
+        penOrTouch &&
+            (isPage || _selectionBounds != null) &&
+            _startLasso(position, view),
+      WritingTool.shape => isPage && penOrTouch && _startShape(position),
+      _ => isPage && _controller.start(event, position),
+    };
     if (editing) {
       _ink = event;
       _inkView = view;
+      _inkTool = tool;
     }
   }
 
@@ -198,14 +296,17 @@ class _WritingCanvasState extends State<WritingCanvas> {
       if (_fingers.containsKey(event.pointer)) {
         _fingers[event.pointer] = event.localPosition;
       }
-      if (_inkView != view) {
+      if (_inkView != view || _inkTool != _controller.tool) {
         _cancelInk();
       } else {
         final position = view.toPage(event.localPosition);
-        if (_lassoGesture) {
-          _updateLasso(position, view);
-        } else {
-          _controller.move(event, position);
+        switch (_inkTool) {
+          case WritingTool.lasso:
+            _updateLasso(position, view);
+          case WritingTool.shape:
+            _updateShape(position, view);
+          default:
+            _controller.move(event, position);
         }
       }
       return;
@@ -233,16 +334,23 @@ class _WritingCanvasState extends State<WritingCanvas> {
     if (_fingers.isEmpty) _navigating = false;
     if (event.pointer != _ink?.pointer) return;
     final view = _current(layout);
-    if (event is PointerUpEvent && _inkView == view) {
+    if (event is PointerUpEvent &&
+        _inkView == view &&
+        _inkTool == _controller.tool) {
       _ink = null;
       _inkView = null;
       final position = view.toPage(event.localPosition);
-      if (_lassoGesture) {
-        _updateLasso(position, view);
-        unawaited(_finishLasso());
-      } else {
-        _controller.end(event, position);
+      switch (_inkTool) {
+        case WritingTool.lasso:
+          _updateLasso(position, view);
+          unawaited(_finishLasso());
+        case WritingTool.shape:
+          _updateShape(position, view);
+          unawaited(_finishShape(view.scale));
+        default:
+          _controller.end(event, position);
       }
+      _inkTool = null;
     } else {
       _cancelInk();
     }
@@ -252,11 +360,15 @@ class _WritingCanvasState extends State<WritingCanvas> {
     final ink = _ink!;
     _ink = null;
     _inkView = null;
-    if (_lassoGesture) {
-      setState(_resetLassoGesture);
-    } else {
-      _controller.cancel(ink.pointer);
+    switch (_inkTool) {
+      case WritingTool.lasso:
+        setState(_resetLassoGesture);
+      case WritingTool.shape:
+        setState(_resetShape);
+      default:
+        _controller.cancel(ink.pointer);
     }
+    _inkTool = null;
   }
 
   _PageView _current(_PageView layout) {
@@ -285,66 +397,116 @@ class _WritingCanvasState extends State<WritingCanvas> {
         );
         if (_gestureView?.viewport != viewport) _gestureView = null;
         final view = _current(layout);
-        if (!_usingLasso) _selection = const {};
-        final translate =
-            _usingLasso && _selectionSource == _controller.committed.value
-            ? _dragDelta
-            : Offset.zero;
-        final selectionBounds = _usingLasso ? _selectionBounds : null;
+        if (!_usingLasso ||
+            (_ink == null &&
+                !_selecting &&
+                _selectionSource != _controller.committed.value)) {
+          _selection = const {};
+          _selectionSource = null;
+        }
+        final selectionBounds = _usingLasso && _outline.isEmpty
+            ? _selectionBounds
+            : null;
+        final frame = selectionBounds == null
+            ? null
+            : _frame(_drag?.bounds ?? selectionBounds, view, _transform);
+        final shape =
+            _controller.tool == WritingTool.shape &&
+                _shapeSource == _controller.committed.value
+            ? _shape
+            : null;
         final ink = _ink;
-        if (ink != null && _inkView != view) {
+        if (ink != null && (_inkView != view || _inkTool != _controller.tool)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _ink == ink) _cancelInk();
           });
         }
         return Semantics(
           label: widget.accessibilityLabel,
-          child: Listener(
-            key: writingSurfaceKey,
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) => _down(event, _current(layout)),
-            onPointerMove: (event) => _move(event, layout),
-            onPointerUp: (event) => _end(event, layout),
-            onPointerCancel: (event) => _end(event, layout),
-            child: ClipRect(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _PaperPainter(_controller.paper, view),
-                    ),
-                  ),
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _InkPainter(
-                        _controller.committed,
-                        view,
-                        moving: _selection,
-                        delta: translate,
-                      ),
-                    ),
-                  ),
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _InkPainter(_controller.preview, view),
-                      willChange: true,
-                    ),
-                  ),
-                  if (_usingLasso &&
-                      (_outline.isNotEmpty || selectionBounds != null))
-                    RepaintBoundary(
-                      child: CustomPaint(
-                        key: selectionBounds == null ? null : lassoSelectionKey,
-                        painter: _LassoPainter(
-                          view,
-                          List.of(_outline),
-                          selectionBounds?.shift(translate),
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Listener(
+                  key: writingSurfaceKey,
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) => _down(event, _current(layout)),
+                  onPointerMove: (event) => _move(event, layout),
+                  onPointerUp: (event) => _end(event, layout),
+                  onPointerCancel: (event) => _end(event, layout),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _PaperPainter(_controller.paper, view),
                         ),
                       ),
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _InkPainter(
+                            _controller.committed,
+                            view,
+                            moving: frame == null ? const {} : _selection,
+                            transform: frame == null
+                                ? identityTransform
+                                : _transform,
+                          ),
+                        ),
+                      ),
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _InkPainter(_controller.preview, view),
+                          willChange: true,
+                        ),
+                      ),
+                      if (shape != null)
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _ShapePainter(view, shape),
+                          ),
+                        ),
+                      if (_usingLasso && (_outline.isNotEmpty || frame != null))
+                        LassoOverlay(
+                          trace: _outline.map(view.toScreen).toList(),
+                          frame: frame,
+                        ),
+                    ],
+                  ),
+                ),
+                if (frame != null &&
+                    _drag == null &&
+                    !_selecting &&
+                    _controller.canReopen)
+                  Positioned.fromRect(
+                    rect: frame.menuRect(viewport),
+                    child: EditorPalette(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: widget.label(
+                              'Delete selection',
+                              'מחיקת הבחירה',
+                            ),
+                            onPressed: _controller.deleteSelection == null
+                                ? null
+                                : _deleteSelection,
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                          IconButton(
+                            tooltip: widget.label(
+                              'Clear selection',
+                              'ביטול הבחירה',
+                            ),
+                            onPressed: _clearSelection,
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         );
@@ -357,6 +519,7 @@ typedef _PageView = ({Size page, Size viewport, double scale, Offset offset});
 
 extension on _PageView {
   Offset toPage(Offset point) => (point - offset) / scale;
+  Offset toScreen(Offset point) => point * scale + offset;
 
   Rect get visiblePage =>
       (toPage(Offset.zero) & (viewport / scale)).intersect(Offset.zero & page);
@@ -395,12 +558,12 @@ class _InkPainter extends CustomPainter {
     this.ink,
     this.view, {
     this.moving = const {},
-    this.delta = Offset.zero,
+    this.transform = identityTransform,
   }) : super(repaint: ink);
 
   final ValueListenable<List<InkPath>> ink;
   final Set<int> moving;
-  final Offset delta;
+  final SelectionTransform transform;
   final _PageView view;
 
   @override
@@ -409,12 +572,14 @@ class _InkPainter extends CustomPainter {
     view.apply(canvas);
     final visible = view.visiblePage;
     for (final stroke in ink.value) {
-      final shift = moving.contains(stroke.id) ? delta : Offset.zero;
-      if (!visible.overlaps(stroke.path.getBounds().shift(shift))) continue;
-      canvas.save();
-      canvas.translate(shift.dx, shift.dy);
-      canvas.drawPath(stroke.path, stroke.paint);
-      canvas.restore();
+      if (transform != identityTransform && moving.contains(stroke.id)) {
+        canvas.save();
+        transform.applyTo(canvas);
+        canvas.drawPath(stroke.path, stroke.paint);
+        canvas.restore();
+      } else if (visible.overlaps(stroke.path.getBounds())) {
+        canvas.drawPath(stroke.path, stroke.paint);
+      }
     }
     canvas.restore();
   }
@@ -424,49 +589,109 @@ class _InkPainter extends CustomPainter {
       oldDelegate.ink != ink ||
       oldDelegate.view != view ||
       oldDelegate.moving != moving ||
-      oldDelegate.delta != delta;
+      oldDelegate.transform != transform;
 }
 
-class _LassoPainter extends CustomPainter {
-  _LassoPainter(this.view, this.outline, this.bounds);
+Offset _clampToPage(Offset position, Size page) => Offset(
+  position.dx.clamp(0.0, page.width),
+  position.dy.clamp(0.0, page.height),
+);
+
+class _SelectionDrag {
+  const _SelectionDrag(this.origin, this.bounds, this.frame, this.handle);
+
+  final Offset origin;
+  final Rect bounds;
+  final Rect frame;
+  final SelectionHandle? handle;
+
+  SelectionTransform? transform(Offset position, Size page) {
+    final handle = this.handle;
+    var a = 1.0;
+    var b = 0.0;
+    var offset = position - origin;
+    if (handle == SelectionHandle.rotate) {
+      final center = frame.center;
+      final start = origin - center;
+      final end = position - center;
+      if (end.distanceSquared < 1e-8) return null;
+      final angle = end.direction - start.direction;
+      a = math.cos(angle);
+      b = math.sin(angle);
+      offset = _around(center, a, b);
+    } else if (handle != null) {
+      final corners = rectCorners(frame);
+      final anchor = corners[(handle.index + 2) % 4];
+      final diagonal = corners[handle.index] - anchor;
+      final displaced = diagonal + offset;
+      a =
+          ((displaced.dx * diagonal.dx + displaced.dy * diagonal.dy) /
+                  diagonal.distanceSquared)
+              .clamp(.125, 8.0);
+      offset = _around(anchor, a, b);
+    }
+
+    final proposed = SelectionTransform(
+      a: a,
+      b: b,
+      tx: offset.dx,
+      ty: offset.dy,
+    );
+    final next = boundsOf(rectCorners(bounds).map(proposed.apply).toList());
+    // Existing marks may have caps that extend past the paper.
+    final left = math.min(0.0, bounds.left);
+    final top = math.min(0.0, bounds.top);
+    final right = math.max(page.width, bounds.right);
+    final bottom = math.max(page.height, bounds.bottom);
+    if (next.width > right - left || next.height > bottom - top) return null;
+    double correction(double minimum, double maximum) =>
+        0.0.clamp(minimum, math.max(minimum, maximum));
+    return SelectionTransform(
+      a: a,
+      b: b,
+      tx: offset.dx + correction(left - next.left, right - next.right),
+      ty: offset.dy + correction(top - next.top, bottom - next.bottom),
+    );
+  }
+
+  Offset _around(Offset anchor, double a, double b) =>
+      anchor -
+      Offset(a * anchor.dx - b * anchor.dy, b * anchor.dx + a * anchor.dy);
+}
+
+class _ShapePainter extends CustomPainter {
+  _ShapePainter(this.view, this.shape);
 
   final _PageView view;
-  final List<Offset> outline;
-  final Rect? bounds;
+  final ShapeInput shape;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     view.apply(canvas);
-    final path = Path();
-    if (bounds case final selection?) {
-      const color = Color(0xff6652aa);
-      final rect = selection.inflate(5 / view.scale);
-      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: .09));
-      path.addRect(rect);
-    } else if (outline.isNotEmpty) {
-      path.addPolygon(outline, outline.length >= 3);
-    }
+    final start = Offset(shape.start.x, shape.start.y);
+    final end = Offset(shape.end.x, shape.end.y);
+    final bounds = Rect.fromPoints(start, end);
     final paint = Paint()
-      ..color = const Color(0xff6652aa)
+      ..color = Color(0xff000000 | shape.rgb)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5 / view.scale;
-    for (final metric in path.computeMetrics()) {
-      for (var start = 0.0; start < metric.length; start += 9 / view.scale) {
-        canvas.drawPath(
-          metric.extractPath(start, start + 5 / view.scale),
-          paint,
-        );
-      }
+      ..strokeWidth = shape.width
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    switch (shape.kind) {
+      case ShapeKind.line:
+        canvas.drawLine(start, end, paint);
+      case ShapeKind.rectangle:
+        canvas.drawRect(bounds, paint);
+      case ShapeKind.ellipse:
+        canvas.drawOval(bounds, paint);
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_LassoPainter oldDelegate) =>
-      oldDelegate.view != view ||
-      oldDelegate.outline != outline ||
-      oldDelegate.bounds != bounds;
+  bool shouldRepaint(_ShapePainter oldDelegate) =>
+      oldDelegate.shape != shape || oldDelegate.view != view;
 }
 
 class _PaperPainter extends CustomPainter {
