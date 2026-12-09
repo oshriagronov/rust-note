@@ -622,6 +622,12 @@ void main() {
       final delete = find.text('Delete');
       await _waitFor(tester, selection);
       expect(find.byIcon(Icons.rotate_right), findsOneWidget);
+      for (final handle in SelectionHandle.values) {
+        final widget = tester.widget<DecoratedBox>(
+          find.byKey(ValueKey(handle)),
+        );
+        expect((widget.decoration as BoxDecoration).shape, BoxShape.circle);
+      }
       expect(find.byTooltip('Clear selection'), findsNothing);
       await tester.tapAt(center + const Offset(-12, 7));
       await tester.pump();

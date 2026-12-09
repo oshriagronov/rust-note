@@ -118,6 +118,7 @@ class LassoOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final frame = this.frame;
+    final surface = Theme.of(context).colorScheme.surface;
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
@@ -134,24 +135,24 @@ class LassoOverlay extends StatelessWidget {
                   width: handle == SelectionHandle.rotate ? 26 : 14,
                   height: handle == SelectionHandle.rotate ? 26 : 14,
                 ),
-                child: handle == SelectionHandle.rotate
-                    ? ColoredBox(
-                        key: ValueKey(handle),
-                        color: Theme.of(context).colorScheme.surface,
-                        child: Icon(
+                child: DecoratedBox(
+                  key: ValueKey(handle),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    shape: BoxShape.circle,
+                    border: handle == SelectionHandle.rotate
+                        ? null
+                        : Border.all(color: _selectionColor, width: 2),
+                  ),
+                  child: handle == SelectionHandle.rotate
+                      ? Icon(
                           Icons.rotate_right,
                           size: 24,
                           color: _selectionColor,
                           semanticLabel: rotateLabel,
-                        ),
-                      )
-                    : DecoratedBox(
-                        key: ValueKey(handle),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
-                          border: Border.all(color: _selectionColor, width: 2),
-                        ),
-                      ),
+                        )
+                      : null,
+                ),
               ),
         ],
       ),
