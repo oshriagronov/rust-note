@@ -63,8 +63,8 @@ class SelectionFrame {
     return nearest;
   }
 
-  Rect menuRect(Size viewport) {
-    const size = Size(100, 52);
+  Rect deleteButtonRect(Size viewport) {
+    const size = Size.square(52);
     final bounds = boundsOf(handles);
     final area = Rect.fromLTRB(
       viewport.width >= 300 ? 60 : 8,

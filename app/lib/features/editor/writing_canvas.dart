@@ -146,6 +146,13 @@ class _WritingCanvasState extends State<WritingCanvas> {
       setState(_resetLassoGesture);
       return;
     }
+    if (_drag == null && _outline.length < 3) {
+      setState(() {
+        _clearSelection();
+        _resetLassoGesture();
+      });
+      return;
+    }
     final outline = _outline;
     final transform = _transform;
     setState(() => _selecting = true);
@@ -156,9 +163,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
           _selectionSource = _controller.committed.value;
         }
       } else if (_drag == null) {
-        final selected = outline.length >= 3
-            ? await _controller.selectLasso(outline)
-            : const <int>[];
+        final selected = await _controller.selectLasso(outline);
         if (mounted &&
             _usingLasso &&
             _selectionSource == _controller.committed.value) {
@@ -182,11 +187,8 @@ class _WritingCanvasState extends State<WritingCanvas> {
   }
 
   void _clearSelection() {
-    setState(() {
-      _selection = const {};
-      _selectionSource = null;
-    });
-    _controller.selectTool(WritingTool.pen);
+    _selection = const {};
+    _selectionSource = null;
   }
 
   Future<void> _deleteSelection() async {
@@ -194,7 +196,8 @@ class _WritingCanvasState extends State<WritingCanvas> {
     if (source != _controller.committed.value) return;
     await _controller.deleteLasso(_selectedIds);
     if (mounted && _usingLasso && _controller.editError == null) {
-      _clearSelection();
+      setState(_clearSelection);
+      _controller.selectTool(WritingTool.pen);
     }
   }
 
@@ -401,8 +404,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
             (_ink == null &&
                 !_selecting &&
                 _selectionSource != _controller.committed.value)) {
-          _selection = const {};
-          _selectionSource = null;
+          _clearSelection();
         }
         final selectionBounds = _usingLasso && _outline.isEmpty
             ? _selectionBounds
@@ -479,30 +481,17 @@ class _WritingCanvasState extends State<WritingCanvas> {
                     !_selecting &&
                     _controller.canReopen)
                   Positioned.fromRect(
-                    rect: frame.menuRect(viewport),
+                    rect: frame.deleteButtonRect(viewport),
                     child: EditorPalette(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: widget.label(
-                              'Delete selection',
-                              'מחיקת הבחירה',
-                            ),
-                            onPressed: _controller.deleteSelection == null
-                                ? null
-                                : _deleteSelection,
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                          IconButton(
-                            tooltip: widget.label(
-                              'Clear selection',
-                              'ביטול הבחירה',
-                            ),
-                            onPressed: _clearSelection,
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
+                      child: IconButton(
+                        tooltip: widget.label(
+                          'Delete selection',
+                          'מחיקת הבחירה',
+                        ),
+                        onPressed: _controller.deleteSelection == null
+                            ? null
+                            : _deleteSelection,
+                        icon: const Icon(Icons.delete_outline),
                       ),
                     ),
                   ),

@@ -605,10 +605,28 @@ void main() {
       expect(find.byKey(lassoSelectionKey), findsNothing);
       final corner = center + const Offset(-85, -39);
       await trace(corner);
-      await _waitFor(tester, find.byTooltip('Clear selection'));
-      await _tap(tester, find.byTooltip('Clear selection'));
+      final selection = find.byKey(lassoSelectionKey);
+      final delete = find.byTooltip('Delete selection');
+      await _waitFor(tester, delete);
+      expect(find.byTooltip('Clear selection'), findsNothing);
+      await tester.tapAt(center + const Offset(-12, 7));
+      await tester.pump();
+      expect(selection, findsOneWidget);
+
+      await tester.tapAt(center + const Offset(170, 70));
+      await tester.pump();
+      expect(selection, findsNothing);
+      expect(delete, findsNothing);
+      expect(bounds(), original);
+
+      await trace(corner);
+      await _waitFor(tester, delete);
+      await tester.tapAt(
+        center + const Offset(-170, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pump();
       expect(find.byKey(lassoSelectionKey), findsNothing);
-      await _tap(tester, find.byTooltip('Lasso'));
       await trace(corner);
       final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
       await _waitFor(tester, resize);
