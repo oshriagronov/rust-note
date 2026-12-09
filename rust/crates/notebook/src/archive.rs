@@ -12,8 +12,8 @@ use crate::{
     edit::{self, History},
     library::validate_id,
     storage::{
-        MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_STROKE_BYTES, StoreError, stroke_name,
-        write_manifest,
+        MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_STROKE_BYTES, PasteRecord, PastedStroke,
+        StoreError, paste_name, stroke_name, write_manifest,
     },
 };
 
@@ -66,14 +66,24 @@ pub(crate) fn write(
     let mut record = Vec::new();
     write_line(&mut encoder, &mut record, &header, MAX_HEADER_BYTES)?;
     let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
-    for (strokes, history) in notebook.page_strokes.iter().zip(histories) {
-        for stroke in strokes {
-            write_line(
-                &mut encoder,
-                &mut record,
-                stroke,
-                MAX_STROKE_BYTES.min(remaining_stroke_bytes),
-            )?;
+    for (index, (strokes, history)) in notebook.page_strokes.iter().zip(histories).enumerate() {
+        let mut next = 0;
+        while let Some(stroke) = strokes.get(next) {
+            let limit = MAX_STROKE_BYTES.min(remaining_stroke_bytes);
+            if let Some(geometry) = notebook.page_pastes[index].get(&stroke.id) {
+                let end = next + geometry.len();
+                let paste = strokes[next..end]
+                    .iter()
+                    .cloned()
+                    .zip(geometry.iter().cloned())
+                    .map(|(stroke, geometry)| PastedStroke { stroke, geometry })
+                    .collect();
+                write_line(&mut encoder, &mut record, &PasteRecord { paste }, limit)?;
+                next = end;
+            } else {
+                write_line(&mut encoder, &mut record, stroke, limit)?;
+                next += 1;
+            }
             remaining_stroke_bytes -= record.len() as u64;
         }
         if let Some(journal) = history.archive_journal() {
@@ -131,18 +141,33 @@ pub(crate) fn stage(source: &Path, directory: &Path, new_id: String) -> Result<(
 
     let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
     for (index, (page, journal)) in manifest.pages.iter().zip(journals).enumerate() {
-        for id in 1..=journal.strokes {
+        let mut id = 1;
+        while id <= journal.strokes {
             read_line(
                 &mut decoder,
                 &mut record,
                 MAX_STROKE_BYTES.min(remaining_stroke_bytes),
             )?;
             remaining_stroke_bytes -= record.len() as u64;
-            write_staged(
-                directory,
-                &stroke_name((index != 0).then_some(page.id), id),
-                &record,
-            )?;
+            #[derive(Deserialize)]
+            struct RecordKind {
+                paste: Option<Vec<serde::de::IgnoredAny>>,
+            }
+            let kind: RecordKind = serde_json::from_slice(&record)?;
+            let page_id = (index != 0).then_some(page.id);
+            let name = if let Some(paste) = kind.paste {
+                if paste.is_empty() || paste.len() > (journal.strokes + 1 - id) as usize {
+                    return Err(StoreError::InvalidArchive);
+                }
+                let name = paste_name(page_id, id);
+                id += paste.len() as u32;
+                name
+            } else {
+                let name = stroke_name(page_id, id);
+                id += 1;
+                name
+            };
+            write_staged(directory, &name, &record)?;
         }
         if journal.edits {
             read_line(&mut decoder, &mut record, edit::MAX_BYTES)?;

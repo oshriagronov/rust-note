@@ -1,4 +1,4 @@
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Result, anyhow};
 use flutter_rust_bridge::frb;
@@ -6,18 +6,20 @@ use notebook::{
     edit::{EditChange, Eraser, Paper, Transform},
     ink::{Brush, LineStyle, MAX_STROKE_SAMPLES, Sample, Shape, StrokeGeometry, Style},
     library::{Library, NotebookChange, NotebookEntry},
-    storage::{Store, StoreError},
+    storage::{SelectionClipboard, Store, StoreError},
     workspace::{Appearance, Folder, LibraryView, Preferences, SortBy},
 };
 
 #[frb(opaque)]
 pub struct NotebookLibrary {
     library: Library,
+    clipboard: Arc<Mutex<Option<SelectionClipboard>>>,
 }
 
 #[frb(opaque)]
 pub struct NotebookSession {
     store: Mutex<Store>,
+    clipboard: Arc<Mutex<Option<SelectionClipboard>>>,
 }
 
 pub struct LibraryEntry {
@@ -209,6 +211,7 @@ pub struct StrokeUpdate {
 pub fn open_library(application_support: String) -> Result<NotebookLibrary> {
     Ok(NotebookLibrary {
         library: Library::open(application_support)?,
+        clipboard: Arc::default(),
     })
 }
 
@@ -285,11 +288,11 @@ impl NotebookLibrary {
     }
 
     pub fn open_default(&self) -> Result<NotebookSession> {
-        Ok(notebook_session(self.library.open_default()?))
+        Ok(self.session(self.library.open_default()?))
     }
 
     pub fn open_notebook(&self, id: String) -> Result<NotebookSession> {
-        Ok(notebook_session(self.library.open_notebook(&id)?))
+        Ok(self.session(self.library.open_notebook(&id)?))
     }
 
     pub fn export_backup(&self, id: String, destination: String) -> Result<()> {
@@ -317,11 +320,11 @@ impl NotebookLibrary {
     pub fn delete(&self, id: String) -> Result<bool> {
         Ok(self.library.delete(&id)?)
     }
-}
-
-fn notebook_session(store: Store) -> NotebookSession {
-    NotebookSession {
-        store: Mutex::new(store),
+    fn session(&self, store: Store) -> NotebookSession {
+        NotebookSession {
+            store: Mutex::new(store),
+            clipboard: Arc::clone(&self.clipboard),
+        }
     }
 }
 
@@ -496,6 +499,44 @@ impl NotebookSession {
         let mut store = self.lock()?;
         let change = store.delete_selection(page_id, ids)?;
         editor_update(&store, page_id, change)
+    }
+
+    pub fn has_selection_clipboard(&self) -> Result<bool> {
+        Ok(self.selection_clipboard()?.is_some())
+    }
+
+    pub fn copy_selection(
+        &self,
+        page_id: u32,
+        ids: Vec<u32>,
+        cut: bool,
+    ) -> Result<Option<EditorUpdate>> {
+        let mut store = self.lock()?;
+        let copy = store.copy_selection(page_id, &ids)?;
+        let mut clipboard = self.selection_clipboard()?;
+        let change = if cut {
+            Some(store.delete_selection(page_id, ids)?)
+        } else {
+            None
+        };
+        *clipboard = Some(copy);
+        change
+            .map(|change| editor_update(&store, page_id, change))
+            .transpose()
+    }
+
+    pub fn paste_selection(&self, page_id: u32, position: EraserPoint) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let clipboard = self.selection_clipboard()?;
+        let copy = clipboard.as_ref().ok_or(StoreError::InvalidEdit)?;
+        let change = store.paste_selection(page_id, copy, [position.x, position.y])?;
+        editor_update(&store, page_id, change)
+    }
+
+    fn selection_clipboard(&self) -> Result<MutexGuard<'_, Option<SelectionClipboard>>> {
+        self.clipboard
+            .lock()
+            .map_err(|_| anyhow!("The selection clipboard could not be accessed."))
     }
 
     pub fn set_paper(&self, page_id: u32, paper: PagePaper) -> Result<EditorUpdate> {

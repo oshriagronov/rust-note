@@ -17,6 +17,15 @@ export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
+enum _LassoAction { copy, cut, delete, paste }
+
+typedef _LassoTap = ({
+  Offset position,
+  Duration time,
+  PointerDeviceKind kind,
+  bool inside,
+});
+
 class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
     required this.controller,
@@ -51,6 +60,9 @@ class _WritingCanvasState extends State<WritingCanvas> {
   SelectionTransform _transform = identityTransform;
   List<InkPath>? _selectionSource;
   bool _selecting = false;
+  bool _lassoMoved = false;
+  _LassoTap? _lastLassoTap;
+  Offset? _lassoMenu;
   WritingTool? _inkTool;
   ShapeInput? _shape;
   List<InkPath>? _shapeSource;
@@ -104,12 +116,14 @@ class _WritingCanvasState extends State<WritingCanvas> {
       final frame = _frameBounds(bounds, view);
       if (handle != null || frame.contains(position)) {
         setState(() {
+          _lassoMenu = null;
           _drag = _SelectionDrag(position, bounds, frame, handle);
         });
         return true;
       }
     }
     setState(() {
+      _lassoMenu = null;
       if (_selectionSource != _controller.committed.value) {
         _selection = const {};
       }
@@ -139,6 +153,45 @@ class _WritingCanvasState extends State<WritingCanvas> {
         _outline.add(clamped);
       });
     }
+  }
+
+  void _trackLassoMovement(PointerDownEvent down, PointerEvent event) {
+    final slop = down.kind == PointerDeviceKind.stylus ? 3.0 : 8.0;
+    _lassoMoved |= (event.localPosition - down.localPosition).distance > slop;
+  }
+
+  bool _handleLassoTap(PointerDownEvent down, PointerUpEvent up) {
+    _trackLassoMovement(down, up);
+    if (_lassoMoved ||
+        _drag?.handle != null ||
+        up.timeStamp - down.timeStamp > kDoubleTapTimeout ||
+        _selectionSource != _controller.committed.value) {
+      _lastLassoTap = null;
+      return false;
+    }
+    final inside = _drag != null;
+    final tap = (
+      position: up.localPosition,
+      time: up.timeStamp,
+      kind: up.kind,
+      inside: inside,
+    );
+    final previous = _lastLassoTap;
+    final doubleTap =
+        previous != null &&
+        previous.inside == inside &&
+        previous.kind == tap.kind &&
+        tap.time - previous.time <= kDoubleTapTimeout &&
+        (tap.position - previous.position).distance <= kDoubleTapSlop;
+    setState(() {
+      if (!inside) _clearSelection();
+      _resetLassoGesture();
+      _lastLassoTap = doubleTap ? null : tap;
+      if (doubleTap && (inside || _controller.hasSelectionClipboard)) {
+        _lassoMenu = tap.position;
+      }
+    });
+    return true;
   }
 
   Future<void> _finishLasso() async {
@@ -184,6 +237,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _outline = [];
     _drag = null;
     _transform = identityTransform;
+    _lassoMoved = false;
   }
 
   void _clearSelection() {
@@ -191,14 +245,91 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _selectionSource = null;
   }
 
-  Future<void> _deleteSelection() async {
-    final source = _selectionSource;
-    if (source != _controller.committed.value) return;
-    await _controller.deleteLasso(_selectedIds);
-    if (mounted && _usingLasso && _controller.editError == null) {
-      setState(_clearSelection);
-      _controller.selectTool(WritingTool.pen);
+  Future<void> _runLassoAction(_LassoAction action, _PageView view) async {
+    final anchor = _lassoMenu;
+    if (anchor == null || !_usingLasso || !_controller.canReopen) return;
+    setState(() => _lassoMenu = null);
+    if (action == _LassoAction.paste) {
+      final ids = await _controller.pasteLasso(
+        _clampToPage(view.toPage(anchor), view.page),
+      );
+      if (mounted && _usingLasso && ids.isNotEmpty) {
+        setState(() {
+          _selection = ids.toSet();
+          _selectionSource = _controller.committed.value;
+        });
+      }
+      return;
     }
+    if (_selectionSource != _controller.committed.value) return;
+    final ids = _selectedIds;
+    if (action == _LassoAction.delete) {
+      await _controller.deleteLasso(ids);
+    } else {
+      await _controller.copyLasso(ids, cut: action == _LassoAction.cut);
+    }
+    if (mounted &&
+        _usingLasso &&
+        _controller.editError == null &&
+        action != _LassoAction.copy) {
+      setState(_clearSelection);
+      if (action == _LassoAction.delete) {
+        _controller.selectTool(WritingTool.pen);
+      }
+    }
+  }
+
+  Widget _buildLassoMenu(Offset anchor, SelectionFrame? frame, _PageView view) {
+    final label = widget.label;
+    final items = frame == null
+        ? [(_LassoAction.paste, Icons.content_paste, label('Paste', 'הדבקה'))]
+        : [
+            (_LassoAction.copy, Icons.content_copy, label('Copy', 'העתקה')),
+            (_LassoAction.cut, Icons.content_cut, label('Cut', 'גזירה')),
+            (
+              _LassoAction.delete,
+              Icons.delete_outline,
+              label('Delete', 'מחיקה'),
+            ),
+          ];
+    final size = Size(
+      math.min(168, view.viewport.width),
+      48.0 * items.length + 4,
+    );
+    final rect =
+        frame?.menuRect(view.viewport, size) ??
+        (Offset(
+              (anchor.dx - size.width / 2).clamp(
+                0,
+                view.viewport.width - size.width,
+              ),
+              (anchor.dy + 12).clamp(
+                0,
+                math.max(0, view.viewport.height - size.height),
+              ),
+            ) &
+            size);
+    return Positioned.fromRect(
+      rect: rect,
+      child: EditorPalette(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (action, icon, title) in items)
+              Expanded(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    alignment: AlignmentDirectional.centerStart,
+                  ),
+                  onPressed: () => _runLassoAction(action, view),
+                  icon: Icon(icon),
+                  label: Text(title),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   bool _startShape(Offset position) {
@@ -305,6 +436,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
         final position = view.toPage(event.localPosition);
         switch (_inkTool) {
           case WritingTool.lasso:
+            _trackLassoMovement(_ink!, event);
             _updateLasso(position, view);
           case WritingTool.shape:
             _updateShape(position, view);
@@ -335,7 +467,8 @@ class _WritingCanvasState extends State<WritingCanvas> {
   void _end(PointerEvent event, _PageView layout) {
     _fingers.remove(event.pointer);
     if (_fingers.isEmpty) _navigating = false;
-    if (event.pointer != _ink?.pointer) return;
+    final down = _ink;
+    if (down == null || event.pointer != down.pointer) return;
     final view = _current(layout);
     if (event is PointerUpEvent &&
         _inkView == view &&
@@ -345,8 +478,10 @@ class _WritingCanvasState extends State<WritingCanvas> {
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
         case WritingTool.lasso:
-          _updateLasso(position, view);
-          unawaited(_finishLasso());
+          if (!_handleLassoTap(down, event)) {
+            _updateLasso(position, view);
+            unawaited(_finishLasso());
+          }
         case WritingTool.shape:
           _updateShape(position, view);
           unawaited(_finishShape(view.scale));
@@ -365,7 +500,10 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _inkView = null;
     switch (_inkTool) {
       case WritingTool.lasso:
-        setState(_resetLassoGesture);
+        setState(() {
+          _lastLassoTap = null;
+          _resetLassoGesture();
+        });
       case WritingTool.shape:
         setState(_resetShape);
       default:
@@ -403,8 +541,11 @@ class _WritingCanvasState extends State<WritingCanvas> {
         if (!_usingLasso ||
             (_ink == null &&
                 !_selecting &&
+                _selectionSource != null &&
                 _selectionSource != _controller.committed.value)) {
           _clearSelection();
+          _lastLassoTap = null;
+          _lassoMenu = null;
         }
         final selectionBounds = _usingLasso && _outline.isEmpty
             ? _selectionBounds
@@ -472,29 +613,17 @@ class _WritingCanvasState extends State<WritingCanvas> {
                         LassoOverlay(
                           trace: _outline.map(view.toScreen).toList(),
                           frame: frame,
+                          rotateLabel: widget.label(
+                            'Rotate selection',
+                            'סיבוב הבחירה',
+                          ),
                         ),
                     ],
                   ),
                 ),
-                if (frame != null &&
-                    _drag == null &&
-                    !_selecting &&
-                    _controller.canReopen)
-                  Positioned.fromRect(
-                    rect: frame.deleteButtonRect(viewport),
-                    child: EditorPalette(
-                      child: IconButton(
-                        tooltip: widget.label(
-                          'Delete selection',
-                          'מחיקת הבחירה',
-                        ),
-                        onPressed: _controller.deleteSelection == null
-                            ? null
-                            : _deleteSelection,
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ),
-                  ),
+                if (_lassoMenu case final anchor?
+                    when _drag == null && !_selecting && _controller.canReopen)
+                  _buildLassoMenu(anchor, frame, view),
               ],
             ),
           ),

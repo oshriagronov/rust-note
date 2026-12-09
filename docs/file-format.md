@@ -6,6 +6,7 @@ A notebook is a directory of UTF-8 JSON records in the app's private Application
 
 - `manifest.json` describes the notebook and its ordered pages.
 - The first page uses the original `stroke-00000001.json` naming. Later pages use `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit stroke ID. Stroke IDs start at 1 on each page and match the embedded ID. Gaps and journals for unknown pages are invalid.
+- A paste batch uses `paste-00000003.json` or `page-0000000002-paste-00000003.json`. The name gives the first ID in the batch. The remaining IDs in the batch continue the same sequence.
 - `.writer.lock` is the OS writer lock. Names starting with `.pending-` are staging files that may remain after interruption. Readers ignore both kinds.
 
 A notebook manifest can contain multiple pages.
@@ -48,6 +49,10 @@ Rendering keeps each endpoint and moves each interior point toward its adjacent-
 
 Geometric elements use the same record and sequence, with an additional `shape` field of `line`, `rectangle`, or `ellipse`. Their two samples store the drag endpoints, with pressure 1, time 0, and no stylus angles. A line connects its endpoints. A rectangle or ellipse uses them as opposite corners of its bounds. Shapes use a fixed-width outline and skip freehand smoothing. Their generated outline points count toward the notebook's point limit. App builds that predate shapes need an update to read these records.
 
+## Paste batches
+
+A paste record has a nonempty `paste` array. Each item contains a regular `stroke` record with its new ID and a `geometry` object containing the starting `transform` and optional `trimmed` paths. The samples and trimmed paths remain in the original coordinate space. The starting transform places their visible centerlines on the destination page. A paste publishes the whole batch as one immutable record and adds one undoable history entry. An edit journal's `after_stroke` counts all elements and cannot split a paste batch. Earlier app builds require an update to open notebooks containing paste records.
+
 ## Page edits
 
 A page with editing commands has a `page-0000000001-edits.json` file, using the ten-digit page ID. The file contains an `entries` array. Each entry records `after_stroke`, the count of published strokes on that page at the time of the command, and a `command`. For example:
@@ -85,16 +90,16 @@ The library lock serializes updates. Rust validates references and folder depth 
 
 ## Durability and limits
 
-A writer stages bytes beside the record, syncs the staged file, publishes it, then syncs the directory. New stroke records never overwrite committed files. Adding a page atomically replaces only the manifest. Opening takes the writer lock and replays complete records. An incomplete sequence, journal gap, malformed committed JSON, unknown version, symlinked data record or unsupported size returns an error. Changes that publish but fail the final directory sync report unconfirmed durability.
+A writer stages bytes beside the record, syncs the staged file, publishes it, then syncs the directory. New stroke and paste records never overwrite committed files. Adding a page atomically replaces only the manifest. Opening takes the writer lock and replays complete records. An incomplete sequence, journal gap, malformed committed JSON, unknown version, symlinked data record or unsupported size returns an error. Changes that publish but fail the final directory sync report unconfirmed durability.
 
-The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke record, 256 MiB across stroke records, 16,384 samples per stroke, 20,000 strokes and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
+The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke or paste record, 256 MiB across those records, 16,384 samples per stroke, 20,000 elements and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
 
 ## Portable backups
 
 The library's **Export notebook backup** action creates a `.rustnote` file. Choose a destination in the Android file picker or **Save to Files** from the iPad share sheet. **Restore backup** reads the file into a new editable notebook in All notebooks. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, paper and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup. A version 1 source is represented by a version 2 manifest in the backup using the creation date inferred from its original manifest, while its local files remain as they were.
 
-Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a final newline. To inspect it using standard tools, run `gzip -dc < notebook.rustnote`. The first line is an object containing `archive_version` (1), `manifest` (the version 2 manifest above), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of stroke records) and `edits` (whether an edit journal follows them).
+Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a final newline. To inspect it using standard tools, run `gzip -dc < notebook.rustnote`. The first line is an object containing `archive_version` (1), `manifest` (the version 2 manifest above), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of elements, including every element in a paste batch) and `edits` (whether an edit journal follows them).
 
-After the header, each page contributes its stroke records in increasing ID order, followed by its edit journal if declared. The lines use the same JSON objects as the local format. The header determines where each page ends, including blank pages. There are no archive paths. The importer derives local record names from validated page IDs and ordinal stroke IDs.
+After the header, each page contributes its stroke and paste records in increasing ID order, followed by its edit journal if declared. Each paste batch occupies one line and advances the element count by the number of items it contains. The lines use the same JSON objects as the local format. The header determines where each page ends, including blank pages. The importer derives local record names from validated page IDs and ordinal stroke IDs.
 
 The header is limited to 80 KiB, each stroke line to 4 MiB, and each edit line to 8 MiB, excluding newlines. The 256 MiB aggregate stroke-data limit and the local limits on page, stroke and sample counts also apply. The importer checks the declared counts, gzip checksum and end of input, and validates the manifest, strokes and replayed edit history before installing the new directory. A truncated or malformed backup, unexpected trailing data or failed write leaves the notebook out of the library. The app-private staging directory is ignored after an interruption. A final directory-sync failure after publication is reported as unconfirmed durability.

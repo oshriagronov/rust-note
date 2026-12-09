@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `notebook_session`, `page_paper`, `render_thumbnail`, `render`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
@@ -79,6 +79,12 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<StrokeUpdate> commitStroke({required StrokeInput input});
 
+  Future<EditorUpdate?> copySelection({
+    required int pageId,
+    required List<int> ids,
+    required bool cut,
+  });
+
   Future<EditorUpdate> deleteSelection({
     required int pageId,
     required List<int> ids,
@@ -98,6 +104,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<Uint8List> exportPdf({int? pageId});
 
+  Future<bool> hasSelectionClipboard();
+
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
@@ -110,6 +118,11 @@ abstract class NotebookSession implements RustOpaqueInterface {
   });
 
   Future<Uint32List> pageIds();
+
+  Future<EditorUpdate> pasteSelection({
+    required int pageId,
+    required EraserPoint position,
+  });
 
   Future<PagePreview> previewPage({required int pageId});
 

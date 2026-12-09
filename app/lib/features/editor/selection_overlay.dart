@@ -63,8 +63,7 @@ class SelectionFrame {
     return nearest;
   }
 
-  Rect deleteButtonRect(Size viewport) {
-    const size = Size.square(52);
+  Rect menuRect(Size viewport, Size size) {
     final bounds = boundsOf(handles);
     final area = Rect.fromLTRB(
       viewport.width >= 300 ? 60 : 8,
@@ -105,10 +104,16 @@ class SelectionFrame {
 }
 
 class LassoOverlay extends StatelessWidget {
-  const LassoOverlay({required this.trace, required this.frame, super.key});
+  const LassoOverlay({
+    required this.trace,
+    required this.frame,
+    required this.rotateLabel,
+    super.key,
+  });
 
   final List<Offset> trace;
   final SelectionFrame? frame;
+  final String rotateLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -126,19 +131,27 @@ class LassoOverlay extends StatelessWidget {
               Positioned.fromRect(
                 rect: Rect.fromCenter(
                   center: frame.handles[handle.index],
-                  width: 14,
-                  height: 14,
+                  width: handle == SelectionHandle.rotate ? 26 : 14,
+                  height: handle == SelectionHandle.rotate ? 26 : 14,
                 ),
-                child: DecoratedBox(
-                  key: ValueKey(handle),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    shape: handle == SelectionHandle.rotate
-                        ? BoxShape.circle
-                        : BoxShape.rectangle,
-                    border: Border.all(color: _selectionColor, width: 2),
-                  ),
-                ),
+                child: handle == SelectionHandle.rotate
+                    ? ColoredBox(
+                        key: ValueKey(handle),
+                        color: Theme.of(context).colorScheme.surface,
+                        child: Icon(
+                          Icons.rotate_right,
+                          size: 24,
+                          color: _selectionColor,
+                          semanticLabel: rotateLabel,
+                        ),
+                      )
+                    : DecoratedBox(
+                        key: ValueKey(handle),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surface,
+                          border: Border.all(color: _selectionColor, width: 2),
+                        ),
+                      ),
               ),
         ],
       ),

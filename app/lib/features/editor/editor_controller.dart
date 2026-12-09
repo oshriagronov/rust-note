@@ -26,6 +26,9 @@ class EditorController extends ChangeNotifier {
     this.hitTestLasso,
     this.transformSelection,
     this.deleteSelection,
+    this.copySelection,
+    this.pasteSelection,
+    this.hasSelectionClipboard = false,
     this.commitShape,
     this.setPaper,
     this.stepHistory,
@@ -53,6 +56,9 @@ class EditorController extends ChangeNotifier {
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
   transformSelection;
   final Future<EditorUpdate> Function(List<int>)? deleteSelection;
+  final Future<EditorUpdate?> Function(List<int>, bool)? copySelection;
+  final Future<EditorUpdate> Function(EraserPoint)? pasteSelection;
+  bool hasSelectionClipboard;
   final Future<EditorUpdate> Function(ShapeInput)? commitShape;
   bool get canLasso => hitTestLasso != null && transformSelection != null;
 
@@ -287,6 +293,25 @@ class EditorController extends ChangeNotifier {
     if (delete != null && ids.isNotEmpty) await _applyEdit(() => delete(ids));
   }
 
+  Future<void> copyLasso(List<int> ids, {required bool cut}) async {
+    final copy = copySelection;
+    if (copy == null || ids.isEmpty) return;
+    await _applyEdit(() async {
+      final update = await copy(ids, cut);
+      hasSelectionClipboard = true;
+      return update;
+    });
+  }
+
+  Future<List<int>> pasteLasso(Offset position) async {
+    final paste = pasteSelection;
+    if (paste == null) return const [];
+    final update = await _applyEdit(
+      () => paste(EraserPoint(x: position.dx, y: position.dy)),
+    );
+    return update?.restored.map((stroke) => stroke.id).toList() ?? const [];
+  }
+
   Future<void> drawShape(ShapeInput input) async {
     final draw = commitShape;
     if (draw != null) await _applyEdit(() => draw(input));
@@ -304,18 +329,18 @@ class EditorController extends ChangeNotifier {
     if (command != null) await _applyEdit(() => command(value));
   }
 
-  Future<void> _applyEdit(
-    Future<EditorUpdate> Function() command, {
+  Future<EditorUpdate?> _applyEdit(
+    Future<EditorUpdate?> Function() command, {
     InkPath? eraserPreview,
   }) async {
-    if (!canReopen) return;
+    if (!canReopen) return null;
     editing = true;
     editError = null;
     preview.value = [?eraserPreview];
     notifyListeners();
     try {
       final update = await command();
-      if (_disposed) return;
+      if (_disposed || update == null) return null;
       if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
         final removed = update.removed.toSet();
         committed.value = [
@@ -327,8 +352,10 @@ class EditorController extends ChangeNotifier {
       canUndo = update.canUndo;
       canRedo = update.canRedo;
       durabilityWarning = !update.durable;
+      return update;
     } catch (error) {
       editError = error;
+      return null;
     } finally {
       editing = false;
       if (!_disposed) {

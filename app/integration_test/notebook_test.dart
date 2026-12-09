@@ -587,12 +587,25 @@ void main() {
       expect(ids(), [1, 2, 3]);
       final original = bounds();
 
-      Future<void> trace(Offset corner) async {
-        final lasso = await tester.startGesture(corner);
-        await lasso.moveTo(corner + const Offset(90, 0));
-        await lasso.moveTo(corner + const Offset(90, 78));
-        await lasso.moveTo(corner + const Offset(0, 78));
+      Future<void> traceRect(Rect rect) async {
+        final lasso = await tester.startGesture(rect.topLeft);
+        await lasso.moveTo(rect.topRight);
+        await lasso.moveTo(rect.bottomRight);
+        await lasso.moveTo(rect.bottomLeft);
         await lasso.up();
+        await tester.pump();
+      }
+
+      Future<void> trace(Offset corner) =>
+          traceRect(corner & const Size(90, 78));
+
+      Future<void> doubleTap(Offset at, {bool stylus = false}) async {
+        final kind = stylus
+            ? PointerDeviceKind.stylus
+            : PointerDeviceKind.touch;
+        await tester.tapAt(at, kind: kind);
+        await tester.pump(const Duration(milliseconds: 70));
+        await tester.tapAt(at, kind: kind);
         await tester.pump();
       }
 
@@ -606,12 +619,14 @@ void main() {
       final corner = center + const Offset(-85, -39);
       await trace(corner);
       final selection = find.byKey(lassoSelectionKey);
-      final delete = find.byTooltip('Delete selection');
-      await _waitFor(tester, delete);
+      final delete = find.text('Delete');
+      await _waitFor(tester, selection);
+      expect(find.byIcon(Icons.rotate_right), findsOneWidget);
       expect(find.byTooltip('Clear selection'), findsNothing);
       await tester.tapAt(center + const Offset(-12, 7));
       await tester.pump();
       expect(selection, findsOneWidget);
+      expect(delete, findsNothing);
 
       await tester.tapAt(center + const Offset(170, 70));
       await tester.pump();
@@ -620,7 +635,7 @@ void main() {
       expect(bounds(), original);
 
       await trace(corner);
-      await _waitFor(tester, delete);
+      await _waitFor(tester, selection);
       await tester.tapAt(
         center + const Offset(-170, 0),
         kind: PointerDeviceKind.stylus,
@@ -651,9 +666,8 @@ void main() {
       final rotation = tester.getCenter(
         find.byKey(const ValueKey(SelectionHandle.rotate)),
       );
-      final topLeft = tester.getCenter(
-        find.byKey(const ValueKey(SelectionHandle.topLeft)),
-      );
+      final topLeftHandle = find.byKey(const ValueKey(SelectionHandle.topLeft));
+      final topLeft = tester.getCenter(topLeftHandle);
       final pivot = (topLeft + tester.getCenter(resize)) / 2;
       final arm = rotation - pivot;
       await drag(
@@ -666,7 +680,43 @@ void main() {
       expect(rotated[1], original[1]);
       expect(rotated[2].height, closeTo(resized[2].width, 0.05));
 
-      await _tap(tester, find.byTooltip('Delete selection'));
+      final rotatedFrame = Rect.fromPoints(
+        tester.getCenter(topLeftHandle),
+        tester.getCenter(resize),
+      );
+      final reselection = rotatedFrame.inflate(18);
+      expect(delete, findsNothing);
+      await doubleTap(rotatedFrame.center, stylus: true);
+      expect(delete, findsOneWidget);
+      expect(find.text('Cut'), findsOneWidget);
+      await _tap(tester, find.text('Copy'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(ids(), [1, 2, 3]);
+      expect(selection, findsOneWidget);
+      await doubleTap(center + const Offset(-180, 110));
+      await _tap(tester, find.text('Paste'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(ids(), [1, 2, 3, 4, 5]);
+      expect(bounds()[3].height, closeTo(rotated[0].height, 0.05));
+      expect(bounds()[4].height, closeTo(rotated[2].height, 0.05));
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(bounds(), rotated);
+
+      await traceRect(reselection);
+      await _waitFor(tester, selection);
+      await doubleTap(rotatedFrame.center);
+      await _tap(tester, find.text('Cut'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(ids(), [2]);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(bounds(), rotated);
+
+      await traceRect(reselection);
+      await _waitFor(tester, selection);
+      await doubleTap(rotatedFrame.center);
+      await _tap(tester, delete);
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [2]);
       await _tap(tester, find.byTooltip('Undo'));

@@ -140,6 +140,99 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
 }
 
 #[test]
+fn a_pasted_selection_keeps_its_geometry_and_grouped_history_in_backups() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = Library::open(scratch.path()).unwrap();
+    let source = library.create("Source").unwrap().entry;
+    let destination = library.create("Destination").unwrap().entry;
+    let mut source_store = library.open_notebook(&source.id).unwrap();
+    source_store
+        .commit(PEN, vec![sample(50., 50., 0), sample(130., 50., 1)])
+        .unwrap();
+    source_store
+        .commit_shape(
+            1,
+            Style {
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            Shape::Rectangle,
+            [[54., 80.], [100., 110.]],
+        )
+        .unwrap();
+    source_store
+        .transform_selection(
+            1,
+            vec![1, 2],
+            Transform {
+                a: 0.,
+                b: 1.5,
+                tx: 240.,
+                ty: 30.,
+            },
+        )
+        .unwrap();
+    source_store
+        .erase_with(
+            1,
+            vec![[165., 150.]],
+            Eraser {
+                width: 8.,
+                partial: true,
+            },
+        )
+        .unwrap();
+    let original_ink = source_store.render_stroke(1, 1).unwrap().paths;
+    assert_eq!(original_ink.len(), 2);
+    let original_shape = source_store.notebook().strokes()[1].clone();
+    let clipboard = source_store.copy_selection(1, &[1, 2]).unwrap();
+    source_store.delete_selection(1, vec![1, 2]).unwrap();
+    drop(source_store);
+
+    let mut target = library.open_notebook(&destination.id).unwrap();
+    target.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
+    assert!(
+        target
+            .paste_selection(1, &clipboard, [f64::NAN, 0.])
+            .is_err()
+    );
+    assert_eq!(
+        target
+            .paste_selection(1, &clipboard, [300., 400.])
+            .unwrap()
+            .restored,
+        [2, 3]
+    );
+    let pasted_ink = target.render_stroke(1, 2).unwrap().paths;
+    assert_eq!(pasted_ink.len(), 2);
+    assert_ne!(pasted_ink[0][0].x, original_ink[0][0].x);
+    assert_eq!(pasted_ink[0][0].radius, original_ink[0][0].radius);
+    let pasted_shape = target.notebook().strokes()[2].clone();
+    assert_eq!(pasted_shape.shape, original_shape.shape);
+    assert_eq!(pasted_shape.samples, original_shape.samples);
+    assert_eq!(target.commit(PEN, vec![sample(30., 30., 0)]).unwrap().id, 4);
+    assert_eq!(target.step_history(1, false).unwrap().removed, [4]);
+    assert_eq!(target.step_history(1, false).unwrap().removed, [2, 3]);
+    target.reopen().unwrap();
+    assert_eq!(target.visible_strokes(1).unwrap().count(), 1);
+    assert_eq!(target.step_history(1, true).unwrap().restored, [2, 3]);
+    drop(target);
+
+    let (_, preview) = library.thumbnail(&destination.id).unwrap();
+    assert_eq!(
+        preview.iter().map(|stroke| stroke.id).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    let path = scratch.path().join("Paste.rustnote");
+    library.export_backup(&destination.id, &path).unwrap();
+    let restored = library.restore_backup(&path).unwrap();
+    let mut target = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(target.render_stroke(1, 2).unwrap().paths, pasted_ink);
+    assert_eq!(&target.notebook().strokes()[2], &pasted_shape);
+    assert_eq!(target.step_history(1, false).unwrap().removed, [2, 3]);
+}
+
+#[test]
 fn restores_a_preserved_copy_of_migrated_v1_ink_when_the_original_manifest_is_damaged() {
     let support = tempfile::tempdir().unwrap();
     let source = support.path().join("notebook-v1");

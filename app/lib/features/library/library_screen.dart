@@ -291,6 +291,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       try {
         final page = await session.loadSnapshot();
         final ids = await session.pageIds();
+        final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted) return;
         try {
           if (!await library.markOpened(id: book.id) && mounted) {
@@ -304,6 +305,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         controller = EditorController(
           page: page,
           pageIds: ids,
+          hasSelectionClipboard: hasSelectionClipboard,
           commitStroke: (input) => session.commitPageStroke(
             pageId: controller.page.id,
             input: input,
@@ -329,6 +331,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
           deleteSelection: (ids) => session.deleteSelection(
             pageId: controller.page.id,
             ids: Uint32List.fromList(ids),
+          ),
+          copySelection: (ids, cut) => session.copySelection(
+            pageId: controller.page.id,
+            ids: Uint32List.fromList(ids),
+            cut: cut,
+          ),
+          pasteSelection: (position) => session.pasteSelection(
+            pageId: controller.page.id,
+            position: position,
           ),
           commitShape: (input) =>
               session.commitShape(pageId: controller.page.id, input: input),

@@ -143,14 +143,16 @@ Start after the Phase 1 quality pass.
 ### RN-201 lasso and contextual controls
 
 - Give lasso a clearly marked toolbar mode. Show a live dashed outline while tracing, then highlight the selected elements and show a bounding box with resize and rotation handles.
-- Show a delete button near the selection, within the viewport and away from the handles. Tap outside the selection to dismiss it and keep Lasso active.
+- Use a curved arrow for the rotation handle. Double-tap inside the selection for Copy, Cut, and Delete. Tap outside the selection to dismiss it and keep Lasso active. After Copy or Cut, double-tap outside the selection to paste editable elements.
 - Preview transforms on the canvas while dragging and commit each completed transform as one Rust editing command. Test partial overlaps, empty selections, and mixed elements. Verify that selection and handles stay aligned under zoom, undo restores the previous geometry, and reopening preserves the committed edits.
 
-The Shapes tool draws lines, rectangles, and ellipses using the pen's color and width. The lasso selects both shapes and freehand ink. Drag inside the frame to move the selection, drag a corner to resize proportionally, and drag the round handle to rotate. Each committed edit preserves element IDs and page order and participates in persistent undo and redo.
+The Shapes tool draws lines, rectangles, and ellipses using the pen's color and width. The lasso selects both shapes and freehand ink. Drag inside the frame to move the selection, drag a corner to resize proportionally, and drag the curved arrow to rotate. Paste assigns new IDs and keeps the copied elements in order. Transforms, Cut, Delete, and Paste participate in persistent undo and redo.
 
 The Flutter integration suite passed all 11 tests on both the Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0 in debug mode. It covered empty and mixed selections, moving ink, resizing at the opening scale, rotating after pinch zoom, clearing and deleting a selection, undo and redo, and reopening with the same bounds and IDs. The regular Android ARM64 debug build and unsigned iOS device build passed.
 
 The tap-to-dismiss follow-up passed all 11 integration tests on the Android 15 ARM64 tablet emulator and iPad Pro 11-inch (M5) simulator on iPadOS 27.0. The lasso test verified that a tap inside keeps the selection, finger and stylus taps outside dismiss it, and the next trace selects again without switching tools.
+
+The rotation arrow and clipboard follow-up passed all 11 integration tests on both simulated tablets. The lasso regression exercised stylus rotation, touch and stylus double-taps, Copy, Cut, Delete, and Paste with mixed ink and shapes. The Rust backup test also verified that a pasted group preserves its shape type, trimmed fragments, and grouped Undo after closing and restoring a notebook.
 
 Rust tests covered partial overlaps, page bounds, malformed transforms, erasing transformed outlines, immutable source records, transformed vector coordinates in the PDF, and restoring transformed shapes from a portable backup. Physical tablets and signed iPad installation were outside this verification.
 

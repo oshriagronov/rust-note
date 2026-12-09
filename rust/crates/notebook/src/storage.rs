@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -10,10 +11,10 @@ use thiserror::Error;
 
 use crate::{
     document::{
-        FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGES, MAX_STROKES,
-        Manifest, Notebook, Page, unix_ms,
+        FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
+        MAX_STROKES, Manifest, Notebook, Page, unix_ms,
     },
-    edit::{self, EditChange, Eraser, History, Paper, Transform},
+    edit::{self, EditChange, Eraser, History, Paper, PasteGeometry, Transform},
     ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
 };
 
@@ -74,6 +75,25 @@ pub struct Commit {
     pub id: u32,
     /// The command is visible. False means the filesystem did not confirm the directory sync.
     pub durable: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PasteRecord {
+    pub paste: Vec<PastedStroke>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PastedStroke {
+    pub stroke: Stroke,
+    pub geometry: PasteGeometry,
+}
+
+pub struct SelectionClipboard {
+    record: PasteRecord,
+    min: [f64; 2],
+    max: [f64; 2],
 }
 
 impl Store {
@@ -170,6 +190,7 @@ impl Store {
         let durable = write_manifest(&self.directory, &manifest, true)?;
         self.notebook.manifest = manifest;
         self.notebook.page_strokes.push(Vec::new());
+        self.notebook.page_pastes.push(BTreeMap::new());
         self.histories.push(History::default());
         Ok(Commit { id, durable })
     }
@@ -329,6 +350,97 @@ impl Store {
         )
     }
 
+    pub fn copy_selection(
+        &self,
+        page_id: u32,
+        ids: &[u32],
+    ) -> Result<SelectionClipboard, StoreError> {
+        let index = self.index(page_id)?;
+        let strokes = &self.notebook.page_strokes[index];
+        let history = &self.histories[index];
+        if !history.valid_ids(ids, strokes.len() as u32) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        let paste = ids
+            .iter()
+            .map(|&id| {
+                let stroke = &strokes[id as usize - 1];
+                let geometry = history.copy_geometry(id);
+                for [x, y] in geometry.points(stroke) {
+                    min = [min[0].min(x), min[1].min(y)];
+                    max = [max[0].max(x), max[1].max(y)];
+                }
+                PastedStroke {
+                    stroke: stroke.clone(),
+                    geometry,
+                }
+            })
+            .collect();
+        let record = PasteRecord { paste };
+        // Check the record size before a cut can remove the selection. Leave room for IDs and offsets.
+        if serde_json::to_vec(&record)?.len() as u64 + ids.len() as u64 * 64 > MAX_STROKE_BYTES {
+            return Err(StoreError::Size);
+        }
+        Ok(SelectionClipboard { record, min, max })
+    }
+
+    pub fn paste_selection(
+        &mut self,
+        page_id: u32,
+        clipboard: &SelectionClipboard,
+        position: [f64; 2],
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        let page = &self.notebook.manifest.pages[index];
+        if !edit::in_page(position, page) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let mut delta = [0.0; 2];
+        for (axis, dimension) in [page.width, page.height].into_iter().enumerate() {
+            let (min, max) = (clipboard.min[axis], clipboard.max[axis]);
+            if max - min > dimension + 1e-8 {
+                return Err(StoreError::InvalidEdit);
+            }
+            delta[axis] =
+                (position[axis] - (min + max) / 2.0).clamp(-min, (dimension - max).max(-min));
+        }
+        let first = self.notebook.next_stroke_id(index);
+        let paste = clipboard
+            .record
+            .paste
+            .iter()
+            .enumerate()
+            .map(|(offset, item)| {
+                let mut stroke = item.stroke.clone();
+                stroke.id = first + offset as u32;
+                PastedStroke {
+                    stroke,
+                    geometry: item.geometry.translated(delta),
+                }
+            })
+            .collect();
+        let record = PasteRecord { paste };
+        validate_paste(&self.notebook, index, &record)?;
+        let bytes = serde_json::to_vec(&record)?;
+        let journal_bytes = self.journal_bytes + bytes.len() as u64;
+        if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
+            return Err(StoreError::Size);
+        }
+        let name = paste_name((index != 0).then_some(page_id), first);
+        let durable = publish(&self.directory, &name, &bytes, false)?;
+        let count = record.paste.len() as u32;
+        append_paste(&mut self.notebook, index, record);
+        self.histories[index].paste(first, &self.notebook.page_pastes[index][&first]);
+        self.journal_bytes = journal_bytes;
+        Ok(EditChange {
+            restored: (first..first + count).collect(),
+            durable,
+            ..Default::default()
+        })
+    }
+
     pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
         self.erase_with(
             page_id,
@@ -382,8 +494,10 @@ fn load_histories(directory: &Path, notebook: &Notebook) -> Result<Vec<History>,
         .manifest
         .pages
         .iter()
-        .zip(&notebook.page_strokes)
-        .map(|(page, strokes)| History::read(directory, page, strokes.len() as u32, Some(strokes)))
+        .zip(notebook.page_strokes.iter().zip(&notebook.page_pastes))
+        .map(|(page, (strokes, pastes))| {
+            History::read(directory, page, strokes.len() as u32, Some(strokes), pastes)
+        })
         .collect()
 }
 
@@ -465,8 +579,8 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
             .any(|pair| pair[0].id >= pair[1].id)
         || manifest.pages.iter().any(|page| {
             page.id == 0
-                || !(1.0..=32_768.0).contains(&page.width)
-                || !(1.0..=32_768.0).contains(&page.height)
+                || !(1.0..=MAX_PAGE_DIMENSION).contains(&page.width)
+                || !(1.0..=MAX_PAGE_DIMENSION).contains(&page.height)
         })
     {
         return Err(StoreError::InvalidManifest);
@@ -476,14 +590,24 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
 
 pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
     let manifest = read_manifest(directory)?;
+    let entries = journal_entries(directory, &manifest.pages)?;
+    read_records(directory, manifest, entries)
+}
+
+fn read_records(
+    directory: &Path,
+    manifest: Manifest,
+    entries: impl IntoIterator<Item = JournalEntry>,
+) -> Result<(Notebook, u64), StoreError> {
     let mut notebook = Notebook {
         page_strokes: vec![Vec::new(); manifest.pages.len()],
+        page_pastes: vec![BTreeMap::new(); manifest.pages.len()],
         manifest,
         stroke_count: 0,
         sample_count: 0,
     };
     let mut journal_bytes = 0;
-    for (page_id, id) in journal_entries(directory, &notebook.manifest.pages)? {
+    for (page_id, id, is_paste) in entries {
         let page_index = match page_id {
             None => 0,
             Some(id) => notebook
@@ -494,17 +618,23 @@ pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreEr
         if id != notebook.next_stroke_id(page_index) {
             return Err(StoreError::Incomplete);
         }
-        let bytes = read_limited(&directory.join(stroke_name(page_id, id)), MAX_STROKE_BYTES)?;
+        let bytes = read_limited(
+            &directory.join(journal_name(page_id, id, is_paste)),
+            MAX_STROKE_BYTES,
+        )?;
         journal_bytes += bytes.len() as u64;
         if journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
-        let stroke: Stroke = serde_json::from_slice(&bytes)?;
-        if stroke.id != id {
-            return Err(StoreError::Incomplete);
+        if is_paste {
+            let record = serde_json::from_slice(&bytes)?;
+            validate_paste(&notebook, page_index, &record)?;
+            append_paste(&mut notebook, page_index, record);
+        } else {
+            let stroke: Stroke = serde_json::from_slice(&bytes)?;
+            validate_next_stroke(&notebook, page_index, &stroke)?;
+            notebook.append(page_index, stroke);
         }
-        validate_next_stroke(&notebook, page_index, &stroke)?;
-        notebook.append(page_index, stroke);
     }
     Ok((notebook, journal_bytes))
 }
@@ -526,9 +656,10 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
         Err(StoreError::Incomplete | StoreError::Size) => return Ok(latest),
         Err(error) => return Err(error),
     };
-    while let Some((page, id)) = entries.next() {
-        if !entries.peek().is_some_and(|&(next, _)| next == page) {
-            let time = fs::metadata(directory.join(stroke_name(page, id)))?.modified()?;
+    while let Some((page, id, is_paste)) = entries.next() {
+        if !entries.peek().is_some_and(|&(next, _, _)| next == page) {
+            let time =
+                fs::metadata(directory.join(journal_name(page, id, is_paste)))?.modified()?;
             latest = latest.max(unix_ms(time));
         }
     }
@@ -542,17 +673,23 @@ pub(crate) fn preview(
     let page = &manifest.pages[0];
     let mut ids = Vec::new();
     let history = if directory.join(edit::file_name(page.id)).try_exists()? {
-        let count = journal_entries(directory, &manifest.pages)?
+        let first_page: Vec<_> = journal_entries(directory, &manifest.pages)?
             .into_iter()
-            .take_while(|(page, _)| page.is_none())
+            .take_while(|(page, _, _)| page.is_none())
+            .collect();
+        if first_page.iter().any(|&(_, _, paste)| paste) {
+            return preview_with_pastes(directory, manifest, first_page);
+        }
+        let count = first_page
+            .into_iter()
             .enumerate()
-            .try_fold(0, |_, (index, (_, id))| {
+            .try_fold(0, |_, (index, (_, id, _))| {
                 if id as usize != index + 1 {
                     return Err(StoreError::Incomplete);
                 }
                 Ok(id)
             })?;
-        let history = History::read(directory, page, count, None)?;
+        let history = History::read(directory, page, count, None, &BTreeMap::new())?;
         ids.extend((1..=count).filter(|&id| history.visible(id)).take(16));
         Some(history)
     } else {
@@ -563,7 +700,15 @@ pub(crate) fn preview(
     for id in ids {
         let bytes = match read_limited(&directory.join(stroke_name(None, id)), MAX_STROKE_BYTES) {
             Ok(bytes) => bytes,
-            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                if directory.join(paste_name(None, id)).try_exists()? {
+                    let first_page = journal_entries(directory, &manifest.pages)?
+                        .into_iter()
+                        .take_while(|(page, _, _)| page.is_none());
+                    return preview_with_pastes(directory, manifest, first_page);
+                }
+                break;
+            }
             Err(error) => return Err(error),
         };
         let stroke: Stroke = serde_json::from_slice(&bytes)?;
@@ -585,6 +730,73 @@ pub(crate) fn preview(
     Ok(strokes)
 }
 
+fn preview_with_pastes(
+    directory: &Path,
+    manifest: &Manifest,
+    entries: impl IntoIterator<Item = JournalEntry>,
+) -> Result<Vec<StrokeGeometry>, StoreError> {
+    let (notebook, _) = read_records(directory, manifest.clone(), entries)?;
+    let strokes = &notebook.page_strokes[0];
+    let history = History::read(
+        directory,
+        &manifest.pages[0],
+        strokes.len() as u32,
+        Some(strokes),
+        &notebook.page_pastes[0],
+    )?;
+    Ok(strokes
+        .iter()
+        .filter(|stroke| history.visible(stroke.id))
+        .take(16)
+        .map(|stroke| history.render(stroke))
+        .collect())
+}
+
+fn validate_paste(
+    notebook: &Notebook,
+    index: usize,
+    record: &PasteRecord,
+) -> Result<(), StoreError> {
+    if record.paste.is_empty() {
+        return Err(StoreError::Incomplete);
+    }
+    if notebook.stroke_count + record.paste.len() > MAX_STROKES {
+        return Err(StoreError::Size);
+    }
+    let page = &notebook.manifest.pages[index];
+    let original = Page {
+        width: MAX_PAGE_DIMENSION,
+        height: MAX_PAGE_DIMENSION,
+        ..page.clone()
+    };
+    let first = notebook.next_stroke_id(index);
+    let mut points = notebook.sample_count;
+    for (offset, item) in record.paste.iter().enumerate() {
+        if item.stroke.id != first + offset as u32 {
+            return Err(StoreError::Incomplete);
+        }
+        item.stroke.validate(&original)?;
+        points += item.stroke.point_budget();
+        if points > MAX_NOTEBOOK_SAMPLES {
+            return Err(StoreError::Size);
+        }
+        if !item.geometry.valid(&item.stroke, page) {
+            return Err(StoreError::InvalidEdit);
+        }
+    }
+    Ok(())
+}
+
+fn append_paste(notebook: &mut Notebook, index: usize, record: PasteRecord) {
+    let first = notebook.next_stroke_id(index);
+    let mut geometry = Vec::with_capacity(record.paste.len());
+    for item in record.paste {
+        notebook.append(index, item.stroke);
+        geometry.push(item.geometry);
+    }
+    notebook.page_pastes[index].insert(first, geometry);
+}
+
 fn validate_next_stroke(
     notebook: &Notebook,
     page_index: usize,
@@ -603,10 +815,9 @@ fn validate_next_stroke(
     Ok(())
 }
 
-fn journal_entries(
-    directory: &Path,
-    pages: &[Page],
-) -> Result<Vec<(Option<u32>, u32)>, StoreError> {
+type JournalEntry = (Option<u32>, u32, bool);
+
+fn journal_entries(directory: &Path, pages: &[Page]) -> Result<Vec<JournalEntry>, StoreError> {
     let mut ids = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -634,21 +845,37 @@ fn journal_entries(
             }
             continue;
         }
+        let is_paste = stroke.starts_with("paste-");
         let id = stroke
-            .strip_prefix("stroke-")
+            .strip_prefix(if is_paste { "paste-" } else { "stroke-" })
             .and_then(|name| name.strip_suffix(".json"))
             .and_then(|number| number.parse::<u32>().ok())
             .ok_or(StoreError::Incomplete)?;
-        if name != stroke_name(page, id) || !entry.file_type()?.is_file() {
+        if name != journal_name(page, id, is_paste) || !entry.file_type()?.is_file() {
             return Err(StoreError::Incomplete);
         }
         if ids.len() == MAX_STROKES {
             return Err(StoreError::Size);
         }
-        ids.push((page, id));
+        ids.push((page, id, is_paste));
     }
     ids.sort_unstable();
     Ok(ids)
+}
+
+fn journal_name(page: Option<u32>, id: u32, paste: bool) -> String {
+    if paste {
+        paste_name(page, id)
+    } else {
+        stroke_name(page, id)
+    }
+}
+
+pub(crate) fn paste_name(page: Option<u32>, id: u32) -> String {
+    match page {
+        Some(page) => format!("page-{page:010}-paste-{id:08}.json"),
+        None => format!("paste-{id:08}.json"),
+    }
 }
 
 pub(crate) fn stroke_name(page: Option<u32>, id: u32) -> String {

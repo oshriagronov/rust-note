@@ -1,8 +1,11 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    collections::BTreeMap,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ink::Stroke;
+use crate::{edit::PasteGeometry, ink::Stroke};
 
 pub const FORMAT_VERSION: u32 = 2;
 pub const LEGACY_FORMAT_VERSION: u32 = 1;
@@ -11,6 +14,7 @@ pub const DEFAULT_TITLE: &str = "Untitled notebook";
 pub const MAX_PAGES: usize = 256;
 pub const MAX_STROKES: usize = 20_000;
 pub const MAX_NOTEBOOK_SAMPLES: usize = 1_000_000;
+pub(crate) const MAX_PAGE_DIMENSION: f64 = 32_768.0;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +77,7 @@ pub enum Background {
 pub struct Notebook {
     pub(crate) manifest: Manifest,
     pub(crate) page_strokes: Vec<Vec<Stroke>>,
+    pub(crate) page_pastes: Vec<BTreeMap<u32, Vec<PasteGeometry>>>,
     pub(crate) stroke_count: usize,
     pub(crate) sample_count: usize,
 }
