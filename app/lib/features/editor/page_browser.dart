@@ -1,6 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
 import 'editor_controller.dart';
@@ -137,7 +140,23 @@ class _PageTileState extends State<_PageTile> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(8),
                           child: page != null
-                              ? CustomPaint(painter: _ThumbnailPainter(page))
+                              ? Builder(
+                                  builder: (_) {
+                                    final marks = page.strokes
+                                        .map(InkPath.committed)
+                                        .toList();
+                                    return ArtworkImages(
+                                      marks: marks,
+                                      builder: (images) => CustomPaint(
+                                        painter: _ThumbnailPainter(
+                                          page,
+                                          marks,
+                                          images,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
                               : Center(
                                   child: snapshot.hasError
                                       ? Text(
@@ -188,10 +207,10 @@ class _PageTileState extends State<_PageTile> {
 }
 
 class _ThumbnailPainter extends CustomPainter {
-  _ThumbnailPainter(this.page)
-    : ink = page.strokes.map(InkPath.committed).toList();
+  _ThumbnailPainter(this.page, this.ink, this.images);
   final PagePreview page;
   final List<InkPath> ink;
+  final Map<int, ui.Image> images;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -210,11 +229,12 @@ class _ThumbnailPainter extends CustomPainter {
     canvas.clipRect(bounds);
     paintPaper(canvas, bounds, page.paper);
     for (final stroke in ink) {
-      canvas.drawPath(stroke.path, stroke.paint);
+      stroke.draw(canvas, images);
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_ThumbnailPainter oldDelegate) => oldDelegate.page != page;
+  bool shouldRepaint(_ThumbnailPainter oldDelegate) =>
+      oldDelegate.page != page || oldDelegate.images != images;
 }

@@ -8,8 +8,9 @@ use std::{
 use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
-    edit::Paper,
+    edit::{Paper, Transform},
     ink::{InkPoint, StrokeGeometry},
+    media::{self, Bounds, FACE, FONT_DATA, Media},
     storage::{Store, StoreError},
 };
 
@@ -41,6 +42,7 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
 
     let mut children = Vec::new();
     let mut opacity_objects = BTreeMap::new();
+    let mut font = PdfFont::default();
     for page in pages {
         let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
         let width = page.width;
@@ -49,16 +51,45 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
         writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
         write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
         let mut resources = BTreeSet::new();
+        let mut images = Vec::new();
+        let mut has_text = false;
         for stroke in store.visible_strokes(page.id)? {
-            let stroke = store.render_stroke(page.id, stroke.id)?;
-            let opacity = stroke.style.opacity;
-            let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
-                let id = pdf.reserve();
-                pdf.object(id, format!("<</Type /ExtGState /ca {opacity:.6}>>"));
-                id
-            });
-            resources.insert(state);
-            write_ink(&mut content, &stroke, state)?;
+            match &stroke.media {
+                Some(Media::Text { bounds, text, size }) => {
+                    let transform = store.stroke_transform(page.id, stroke.id)?;
+                    font.write_text(
+                        &mut content,
+                        transform,
+                        *bounds,
+                        text,
+                        *size,
+                        stroke.style.rgb,
+                    )?;
+                    has_text = true;
+                }
+                Some(Media::Image { bounds, png }) => {
+                    let transform = store.stroke_transform(page.id, stroke.id)?;
+                    let id = write_image(&mut pdf, png)?;
+                    images.push(format!("/I{id} {id} 0 R"));
+                    begin_media(&mut content, transform, *bounds)?;
+                    writeln!(
+                        content,
+                        "{:.6} 0 0 -{:.6} 0 {:.6} cm /I{id} Do Q",
+                        bounds.width, bounds.height, bounds.height
+                    )?;
+                }
+                None => {
+                    let stroke = store.render_stroke(page.id, stroke.id)?;
+                    let opacity = stroke.style.opacity;
+                    let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
+                        let id = pdf.reserve();
+                        pdf.object(id, format!("<</Type /ExtGState /ca {opacity:.6}>>"));
+                        id
+                    });
+                    resources.insert(state);
+                    write_ink(&mut content, &stroke, state)?;
+                }
+            }
             if content.get_ref().get_ref().len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
                 return Err(StoreError::Size);
             }
@@ -70,31 +101,28 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
         if content.len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
             return Err(StoreError::Size);
         }
-        let stream = pdf.reserve();
-        pdf.start(stream);
-        writeln!(
-            pdf.bytes,
-            "<</Length {} /Filter /FlateDecode>>\nstream",
-            content.len()
-        )
-        .unwrap();
-        pdf.bytes.extend_from_slice(&content);
-        pdf.bytes.extend_from_slice(b"\nendstream\nendobj\n");
-
+        let stream = pdf.stream("/Filter /FlateDecode", &content);
         let id = pdf.reserve();
         children.push(format!("{id} 0 R"));
         let states: Vec<_> = resources
             .iter()
             .map(|id| format!("/A{id} {id} 0 R"))
             .collect();
+        let font_resource = if has_text {
+            let id = *font.object.get_or_insert_with(|| pdf.reserve());
+            format!("/Font <</T {id} 0 R>>")
+        } else {
+            String::new()
+        };
         pdf.object(
             id,
             format!(
-                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>>>>>>",
-                states.join(" "),
+                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource}>>>>",
+                states.join(" "), images.join(" "),
             ),
         );
     }
+    font.finish(&mut pdf)?;
     pdf.object(
         tree,
         format!(
@@ -218,6 +246,20 @@ impl Pdf {
         writeln!(self.bytes, "{id} 0 obj").unwrap();
     }
 
+    fn stream(&mut self, dictionary: &str, data: &[u8]) -> usize {
+        let id = self.reserve();
+        self.start(id);
+        writeln!(
+            self.bytes,
+            "<</Length {} {dictionary}>>\nstream",
+            data.len()
+        )
+        .unwrap();
+        self.bytes.extend_from_slice(data);
+        self.bytes.extend_from_slice(b"\nendstream\nendobj\n");
+        id
+    }
+
     fn object(&mut self, id: usize, value: String) {
         self.start(id);
         writeln!(self.bytes, "{value}\nendobj").unwrap();
@@ -237,5 +279,151 @@ impl Pdf {
             return Err(StoreError::Size);
         }
         Ok(self.bytes)
+    }
+}
+
+fn begin_media(out: &mut impl Write, t: Transform, bounds: Bounds) -> io::Result<()> {
+    let [x, y] = t.point([bounds.x, bounds.y]);
+    writeln!(
+        out,
+        "q {:.8} {:.8} {:.8} {:.8} {x:.6} {y:.6} cm",
+        t.a, t.b, -t.b, t.a
+    )
+}
+
+fn compress(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(bytes)?;
+    encoder.finish()
+}
+
+fn write_image(pdf: &mut Pdf, png: &[u8]) -> Result<usize, StoreError> {
+    let image = media::decode_png(png)?;
+    let (width, height) = (image.width(), image.height());
+    let dictionary = format!(
+        "/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /Filter /FlateDecode"
+    );
+    let mask = if image.color().has_alpha() {
+        let alpha = image.to_rgba8().pixels().map(|p| p[3]).collect::<Vec<_>>();
+        let id = pdf.stream(
+            &format!("{dictionary} /ColorSpace /DeviceGray"),
+            &compress(&alpha)?,
+        );
+        format!("/SMask {id} 0 R")
+    } else {
+        String::new()
+    };
+    Ok(pdf.stream(
+        &format!("{dictionary} /ColorSpace /DeviceRGB {mask}"),
+        &compress(image.into_rgb8().as_raw())?,
+    ))
+}
+
+#[derive(Default)]
+struct PdfFont {
+    object: Option<usize>,
+    // A shaped glyph may represent a ligature or have several Unicode mappings.
+    cids: BTreeMap<(u16, String), u16>,
+}
+
+impl PdfFont {
+    fn write_text(
+        &mut self,
+        out: &mut impl Write,
+        transform: Transform,
+        bounds: Bounds,
+        text: &str,
+        size: f64,
+        rgb: u32,
+    ) -> Result<(), StoreError> {
+        begin_media(out, transform, bounds)?;
+        let [_, red, green, blue] = rgb.to_be_bytes();
+        writeln!(
+            out,
+            "{:.6} {:.6} {:.6} rg BT /T {size:.6} Tf",
+            f64::from(red) / 255.0,
+            f64::from(green) / 255.0,
+            f64::from(blue) / 255.0
+        )?;
+        for line in media::layout_text(text, size, bounds.width).lines {
+            for glyph in line.glyphs {
+                let next = self.cids.len() + 1;
+                let cid = match self.cids.entry((glyph.id.0, glyph.source.to_owned())) {
+                    std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        *entry.insert(u16::try_from(next).map_err(|_| StoreError::Size)?)
+                    }
+                };
+                // The page coordinate space points down, but font coordinates point up.
+                writeln!(
+                    out,
+                    "1 0 0 -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
+                    glyph.x, glyph.y
+                )?;
+            }
+        }
+        out.write_all(b"ET Q\n")?;
+        Ok(())
+    }
+
+    fn finish(self, pdf: &mut Pdf) -> Result<(), StoreError> {
+        let Some(font) = self.object else {
+            return Ok(());
+        };
+        let mut widths = vec![0; self.cids.len() + 1];
+        let mut glyphs = vec![0; widths.len() * 2];
+        let mut mappings = Vec::new();
+        let units = f64::from(FACE.units_per_em());
+        let in_pdf_units = |n: i16| (1000.0 * f64::from(n) / units).round() as i32;
+        for ((glyph, source), cid) in self.cids {
+            let index = usize::from(cid);
+            glyphs[2 * index..2 * index + 2].copy_from_slice(&glyph.to_be_bytes());
+            let advance = FACE
+                .glyph_hor_advance(rustybuzz::ttf_parser::GlyphId(glyph))
+                .unwrap_or(0);
+            widths[index] = (1000.0 * f64::from(advance) / units).round() as u32;
+            if !source.is_empty() {
+                let unicode = source
+                    .encode_utf16()
+                    .map(|unit| format!("{unit:04X}"))
+                    .collect::<String>();
+                mappings.push(format!("<{cid:04X}> <{unicode}>"));
+            }
+        }
+        let mut cmap = b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /DejaVuSans-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n".to_vec();
+        for chunk in mappings.chunks(100) {
+            writeln!(
+                cmap,
+                "{} beginbfchar\n{}\nendbfchar",
+                chunk.len(),
+                chunk.join("\n")
+            )?;
+        }
+        cmap.extend_from_slice(
+            b"endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n",
+        );
+        let unicode = pdf.stream("/Filter /FlateDecode", &compress(&cmap)?);
+        let cid_map = pdf.stream("/Filter /FlateDecode", &compress(&glyphs)?);
+        let file = pdf.stream(
+            &format!("/Length1 {} /Filter /FlateDecode", FONT_DATA.len()),
+            &compress(FONT_DATA)?,
+        );
+        let descriptor = pdf.reserve();
+        let bbox = FACE.global_bounding_box();
+        let [left, bottom, right, top] =
+            [bbox.x_min, bbox.y_min, bbox.x_max, bbox.y_max].map(in_pdf_units);
+        let ascent = in_pdf_units(FACE.ascender());
+        let descent = in_pdf_units(FACE.descender());
+        let cap = in_pdf_units(FACE.capital_height().unwrap_or(FACE.ascender()));
+        pdf.object(descriptor, format!("<</Type /FontDescriptor /FontName /DejaVuSans /Flags 32 /FontBBox [{left} {bottom} {right} {top}] /ItalicAngle 0 /Ascent {ascent} /Descent {descent} /CapHeight {cap} /StemV 80 /FontFile2 {file} 0 R>>"));
+        let descendant = pdf.reserve();
+        let widths = widths
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        pdf.object(descendant, format!("<</Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor {descriptor} 0 R /CIDToGIDMap {cid_map} 0 R /W [0 [{widths}]]>>"));
+        pdf.object(font, format!("<</Type /Font /Subtype /Type0 /BaseFont /DejaVuSans /Encoding /Identity-H /DescendantFonts [{descendant} 0 R] /ToUnicode {unicode} 0 R>>"));
+        Ok(())
     }
 }

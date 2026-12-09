@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -14,6 +15,7 @@ class EditorToolbar extends StatelessWidget {
     required this.showPresets,
     required this.onToolTap,
     required this.onShapeSelected,
+    required this.onPhotoSelected,
     super.key,
   });
 
@@ -23,6 +25,7 @@ class EditorToolbar extends StatelessWidget {
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
   final ValueChanged<ShapeKind> onShapeSelected;
+  final ValueChanged<ImageSource>? onPhotoSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +50,8 @@ class EditorToolbar extends StatelessWidget {
             (WritingTool.highlighter, label('Highlighter', 'מרקר')),
             (WritingTool.eraser, label('Eraser', 'מחק')),
             (WritingTool.lasso, label('Lasso', 'לאסו')),
+            if (controller.commitText != null)
+              (WritingTool.text, label('Text', 'טקסט')),
           ]) ...[
             if (tool == WritingTool.lasso && controller.commitShape != null)
               PopupMenuButton<ShapeKind>(
@@ -105,9 +110,46 @@ class EditorToolbar extends StatelessWidget {
                       (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
-              icon: _ToolIcon(tool: tool, selected: controller.tool == tool),
+              icon: switch (tool) {
+                WritingTool.text => const Icon(Icons.title),
+                _ => _ToolIcon(tool: tool, selected: controller.tool == tool),
+              },
             ),
           ],
+          if (controller.commitImage != null)
+            PopupMenuButton<ImageSource>(
+              tooltip: label('Add photo', 'הוספת תמונה'),
+              icon: const Icon(Icons.add),
+              enabled:
+                  onPhotoSelected != null &&
+                  controller.canReopen &&
+                  controller.pageReady,
+              onSelected: onPhotoSelected,
+              itemBuilder: (_) => [
+                for (final (source, title, icon) in [
+                  (
+                    ImageSource.camera,
+                    label('Take a picture', 'צילום תמונה'),
+                    Icons.photo_camera_outlined,
+                  ),
+                  (
+                    ImageSource.gallery,
+                    label('Choose from gallery', 'בחירה מהגלריה'),
+                    Icons.photo_library_outlined,
+                  ),
+                ])
+                  PopupMenuItem(
+                    value: source,
+                    child: Row(
+                      children: [
+                        Icon(icon),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(title)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -127,7 +169,13 @@ class EditorToolbar extends StatelessWidget {
                 ],
               ),
             ),
-            if (compact) ...[const SizedBox(height: 8), tools],
+            if (compact) ...[
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: tools,
+              ),
+            ],
             if (showPresets && controller.tool.hasPresets) ...[
               const SizedBox(height: 6),
               _Presets(controller: controller, label: label),
@@ -149,6 +197,7 @@ class EditorActions extends StatelessWidget {
     required this.onTogglePages,
     required this.exporting,
     required this.onExport,
+    required this.inserting,
     super.key,
   });
 
@@ -157,6 +206,7 @@ class EditorActions extends StatelessWidget {
   final bool showPages;
   final VoidCallback onTogglePages;
   final bool exporting;
+  final bool inserting;
   final void Function(PdfScope, Rect) onExport;
 
   @override
@@ -169,17 +219,30 @@ class EditorActions extends StatelessWidget {
             IconButton(
               tooltip: label('Pages', 'עמודים'),
               isSelected: showPages,
-              onPressed: !exporting && (showPages || controller.canReopen)
+              onPressed:
+                  !exporting &&
+                      !inserting &&
+                      (showPages || controller.canReopen)
                   ? onTogglePages
                   : null,
               icon: const Icon(Icons.content_copy_outlined),
               selectedIcon: const Icon(Icons.content_copy),
             ),
+          if (controller.addPage != null)
+            IconButton(
+              tooltip: label('Add page', 'הוספת עמוד'),
+              onPressed: !exporting && !inserting && controller.canReopen
+                  ? controller.createPage
+                  : null,
+              icon: const Icon(Icons.note_add_outlined),
+            ),
           IconButton(
             tooltip: label('Undo', 'ביטול'),
             onPressed:
                 !exporting &&
+                    !inserting &&
                     controller.canReopen &&
+                    controller.pageReady &&
                     controller.canUndo &&
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.undo)
@@ -190,7 +253,9 @@ class EditorActions extends StatelessWidget {
             tooltip: label('Redo', 'ביצוע חוזר'),
             onPressed:
                 !exporting &&
+                    !inserting &&
                     controller.canReopen &&
+                    controller.pageReady &&
                     controller.canRedo &&
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.redo)
@@ -207,7 +272,11 @@ class EditorActions extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.share_outlined),
-                enabled: !exporting && controller.canReopen,
+                enabled:
+                    !exporting &&
+                    !inserting &&
+                    controller.canReopen &&
+                    controller.pageReady,
                 onSelected: (scope) {
                   if (!context.mounted) return;
                   final box = context.findRenderObject()! as RenderBox;
@@ -234,7 +303,9 @@ class EditorActions extends StatelessWidget {
             icon: const Icon(Icons.more_vert_rounded),
             enabled:
                 !exporting &&
+                !inserting &&
                 controller.canReopen &&
+                controller.pageReady &&
                 controller.setPaper != null,
             onSelected: controller.changePaper,
             itemBuilder: (_) => [
@@ -669,7 +740,7 @@ class _ToolPainter extends CustomPainter {
           line,
         );
         canvas.drawLine(const Offset(-5, 3), const Offset(5, 3), line);
-      case WritingTool.shape:
+      case WritingTool.shape || WritingTool.text:
         break;
     }
     canvas.restore();

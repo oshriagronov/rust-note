@@ -1,0 +1,226 @@
+use std::{fs, io::Cursor};
+
+use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+use notebook::{
+    edit::Eraser,
+    ink::{Brush, InkError, LineStyle, Sample, Style},
+    library::Library,
+    media::Media,
+    pdf,
+    storage::StoreError,
+};
+
+const MIXED: &str = "שלום Rust 123 (מחברת)\nNotes 42 שלום";
+const PEN: Style = Style {
+    width: 7.0,
+    rgb: 0x144cb3,
+    opacity: 1.0,
+    brush: Brush::Pen,
+    line_style: LineStyle::Fixed,
+};
+
+fn reference_image() -> Vec<u8> {
+    let image = RgbaImage::from_fn(120, 80, |x, y| match (x < 60, y < 40) {
+        (true, true) => Rgba([230, 50, 45, 255]),
+        (false, true) => Rgba([40, 140, 90, 128]),
+        (true, false) => Rgba([40, 80, 205, 255]),
+        (false, false) => Rgba([250, 210, 45, 255]),
+    });
+    let mut bytes = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(image)
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+#[test]
+fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("RN-202 reference").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let second = store.add_page().unwrap().id;
+    let sample = |x, time_ms| Sample {
+        x,
+        y: 140.0,
+        pressure: 1.0,
+        time_ms,
+        tilt: None,
+        orientation: None,
+    };
+    store
+        .commit(PEN, vec![sample(80.0, 0), sample(290.0, 1)])
+        .unwrap();
+    let image = store
+        .commit_image(1, [160.0, 140.0], reference_image())
+        .unwrap();
+    let text = store
+        .commit_text(1, [100.0, 200.0], MIXED.into(), 30.0, 0x27304a)
+        .unwrap();
+    let last = store
+        .commit(PEN, vec![sample(180.0, 0), sample(235.0, 1)])
+        .unwrap();
+    assert_eq!([image.id, text.id, last.id], [2, 3, 4]);
+    store
+        .commit_text(second, [100.0, 100.0], "Second page 42".into(), 24.0, 0)
+        .unwrap();
+    let contains_image = [
+        [120.0, 120.0],
+        [155.0, 120.0],
+        [155.0, 175.0],
+        [120.0, 175.0],
+    ];
+    assert_eq!(store.select_ink(1, &contains_image).unwrap(), vec![1, 2]);
+    store
+        .erase_with(
+            1,
+            vec![[130.0, 125.0]],
+            Eraser {
+                width: 8.0,
+                partial: true,
+            },
+        )
+        .unwrap();
+    assert!(store.render_stroke(1, image.id).unwrap().media.is_some());
+    store
+        .move_selection(1, vec![image.id, text.id], [20.0, 0.0])
+        .unwrap();
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.stroke_offset(1, image.id).unwrap(), [0.0, 0.0]);
+    store.step_history(1, true).unwrap();
+
+    let before = store.notebook().strokes().to_vec();
+    let all = pdf::export(&store, None).unwrap();
+    let current = pdf::export(&store, Some(1)).unwrap();
+    let pdf_text = String::from_utf8_lossy(&all);
+    assert!(pdf_text.contains("/Subtype /Image"));
+    assert!(pdf_text.contains("/SMask"));
+    assert!(pdf_text.contains("/ToUnicode"));
+    assert!(pdf_text.contains("/CIDToGIDMap"));
+    assert!(pdf_text.contains("/Count 2"));
+    assert!(String::from_utf8_lossy(&current).contains("/Count 1"));
+
+    store.reopen().unwrap();
+    assert_eq!(store.notebook().strokes(), before);
+    assert_eq!(store.stroke_offset(1, text.id).unwrap(), [20.0, 0.0]);
+    assert!(
+        matches!(&store.notebook().strokes()[2].media, Some(Media::Text { text, .. }) if text == MIXED)
+    );
+    assert_eq!(pdf::export(&store, None).unwrap(), all);
+    drop(store);
+
+    let archive = support.path().join("mixed.rustnote");
+    library.export_backup(&entry.id, &archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let mut copy = library.open_notebook(&restored.id).unwrap();
+    assert_eq!(copy.notebook().strokes(), before);
+    assert_eq!(copy.stroke_offset(1, image.id).unwrap(), [20.0, 0.0]);
+    copy.erase_with(
+        1,
+        vec![[160.0, 125.0]],
+        Eraser {
+            width: 8.0,
+            partial: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        copy.visible_strokes(1)
+            .unwrap()
+            .map(|mark| mark.id)
+            .collect::<Vec<_>>(),
+        [1, 3, 4]
+    );
+    copy.step_history(1, false).unwrap();
+    assert_eq!(pdf::export(&copy, None).unwrap(), all);
+
+    if let Some(directory) = std::env::var_os("RN202_PDF_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        fs::write(directory.join("notebook.pdf"), all).unwrap();
+        fs::write(directory.join("page.pdf"), current).unwrap();
+    }
+}
+
+#[test]
+fn pastes_transformed_media_at_page_edges_and_restores_it_from_backup() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Media clipboard").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let second = store.add_page().unwrap().id;
+    let photo = store
+        .commit_image(1, [160.0, 140.0], reference_image())
+        .unwrap();
+    let text = store
+        .commit_text(1, [180.0, 220.0], MIXED.into(), 30.0, 0x27304a)
+        .unwrap();
+    store
+        .move_selection(1, vec![photo.id, text.id], [20.0, 10.0])
+        .unwrap();
+
+    let clipboard = store.copy_selection(1, &[photo.id, text.id]).unwrap();
+    store
+        .paste_selection(second, &clipboard, [0.0, 0.0])
+        .unwrap();
+    let pasted = store
+        .visible_strokes(second)
+        .unwrap()
+        .map(|mark| store.render_stroke(second, mark.id).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        pasted.iter().map(|mark| mark.id).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    let (photo, transform) = pasted[0].media.as_ref().unwrap();
+    assert!(matches!(photo, Media::Image { .. }));
+    let bounds = photo.bounds();
+    assert_eq!([transform.a, transform.b], [1.0, 0.0]);
+    assert_eq!(
+        [bounds.x + transform.tx, bounds.y + transform.ty],
+        [0.0, 0.0]
+    );
+    assert!(matches!(pasted[1].media, Some((Media::Text { ref text, .. }, _)) if text == MIXED));
+    store.step_history(second, false).unwrap();
+    assert_eq!(store.visible_strokes(second).unwrap().count(), 0);
+    store.step_history(second, true).unwrap();
+    drop(store);
+
+    let archive = support.path().join("clipboard.rustnote");
+    library.export_backup(&entry.id, &archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    for mark in pasted {
+        assert_eq!(
+            copy.render_stroke(second, mark.id).unwrap().media,
+            mark.media
+        );
+    }
+}
+
+#[test]
+fn validates_payloads_before_publishing_and_wraps_long_words() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Validation").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    assert!(matches!(
+        store.commit_image(1, [50.0, 50.0], b"not an image".to_vec()),
+        Err(StoreError::Ink(InkError::Image))
+    ));
+    assert!(matches!(
+        store.commit_text(1, [0.0, 0.0], " ".into(), 24.0, 0),
+        Err(StoreError::Ink(InkError::Text))
+    ));
+    assert!(store.notebook().strokes().is_empty());
+    let text = "שָׁלוֹם".repeat(35);
+    store.commit_text(1, [750.0, 980.0], text, 22.0, 0).unwrap();
+    let Some(Media::Text { bounds, .. }) = &store.notebook().strokes()[0].media else {
+        panic!("expected text")
+    };
+    assert!(bounds.height > 44.0);
+    assert!(bounds.x + bounds.width <= 768.0);
+    assert!(bounds.y + bounds.height <= 1024.0);
+    let before = store.notebook().strokes().to_vec();
+    store.reopen().unwrap();
+    assert_eq!(store.notebook().strokes(), before);
+}

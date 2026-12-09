@@ -7,12 +7,15 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
+    hide XFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
+import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
@@ -41,6 +44,20 @@ class _BackupPicker extends FileSelectorPlatform {
     final file? => XFile(file.path),
     null => null,
   };
+}
+
+class _PhotoPicker extends ImagePickerPlatform {
+  XFile? selection;
+  final sources = <ImageSource>[];
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    sources.add(source);
+    return selection;
+  }
 }
 
 void main() {
@@ -405,7 +422,7 @@ void main() {
     final controller = tester.widget<EditorScreen>(_editor).controller;
     final anchor = tester.getCenter(_canvas);
     final firstTool = tester.getCenter(find.byTooltip('Pen'));
-    final lastTool = tester.getCenter(find.byTooltip('Lasso'));
+    final lastTool = tester.getCenter(find.byTooltip('Add photo'));
     expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
 
     Future<void> draw(Offset from) async {
@@ -639,6 +656,7 @@ void main() {
       expect(selection, findsNothing);
       expect(delete, findsNothing);
       expect(bounds(), original);
+      expect(controller.tool, WritingTool.lasso);
 
       await trace(corner);
       await _waitFor(tester, selection);
@@ -906,6 +924,273 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets(
+    'inserts mixed media and scrolls a dense notebook in both orientations',
+    (tester) async {
+      const title = 'Mixed media';
+      const mixed = 'שלום Rust 123 (מחברת)\nNotes 42 שלום';
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final entry = await library.create(title: title);
+      final book = await library.openNotebook(id: entry.entry.id);
+      for (var page = 1; page <= 6; page++) {
+        if (page > 1) await book.addPage();
+        for (var stroke = 0; stroke < 100; stroke++) {
+          await book.commitPageStroke(
+            pageId: page,
+            input: StrokeInput(
+              width: 3.2,
+              rgb: 0x292842,
+              opacity: 1,
+              highlighter: false,
+              line: StrokeLine.variable,
+              samples: List.generate(
+                24,
+                (index) => PointerSample(
+                  x: 20.0 + stroke % 4 * 120 + index * 2,
+                  y: 70.0 + stroke ~/ 4 * 30 + index % 5,
+                  pressure: 0.5,
+                  timeMs: index * 8,
+                ),
+              ),
+            ),
+          );
+        }
+      }
+      book.dispose();
+      library.dispose();
+
+      final picker = _PhotoPicker();
+      final selector = ImagePickerPlatform.instance;
+      ImagePickerPlatform.instance = picker;
+      addTearDown(() => ImagePickerPlatform.instance = selector);
+      final photo = File('${scratch.path}/chart.png');
+      await photo.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAYAAABOzvzpAAAAa0lEQVR4nO3QMREAIBDAsNeC'
+          'SlRiCWRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqAD'
+          'tAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BQyIHaZ4qBT4AAAAASUVORK5CYII=',
+        ),
+      );
+      picker.selection = XFile(photo.path);
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      expect(controller.artworkAt(6), isNull);
+      await _tap(tester, find.byTooltip('Text'));
+      await tester.tapAt(tester.getCenter(_canvas) - const Offset(100, 120));
+      await _waitFor(tester, find.text('Add text'));
+      await tester.enterText(find.byType(TextField), mixed);
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).textDirection,
+        TextDirection.rtl,
+      );
+      await _tap(tester, find.text('Insert text'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      expect(controller.committed.value.last.media?.label, mixed);
+      expect(controller.committed.value.last.path.getBounds().isEmpty, isFalse);
+
+      await _tap(tester, find.byTooltip('Pen'));
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Choose from gallery'));
+      expect(picker.sources, [ImageSource.gallery]);
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 102 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      final galleryPhoto = controller.committed.value.last;
+      expect(galleryPhoto.media?.png, isNotEmpty);
+      expect(galleryPhoto.bounds.center, const Offset(384, 512));
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+
+      final canvasCenter = tester.getCenter(_canvas);
+      final scale = tester.getSize(_canvas).height / 1024;
+      Offset onCanvas(Offset point) =>
+          canvasCenter + (point - const Offset(384, 512)) * scale;
+      Future<void> dragSelection(Offset from, Offset delta) async {
+        await tester.dragFrom(from, delta);
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.editError, isNull);
+      }
+
+      final beforeText = controller.committed.value[100].bounds;
+      await _tap(tester, find.byTooltip('Highlighter'));
+      await tester.tapAt(canvasCenter);
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      expect(controller.tool, WritingTool.highlighter);
+      await tester.tapAt(canvasCenter + const Offset(-240, 170));
+      await tester.pumpAndSettle();
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      expect(controller.tool, WritingTool.highlighter);
+      await tester.tapAt(canvasCenter);
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await dragSelection(canvasCenter, const Offset(55, 64));
+      final moved = controller.committed.value.last.bounds;
+      expect(moved.center.dx, greaterThan(galleryPhoto.bounds.center.dx));
+      expect(moved.center.dy, greaterThan(galleryPhoto.bounds.center.dy));
+
+      final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+      await dragSelection(tester.getCenter(resize), const Offset(32, 25));
+      final resized = controller.committed.value.last.bounds;
+      expect(resized.width, greaterThan(moved.width));
+
+      final rotate = find.byKey(const ValueKey(SelectionHandle.rotate));
+      final pivot = onCanvas(resized.center);
+      final arm = tester.getCenter(rotate) - pivot;
+      await dragSelection(
+        tester.getCenter(rotate),
+        Offset(-arm.dy, arm.dx) - arm,
+      );
+      final rotated = controller.committed.value.last.bounds;
+      expect(rotated.height, closeTo(resized.width, .05));
+      expect(controller.committed.value[100].bounds, beforeText);
+
+      Future<void> doubleTap(Offset at) async {
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 70));
+        await tester.tapAt(at);
+        await tester.pump();
+      }
+
+      await doubleTap(onCanvas(rotated.center));
+      await _tap(tester, find.text('Copy'));
+      expect(controller.tool, WritingTool.highlighter);
+      expect(controller.hasSelectionClipboard, isTrue);
+      await _tap(tester, find.byTooltip('Lasso'));
+      final pastePoint = canvasCenter + const Offset(-200, 185);
+      await doubleTap(pastePoint);
+      await _tap(tester, find.text('Paste'));
+      await _waitUntil(tester, () => controller.committed.value.length == 103);
+      final pasted = controller.committed.value.last;
+      expect(pasted.id, isNot(galleryPhoto.id));
+      expect(pasted.media?.png, galleryPhoto.media?.png);
+      expect(pasted.bounds.height, closeTo(rotated.height, .05));
+      expect(pasted.bounds.width, closeTo(rotated.width, .05));
+      expect(
+        (onCanvas(pasted.bounds.center) - pastePoint).distance,
+        lessThan(.05),
+      );
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+      await _tap(tester, find.byTooltip('Highlighter'));
+      await tester.tapAt(onCanvas(rotated.center));
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+
+      await _tap(tester, find.byTooltip('Delete selection'));
+      await _waitUntil(tester, () => controller.committed.value.length == 101);
+      expect(controller.committed.value.last.media?.label, mixed);
+      expect(controller.tool, WritingTool.highlighter);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.committed.value.length == 102);
+      expect(controller.committed.value.last.bounds, rotated);
+
+      await _tap(tester, find.byTooltip('Text'));
+      await tester.tapAt(onCanvas(beforeText.center));
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      expect(controller.tool, WritingTool.text);
+      expect(find.text('Add text'), findsNothing);
+      await dragSelection(onCanvas(beforeText.center), const Offset(-24, -32));
+      expect(
+        controller.committed.value[100].bounds.center.dy,
+        lessThan(beforeText.center.dy),
+      );
+      expect(controller.committed.value.last.bounds, rotated);
+      final outside = canvasCenter + const Offset(-240, 170);
+      await tester.tapAt(outside);
+      await tester.pumpAndSettle();
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      expect(find.text('Add text'), findsNothing);
+      expect(controller.tool, WritingTool.text);
+      await tester.tapAt(outside);
+      await _waitFor(tester, find.text('Add text'));
+      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byTooltip('Pen'));
+
+      final mixedBounds = controller.committed.value
+          .skip(100)
+          .map((mark) => mark.bounds)
+          .toList();
+      await _tap(tester, find.byTooltip('Add page'));
+      await _waitFor(tester, find.text('Page 1 of 7'));
+
+      final touch = await tester.startGesture(onCanvas(rotated.center));
+      await touch.moveBy(const Offset(0, -1100));
+      await touch.up();
+      await _waitFor(tester, find.text('Page 2 of 7'));
+      expect(find.byKey(lassoSelectionKey), findsNothing);
+      expect(controller.committed.value, hasLength(100));
+
+      tester.view.physicalSize = const Size(1200, 800);
+      await tester.pumpAndSettle();
+      expect(controller.page.id, 2);
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Take a picture'));
+      expect(picker.sources, [ImageSource.gallery, ImageSource.camera]);
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 101 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      final cameraPhoto = controller.committed.value.last;
+      expect(cameraPhoto.media?.png, isNotEmpty);
+      expect(cameraPhoto.bounds.center, const Offset(384, 256));
+
+      picker.selection = null;
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('Choose from gallery'));
+      expect(picker.sources.last, ImageSource.gallery);
+      expect(controller.committed.value, hasLength(101));
+      for (var number = 3; number <= 6; number++) {
+        await _scrollPages(tester, 1);
+        await _waitFor(tester, find.text('Page $number of 7'));
+        expect(controller.committed.value, hasLength(100));
+      }
+      expect(controller.artworkAt(1), isNull);
+      await _scrollPages(tester, 1);
+      await _waitFor(tester, find.text('Page 7 of 7'));
+      expect(controller.committed.value, isEmpty);
+
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, find.text('Page 1 of 7'));
+      final reopen = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopen.committed.value.skip(100).map((mark) => mark.id), [
+        101,
+        102,
+      ]);
+      expect(
+        reopen.committed.value.skip(100).map((mark) => mark.bounds),
+        mixedBounds,
+      );
+      expect(reopen.committed.value[100].media?.label, mixed);
+      final pdf = latin1.decode(await reopen.exportPdf!(reopen.page.id));
+      expect(pdf, contains('/Count 1'));
+      expect(pdf, contains('/ToUnicode'));
+      expect(pdf, contains('/Subtype /Image'));
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
+
   testWidgets('create, draw, navigate pages, and reopen from disk', (
     tester,
   ) async {
@@ -947,12 +1232,16 @@ void main() {
     );
 
     await _tap(tester, find.byTooltip('Add page'));
+    await _waitFor(tester, find.text('Page 1 of 2'));
+    expect(find.byTooltip('Previous page'), findsNothing);
+    expect(find.byTooltip('Next page'), findsNothing);
+    await _scrollPages(tester, 1);
     await _waitFor(tester, find.text('Page 2 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       isEmpty,
     );
-    await _tap(tester, find.byTooltip('Previous page'));
+    await _scrollPages(tester, -1);
     await _waitFor(tester, find.text('Page 1 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
@@ -967,7 +1256,7 @@ void main() {
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
     );
-    await _tap(tester, find.byTooltip('Next page'));
+    await _scrollPages(tester, 1);
     await _waitFor(tester, find.text('Page 2 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
@@ -1107,6 +1396,8 @@ void main() {
       expect(editor.leftHanded, isFalse);
       final rightToolbarX = tester.getCenter(find.byTooltip('Add page')).dx;
       await _tap(tester, find.byTooltip('Add page'));
+      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _scrollPages(tester, 1);
       await _waitFor(tester, find.text('Page 2 of 2'));
       final secondPen = await tester.startGesture(
         tester.getCenter(_canvas),
@@ -1254,7 +1545,7 @@ void main() {
       final reopened = tester.widget<EditorScreen>(_editor).controller;
       expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
 
-      await _tap(tester, find.byTooltip('Next page'));
+      await _scrollPages(tester, 1);
       await _waitFor(tester, find.text('Page 2 of 2'));
       expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
       await _returnToLibrary(tester);
@@ -1417,6 +1708,19 @@ Future<void> _returnToLibrary(
       .backButtonTooltip;
   await _tap(tester, find.byTooltip(back));
   await _waitFor(tester, _enabledNewNotebook(newNotebook));
+}
+
+Future<void> _scrollPages(WidgetTester tester, int direction) async {
+  final size = tester.getSize(_canvas);
+  final offset = (size.width / 768 * 1040).clamp(size.height, double.infinity);
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      kind: PointerDeviceKind.mouse,
+      position: tester.getCenter(_canvas),
+      scrollDelta: Offset(0, direction * offset),
+    ),
+  );
+  await tester.pump();
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {

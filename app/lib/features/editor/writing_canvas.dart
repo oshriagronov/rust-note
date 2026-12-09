@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
+import 'document_view.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'selection_overlay.dart';
@@ -26,12 +30,21 @@ typedef _LassoTap = ({
   bool inside,
 });
 
+typedef _SelectionTap = ({
+  int pointer,
+  Offset origin,
+  DocumentView document,
+  WritingTool tool,
+  ({int pageIndex, InkPath mark})? media,
+});
+
 class WritingCanvas extends StatefulWidget {
   const WritingCanvas({
     required this.controller,
     required this.label,
     required this.accessibilityLabel,
     required this.onContact,
+    required this.onInsertText,
     super.key,
   });
 
@@ -39,16 +52,20 @@ class WritingCanvas extends StatefulWidget {
   final EditorLabel label;
   final String accessibilityLabel;
   final VoidCallback onContact;
+  final ValueChanged<Offset> onInsertText;
 
   @override
-  State<WritingCanvas> createState() => _WritingCanvasState();
+  State<WritingCanvas> createState() => WritingCanvasState();
 }
 
-class _WritingCanvasState extends State<WritingCanvas> {
+class WritingCanvasState extends State<WritingCanvas> {
   final _fingers = <int, Offset>{};
-  _PageView? _gestureView;
-  _PageView? _inkView;
+  DocumentView? _document;
+  DocumentView? _reported;
+  int _lastJump = 0;
+  PaperViewport? _inkView;
   PointerDownEvent? _ink;
+  _SelectionTap? _selectionTap;
   bool _navigating = false;
 
   EditorController get _controller => widget.controller;
@@ -59,6 +76,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
   _SelectionDrag? _drag;
   SelectionTransform _transform = identityTransform;
   List<InkPath>? _selectionSource;
+  WritingTool? _tapSelectionTool;
   bool _selecting = false;
   bool _lassoMoved = false;
   _LassoTap? _lastLassoTap;
@@ -68,7 +86,20 @@ class _WritingCanvasState extends State<WritingCanvas> {
   List<InkPath>? _shapeSource;
 
   bool get _usingLasso => _controller.tool == WritingTool.lasso;
-  bool get _fingerEdits => _controller.fingerDrawing || _usingLasso;
+  bool get _selectionToolActive =>
+      (_tapSelectionTool ?? WritingTool.lasso) == _controller.tool;
+  bool get _textTool => _controller.tool == WritingTool.text;
+  bool get _fingerEdits =>
+      _controller.fingerDrawing || _usingLasso || _textTool;
+
+  ({int pageId, Offset center})? get photoPlacement {
+    final document = _document;
+    if (document == null || _ink != null || _selecting) return null;
+    final index = document.primary;
+    final visible = document.pageAt(index).visiblePage;
+    if (visible.isEmpty) return null;
+    return (pageId: _controller.pageIdAt(index), center: visible.center);
+  }
 
   Rect? get _selectionBounds {
     if (_selection.isEmpty || _selectionSource != _controller.committed.value) {
@@ -77,7 +108,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     Rect? bounds;
     for (final ink in _controller.committed.value) {
       if (!_selection.contains(ink.id)) continue;
-      final pathBounds = ink.path.getBounds();
+      final pathBounds = ink.bounds;
       bounds = bounds?.expandToInclude(pathBounds) ?? pathBounds;
     }
     return bounds;
@@ -85,7 +116,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
 
   List<int> get _selectedIds => _selection.toList()..sort();
 
-  Rect _frameBounds(Rect ink, _PageView view) => Rect.fromCenter(
+  Rect _frameBounds(Rect ink, PaperViewport view) => Rect.fromCenter(
     center: ink.center,
     width: math.max(28 / view.scale, ink.width + 10 / view.scale),
     height: math.max(28 / view.scale, ink.height + 10 / view.scale),
@@ -93,7 +124,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
 
   SelectionFrame _frame(
     Rect bounds,
-    _PageView view,
+    PaperViewport view,
     SelectionTransform transform,
   ) => SelectionFrame(
     rectCorners(_frameBounds(bounds, view))
@@ -102,38 +133,20 @@ class _WritingCanvasState extends State<WritingCanvas> {
     view.viewport,
   );
 
-  bool _startLasso(Offset position, _PageView view) {
+  bool _startLassoTrace(Offset position, PaperViewport view) {
     if (!_controller.canReopen || !_controller.canLasso || _selecting) {
       return false;
     }
-    final bounds = _selectionBounds;
-    if (bounds != null) {
-      final handle = _frame(
-        bounds,
-        view,
-        identityTransform,
-      ).hit(view.toScreen(position));
-      final frame = _frameBounds(bounds, view);
-      if (handle != null || frame.contains(position)) {
-        setState(() {
-          _lassoMenu = null;
-          _drag = _SelectionDrag(position, bounds, frame, handle);
-        });
-        return true;
-      }
-    }
     setState(() {
       _lassoMenu = null;
-      if (_selectionSource != _controller.committed.value) {
-        _selection = const {};
-      }
+      if (_selectionSource != _controller.committed.value) _resetSelection();
       _selectionSource = _controller.committed.value;
       _outline = [_clampToPage(position, view.page)];
     });
     return true;
   }
 
-  void _updateLasso(Offset position, _PageView view) {
+  void _updateSelectionGesture(Offset position, PaperViewport view) {
     if (_drag case final drag?) {
       final transform = drag.transform(position, view.page);
       if (transform != null && transform != _transform) {
@@ -184,8 +197,8 @@ class _WritingCanvasState extends State<WritingCanvas> {
         tap.time - previous.time <= kDoubleTapTimeout &&
         (tap.position - previous.position).distance <= kDoubleTapSlop;
     setState(() {
-      if (!inside) _clearSelection();
-      _resetLassoGesture();
+      if (!inside) _resetSelection();
+      _resetSelectionGesture();
       _lastLassoTap = doubleTap ? null : tap;
       if (doubleTap && (inside || _controller.hasSelectionClipboard)) {
         _lassoMenu = tap.position;
@@ -194,15 +207,16 @@ class _WritingCanvasState extends State<WritingCanvas> {
     return true;
   }
 
-  Future<void> _finishLasso() async {
-    if (_selectionSource != _controller.committed.value || !_usingLasso) {
-      setState(_resetLassoGesture);
+  Future<void> _finishSelectionGesture() async {
+    if (_selectionSource != _controller.committed.value ||
+        !_selectionToolActive) {
+      setState(_resetSelectionGesture);
       return;
     }
     if (_drag == null && _outline.length < 3) {
       setState(() {
-        _clearSelection();
-        _resetLassoGesture();
+        _resetSelection();
+        _resetSelectionGesture();
       });
       return;
     }
@@ -212,7 +226,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     try {
       if (_drag != null && transform != identityTransform) {
         await _controller.transformLasso(_selectedIds, transform);
-        if (mounted && _usingLasso) {
+        if (mounted && _selectionToolActive) {
           _selectionSource = _controller.committed.value;
         }
       } else if (_drag == null) {
@@ -220,6 +234,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
         if (mounted &&
             _usingLasso &&
             _selectionSource == _controller.committed.value) {
+          _tapSelectionTool = null;
           _selection = selected.toSet();
         }
       }
@@ -227,34 +242,47 @@ class _WritingCanvasState extends State<WritingCanvas> {
       if (mounted) {
         setState(() {
           _selecting = false;
-          _resetLassoGesture();
+          _resetSelectionGesture();
         });
       }
     }
   }
 
-  void _resetLassoGesture() {
+  void _resetSelectionGesture() {
     _outline = [];
     _drag = null;
     _transform = identityTransform;
     _lassoMoved = false;
   }
 
-  void _clearSelection() {
+  void _resetSelection() {
     _selection = const {};
     _selectionSource = null;
+    _tapSelectionTool = null;
+    _lassoMenu = null;
   }
 
-  Future<void> _runLassoAction(_LassoAction action, _PageView view) async {
+  Future<void> _runSelectionAction(
+    _LassoAction action,
+    PaperViewport view,
+  ) async {
+    if (!_selectionToolActive || !_controller.canReopen) return;
     final anchor = _lassoMenu;
-    if (anchor == null || !_usingLasso || !_controller.canReopen) return;
+    final tool = _controller.tool;
+    final pageId = _controller.page.id;
+    final direct = _tapSelectionTool != null;
     setState(() => _lassoMenu = null);
     if (action == _LassoAction.paste) {
+      if (anchor == null || !_usingLasso) return;
       final ids = await _controller.pasteLasso(
         _clampToPage(view.toPage(anchor), view.page),
       );
-      if (mounted && _usingLasso && ids.isNotEmpty) {
+      if (mounted &&
+          _usingLasso &&
+          pageId == _controller.page.id &&
+          ids.isNotEmpty) {
         setState(() {
+          _resetSelection();
           _selection = ids.toSet();
           _selectionSource = _controller.committed.value;
         });
@@ -269,17 +297,22 @@ class _WritingCanvasState extends State<WritingCanvas> {
       await _controller.copyLasso(ids, cut: action == _LassoAction.cut);
     }
     if (mounted &&
-        _usingLasso &&
+        tool == _controller.tool &&
+        pageId == _controller.page.id &&
         _controller.editError == null &&
         action != _LassoAction.copy) {
-      setState(_clearSelection);
-      if (action == _LassoAction.delete) {
+      setState(_resetSelection);
+      if (action == _LassoAction.delete && !direct) {
         _controller.selectTool(WritingTool.pen);
       }
     }
   }
 
-  Widget _buildLassoMenu(Offset anchor, SelectionFrame? frame, _PageView view) {
+  Widget _buildLassoMenu(
+    Offset anchor,
+    SelectionFrame? frame,
+    PaperViewport view,
+  ) {
     final label = widget.label;
     final items = frame == null
         ? [(_LassoAction.paste, Icons.content_paste, label('Paste', 'הדבקה'))]
@@ -321,11 +354,39 @@ class _WritingCanvasState extends State<WritingCanvas> {
                   style: TextButton.styleFrom(
                     alignment: AlignmentDirectional.centerStart,
                   ),
-                  onPressed: () => _runLassoAction(action, view),
+                  onPressed: () => _runSelectionAction(action, view),
                   icon: Icon(icon),
                   label: Text(title),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMediaActions(SelectionFrame frame, PaperViewport view) {
+    return Positioned.fromRect(
+      rect: frame.menuRect(view.viewport, const Size(104, 52)),
+      child: EditorPalette(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: widget.label('Delete selection', 'מחיקת הבחירה'),
+              onPressed: _controller.deleteSelection == null
+                  ? null
+                  : () => _runSelectionAction(_LassoAction.delete, view),
+              icon: const Icon(Icons.delete_outline),
+            ),
+            IconButton(
+              tooltip: widget.label('Clear selection', 'ביטול הבחירה'),
+              onPressed: () => setState(() {
+                _resetSelection();
+                _lastLassoTap = null;
+              }),
+              icon: const Icon(Icons.close),
+            ),
           ],
         ),
       ),
@@ -352,7 +413,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     return true;
   }
 
-  void _updateShape(Offset position, _PageView view) {
+  void _updateShape(Offset position, PaperViewport view) {
     final draft = _shape!;
     final end = _clampToPage(position, view.page);
     setState(
@@ -387,36 +448,92 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _shapeSource = null;
   }
 
-  void _down(PointerDownEvent event, _PageView view) {
+  void _down(PointerDownEvent event, DocumentView document) {
     widget.onContact();
     if (event.kind == PointerDeviceKind.touch) {
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
+        _selectionTap = null;
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
-      if (_navigating || !_fingerEdits) return;
-    } else if (event.kind == PointerDeviceKind.stylus &&
-        _ink?.kind == PointerDeviceKind.touch) {
-      _cancelInk();
-      _navigating = true;
+      if (_navigating) return;
+    } else if (event.kind == PointerDeviceKind.stylus) {
+      _selectionTap = null;
+      if (_ink?.kind == PointerDeviceKind.touch) {
+        _cancelInk();
+        _navigating = true;
+      }
     }
 
-    final position = view.toPage(event.localPosition);
     if (_ink != null) return;
-    final tool = _controller.tool;
-    final isPage = (Offset.zero & view.page).contains(position);
+    if (_lassoMenu != null) setState(() => _lassoMenu = null);
+    final current = _controller.pageNumber - 1;
     final penOrTouch =
         event.kind == PointerDeviceKind.touch ||
         event.kind == PointerDeviceKind.stylus;
-    final editing = switch (tool) {
-      WritingTool.lasso =>
+    final bounds =
         penOrTouch &&
-            (isPage || _selectionBounds != null) &&
-            _startLasso(position, view),
-      WritingTool.shape => isPage && penOrTouch && _startShape(position),
-      _ => isPage && _controller.start(event, position),
-    };
+            _selectionToolActive &&
+            _controller.canReopen &&
+            _controller.canLasso &&
+            !_selecting
+        ? _selectionBounds
+        : null;
+    final currentView = document.pageAt(current);
+    final handle = bounds == null
+        ? null
+        : _frame(
+            bounds,
+            currentView,
+            identityTransform,
+          ).hit(event.localPosition);
+    final index = handle != null
+        ? current
+        : document.visible
+              .where(
+                (index) => document
+                    .pageAt(index)
+                    .screenRect
+                    .contains(event.localPosition),
+              )
+              .firstOrNull;
+    if (index == null) {
+      _navigating = event.kind == PointerDeviceKind.touch;
+      if (_navigating && bounds != null) {
+        _trackSelectionTap(event, document, null, canDismiss: true);
+      }
+      return;
+    }
+    final view = document.pageAt(index);
+    final position = view.toPage(event.localPosition);
+    final tool = _controller.tool;
+    final frame = bounds != null && index == current
+        ? _frameBounds(bounds, view)
+        : null;
+    final drag =
+        frame != null &&
+        (handle != null ||
+            (event.kind == PointerDeviceKind.touch || _usingLasso) &&
+                frame.contains(position));
+    if (event.kind == PointerDeviceKind.touch && !drag) {
+      _trackSelectionTap(event, document, index, canDismiss: bounds != null);
+      if (!_fingerEdits) return;
+    }
+    if (!_controller.activatePage(_controller.pageIdAt(index))) return;
+    final isPage = (Offset.zero & view.page).contains(position);
+    if (drag) {
+      setState(() => _drag = _SelectionDrag(position, bounds!, frame, handle));
+    }
+    final editing =
+        drag ||
+        switch (tool) {
+          WritingTool.lasso =>
+            penOrTouch && isPage && _startLassoTrace(position, view),
+          WritingTool.shape => isPage && penOrTouch && _startShape(position),
+          WritingTool.text => isPage && penOrTouch && _controller.canReopen,
+          _ => isPage && _controller.start(event, position),
+        };
     if (editing) {
       _ink = event;
       _inkView = view;
@@ -424,8 +541,45 @@ class _WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
-  void _move(PointerMoveEvent event, _PageView layout) {
-    final view = _current(layout);
+  void _trackSelectionTap(
+    PointerDownEvent event,
+    DocumentView document,
+    int? index, {
+    required bool canDismiss,
+  }) {
+    if (!_controller.canReopen || !_controller.canLasso || _selecting) return;
+    ({int pageIndex, InkPath mark})? media;
+    if (index != null) {
+      final position = document.pageAt(index).toPage(event.localPosition);
+      // Marks paint in journal order, so the last matching media is on top.
+      final mark = _pageMarks(index).reversed
+          .where((mark) => mark.containsMedia(position))
+          .firstOrNull;
+      if (mark != null) media = (pageIndex: index, mark: mark);
+    }
+    if (media == null && !canDismiss) return;
+    _selectionTap = (
+      pointer: event.pointer,
+      origin: event.localPosition,
+      document: document,
+      tool: _controller.tool,
+      media: media,
+    );
+  }
+
+  List<InkPath> _pageMarks(int index) => index == _controller.pageNumber - 1
+      ? _controller.committed.value
+      : _controller.artworkAt(_controller.pageIdAt(index))?.ink ?? const [];
+
+  void _move(PointerMoveEvent event, DocumentView document) {
+    if (_selectionTap case final tap? when tap.pointer == event.pointer) {
+      if ((event.localPosition - tap.origin).distance > kTouchSlop) {
+        _selectionTap = null;
+      } else if (_ink == null) {
+        return;
+      }
+    }
+    final view = document.pageAt(_controller.pageNumber - 1);
     if (event.pointer == _ink?.pointer) {
       if (_fingers.containsKey(event.pointer)) {
         _fingers[event.pointer] = event.localPosition;
@@ -434,10 +588,20 @@ class _WritingCanvasState extends State<WritingCanvas> {
         _cancelInk();
       } else {
         final position = view.toPage(event.localPosition);
+        if (_drag == null &&
+            _textTool &&
+            (event.localPosition - _ink!.localPosition).distance > 12) {
+          _cancelInk();
+          _navigating = true;
+        }
         switch (_inkTool) {
+          case _ when _drag != null:
           case WritingTool.lasso:
             _trackLassoMovement(_ink!, event);
-            _updateLasso(position, view);
+            _updateSelectionGesture(position, view);
+          case WritingTool.text:
+          case null:
+            break;
           case WritingTool.shape:
             _updateShape(position, view);
           default:
@@ -453,8 +617,7 @@ class _WritingCanvasState extends State<WritingCanvas> {
     if (_ink != null || (_fingerEdits && !_navigating)) return;
     final next = _touchMetrics();
     final factor = old.span >= 1 ? next.span / old.span : 1.0;
-    final updated = view.zoomAndPan(old.center, next.center, factor);
-    if (updated != view) setState(() => _gestureView = updated);
+    _navigate(document, old.center, next.center, factor);
   }
 
   ({Offset center, double span}) _touchMetrics() {
@@ -464,12 +627,19 @@ class _WritingCanvasState extends State<WritingCanvas> {
     return (center: (first + second) / 2, span: (first - second).distance);
   }
 
-  void _end(PointerEvent event, _PageView layout) {
+  void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
     if (_fingers.isEmpty) _navigating = false;
+    if (_selectionTap case final tap? when tap.pointer == event.pointer) {
+      _selectionTap = null;
+      if (event is PointerUpEvent &&
+          _finishSelectionTap(tap, event, document)) {
+        return;
+      }
+    }
     final down = _ink;
     if (down == null || event.pointer != down.pointer) return;
-    final view = _current(layout);
+    final view = document.pageAt(_controller.pageNumber - 1);
     if (event is PointerUpEvent &&
         _inkView == view &&
         _inkTool == _controller.tool) {
@@ -477,11 +647,14 @@ class _WritingCanvasState extends State<WritingCanvas> {
       _inkView = null;
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
+        case _ when _drag != null:
         case WritingTool.lasso:
           if (!_handleLassoTap(down, event)) {
-            _updateLasso(position, view);
-            unawaited(_finishLasso());
+            _updateSelectionGesture(position, view);
+            unawaited(_finishSelectionGesture());
           }
+        case WritingTool.text:
+          widget.onInsertText(position);
         case WritingTool.shape:
           _updateShape(position, view);
           unawaited(_finishShape(view.scale));
@@ -494,16 +667,60 @@ class _WritingCanvasState extends State<WritingCanvas> {
     }
   }
 
+  bool _finishSelectionTap(
+    _SelectionTap tap,
+    PointerUpEvent event,
+    DocumentView document,
+  ) {
+    if (_selecting ||
+        _drag != null ||
+        tap.tool != _controller.tool ||
+        tap.document != document ||
+        (event.localPosition - tap.origin).distance > kTouchSlop) {
+      return false;
+    }
+    final media = tap.media;
+    if (media != null && !_pageMarks(media.pageIndex).contains(media.mark)) {
+      return false;
+    }
+    if (media == null && _usingLasso && _ink?.pointer == tap.pointer) {
+      // Lasso tracks outside taps for the double-tap Paste menu.
+      return false;
+    }
+    if (_ink?.pointer == tap.pointer) _cancelInk();
+    if (media == null) {
+      setState(() {
+        _resetSelection();
+        _lastLassoTap = null;
+      });
+      return true;
+    }
+    if (!_controller.canReopen ||
+        !_controller.activatePage(_controller.pageIdAt(media.pageIndex))) {
+      return false;
+    }
+    setState(() {
+      _lastLassoTap = null;
+      _tapSelectionTool = tap.tool;
+      _selection = {media.mark.id!};
+      _selectionSource = _controller.committed.value;
+    });
+    return true;
+  }
+
   void _cancelInk() {
     final ink = _ink!;
     _ink = null;
     _inkView = null;
     switch (_inkTool) {
+      case _ when _drag != null:
       case WritingTool.lasso:
         setState(() {
           _lastLassoTap = null;
-          _resetLassoGesture();
+          _resetSelectionGesture();
         });
+      case WritingTool.text:
+        break;
       case WritingTool.shape:
         setState(_resetShape);
       default:
@@ -512,11 +729,51 @@ class _WritingCanvasState extends State<WritingCanvas> {
     _inkTool = null;
   }
 
-  _PageView _current(_PageView layout) {
-    final gesture = _gestureView;
-    return gesture != null && gesture.viewport == layout.viewport
-        ? gesture
-        : layout;
+  void _navigate(DocumentView document, Offset from, Offset to, double factor) {
+    if (_ink != null) return;
+    final updated = document.zoomAndPan(
+      from,
+      to,
+      factor,
+      _controller.pageNumber - 1,
+    );
+    if (updated != document) {
+      setState(() {
+        _document = updated;
+        _lastLassoTap = null;
+        _lassoMenu = null;
+      });
+    }
+  }
+
+  void _reportViewport(DocumentView document, int primary) {
+    if (_reported == document) {
+      if (!_controller.pageReady && _controller.canReopen) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ink == null) _controller.followViewport();
+        });
+      }
+      return;
+    }
+    _reported = document;
+    final visible = document.visible.toList();
+    final nearby = {
+      _controller.pageIdAt(primary),
+      for (final index in visible) _controller.pageIdAt(index),
+      if (visible.firstOrNull case final first? when first > 0)
+        _controller.pageIdAt(first - 1),
+      if (visible.lastOrNull case final last?
+          when last + 1 < _controller.pageCount)
+        _controller.pageIdAt(last + 1),
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _reported != document) return;
+      if (_ink == null) {
+        _controller.syncViewport(nearby, _controller.pageIdAt(primary));
+      } else {
+        _reported = null;
+      }
+    });
   }
 
   @override
@@ -524,33 +781,46 @@ class _WritingCanvasState extends State<WritingCanvas> {
     return LayoutBuilder(
       builder: (context, bounds) {
         if (bounds.biggest.isEmpty) return const SizedBox.shrink();
-        final page = _controller.page.size;
         final viewport = bounds.biggest;
-        final fit = math.max(
-          viewport.width / page.width,
-          viewport.height / page.height,
+        final index = _controller.pageNumber - 1;
+        final previous = _document;
+        final changedPages =
+            previous?.layout.pages.length != _controller.pageCount;
+        final layout = changedPages
+            ? DocumentLayout(
+                List.generate(_controller.pageCount, _controller.pageSizeAt),
+              )
+            : previous!.layout;
+        final reset = previous?.viewport != viewport;
+        final jumped = _lastJump != _controller.pageJump;
+        _lastJump = _controller.pageJump;
+        final document = _document = reset
+            ? DocumentView.open(layout, viewport, index)
+            : jumped
+            ? previous!.jumpTo(index)
+            : changedPages
+            ? previous!.withLayout(layout)
+            : previous!;
+        final view = document.pageAt(index);
+        if (reset || jumped) {
+          _lastLassoTap = null;
+          _lassoMenu = null;
+        }
+        _reportViewport(
+          document,
+          reset || jumped || changedPages ? index : document.primary,
         );
-        final layout = (
-          page: page,
-          viewport: viewport,
-          scale: fit,
-          offset: Offset((viewport.width - page.width * fit) / 2, 0),
-        );
-        if (_gestureView?.viewport != viewport) _gestureView = null;
-        final view = _current(layout);
-        if (!_usingLasso ||
+        if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
                 _selectionSource != null &&
                 _selectionSource != _controller.committed.value)) {
-          _clearSelection();
+          _resetSelection();
           _lastLassoTap = null;
-          _lassoMenu = null;
         }
-        final selectionBounds = _usingLasso && _outline.isEmpty
-            ? _selectionBounds
-            : null;
-        final frame = selectionBounds == null
+        final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
+        final frame =
+            selectionBounds == null || !document.visible.contains(index)
             ? null
             : _frame(_drag?.bounds ?? selectionBounds, view, _transform);
         final shape =
@@ -566,6 +836,25 @@ class _WritingCanvasState extends State<WritingCanvas> {
         }
         return Semantics(
           label: widget.accessibilityLabel,
+          onScrollUp: document.offset.dy < 0
+              ? () => _navigate(
+                  document,
+                  Offset.zero,
+                  Offset(0, viewport.height * .8),
+                  1,
+                )
+              : null,
+          onScrollDown:
+              document.offset.dy +
+                      document.layout.size.height * document.scale >
+                  viewport.height
+              ? () => _navigate(
+                  document,
+                  Offset.zero,
+                  Offset(0, -viewport.height * .8),
+                  1,
+                )
+              : null,
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -573,43 +862,48 @@ class _WritingCanvasState extends State<WritingCanvas> {
                 Listener(
                   key: writingSurfaceKey,
                   behavior: HitTestBehavior.opaque,
-                  onPointerDown: (event) => _down(event, _current(layout)),
-                  onPointerMove: (event) => _move(event, layout),
-                  onPointerUp: (event) => _end(event, layout),
-                  onPointerCancel: (event) => _end(event, layout),
+                  onPointerDown: (event) => _down(event, _document!),
+                  onPointerMove: (event) => _move(event, _document!),
+                  onPointerUp: (event) => _end(event, _document!),
+                  onPointerCancel: (event) => _end(event, _document!),
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent) {
+                      _navigate(_document!, Offset.zero, -event.scrollDelta, 1);
+                    }
+                  },
+                  onPointerPanZoomUpdate: (event) => _navigate(
+                    _document!,
+                    event.localPosition,
+                    event.localPosition + event.panDelta,
+                    1,
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _PaperPainter(_controller.paper, view),
+                      for (final visibleIndex in document.visible)
+                        _pageLayer(
+                          document,
+                          visibleIndex,
+                          active: visibleIndex == index,
+                          selecting: frame != null,
                         ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _InkPainter(
-                            _controller.committed,
-                            view,
-                            moving: frame == null ? const {} : _selection,
-                            transform: frame == null
-                                ? identityTransform
-                                : _transform,
+                      if (document.visible.contains(index))
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _InkPainter(
+                              view,
+                              preview: _controller.preview,
+                            ),
+                            willChange: true,
                           ),
                         ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _InkPainter(_controller.preview, view),
-                          willChange: true,
-                        ),
-                      ),
                       if (shape != null)
                         RepaintBoundary(
                           child: CustomPaint(
                             painter: _ShapePainter(view, shape),
                           ),
                         ),
-                      if (_usingLasso && (_outline.isNotEmpty || frame != null))
+                      if ((_usingLasso && _outline.isNotEmpty) || frame != null)
                         LassoOverlay(
                           trace: _outline.map(view.toScreen).toList(),
                           frame: frame,
@@ -621,9 +915,11 @@ class _WritingCanvasState extends State<WritingCanvas> {
                     ],
                   ),
                 ),
-                if (_lassoMenu case final anchor?
-                    when _drag == null && !_selecting && _controller.canReopen)
-                  _buildLassoMenu(anchor, frame, view),
+                if (_drag == null && !_selecting && _controller.canReopen)
+                  if (_lassoMenu case final anchor?)
+                    _buildLassoMenu(anchor, frame, view)
+                  else if (frame != null && _tapSelectionTool != null)
+                    _buildMediaActions(frame, view),
               ],
             ),
           ),
@@ -631,80 +927,134 @@ class _WritingCanvasState extends State<WritingCanvas> {
       },
     );
   }
-}
 
-typedef _PageView = ({Size page, Size viewport, double scale, Offset offset});
-
-extension on _PageView {
-  Offset toPage(Offset point) => (point - offset) / scale;
-  Offset toScreen(Offset point) => point * scale + offset;
-
-  Rect get visiblePage =>
-      (toPage(Offset.zero) & (viewport / scale)).intersect(Offset.zero & page);
-
-  void apply(Canvas canvas) {
-    canvas.translate(offset.dx, offset.dy);
-    canvas.scale(scale);
-    canvas.clipRect(Offset.zero & page);
-  }
-
-  _PageView zoomAndPan(Offset from, Offset to, double factor) {
-    final widthFit = viewport.width / page.width;
-    final heightFit = viewport.height / page.height;
-    final zoom = (scale * factor)
-        .clamp(math.min(widthFit, heightFit), math.max(widthFit, heightFit) * 5)
-        .toDouble();
-    final proposed = to - toPage(from) * zoom;
-
-    double constrain(double origin, double extent) =>
-        extent >= 0 ? extent / 2 : origin.clamp(extent, 0.0);
-
-    return (
-      page: page,
-      viewport: viewport,
-      scale: zoom,
-      offset: Offset(
-        constrain(proposed.dx, viewport.width - page.width * zoom),
-        constrain(proposed.dy, viewport.height - page.height * zoom),
-      ),
+  _PageLayer _pageLayer(
+    DocumentView document,
+    int index, {
+    required bool active,
+    required bool selecting,
+  }) {
+    final id = _controller.pageIdAt(index);
+    final cached = active ? null : _controller.artworkAt(id);
+    return _PageLayer(
+      key: ValueKey(id),
+      view: document.pageAt(index),
+      paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
+      marks: cached?.ink ?? const [],
+      activeMarks: active ? _controller.committed : null,
+      moving: active && selecting ? _selection : const {},
+      transform: active && selecting ? _transform : identityTransform,
     );
   }
 }
 
-class _InkPainter extends CustomPainter {
-  _InkPainter(
-    this.ink,
-    this.view, {
+class _PageLayer extends StatelessWidget {
+  const _PageLayer({
+    required this.view,
+    required this.paper,
+    required this.marks,
+    this.activeMarks,
     this.moving = const {},
     this.transform = identityTransform,
-  }) : super(repaint: ink);
+    super.key,
+  });
 
-  final ValueListenable<List<InkPath>> ink;
+  final PaperViewport view;
+  final PagePaper paper;
+  final List<InkPath> marks;
+  final ValueListenable<List<InkPath>>? activeMarks;
+  static final _idle = Listenable.merge(const []);
   final Set<int> moving;
   final SelectionTransform transform;
-  final _PageView view;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      RepaintBoundary(child: CustomPaint(painter: _PaperPainter(paper, view))),
+      ListenableBuilder(
+        listenable: activeMarks ?? _idle,
+        builder: (context, _) {
+          final ink = activeMarks?.value ?? marks;
+          return ArtworkImages(
+            marks: ink,
+            visible: moving.isEmpty ? view.visiblePage : null,
+            builder: (images) => RepaintBoundary(
+              child: CustomPaint(
+                painter: _InkPainter(
+                  view,
+                  marks: ink,
+                  images: images,
+                  moving: moving,
+                  transform: transform,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _InkPainter extends CustomPainter {
+  _InkPainter(
+    this.view, {
+    this.marks = const [],
+    this.preview,
+    this.images = const {},
+    this.moving = const {},
+    this.transform = identityTransform,
+  }) : super(repaint: preview);
+
+  final List<InkPath> marks;
+  final ValueListenable<List<InkPath>>? preview;
+  final Map<int, ui.Image> images;
+  final Set<int> moving;
+  final SelectionTransform transform;
+  final PaperViewport view;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     view.apply(canvas);
     final visible = view.visiblePage;
-    for (final stroke in ink.value) {
+    for (final stroke in preview?.value ?? marks) {
       if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();
         transform.applyTo(canvas);
-        canvas.drawPath(stroke.path, stroke.paint);
+        stroke.draw(canvas, images);
         canvas.restore();
-      } else if (visible.overlaps(stroke.path.getBounds())) {
-        canvas.drawPath(stroke.path, stroke.paint);
+      } else if (visible.overlaps(stroke.bounds)) {
+        stroke.draw(canvas, images);
       }
     }
     canvas.restore();
   }
 
   @override
+  SemanticsBuilderCallback get semanticsBuilder =>
+      (_) => [
+        for (final mark in marks)
+          if (mark.media?.label case final text?
+              when view.visiblePage.overlaps(mark.bounds))
+            CustomPainterSemantics(
+              rect: Rect.fromPoints(
+                view.toScreen(mark.bounds.topLeft),
+                view.toScreen(mark.bounds.bottomRight),
+              ).intersect(Offset.zero & view.viewport),
+              properties: SemanticsProperties(
+                label: text,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+      ];
+
+  @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
-      oldDelegate.ink != ink ||
+      oldDelegate.marks != marks ||
+      oldDelegate.preview != preview ||
+      oldDelegate.images != images ||
       oldDelegate.view != view ||
       oldDelegate.moving != moving ||
       oldDelegate.transform != transform;
@@ -780,7 +1130,7 @@ class _SelectionDrag {
 class _ShapePainter extends CustomPainter {
   _ShapePainter(this.view, this.shape);
 
-  final _PageView view;
+  final PaperViewport view;
   final ShapeInput shape;
 
   @override
@@ -816,7 +1166,7 @@ class _PaperPainter extends CustomPainter {
   _PaperPainter(this.paper, this.view);
 
   final PagePaper paper;
-  final _PageView view;
+  final PaperViewport view;
 
   @override
   void paint(Canvas canvas, Size size) {

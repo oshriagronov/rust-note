@@ -5,7 +5,7 @@ A notebook is a directory of UTF-8 JSON records in the app's private Application
 ## Files and ordering
 
 - `manifest.json` describes the notebook and its ordered pages.
-- The first page uses the original `stroke-00000001.json` naming. Later pages use `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit stroke ID. Stroke IDs start at 1 on each page and match the embedded ID. Gaps and journals for unknown pages are invalid.
+- The first page uses the original `stroke-00000001.json` naming. Later pages use `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit stroke ID. Element IDs start at 1 on each page and match the embedded ID. Ink, shapes, text, and images share this sequence and render from the lowest ID to the highest. Gaps and journals for unknown pages are invalid.
 - A paste batch uses `paste-00000003.json` or `page-0000000002-paste-00000003.json`. The name gives the first ID in the batch. The remaining IDs in the batch continue the same sequence.
 - `.writer.lock` is the OS writer lock. Names starting with `.pending-` are staging files that may remain after interruption. Readers ignore both kinds.
 
@@ -49,9 +49,34 @@ Rendering keeps each endpoint and moves each interior point toward its adjacent-
 
 Geometric elements use the same record and sequence, with an additional `shape` field of `line`, `rectangle`, or `ellipse`. Their two samples store the drag endpoints, with pressure 1, time 0, and no stylus angles. A line connects its endpoints. A rectangle or ellipse uses them as opposite corners of its bounds. Shapes use a fixed-width outline and skip freehand smoothing. Their generated outline points count toward the notebook's point limit. App builds that predate shapes need an update to read these records.
 
+## Text and image records
+
+Text and image records use the same journal file names and IDs as ink. They carry an empty `samples` array and a single `media` value in place of `shape`. The style carries the text color.
+
+```json
+{
+  "id": 3,
+  "style": { "width": 1.0, "rgb": 2697282, "opacity": 1.0, "brush": "pen", "line_style": "fixed" },
+  "samples": [],
+  "media": {
+    "text": {
+      "bounds": { "x": 120.0, "y": 250.0, "width": 180.0, "height": 28.8 },
+      "text": "שלום Rust 123",
+      "size": 24.0
+    }
+  }
+}
+```
+
+Text stores Unicode in logical order, including line breaks. It is limited to 1,024 Unicode scalars and 4,096 UTF-8 bytes. Font sizes range from 8 to 72 page units. Rust uses the bundled DejaVu Sans face and the paragraph's first strong character to shape and wrap a text box. It derives visual glyphs for the editor and PDF from the saved text and width.
+
+Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is standard padded Base64 of a normalized PNG. The Rust importer accepts PNG or JPEG up to 16 MiB and 20 million source pixels, apply orientation, and reduce the longest edge to at most 800 pixels. PNG transparency is retained. The saved copy is self-contained and remains available after the source file moves or disappears.
+
+A media rectangle and all its transformed corners must fit inside its page. Text and images use the same append, undo, redo, erase, and transform commands as ink. Whole-element erasing can remove them. Partial erasing only trims ink and shapes. Existing v1 and v2 ink and shape records remain readable. App builds that predate the optional media field require an update to open a notebook or backup with media records.
+
 ## Paste batches
 
-A paste record has a nonempty `paste` array. Each item contains a regular `stroke` record with its new ID and a `geometry` object containing the starting `transform` and optional `trimmed` paths. The samples and trimmed paths remain in the original coordinate space. The starting transform places their visible centerlines on the destination page. A paste publishes the whole batch as one immutable record and adds one undoable history entry. An edit journal's `after_stroke` counts all elements and cannot split a paste batch. Earlier app builds require an update to open notebooks containing paste records.
+A paste record has a nonempty `paste` array. Each item contains a regular `stroke` record with its new ID and a `geometry` object containing the starting `transform` and optional `trimmed` paths. The samples and trimmed paths remain in the original coordinate space. The starting transform places their visible centerlines or media bounds on the destination page. A paste publishes the whole batch as one immutable record and adds one undoable history entry. An edit journal's `after_stroke` counts all elements and cannot split a paste batch. Earlier app builds require an update to open notebooks containing paste records.
 
 ## Page edits
 
@@ -96,7 +121,7 @@ The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other 
 
 ## Portable backups
 
-The library's **Export notebook backup** action creates a `.rustnote` file. Choose a destination in the Android file picker or **Save to Files** from the iPad share sheet. **Restore backup** reads the file into a new editable notebook in All notebooks. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, paper and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup. A version 1 source is represented by a version 2 manifest in the backup using the creation date inferred from its original manifest, while its local files remain as they were.
+The library's **Export notebook backup** action creates a `.rustnote` file. Choose a destination in the Android file picker or **Save to Files** from the iPad share sheet. **Restore backup** reads the file into a new editable notebook in All notebooks. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, embedded text and images, paper, and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup. A version 1 source is represented by a version 2 manifest in the backup using the creation date inferred from its original manifest, while its local files remain as they were.
 
 Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a final newline. To inspect it using standard tools, run `gzip -dc < notebook.rustnote`. The first line is an object containing `archive_version` (1), `manifest` (the version 2 manifest above), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of elements, including every element in a paste batch) and `edits` (whether an edit journal follows them).
 

@@ -201,7 +201,7 @@ impl Store {
         style: Style,
         samples: Vec<Sample>,
     ) -> Result<Commit, StoreError> {
-        self.commit_element(page_id, style, samples, None)
+        self.commit_element(page_id, style, samples, None, None)
     }
 
     pub fn commit_shape(
@@ -222,7 +222,47 @@ impl Store {
                 orientation: None,
             })
             .collect();
-        self.commit_element(page_id, style, samples, Some(shape))
+        self.commit_element(page_id, style, samples, Some(shape), None)
+    }
+
+    pub fn commit_text(
+        &mut self,
+        page_id: u32,
+        position: [f64; 2],
+        text: String,
+        size: f64,
+        rgb: u32,
+    ) -> Result<Commit, StoreError> {
+        let page = &self.notebook.manifest.pages[self.index(page_id)?];
+        let media = crate::media::Media::text(page, position, text, size)?;
+        self.commit_media(page_id, media, rgb)
+    }
+
+    pub fn commit_image(
+        &mut self,
+        page_id: u32,
+        center: [f64; 2],
+        bytes: Vec<u8>,
+    ) -> Result<Commit, StoreError> {
+        let page = &self.notebook.manifest.pages[self.index(page_id)?];
+        let media = crate::media::Media::image(page, center, bytes)?;
+        self.commit_media(page_id, media, 0)
+    }
+
+    fn commit_media(
+        &mut self,
+        page_id: u32,
+        media: crate::media::Media,
+        rgb: u32,
+    ) -> Result<Commit, StoreError> {
+        let style = Style {
+            width: 1.0,
+            rgb,
+            opacity: 1.0,
+            brush: crate::ink::Brush::Pen,
+            line_style: crate::ink::LineStyle::Fixed,
+        };
+        self.commit_element(page_id, style, Vec::new(), None, Some(media))
     }
 
     fn commit_element(
@@ -231,6 +271,7 @@ impl Store {
         style: Style,
         samples: Vec<Sample>,
         shape: Option<Shape>,
+        media: Option<crate::media::Media>,
     ) -> Result<Commit, StoreError> {
         let page_index = self
             .notebook
@@ -242,6 +283,7 @@ impl Store {
             style,
             samples,
             shape,
+            media,
         };
         validate_next_stroke(&self.notebook, page_index, &stroke)?;
 
@@ -281,6 +323,14 @@ impl Store {
 
     pub fn stroke_offset(&self, page_id: u32, stroke_id: u32) -> Result<[f64; 2], StoreError> {
         Ok(self.histories[self.index(page_id)?].offset(stroke_id))
+    }
+
+    pub(crate) fn stroke_transform(
+        &self,
+        page_id: u32,
+        stroke_id: u32,
+    ) -> Result<Transform, StoreError> {
+        Ok(self.histories[self.index(page_id)?].transform(stroke_id))
     }
 
     pub fn render_stroke(
@@ -723,6 +773,7 @@ pub(crate) fn preview(
                 id: stroke.id,
                 style: stroke.style,
                 paths: stroke.paths(),
+                media: stroke.media.map(|media| (media, Transform::IDENTITY)),
             }
         };
         strokes.push(rendered);

@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
@@ -67,6 +67,12 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 abstract class NotebookSession implements RustOpaqueInterface {
   Future<AddedPage> addPage();
 
+  Future<EditorUpdate> commitImage({
+    required int pageId,
+    required EraserPoint position,
+    required List<int> bytes,
+  });
+
   Future<StrokeUpdate> commitPageStroke({
     required int pageId,
     required StrokeInput input,
@@ -78,6 +84,14 @@ abstract class NotebookSession implements RustOpaqueInterface {
   });
 
   Future<StrokeUpdate> commitStroke({required StrokeInput input});
+
+  Future<EditorUpdate> commitText({
+    required int pageId,
+    required EraserPoint position,
+    required String text,
+    required double size,
+    required int rgb,
+  });
 
   Future<EditorUpdate?> copySelection({
     required int pageId,
@@ -118,6 +132,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
   });
 
   Future<Uint32List> pageIds();
+
+  Future<List<PageSize>> pageSizes();
 
   Future<EditorUpdate> pasteSelection({
     required int pageId,
@@ -387,6 +403,26 @@ class PagePreview {
           strokes == other.strokes;
 }
 
+class PageSize {
+  final int id;
+  final double width;
+  final double height;
+
+  const PageSize({required this.id, required this.width, required this.height});
+
+  @override
+  int get hashCode => id.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PageSize &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          width == other.width &&
+          height == other.height;
+}
+
 class PageSnapshot {
   final String notebookId;
   final String title;
@@ -509,22 +545,75 @@ class RenderPoint {
           breakBefore == other.breakBefore;
 }
 
+class RenderedMedia {
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final SelectionTransform transform;
+  final String? label;
+  final Float32List? outline;
+  final Uint8List? png;
+
+  const RenderedMedia({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.transform,
+    this.label,
+    this.outline,
+    this.png,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      transform.hashCode ^
+      label.hashCode ^
+      outline.hashCode ^
+      png.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RenderedMedia &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          transform == other.transform &&
+          label == other.label &&
+          outline == other.outline &&
+          png == other.png;
+}
+
 class RenderedStroke {
   final int id;
   final int rgb;
   final double opacity;
   final List<RenderPoint> points;
+  final RenderedMedia? media;
 
   const RenderedStroke({
     required this.id,
     required this.rgb,
     required this.opacity,
     required this.points,
+    this.media,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^ rgb.hashCode ^ opacity.hashCode ^ points.hashCode;
+      id.hashCode ^
+      rgb.hashCode ^
+      opacity.hashCode ^
+      points.hashCode ^
+      media.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -534,7 +623,8 @@ class RenderedStroke {
           id == other.id &&
           rgb == other.rgb &&
           opacity == other.opacity &&
-          points == other.points;
+          points == other.points &&
+          media == other.media;
 }
 
 class SelectionTransform {

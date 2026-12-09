@@ -1,8 +1,10 @@
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
@@ -278,11 +280,17 @@ class _Preview extends StatelessWidget {
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            return CustomPaint(
-              painter: preview == null || preview.strokes.isEmpty
-                  ? null
-                  : _ThumbnailInk(preview),
-              child: const SizedBox.expand(),
+            if (preview == null || preview.strokes.isEmpty) {
+              return const SizedBox.expand();
+            }
+            final marks = preview.strokes.map(InkPath.committed).toList();
+            return ArtworkImages(
+              key: ObjectKey(preview),
+              marks: marks,
+              builder: (images) => CustomPaint(
+                painter: _ThumbnailInk(preview, marks, images),
+                child: const SizedBox.expand(),
+              ),
             );
           },
         ),
@@ -292,11 +300,11 @@ class _Preview extends StatelessWidget {
 }
 
 class _ThumbnailInk extends CustomPainter {
-  _ThumbnailInk(this.preview)
-    : strokes = preview.strokes.map(InkPath.committed).toList();
+  _ThumbnailInk(this.preview, this.strokes, this.images);
 
   final NotebookThumbnail preview;
   final List<InkPath> strokes;
+  final Map<int, ui.Image> images;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -311,12 +319,12 @@ class _ThumbnailInk extends CustomPainter {
     );
     canvas.scale(scale);
     for (final stroke in strokes) {
-      canvas.drawPath(stroke.path, stroke.paint);
+      stroke.draw(canvas, images);
     }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_ThumbnailInk oldDelegate) =>
-      oldDelegate.preview != preview;
+      oldDelegate.preview != preview || oldDelegate.images != images;
 }
