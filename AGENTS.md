@@ -10,7 +10,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 ## Feature workflow
 
-- Work on one roadmap feature at a time. Before starting, pull the latest changes into `main` and check local and remote branches for an existing branch for that feature. Continue on the existing branch if one exists; otherwise, create a branch from the updated `main` named exactly after the roadmap ID, such as `RN-103`. Use a different branch for each feature.
+- Work on one roadmap feature at a time. Before starting, pull the latest changes into `main` and check local and remote branches for an existing branch for that feature. Continue on the existing branch if one exists; otherwise, create a branch from the updated `main` named exactly after the roadmap ID, such as `RN-103`, and push it immediately so others can see the work is underway. Use a different branch for each feature.
 - When the feature is complete and its acceptance checks pass, commit its changes and roadmap update together, then push the feature branch.
 - Before merging a feature into `main`, pull the latest `main` changes into the feature branch and resolve any conflicts while preserving both the feature and existing functionality. Then run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass.
 
