@@ -72,7 +72,7 @@ Text stores Unicode in logical order, including line breaks. It is limited to 1,
 
 Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is standard padded Base64 of a normalized PNG. The Rust importer accepts PNG or JPEG up to 16 MiB and 20 million source pixels, apply orientation, and reduce the longest edge to at most 800 pixels. PNG transparency is retained. The saved copy is self-contained and remains available after the source file moves or disappears.
 
-A media rectangle and all its transformed corners must fit inside its page. Text and images use the same append, undo, redo, erase, and transform commands as ink. Whole-element erasing can remove them. Partial erasing only trims ink and shapes. Existing v1 and v2 ink and shape records remain readable. App builds that predate the optional media field require an update to open a notebook or backup with media records.
+A media rectangle and all its transformed corners must fit inside its page. Text and images use the same append, undo, redo, and transform commands as ink. Both eraser modes target ink and shapes. Deleting a text or image selection records an erase entry, and existing erase entries continue to replay. Existing v1 and v2 ink and shape records remain readable. App builds that predate the optional media field require an update to open a notebook or backup with media records.
 
 ## Paste batches
 

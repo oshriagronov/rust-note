@@ -1174,6 +1174,7 @@ void main() {
       expect(controller.committed.value, isEmpty);
 
       await _returnToLibrary(tester);
+      tester.view.physicalSize = const Size(800, 1200);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
       await _waitFor(tester, find.text('Page 1 of 7'));
@@ -1191,6 +1192,24 @@ void main() {
       expect(pdf, contains('/Count 1'));
       expect(pdf, contains('/ToUnicode'));
       expect(pdf, contains('/Subtype /Image'));
+
+      final eraser = find.byTooltip('Eraser');
+      await _tap(tester, eraser);
+      final from = onCanvas(mixedBounds.first.center);
+      final to = onCanvas(mixedBounds.last.center);
+      for (final mode in ['Whole stroke', 'Partial erase']) {
+        await _tap(tester, eraser);
+        await _tap(tester, find.byTooltip(mode));
+        expect(reopen.partialEraser, mode == 'Partial erase');
+        await tester.dragFrom(from, to - from, kind: PointerDeviceKind.stylus);
+        await _waitUntil(tester, () => reopen.canReopen);
+        expect(reopen.editError, isNull);
+        final media = reopen.committed.value.where(
+          (mark) => mark.media != null,
+        );
+        expect(media.map((mark) => mark.id), [101, 102]);
+        expect(media.map((mark) => mark.bounds), mixedBounds);
+      }
       await _returnToLibrary(tester);
       await _unmount(tester);
     },

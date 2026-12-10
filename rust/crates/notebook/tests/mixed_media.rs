@@ -115,21 +115,39 @@ fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
     let mut copy = library.open_notebook(&restored.id).unwrap();
     assert_eq!(copy.notebook().strokes(), before);
     assert_eq!(copy.stroke_offset(1, image.id).unwrap(), [20.0, 0.0]);
-    copy.erase_with(
-        1,
-        vec![[160.0, 125.0]],
-        Eraser {
-            width: 8.0,
-            partial: false,
-        },
-    )
-    .unwrap();
+    for partial in [false, true] {
+        // Sweep through the moved photo and text and cross the first ink stroke.
+        let change = copy
+            .erase_with(
+                1,
+                vec![[160.0, 125.0], [160.0, 245.0]],
+                Eraser {
+                    width: 8.0,
+                    partial,
+                },
+            )
+            .unwrap();
+        assert_eq!(change.removed, [1]);
+        assert_eq!(
+            copy.visible_strokes(1)
+                .unwrap()
+                .filter(|mark| mark.media.is_some())
+                .map(|mark| mark.id)
+                .collect::<Vec<_>>(),
+            [image.id, text.id]
+        );
+        copy.step_history(1, false).unwrap();
+        assert_eq!(pdf::export(&copy, None).unwrap(), all);
+    }
+
+    copy.delete_selection(1, vec![image.id, text.id]).unwrap();
+    copy.reopen().unwrap();
     assert_eq!(
         copy.visible_strokes(1)
             .unwrap()
             .map(|mark| mark.id)
             .collect::<Vec<_>>(),
-        [1, 3, 4]
+        [1, 4]
     );
     copy.step_history(1, false).unwrap();
     assert_eq!(pdf::export(&copy, None).unwrap(), all);

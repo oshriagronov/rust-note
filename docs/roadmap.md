@@ -178,6 +178,8 @@ After merging RN-201 and RN-202, all 12 integration tests passed on the Android 
 
 The unified selection passed all 12 integration tests on the Android tablet emulator and iPad Air simulator. Finger taps on photos and typed text use the lasso handles and double-tap Copy, Cut, and Delete menu. The tests verify deleting a photo while Highlighter stays active, deleting a lasso selection while Lasso stays active, and dismissing the selection while Text stays active. Flutter analysis and all five host tests passed.
 
+Both eraser modes affect ink and shapes. The mixed-media regression sweeps over a photo and typed text with each mode and checks that both remain in place. The Rust regression also crosses ink and verifies that selection Delete can remove both media items and that Undo restores them after reopening. All 12 integration tests passed on both the Android tablet emulator and iPad Air simulator.
+
 ### RN-203 PDF export
 
 The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 extends export to selectable typed text and embedded images.

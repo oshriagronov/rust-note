@@ -576,12 +576,14 @@ impl History {
         }
         let sweep: Vec<_> = erase::segments(&points).collect();
         let radius = eraser.width / 2.0;
-        let visible = strokes.iter().filter(|stroke| self.visible(stroke.id));
+        let erasable = strokes
+            .iter()
+            .filter(|stroke| stroke.media.is_none() && self.visible(stroke.id));
         let command = if eraser.partial {
             let mut trims = Vec::new();
             // Bound geometry accumulated before the journal's serialized size check.
             let mut points_left = MAX_BYTES as usize / std::mem::size_of::<crate::ink::InkPoint>();
-            for stroke in visible.filter(|stroke| stroke.media.is_none()) {
+            for stroke in erasable {
                 let transform = self.transform(stroke.id);
                 let local_sweep = transform.inverse_sweep(&sweep);
                 if let Some(paths) = erase::remaining(
@@ -610,23 +612,15 @@ impl History {
             }
             Command::Trim(trims)
         } else {
-            let ids: Vec<_> = visible
+            let ids: Vec<_> = erasable
                 .filter(|stroke| {
                     let transform = self.transform(stroke.id);
                     let local_sweep = transform.inverse_sweep(&sweep);
-                    let local_radius = radius / transform.scale();
-                    if let Some(media) = &stroke.media {
-                        let border = rectangle_edges(media.bounds().corners());
-                        local_sweep.iter().any(|&(a, b)| {
-                            inside_polygon(a, &border)
-                                || inside_polygon(b, &border)
-                                || border
-                                    .iter()
-                                    .any(|&(c, d)| touches(a, b, c, d, local_radius))
-                        })
-                    } else {
-                        hits(&self.paths(stroke), &local_sweep, local_radius)
-                    }
+                    hits(
+                        &self.paths(stroke),
+                        &local_sweep,
+                        radius / transform.scale(),
+                    )
                 })
                 .map(|stroke| stroke.id)
                 .collect();
