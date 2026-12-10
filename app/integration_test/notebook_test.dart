@@ -743,6 +743,7 @@ void main() {
       await _tap(tester, delete);
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [2]);
+      expect(controller.tool, WritingTool.lasso);
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [1, 2, 3]);
@@ -1089,10 +1090,9 @@ void main() {
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
       await _tap(tester, find.byTooltip('Highlighter'));
-      await tester.tapAt(onCanvas(rotated.center));
+      await doubleTap(onCanvas(rotated.center));
       await _waitFor(tester, find.byKey(lassoSelectionKey));
-
-      await _tap(tester, find.byTooltip('Delete selection'));
+      await _tap(tester, find.text('Delete'));
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       expect(controller.committed.value.last.media?.label, mixed);
       expect(controller.tool, WritingTool.highlighter);
@@ -1111,6 +1111,11 @@ void main() {
         lessThan(beforeText.center.dy),
       );
       expect(controller.committed.value.last.bounds, rotated);
+      final movedText = controller.committed.value[100].bounds;
+      await doubleTap(onCanvas(movedText.center));
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Cut'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
       final outside = canvasCenter + const Offset(-240, 170);
       await tester.tapAt(outside);
       await tester.pumpAndSettle();

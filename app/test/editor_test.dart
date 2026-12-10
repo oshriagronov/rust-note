@@ -208,9 +208,15 @@ void main() {
     expect(controller.tool, WritingTool.highlighter);
 
     // Inside the rotated mark's bounding box but outside its actual corners.
-    await tester.tapAt(center - const Offset(0, 25));
+    final lowerHit = center - const Offset(0, 25);
+    await tester.tapAt(lowerHit);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Delete selection'));
+    expect(find.text('Delete'), findsNothing);
+    await tester.tapAt(lowerHit);
+    await tester.pump();
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Cut'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(deleted, [1]);
     expect(controller.tool, WritingTool.highlighter);
