@@ -185,7 +185,16 @@ class EditorController extends ChangeNotifier {
   int get pageCount => _pages.length;
   int pageIdAt(int index) => _pages[index].id;
   Size pageSizeAt(int index) => Size(_pages[index].width, _pages[index].height);
-  PageArtwork? artworkAt(int id) => _cachedPages[id]?.artwork;
+  // Keep template updates separate from the ink cache so a pending page
+  // load cannot replace newer paper with an older snapshot.
+  final _papers = <int, PagePaper>{};
+  int paperRevision = 0;
+
+  PageArtwork? artworkAt(int id) {
+    final artwork = _cachedPages[id]?.artwork;
+    if (artwork == null) return null;
+    return (paper: _papers[id] ?? artwork.paper, ink: artwork.ink);
+  }
 
   void syncViewport(Set<int> nearby, int primary) {
     if (_viewportTarget == primary && setEquals(_nearby, nearby)) {
@@ -520,7 +529,7 @@ class EditorController extends ChangeNotifier {
 
   Future<void> changePaper(PagePaper value) async {
     final command = setPaper;
-    if (command != null && value != paper) {
+    if (command != null) {
       await _applyEdit(() => command(value));
     }
   }
@@ -538,6 +547,13 @@ class EditorController extends ChangeNotifier {
         ...update.restored.map(InkPath.committed),
       ]..sort((first, second) => first.id!.compareTo(second.id!));
     }
+    if (update.pagePapers case final papers?) {
+      for (var i = 0; i < papers.length; i++) {
+        _papers[_pages[i].id] = papers[i];
+      }
+      paperRevision++;
+    }
+    _papers[page.id] = update.paper;
     paper = update.paper;
     canUndo = update.canUndo;
     canRedo = update.canRedo;
@@ -602,6 +618,12 @@ class EditorController extends ChangeNotifier {
     try {
       final snapshot = await load();
       if (_disposed) return;
+      if (fromDisk) {
+        _papers.clear();
+        _cachedPages.clear();
+        paperRevision++;
+        unawaited(_loadNearby());
+      }
       if (page.id != snapshot.pageId && _nearby.contains(page.id)) {
         _cachedPages[page.id] = _currentPage();
       }
@@ -640,7 +662,7 @@ class EditorController extends ChangeNotifier {
 
   void _usePage(_CachedPage cached) {
     page = cached.details;
-    paper = cached.artwork.paper;
+    paper = _papers[page.id] ?? cached.artwork.paper;
     committed.value = cached.artwork.ink;
     canUndo = cached.canUndo;
     canRedo = cached.canRedo;

@@ -144,6 +144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LibraryFolder> dco_decode_list_library_folder(dynamic raw);
 
   @protected
+  List<PagePaper> dco_decode_list_page_paper(dynamic raw);
+
+  @protected
   List<PageSize> dco_decode_list_page_size(dynamic raw);
 
   @protected
@@ -202,6 +205,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw);
 
   @protected
   Float32List? dco_decode_opt_list_prim_f_32_strict(dynamic raw);
@@ -399,6 +405,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PagePaper> sse_decode_list_page_paper(SseDeserializer deserializer);
+
+  @protected
   List<PageSize> sse_decode_list_page_size(SseDeserializer deserializer);
 
   @protected
@@ -469,6 +478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  List<PagePaper>? sse_decode_opt_list_page_paper(SseDeserializer deserializer);
 
   @protected
   Float32List? sse_decode_opt_list_prim_f_32_strict(
@@ -700,6 +712,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_page_paper(
+    List<PagePaper> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_page_size(List<PageSize> self, SseSerializer serializer);
 
   @protected
@@ -797,6 +815,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_page_paper(
+    List<PagePaper>? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_prim_f_32_strict(

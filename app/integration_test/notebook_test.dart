@@ -430,6 +430,9 @@ void main() {
       final app = _app(scratch);
       final library = await openLibraryIn(scratch.path);
       final book = await library.create(title: 'Sketchbook');
+      final seed = await library.openNotebook(id: book.entry.id);
+      await seed.addPage();
+      seed.dispose();
       library.dispose();
       await _launch(tester, app);
       await _tap(tester, find.text('Sketchbook'));
@@ -483,6 +486,10 @@ void main() {
       await _waitUntil(tester, () => controller.canReopen);
       expect(controller.committed.value.single.id, original.last.id);
 
+      await _tap(tester, find.byTooltip('Paper template'));
+      await _tap(tester, find.text('Grid'));
+      await _tap(tester, find.text('Cancel'));
+      expect(controller.paper, PagePaper.blank);
       for (final (name, paper) in [
         ('Dots', PagePaper.dots),
         ('Dense grid', PagePaper.denseGrid),
@@ -491,9 +498,17 @@ void main() {
         ('Grid', PagePaper.grid),
       ]) {
         await _tap(tester, find.byTooltip('Paper template'));
-        await _tap(tester, _menuItem(name));
+        expect(find.text('Current'), findsOneWidget);
+        await tester.ensureVisible(find.text(name));
+        await _tap(tester, find.text(name));
+        expect(controller.paper, isNot(paper));
+        await _tap(tester, find.text('Save'));
         await _waitUntil(tester, () => controller.canReopen);
         expect(controller.paper, paper);
+        expect((await controller.loadPagePreview!(2)).paper, paper);
+        if (controller.artworkAt(2) case final cached?) {
+          expect(cached.paper, paper);
+        }
       }
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.canReopen);
@@ -524,6 +539,8 @@ void main() {
       final snapshot = await session.loadSnapshot();
       expect(snapshot.strokes.single.id, original.last.id);
       expect(snapshot.paper, PagePaper.grid);
+      expect((await session.loadPage(pageId: 2)).paper, PagePaper.grid);
+      expect((await session.addPage()).page.paper, PagePaper.grid);
       session.dispose();
       check.dispose();
     },
@@ -2107,7 +2124,9 @@ void main() {
       expect(tester.getSize(_canvas), const Size(800, 1200));
       expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
       await _tap(tester, find.byTooltip('תבנית נייר'));
-      await _tap(tester, _menuItem('משבצות צפופות'));
+      await tester.ensureVisible(find.text('משבצות צפופות'));
+      await _tap(tester, find.text('משבצות צפופות'));
+      await _tap(tester, find.text('שמירה'));
       final rtlController = tester.widget<EditorScreen>(_editor).controller;
       await _waitUntil(tester, () => rtlController.canReopen);
       expect(rtlController.paper, PagePaper.denseGrid);

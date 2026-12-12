@@ -65,6 +65,7 @@ class PageBrowser extends StatelessWidget {
                     key: ValueKey((
                       id,
                       current ? controller.committed.value : null,
+                      controller.paperRevision,
                       current ? controller.paper : null,
                     )),
                     load: () => controller.loadPagePreview!(id),

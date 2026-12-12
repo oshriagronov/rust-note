@@ -2187,15 +2187,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditorUpdate dco_decode_editor_update(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return EditorUpdate(
-      removed: dco_decode_list_prim_u_32_strict(arr[0]),
-      restored: dco_decode_list_rendered_stroke(arr[1]),
-      paper: dco_decode_page_paper(arr[2]),
-      canUndo: dco_decode_bool(arr[3]),
-      canRedo: dco_decode_bool(arr[4]),
-      durable: dco_decode_bool(arr[5]),
+      pagePapers: dco_decode_opt_list_page_paper(arr[0]),
+      removed: dco_decode_list_prim_u_32_strict(arr[1]),
+      restored: dco_decode_list_rendered_stroke(arr[2]),
+      paper: dco_decode_page_paper(arr[3]),
+      canUndo: dco_decode_bool(arr[4]),
+      canRedo: dco_decode_bool(arr[5]),
+      durable: dco_decode_bool(arr[6]),
     );
   }
 
@@ -2286,6 +2287,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<LibraryFolder> dco_decode_list_library_folder(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_library_folder).toList();
+  }
+
+  @protected
+  List<PagePaper> dco_decode_list_page_paper(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_page_paper).toList();
   }
 
   @protected
@@ -2423,6 +2430,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_page_paper(raw);
   }
 
   @protected
@@ -2866,6 +2879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   EditorUpdate sse_decode_editor_update(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pagePapers = sse_decode_opt_list_page_paper(deserializer);
     var var_removed = sse_decode_list_prim_u_32_strict(deserializer);
     var var_restored = sse_decode_list_rendered_stroke(deserializer);
     var var_paper = sse_decode_page_paper(deserializer);
@@ -2873,6 +2887,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_canRedo = sse_decode_bool(deserializer);
     var var_durable = sse_decode_bool(deserializer);
     return EditorUpdate(
+      pagePapers: var_pagePapers,
       removed: var_removed,
       restored: var_restored,
       paper: var_paper,
@@ -2982,6 +2997,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <LibraryFolder>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_library_folder(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PagePaper> sse_decode_list_page_paper(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PagePaper>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_page_paper(deserializer));
     }
     return ans_;
   }
@@ -3202,6 +3229,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  List<PagePaper>? sse_decode_opt_list_page_paper(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_page_paper(deserializer));
     } else {
       return null;
     }
@@ -3706,6 +3746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_editor_update(EditorUpdate self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_list_page_paper(self.pagePapers, serializer);
     sse_encode_list_prim_u_32_strict(self.removed, serializer);
     sse_encode_list_rendered_stroke(self.restored, serializer);
     sse_encode_page_paper(self.paper, serializer);
@@ -3801,6 +3842,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_library_folder(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_page_paper(
+    List<PagePaper> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_page_paper(item, serializer);
     }
   }
 
@@ -4021,6 +4074,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_list_page_paper(
+    List<PagePaper>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_page_paper(self, serializer);
     }
   }
 

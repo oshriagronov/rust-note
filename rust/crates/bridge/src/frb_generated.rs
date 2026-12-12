@@ -2515,6 +2515,7 @@ impl SseDecode for bool {
 impl SseDecode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pagePapers = <Option<Vec<crate::api::PagePaper>>>::sse_decode(deserializer);
         let mut var_removed = <Vec<u32>>::sse_decode(deserializer);
         let mut var_restored = <Vec<crate::api::RenderedStroke>>::sse_decode(deserializer);
         let mut var_paper = <crate::api::PagePaper>::sse_decode(deserializer);
@@ -2522,6 +2523,7 @@ impl SseDecode for crate::api::EditorUpdate {
         let mut var_canRedo = <bool>::sse_decode(deserializer);
         let mut var_durable = <bool>::sse_decode(deserializer);
         return crate::api::EditorUpdate {
+            page_papers: var_pagePapers,
             removed: var_removed,
             restored: var_restored,
             paper: var_paper,
@@ -2647,6 +2649,18 @@ impl SseDecode for Vec<crate::api::LibraryFolder> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::LibraryFolder>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::PagePaper> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::PagePaper>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2867,6 +2881,17 @@ impl SseDecode for Option<u32> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<Vec<crate::api::PagePaper>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<crate::api::PagePaper>>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -3434,6 +3459,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::AppearanceMode> for crate::ap
 impl flutter_rust_bridge::IntoDart for crate::api::EditorUpdate {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.page_papers.into_into_dart().into_dart(),
             self.removed.into_into_dart().into_dart(),
             self.restored.into_into_dart().into_dart(),
             self.paper.into_into_dart().into_dart(),
@@ -4027,6 +4053,7 @@ impl SseEncode for bool {
 impl SseEncode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<Vec<crate::api::PagePaper>>>::sse_encode(self.page_papers, serializer);
         <Vec<u32>>::sse_encode(self.removed, serializer);
         <Vec<crate::api::RenderedStroke>>::sse_encode(self.restored, serializer);
         <crate::api::PagePaper>::sse_encode(self.paper, serializer);
@@ -4135,6 +4162,16 @@ impl SseEncode for Vec<crate::api::LibraryFolder> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::LibraryFolder>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::PagePaper> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::PagePaper>::sse_encode(item, serializer);
         }
     }
 }
@@ -4329,6 +4366,16 @@ impl SseEncode for Option<u32> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<crate::api::PagePaper>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<crate::api::PagePaper>>::sse_encode(value, serializer);
         }
     }
 }

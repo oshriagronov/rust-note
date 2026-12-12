@@ -178,6 +178,7 @@ pub struct SelectionTransform {
 }
 
 pub struct EditorUpdate {
+    pub page_papers: Option<Vec<PagePaper>>,
     pub removed: Vec<u32>,
     pub restored: Vec<RenderedStroke>,
     pub paper: PagePaper,
@@ -646,7 +647,7 @@ impl NotebookSession {
             PagePaper::Dots => Paper::Dots,
             PagePaper::DenseGrid => Paper::DenseGrid,
         };
-        let change = store.change_paper(page_id, paper)?;
+        let change = store.set_template(page_id, paper)?;
         editor_update(&store, page_id, change)
     }
 
@@ -731,6 +732,9 @@ fn inserted(store: &Store, page_id: u32, result: Commit) -> Result<EditorUpdate>
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(EditorUpdate {
+        page_papers: change
+            .template_changed
+            .then(|| store.page_papers().into_iter().map(page_paper).collect()),
         removed: change.removed,
         restored: change
             .restored

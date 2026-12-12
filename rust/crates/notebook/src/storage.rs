@@ -309,7 +309,51 @@ impl Store {
     }
 
     pub fn edit_state(&self, page_id: u32) -> Result<(Paper, bool, bool), StoreError> {
-        Ok(self.histories[self.index(page_id)?].state())
+        let (paper, undo, redo) = self.histories[self.index(page_id)?].state();
+        Ok((self.template().unwrap_or(paper), undo, redo))
+    }
+
+    // One journal owns each change. Undo on that page reveals the latest
+    // still-active selection across all pages, or the original page papers.
+    fn template(&self) -> Option<Paper> {
+        self.histories
+            .iter()
+            .filter_map(|h| h.template)
+            .max_by_key(|(revision, _)| *revision)
+            .map(|(_, paper)| paper)
+    }
+
+    pub fn page_papers(&self) -> Vec<Paper> {
+        let template = self.template();
+        self.histories
+            .iter()
+            .map(|h| template.unwrap_or(h.state().0))
+            .collect()
+    }
+
+    pub fn set_template(&mut self, page_id: u32, paper: Paper) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        if self.template() == Some(paper) {
+            return Ok(EditChange {
+                durable: true,
+                ..Default::default()
+            });
+        }
+        let revision = self
+            .histories
+            .iter()
+            .map(|h| h.last_revision)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(StoreError::Size)?;
+        self.histories[index].set_template(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            self.notebook.page_strokes[index].len() as u32,
+            revision,
+            paper,
+        )
     }
 
     pub fn visible_strokes(

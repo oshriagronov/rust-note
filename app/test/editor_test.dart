@@ -48,6 +48,57 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  test('late page loads preserve the notebook template and undo restores mixed paper', () async {
+    final pending = Completer<PageSnapshot>();
+    EditorUpdate papers(PagePaper first, PagePaper second) => EditorUpdate(
+      removed: Uint32List(0),
+      restored: [],
+      paper: first,
+      pagePapers: [first, second],
+      canUndo: true,
+      canRedo: false,
+      durable: true,
+    );
+    final controller = EditorController(
+      page: _blankPage,
+      pages: const [
+        PageSize(id: 1, width: 768, height: 1024),
+        PageSize(id: 2, width: 768, height: 1024),
+      ],
+      commitStroke: (_) => fail('unexpected ink'),
+      reopenPage: () async => _blankPage,
+      loadPage: (_) => pending.future,
+      setPaper: (paper) async => papers(paper, paper),
+      stepHistory: (_) async => papers(PagePaper.blank, PagePaper.lined),
+    );
+    addTearDown(controller.dispose);
+    controller.syncViewport({1, 2}, 1);
+    await controller.changePaper(PagePaper.grid);
+    pending.complete(
+      const PageSnapshot(
+        infiniteCanvas: false,
+        paper: PagePaper.lined,
+        canUndo: true,
+        canRedo: false,
+        notebookId: 'test-notebook',
+        title: 'Test notebook',
+        pageId: 2,
+        width: 768,
+        height: 1024,
+        maxStrokeSamples: 16384,
+        strokes: [],
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.artworkAt(2)?.paper, PagePaper.grid);
+    expect(controller.activatePage(2), isTrue);
+    expect(controller.paper, PagePaper.grid);
+    expect(controller.activatePage(1), isTrue);
+    await controller.editHistory(PageEdit.undo);
+    expect(controller.paper, PagePaper.blank);
+    expect(controller.artworkAt(2)?.paper, PagePaper.lined);
+  });
+
   testWidgets(
     'selection fills ink tools and only underlines eraser and lasso',
     (tester) async {

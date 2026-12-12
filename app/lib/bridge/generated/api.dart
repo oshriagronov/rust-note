@@ -186,6 +186,7 @@ class AddedPage {
 enum AppearanceMode { system, light, dark }
 
 class EditorUpdate {
+  final List<PagePaper>? pagePapers;
   final Uint32List removed;
   final List<RenderedStroke> restored;
   final PagePaper paper;
@@ -194,6 +195,7 @@ class EditorUpdate {
   final bool durable;
 
   const EditorUpdate({
+    this.pagePapers,
     required this.removed,
     required this.restored,
     required this.paper,
@@ -204,6 +206,7 @@ class EditorUpdate {
 
   @override
   int get hashCode =>
+      pagePapers.hashCode ^
       removed.hashCode ^
       restored.hashCode ^
       paper.hashCode ^
@@ -216,6 +219,7 @@ class EditorUpdate {
       identical(this, other) ||
       other is EditorUpdate &&
           runtimeType == other.runtimeType &&
+          pagePapers == other.pagePapers &&
           removed == other.removed &&
           restored == other.restored &&
           paper == other.paper &&

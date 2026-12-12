@@ -541,3 +541,35 @@ fn invalid_last_page_rolls_back_prior_pages_and_allows_retry() {
         (Paper::Blank, true, true)
     );
 }
+
+#[test]
+fn notebook_template_survives_a_failed_save_and_backup_restore() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Template history").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    store.add_page().unwrap();
+    store.set_template(1, Paper::Dots).unwrap();
+    let blocked = support
+        .path()
+        .join("notebooks-v1")
+        .join(&original.id)
+        .join("page-0000000002-edits.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(store.set_template(2, Paper::DenseGrid).is_err());
+    assert_eq!(store.page_papers(), [Paper::Dots; 2]);
+    fs::remove_dir(blocked).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Dots; 2]);
+    store.set_template(2, Paper::DenseGrid).unwrap();
+    drop(store);
+
+    let path = support.path().join("templates.rustnote");
+    library.export_backup(&original.id, &path).unwrap();
+    let restored = library.restore_backup(&path).unwrap();
+    let mut copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::DenseGrid; 2]);
+    copy.step_history(2, false).unwrap();
+    copy.add_page().unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Dots; 3]);
+}

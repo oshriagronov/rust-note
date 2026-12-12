@@ -2,9 +2,9 @@ import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
-import '../../rendering/paper.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
+import 'template_dialog.dart';
 
 typedef EditorLabel = String Function(String english, String hebrew);
 
@@ -311,87 +311,35 @@ class EditorActions extends StatelessWidget {
                 ],
               ),
             ),
-          PopupMenuButton<PagePaper>(
+          IconButton(
             style: controller.setPaper != null ? pageStyle : null,
             tooltip: label('Paper template', 'תבנית נייר'),
             icon: const Icon(Icons.description_outlined),
-            position: PopupMenuPosition.under,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            color: Theme.of(context).colorScheme.surface,
-            enabled:
+            onPressed:
                 !exporting &&
-                !inserting &&
-                controller.canReopen &&
-                controller.pageReady &&
-                controller.setPaper != null,
-            onSelected: controller.changePaper,
-            itemBuilder: (_) => [
-              for (final (paper, name) in [
-                (PagePaper.blank, label('Plain', 'חלק')),
-                (PagePaper.lined, label('Ruled', 'שורות')),
-                (PagePaper.dots, label('Dots', 'נקודות')),
-                (PagePaper.grid, label('Grid', 'משבצות')),
-                (PagePaper.denseGrid, label('Dense grid', 'משבצות צפופות')),
-              ])
-                PopupMenuItem(
-                  value: paper,
-                  height: 60,
-                  child: Semantics(
-                    selected: controller.paper == paper,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 58,
-                          height: 42,
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          foregroundDecoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .outlineVariant,
-                            ),
-                          ),
-                          child: CustomPaint(painter: _PaperSample(paper)),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(child: Text(name)),
-                        if (controller.paper == paper)
-                          Icon(
-                            Icons.check_rounded,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+                    !inserting &&
+                    controller.canReopen &&
+                    controller.pageReady &&
+                    controller.setPaper != null
+                ? () async {
+                    final paper = await showDialog<PagePaper>(
+                      context: context,
+                      builder: (_) => TemplateDialog(
+                        current: controller.paper,
+                        canvas: controller.infiniteCanvas,
+                        label: label,
+                      ),
+                    );
+                    if (context.mounted && paper != null) {
+                      await controller.changePaper(paper);
+                    }
+                  }
+                : null,
           ),
         ],
       ),
     );
   }
-}
-
-class _PaperSample extends CustomPainter {
-  const _PaperSample(this.paper);
-  final PagePaper paper;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(.5);
-    paintPaper(canvas, Offset.zero & (size * 2), paper);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_PaperSample oldDelegate) => paper != oldDelegate.paper;
 }
 
 class EditorPalette extends StatelessWidget {

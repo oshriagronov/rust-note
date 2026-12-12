@@ -695,3 +695,37 @@ fn paper_patterns_survive_reopening_and_export_at_page_scale() {
         );
     }
 }
+
+#[test]
+fn notebook_templates_override_legacy_papers_and_follow_page_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store.add_page().unwrap();
+    store.change_paper(1, Paper::Grid).unwrap();
+    store.change_paper(2, Paper::Lined).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Grid, Paper::Lined]);
+    // Saving the active page's existing pattern still updates other pages.
+    store.set_template(2, Paper::Lined).unwrap();
+    store.add_page().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Lined; 3]);
+    store.set_template(1, Paper::Dots).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Dots; 3]);
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let streams = pdf_page_streams(&pdf);
+    assert_eq!(streams.len(), 3);
+    assert!(streams.iter().all(|page| page.contains("[0 32] 0 d")));
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.page_papers(), [Paper::Lined; 3]);
+    store.step_history(2, false).unwrap();
+    assert_eq!(
+        store.page_papers(),
+        [Paper::Grid, Paper::Lined, Paper::Blank]
+    );
+    store.step_history(1, true).unwrap();
+    store.set_template(3, Paper::DenseGrid).unwrap();
+    store.step_history(2, true).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::DenseGrid; 3]);
+}

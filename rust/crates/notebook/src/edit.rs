@@ -163,7 +163,14 @@ enum Action {
     Erase(Vec<u32>),
     Trim(Vec<(u32, Option<SharedPaths>, SharedPaths)>),
     Transform(Vec<(u32, Transform, Transform)>),
-    Paper { before: Paper, after: Paper },
+    Paper {
+        before: Paper,
+        after: Paper,
+    },
+    Template {
+        before: Option<(u64, Paper)>,
+        after: (u64, Paper),
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -174,6 +181,7 @@ enum Command {
     Move { ids: Vec<u32>, delta: Point },
     Transform { ids: Vec<u32>, transform: Transform },
     Paper(Paper),
+    Template { revision: u64, paper: Paper },
     Undo,
     Redo,
 }
@@ -212,10 +220,13 @@ pub(crate) struct History {
     transforms: BTreeMap<u32, Transform>,
     trimmed: BTreeMap<u32, SharedPaths>,
     paper: Paper,
+    pub(crate) template: Option<(u64, Paper)>,
+    pub(crate) last_revision: u64,
 }
 
 #[derive(Default)]
 pub struct EditChange {
+    pub template_changed: bool,
     pub removed: Vec<u32>,
     pub restored: Vec<u32>,
     pub durable: bool,
@@ -524,6 +535,22 @@ impl History {
         (self.paper, !self.undo.is_empty(), !self.redo.is_empty())
     }
 
+    pub(crate) fn set_template(
+        &mut self,
+        directory: &Path,
+        page: &Page,
+        count: u32,
+        revision: u64,
+        paper: Paper,
+    ) -> Result<EditChange, StoreError> {
+        self.commit(
+            directory,
+            page,
+            count,
+            Command::Template { revision, paper },
+        )
+    }
+
     pub(crate) fn change_paper(
         &mut self,
         directory: &Path,
@@ -733,6 +760,21 @@ impl History {
                 self.redo.clear();
                 (Action::Transform(transforms), true, &mut self.undo)
             }
+            Command::Template { revision, paper } => {
+                if *revision <= self.last_revision {
+                    return Err(StoreError::Incomplete);
+                }
+                self.last_revision = *revision;
+                self.redo.clear();
+                (
+                    Action::Template {
+                        before: self.template,
+                        after: (*revision, *paper),
+                    },
+                    true,
+                    &mut self.undo,
+                )
+            }
             Command::Paper(after) => {
                 if *after == self.paper {
                     return Err(StoreError::Incomplete);
@@ -783,6 +825,11 @@ impl History {
                     change.removed.push(id);
                     change.restored.push(id);
                 }
+                (&[][..], false)
+            }
+            Action::Template { before, after } => {
+                self.template = if forward { Some(*after) } else { *before };
+                change.template_changed = true;
                 (&[][..], false)
             }
             Action::Paper { before, after } => {
