@@ -28,6 +28,7 @@ void main() {
     ImagePickerPlatform.instance = picker;
     addTearDown(() => ImagePickerPlatform.instance = original);
     const page = PageSnapshot(
+      infiniteCanvas: false,
       paper: PagePaper.blank,
       canUndo: false,
       canRedo: false,

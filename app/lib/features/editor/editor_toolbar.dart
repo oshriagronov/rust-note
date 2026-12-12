@@ -168,6 +168,7 @@ class EditorActions extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.showPages,
+    required this.onFitCanvas,
     required this.onTogglePages,
     required this.exporting,
     required this.onExport,
@@ -178,6 +179,7 @@ class EditorActions extends StatelessWidget {
   final EditorController controller;
   final EditorLabel label;
   final bool showPages;
+  final VoidCallback onFitCanvas;
   final VoidCallback onTogglePages;
   final bool exporting;
   final bool inserting;
@@ -193,7 +195,16 @@ class EditorActions extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (controller.loadPagePreview != null)
+          if (controller.infiniteCanvas)
+            IconButton(
+              style: stable,
+              tooltip: label('Fit drawing', 'התאמת הציור למסך'),
+              onPressed: !exporting && !inserting && controller.canReopen
+                  ? onFitCanvas
+                  : null,
+              icon: const Icon(Icons.fit_screen_outlined),
+            )
+          else if (controller.loadPagePreview != null)
             IconButton(
               style: stable,
               tooltip: label('Pages', 'עמודים'),
@@ -207,7 +218,7 @@ class EditorActions extends StatelessWidget {
               icon: const Icon(Icons.content_copy_outlined),
               selectedIcon: const Icon(Icons.content_copy),
             ),
-          if (controller.addPage != null)
+          if (!controller.infiniteCanvas && controller.addPage != null)
             IconButton(
               style: stable,
               tooltip: label('Add page', 'הוספת עמוד'),
@@ -270,16 +281,19 @@ class EditorActions extends StatelessWidget {
                   onExport(scope, box.localToGlobal(Offset.zero) & box.size);
                 },
                 itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: PdfScope.page,
-                    child: Text(
-                      label('Current page as PDF', 'העמוד הנוכחי כ-PDF'),
+                  if (!controller.infiniteCanvas)
+                    PopupMenuItem(
+                      value: PdfScope.page,
+                      child: Text(
+                        label('Current page as PDF', 'העמוד הנוכחי כ-PDF'),
+                      ),
                     ),
-                  ),
                   PopupMenuItem(
                     value: PdfScope.notebook,
                     child: Text(
-                      label('Entire notebook as PDF', 'כל המחברת כ-PDF'),
+                      controller.infiniteCanvas
+                          ? label('Drawing as PDF', 'הציור כ-PDF')
+                          : label('Entire notebook as PDF', 'כל המחברת כ-PDF'),
                     ),
                   ),
                 ],

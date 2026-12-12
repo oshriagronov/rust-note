@@ -3,30 +3,30 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import 'library_settings.dart';
 
-typedef FolderEdit = ({String name, int? color});
+typedef NameEdit = ({String name, int? color, bool infiniteCanvas});
 
-Future<String?> notebookTitleDialog(
+Future<NameEdit?> notebookTitleDialog(
   BuildContext context, {
   String? initial,
 }) async {
-  final result = await showDialog<FolderEdit>(
+  return showDialog<NameEdit>(
     context: context,
     builder: (context) => _NameDialog(
       title: initial == null
           ? libraryLabel(context, 'New notebook', 'מחברת חדשה')
           : libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת'),
+      showLayout: initial == null,
       initial: initial ?? '',
       fieldLabel: libraryLabel(context, 'Notebook title', 'שם המחברת'),
     ),
   );
-  return result?.name;
 }
 
-Future<FolderEdit?> folderDialog(
+Future<NameEdit?> folderDialog(
   BuildContext context, {
   LibraryFolder? folder,
   required bool nested,
-}) => showDialog<FolderEdit>(
+}) => showDialog<NameEdit>(
   context: context,
   builder: (context) => _NameDialog(
     title: folder != null
@@ -98,6 +98,7 @@ class _NameDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.fieldLabel,
+    this.showLayout = false,
     this.showColor = false,
     this.initialColor,
   });
@@ -105,6 +106,7 @@ class _NameDialog extends StatefulWidget {
   final String title;
   final String initial;
   final String fieldLabel;
+  final bool showLayout;
   final bool showColor;
   final int? initialColor;
 
@@ -114,6 +116,7 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   late final _name = TextEditingController(text: widget.initial);
+  bool _canvas = false;
   late int? _color = widget.initialColor;
 
   @override
@@ -139,7 +142,13 @@ class _NameDialogState extends State<_NameDialog> {
 
     void submit() {
       final name = _name.text.trim();
-      if (name.isNotEmpty) Navigator.pop(context, (name: name, color: _color));
+      if (name.isNotEmpty) {
+        Navigator.pop(context, (
+          name: name,
+          color: _color,
+          infiniteCanvas: _canvas,
+        ));
+      }
     }
 
     return AlertDialog(
@@ -159,6 +168,18 @@ class _NameDialogState extends State<_NameDialog> {
               counterText: '',
             ),
           ),
+          if (widget.showLayout)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(label('Infinite canvas', 'קנבס אינסופי')),
+              subtitle: Text(
+                _canvas
+                    ? label('One large drawing area', 'משטח כתיבה אחד גדול')
+                    : label('Continuous pages', 'עמודים רציפים'),
+              ),
+              value: _canvas,
+              onChanged: (value) => setState(() => _canvas = value),
+            ),
           if (widget.showColor) ...[
             const SizedBox(height: 10),
             Wrap(

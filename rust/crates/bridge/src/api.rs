@@ -48,6 +48,7 @@ pub struct WorkspaceBook {
     pub opened_ms: Option<f64>,
     pub created_ms: f64,
     pub modified_ms: f64,
+    pub infinite_canvas: bool,
     pub page_count: u32,
 }
 
@@ -190,6 +191,7 @@ pub struct PageSize {
 }
 
 pub struct PageSnapshot {
+    pub infinite_canvas: bool,
     pub notebook_id: String,
     pub title: String,
     pub page_id: u32,
@@ -290,6 +292,7 @@ impl NotebookLibrary {
                     opened_ms: book.organization.opened_ms.map(|ms| ms as f64),
                     created_ms: book.created_ms as f64,
                     modified_ms: book.modified_ms as f64,
+                    infinite_canvas: book.infinite_canvas,
                     page_count: book.page_count,
                 })
                 .collect(),
@@ -356,6 +359,14 @@ impl NotebookLibrary {
 
     pub fn create(&self, title: String) -> Result<LibraryChange> {
         Ok(library_change(self.library.create(&title)?))
+    }
+
+    pub fn create_canvas(&self, title: String, folder_id: Option<String>) -> Result<LibraryChange> {
+        Ok(library_change(self.library.create_with_layout(
+            &title,
+            folder_id.as_deref(),
+            true,
+        )?))
     }
 
     pub fn create_in_folder(&self, title: String, folder_id: String) -> Result<LibraryChange> {
@@ -748,6 +759,7 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
     let strokes = store.visible_strokes(page_id)?;
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(PageSnapshot {
+        infinite_canvas: manifest.infinite_canvas,
         notebook_id: manifest.notebook_id.clone(),
         title: manifest.title.clone(),
         page_id,

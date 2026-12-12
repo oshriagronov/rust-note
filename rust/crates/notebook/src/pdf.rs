@@ -46,11 +46,27 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
     let mut font = PdfFont::default();
     for page in pages {
         let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
-        let width = page.width;
-        let height = page.height;
-        // Page-space coordinates, with positive y pointing down.
-        writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
-        write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
+        let (width, height) = if manifest.infinite_canvas {
+            let crop = canvas_crop(store, page)?;
+            // Keep the longest edge within the standard PDF page limit.
+            let scale = (14400.0 / crop.width.max(crop.height)).min(1.0);
+            let width = crop.width * scale;
+            let height = crop.height * scale;
+            writeln!(content, "{scale:.10} 0 0 -{scale:.10} 0 {height:.3} cm")?;
+            write_paper(
+                &mut content,
+                crop.width,
+                crop.height,
+                store.edit_state(page.id)?.0,
+            )?;
+            writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
+            (width, height)
+        } else {
+            let (width, height) = (page.width, page.height);
+            writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
+            write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
+            (width, height)
+        };
         let mut resources = BTreeSet::new();
         let mut images = Vec::new();
         let mut has_text = false;
@@ -137,6 +153,51 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
         ),
     );
     pdf.finish(catalog, info)
+}
+
+fn canvas_crop(store: &Store, page: &crate::document::Page) -> Result<Bounds, StoreError> {
+    let (mut left, mut top, mut right, mut bottom) = (page.width, page.height, 0.0_f64, 0.0_f64);
+    let mut include = |[x, y]: [f64; 2], radius: f64| {
+        left = left.min(x - radius);
+        top = top.min(y - radius);
+        right = right.max(x + radius);
+        bottom = bottom.max(y + radius);
+    };
+    for stroke in store.visible_strokes(page.id)? {
+        if let Some(media) = &stroke.media {
+            let transform = store.stroke_transform(page.id, stroke.id)?;
+            for corner in media.bounds().corners() {
+                include(transform.point(corner), 0.0);
+            }
+        } else {
+            for point in store
+                .render_stroke(page.id, stroke.id)?
+                .paths
+                .iter()
+                .flatten()
+            {
+                include([point.x, point.y], point.radius);
+            }
+        }
+    }
+    if left > right {
+        return Ok(Bounds {
+            x: 0.,
+            y: 0.,
+            width: 768.,
+            height: 1024.,
+        });
+    }
+    // Round outward to the paper grid so lines retain their page-space phase.
+    let start = |v: f64| ((v / 32.).floor() * 32. - 32.).max(0.);
+    let end = |v: f64| (v / 32.).ceil() * 32. + 32.;
+    let (x, y) = (start(left), start(top));
+    Ok(Bounds {
+        x,
+        y,
+        width: end(right).min(page.width) - x,
+        height: end(bottom).min(page.height) - y,
+    })
 }
 
 fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) -> io::Result<()> {

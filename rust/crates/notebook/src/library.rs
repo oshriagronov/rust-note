@@ -44,6 +44,7 @@ pub struct WorkspaceNotebook {
     pub organization: Organization,
     pub created_ms: i64,
     pub modified_ms: i64,
+    pub infinite_canvas: bool,
     pub page_count: u32,
 }
 
@@ -92,6 +93,7 @@ impl Library {
                         &manifest,
                     )?,
                     created_ms: manifest.created_ms,
+                    infinite_canvas: manifest.infinite_canvas,
                     page_count: manifest.pages.len() as u32,
                     organization: workspace
                         .notebooks
@@ -227,8 +229,17 @@ impl Library {
         title: &str,
         folder_id: Option<&str>,
     ) -> Result<NotebookChange, StoreError> {
+        self.create_with_layout(title, folder_id, false)
+    }
+
+    pub fn create_with_layout(
+        &self,
+        title: &str,
+        folder_id: Option<&str>,
+        infinite_canvas: bool,
+    ) -> Result<NotebookChange, StoreError> {
         let _lock = self.lock()?;
-        let (store, durable) = self.create_store_locked(title, folder_id)?;
+        let (store, durable) = self.create_store_locked(title, folder_id, infinite_canvas)?;
         Ok(NotebookChange {
             entry: entry_from_manifest(store.notebook().manifest()),
             durable,
@@ -242,7 +253,7 @@ impl Library {
             Some(entry) => &entry.id,
             None => {
                 return self
-                    .create_store_locked(DEFAULT_TITLE, None)
+                    .create_store_locked(DEFAULT_TITLE, None, false)
                     .map(|(store, _)| store);
             }
         };
@@ -371,12 +382,18 @@ impl Library {
         &self,
         title: &str,
         folder_id: Option<&str>,
+        infinite_canvas: bool,
     ) -> Result<(Store, bool), StoreError> {
         let (id, path) = self.new_notebook_path()?;
         let temporary = Builder::new()
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
-        let manifest = Manifest::new(id.clone(), title.into());
+        let mut manifest = Manifest::new(id.clone(), title.into());
+        if infinite_canvas {
+            manifest.infinite_canvas = true;
+            manifest.pages[0].width = crate::document::MAX_PAGE_DIMENSION;
+            manifest.pages[0].height = crate::document::MAX_PAGE_DIMENSION;
+        }
         let mut store = Store::create(temporary.path(), &manifest)?;
         let organization_durable = if let Some(folder_id) = folder_id {
             let mut workspace = self.live_workspace()?;

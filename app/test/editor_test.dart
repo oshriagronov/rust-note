@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -15,6 +17,7 @@ import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 
 const _blankPage = PageSnapshot(
+  infiniteCanvas: false,
   paper: PagePaper.blank,
   canUndo: false,
   canRedo: false,
@@ -28,6 +31,137 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  for (final canvas in [false, true]) {
+    testWidgets(
+      '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final pulses = <Object?>[];
+        const haptics = MethodChannel('org.rustnote/haptics');
+        messenger.setMockMethodCallHandler(haptics, (call) async {
+          pulses.add(call.method);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            pulses.add(call.arguments);
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final saved = <StrokeInput>[];
+        final controller = EditorController(
+          page: canvas
+              ? const PageSnapshot(
+                  infiniteCanvas: true,
+                  paper: PagePaper.blank,
+                  canUndo: false,
+                  canRedo: false,
+                  notebookId: 'canvas',
+                  title: 'Map',
+                  pageId: 1,
+                  width: 32768,
+                  height: 32768,
+                  maxStrokeSamples: 16384,
+                  strokes: [],
+                )
+              : _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async {
+            saved.add(input);
+            return _update(input, saved.length);
+          },
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(home: EditorScreen(controller: controller)),
+        );
+        final center = tester.getCenter(find.byKey(writingSurfaceKey));
+        Future<void> pinch(
+          List<double> spans, {
+          bool pushThrough = false,
+        }) async {
+          final a = await tester.startGesture(center - const Offset(100, 0));
+          final b = await tester.startGesture(center + const Offset(100, 0));
+          for (final span in spans) {
+            await b.moveTo(center + Offset(span - 100, 0));
+            await tester.pump();
+          }
+          if (pushThrough) {
+            expect(find.text('100%'), findsOneWidget);
+            await tester.pump(const Duration(milliseconds: 160));
+            await b.moveTo(center + const Offset(310, 0));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 210));
+            expect(find.text('100%'), findsNothing);
+          }
+          await a.up();
+          await b.up();
+          await tester.pump();
+        }
+
+        Future<double> measure() async {
+          await tester.dragFrom(
+            center,
+            const Offset(60, 0),
+            kind: PointerDeviceKind.stylus,
+          );
+          await tester.pumpAndSettle();
+          final points = saved.last.samples;
+          return 60 / (points.last.x - points.first.x);
+        }
+
+        final full = canvas ? 1.0 : 800 / 768;
+        await pinch([202, 200, 198, 200]);
+        expect(pulses, isEmpty);
+        expect(find.text('100%'), findsNothing);
+        await pinch([300, 180, 178, 140]);
+        expect(find.text('100%'), findsOneWidget);
+        double opacity() => tester
+            .widget<FadeTransition>(
+              find
+                  .ancestor(
+                    of: find.text('100%'),
+                    matching: find.byType(FadeTransition),
+                  )
+                  .first,
+            )
+            .opacity
+            .value;
+        await tester.pump(const Duration(milliseconds: 65));
+        expect(opacity(), inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 110));
+        expect(opacity(), 1);
+        await tester.pump(const Duration(milliseconds: 635));
+        await tester.pump(const Duration(milliseconds: 95));
+        expect(opacity(), inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 110));
+        expect(find.text('100%'), findsNothing);
+        expect(await measure(), closeTo(full, .0001));
+        final pulse = defaultTargetPlatform == TargetPlatform.android
+            ? 'zoomStop'
+            : 'HapticFeedbackType.mediumImpact';
+        expect(pulses, [pulse]);
+        await pinch([140]);
+        expect(await measure(), closeTo(full * .7, .0001));
+        expect(pulses, hasLength(1));
+        await pinch([300, 305, 350], pushThrough: true);
+        expect(await measure(), greaterThan(full));
+        expect(pulses, [pulse, pulse]);
+      },
+      variant: TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   testWidgets(
     'correction follows painted thickness, ignoring pressure during the hold',
     (tester) async {
@@ -665,6 +799,7 @@ void main() {
     final drawn = <StrokeInput>[];
     final controller = EditorController(
       page: const PageSnapshot(
+        infiniteCanvas: false,
         paper: PagePaper.blank,
         canUndo: false,
         canRedo: false,

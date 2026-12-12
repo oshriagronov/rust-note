@@ -8,6 +8,7 @@ import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/zoom_haptics.dart';
 import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
@@ -64,6 +65,8 @@ class WritingCanvasState extends State<WritingCanvas>
 
   @override
   void dispose() {
+    _zoomPause?.cancel();
+    _zoomBadge?.cancel();
     _laser.dispose();
     super.dispose();
   }
@@ -106,6 +109,34 @@ class WritingCanvasState extends State<WritingCanvas>
     final visible = document.pageAt(index).visiblePage;
     if (visible.isEmpty) return null;
     return (pageId: _controller.pageIdAt(index), center: visible.center);
+  }
+
+  List<InkPath>? _measuredMarks;
+  Rect? _measuredBounds;
+  Rect? get _canvasContent {
+    final marks = _controller.committed.value;
+    if (identical(_measuredMarks, marks)) return _measuredBounds;
+    _measuredMarks = marks;
+    Rect? bounds;
+    for (final mark in marks) {
+      bounds = bounds?.expandToInclude(mark.bounds) ?? mark.bounds;
+    }
+    return _measuredBounds = bounds;
+  }
+
+  void fitCanvas() {
+    final view = _document;
+    if (view == null || _ink != null || _selecting) return;
+    setState(() {
+      _document = DocumentView.open(
+        view.layout,
+        view.viewport,
+        0,
+        content: _canvasContent,
+      );
+      _lastLassoTap = null;
+      _lassoMenu = null;
+    });
   }
 
   Rect? get _selectionBounds {
@@ -553,7 +584,66 @@ class WritingCanvasState extends State<WritingCanvas>
     if (_ink != null || (_fingerEdits && !_navigating)) return;
     final next = _touchMetrics();
     final factor = old.span >= 1 ? next.span / old.span : 1.0;
-    _navigate(document, old.center, next.center, factor);
+    _navigate(
+      document,
+      old.center,
+      next.center,
+      _pinchFactor(document, factor),
+    );
+  }
+
+  Timer? _zoomPause;
+  Timer? _zoomBadge;
+
+  void _indicateFullScale() {
+    _zoomPause?.cancel();
+    _zoomPause = Timer(
+      const Duration(milliseconds: 150),
+      () => _zoomPause = null,
+    );
+    _zoomBadge?.cancel();
+    _zoomBadge = Timer(const Duration(milliseconds: 800), () {
+      setState(() => _zoomBadge = null);
+    });
+    unawaited(vibrateZoomStop());
+  }
+
+  bool _snapArmed = false;
+  double? _heldPinch;
+
+  double _pinchFactor(DocumentView view, double factor) {
+    if (_fingers.length < 2 || factor == 1) return factor;
+    if (_heldPinch case final held?) {
+      // Absorb small movements at 100%. Only apply the excess once the
+      // user deliberately pinches through the stop in either direction.
+      final total = held * factor;
+      const release = 1.18;
+      // Discard excess travel during the pause so a fast pinch cannot
+      // jump several zoom levels on the first frame after the stop.
+      if (_zoomPause != null || (total >= 1 / release && total <= release)) {
+        _heldPinch = total.clamp(1 / release, release);
+        return 1;
+      }
+      _heldPinch = null;
+      return total > 1 ? total / release : total * release;
+    }
+    final target = view.layout.fullScale(
+      view.viewport,
+      _controller.pageNumber - 1,
+    );
+    final ratio = target / view.scale;
+    // A two-finger pan delivers its contacts separately. Ignore tiny
+    // alternating span changes when the gesture begins at full scale.
+    if ((ratio - 1).abs() > .03) _snapArmed = true;
+    if (_snapArmed &&
+        ((ratio > 1 && factor >= ratio - 1e-9) ||
+            (ratio < 1 && factor <= ratio + 1e-9))) {
+      _snapArmed = false;
+      _heldPinch = 1;
+      _indicateFullScale();
+      return ratio;
+    }
+    return factor;
   }
 
   ({Offset center, double span}) _touchMetrics() {
@@ -565,6 +655,12 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
+    if (_fingers.length < 2) {
+      _zoomPause?.cancel();
+      _zoomPause = null;
+      _heldPinch = null;
+      _snapArmed = false;
+    }
     if (_fingers.isEmpty) _navigating = false;
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
       _selectionTap = null;
@@ -676,6 +772,10 @@ class WritingCanvasState extends State<WritingCanvas>
     if (updated != document) {
       setState(() {
         _document = updated;
+        if (_heldPinch == null && updated.scale != document.scale) {
+          _zoomBadge?.cancel();
+          _zoomBadge = null;
+        }
         _lastLassoTap = null;
         _lassoMenu = null;
       });
@@ -719,19 +819,30 @@ class WritingCanvasState extends State<WritingCanvas>
         if (bounds.biggest.isEmpty) return const SizedBox.shrink();
         final viewport = bounds.biggest;
         final index = _controller.pageNumber - 1;
-        final previous = _document;
+        var previous = _document;
+        if (_controller.infiniteCanvas && _ink == null && previous != null) {
+          previous = previous.withContent(_canvasContent);
+        }
         final changedPages =
             previous?.layout.pages.length != _controller.pageCount;
         final layout = changedPages
             ? DocumentLayout(
                 List.generate(_controller.pageCount, _controller.pageSizeAt),
+                infiniteCanvas: _controller.infiniteCanvas,
               )
             : previous!.layout;
         final reset = previous?.viewport != viewport;
         final jumped = _lastJump != _controller.pageJump;
         _lastJump = _controller.pageJump;
         final document = _document = reset
-            ? DocumentView.open(layout, viewport, index)
+            ? layout.infiniteCanvas && previous != null
+                  ? previous.resizeCanvas(viewport)
+                  : DocumentView.open(
+                      layout,
+                      viewport,
+                      index,
+                      content: layout.infiniteCanvas ? _canvasContent : null,
+                    )
             : jumped
             ? previous!.jumpTo(index)
             : changedPages
@@ -848,6 +959,44 @@ class WritingCanvasState extends State<WritingCanvas>
                           ),
                         ),
                     ],
+                  ),
+                ),
+                IgnorePointer(
+                  child: Align(
+                    alignment: const Alignment(0, -.65),
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      reverseDuration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 190),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInOut,
+                      child: _zoomBadge == null
+                          ? null
+                          : const DecoratedBox(
+                              decoration: ShapeDecoration(
+                                shape: StadiumBorder(),
+                                color: Color(0xb52a293e),
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                child: Text(
+                                  '100%',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
                   ),
                 ),
                 if (_lassoMenu case final anchor?

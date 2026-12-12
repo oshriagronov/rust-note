@@ -3,6 +3,12 @@ package org.rustnote.rust_note
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.media.AudioAttributes
+import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -18,6 +24,19 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/haptics")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "zoomStop") {
+                    result.notImplemented()
+                } else {
+                    try {
+                        vibrateZoomStop()
+                        result.success(null)
+                    } catch (error: SecurityException) {
+                        result.error("vibration_denied", error.message, null)
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/file_share")
             .setMethodCallHandler { call, result ->
                 if (call.method == "saveBackup") {
@@ -53,6 +72,37 @@ class MainActivity : FlutterActivity() {
                     result.error("share_failed", error.message, null)
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrateZoomStop() {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            getSystemService(Vibrator::class.java)
+        } ?: return
+        if (!vibrator.hasVibrator()) return
+
+        // Classify this as touch feedback so Android applies the user's haptic settings.
+        val durationMs = 32L
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH),
+            )
+        } else {
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .build()
+            if (Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE),
+                    attributes,
+                )
+            } else {
+                vibrator.vibrate(durationMs, attributes)
+            }
+        }
     }
 
     private fun chooseBackupDestination(source: File, result: MethodChannel.Result) {

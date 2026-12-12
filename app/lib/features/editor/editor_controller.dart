@@ -46,7 +46,8 @@ class EditorController extends ChangeNotifier {
     this.addPage,
     this.leftHanded = false,
     this.fingerDrawing = false,
-  }) : _pages = [
+  }) : infiniteCanvas = page.infiniteCanvas,
+       _pages = [
          ...(pages ??
              [
                PageSize(
@@ -162,6 +163,7 @@ class EditorController extends ChangeNotifier {
       _active == null && _pending.isEmpty && !reopening && !editing;
   bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
   int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
+  final bool infiniteCanvas;
   int get pageCount => _pages.length;
   int pageIdAt(int index) => _pages[index].id;
   Size pageSizeAt(int index) => Size(_pages[index].width, _pages[index].height);
@@ -249,7 +251,7 @@ class EditorController extends ChangeNotifier {
 
   Future<void> createPage() async {
     final create = addPage;
-    if (!canReopen || create == null) return;
+    if (infiniteCanvas || !canReopen || create == null) return;
     editing = true;
     pageError = null;
     notifyListeners();

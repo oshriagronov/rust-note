@@ -28,6 +28,10 @@ New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook
 
 Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in increasing ID order. New pages inherit the preceding page's dimensions and background and receive its ID plus one. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The manifest background remains `blank`. A page edit journal supplies the effective paper template.
 
+### Infinite canvas
+
+Version 2 manifests may include `"infinite_canvas": true`. This requires exactly one 32,768 × 32,768 page. The center is (16,384, 16,384) and the existing upper-left origin, coordinate limits, journals, and element formats apply. The viewport is transient. A missing flag means continuous pages, including for all version 1 notebooks. Writers omit the flag for continuous pages. Backup version 1 carries the flag in its embedded manifest. Older readers that reject unknown fields cannot open canvas notebooks or restore their backups.
+
 ## Stroke records
 
 Both manifest versions use the same stroke data and rendering rules.

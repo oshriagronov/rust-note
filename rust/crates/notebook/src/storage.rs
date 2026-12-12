@@ -178,7 +178,8 @@ impl Store {
     }
 
     pub fn add_page(&mut self) -> Result<Commit, StoreError> {
-        if self.notebook.manifest.pages.len() == MAX_PAGES {
+        if self.notebook.manifest.infinite_canvas || self.notebook.manifest.pages.len() == MAX_PAGES
+        {
             return Err(StoreError::Size);
         }
         let mut manifest = self.notebook.manifest.clone();
@@ -592,6 +593,7 @@ pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
                 notebook_id: legacy.notebook_id,
                 title: legacy.title,
                 created_ms: unix_ms(metadata.created().or_else(|_| metadata.modified())?),
+                infinite_canvas: false,
                 pages: vec![legacy.page],
             }
         }
@@ -618,6 +620,11 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
         || manifest.created_ms < 0
         || manifest.pages.is_empty()
         || manifest.pages.len() > MAX_PAGES
+        || (manifest.infinite_canvas
+            && (manifest.format_version != FORMAT_VERSION
+                || manifest.pages.len() != 1
+                || manifest.pages[0].width != MAX_PAGE_DIMENSION
+                || manifest.pages[0].height != MAX_PAGE_DIMENSION))
         || !matches!(
             manifest.format_version,
             LEGACY_FORMAT_VERSION | FORMAT_VERSION

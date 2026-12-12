@@ -442,3 +442,53 @@ fn expect_disk_full<T>(result: Result<T, StoreError>) {
         Ok(_) => panic!("write succeeded on full test volume"),
     }
 }
+
+#[test]
+fn restored_canvas_retains_layout_grid_history_and_edge_ink_without_folder_membership() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    library.create_folder("Maps".into(), None, None).unwrap();
+    let folder = library.workspace().unwrap().folders.pop().unwrap();
+    let book = library
+        .create_with_layout("Sketch", Some(&folder.id), true)
+        .unwrap()
+        .entry;
+    let mut original = library.open_notebook(&book.id).unwrap();
+    original.change_paper(1, Paper::Grid).unwrap();
+    original
+        .commit(PEN, vec![sample(0., 0., 0), sample(32768., 32768., 1)])
+        .unwrap();
+    assert!(original.commit(PEN, vec![sample(32769., 0., 0)]).is_err());
+    original.step_history(1, false).unwrap();
+    drop(original);
+
+    let path = root.path().join("map.rustnote");
+    library.export_backup(&book.id, &path).unwrap();
+    let copy = library.restore_backup(&path).unwrap().entry;
+    let state = library.workspace().unwrap();
+    assert_eq!(state.notebooks.len(), 2);
+    for item in state.notebooks {
+        assert!(item.infinite_canvas);
+        assert_eq!(
+            item.organization.folder_id.as_ref(),
+            (item.entry.id == book.id).then_some(&folder.id)
+        );
+    }
+    let mut restored = library.open_notebook(&copy.id).unwrap();
+    assert_eq!(restored.edit_state(1).unwrap(), (Paper::Grid, true, true));
+    assert_eq!(restored.visible_strokes(1).unwrap().count(), 0);
+    restored.step_history(1, true).unwrap();
+    assert_eq!(
+        restored.visible_strokes(1).unwrap().next().unwrap().samples[1],
+        sample(32768., 32768., 1)
+    );
+    assert_eq!(
+        library
+            .open_notebook(&book.id)
+            .unwrap()
+            .visible_strokes(1)
+            .unwrap()
+            .count(),
+        0
+    );
+}
