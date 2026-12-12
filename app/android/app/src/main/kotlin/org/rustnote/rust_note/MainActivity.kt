@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.DocumentsContract
+import android.view.MotionEvent
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -22,8 +23,22 @@ private const val SAVE_BACKUP_REQUEST = 3407
 class MainActivity : FlutterActivity() {
     private var pendingBackup: Pair<File, MethodChannel.Result>? = null
 
+    private var stylus: MethodChannel? = null
+
+    // Flutter forwards the button mask on contact but skips standalone presses.
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if ((event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
+                event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
+            event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY
+        ) {
+            stylus?.invokeMethod("barrel", event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS)
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        stylus = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/stylus")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/haptics")
             .setMethodCallHandler { call, result ->
                 if (call.method != "zoomStop") {

@@ -651,18 +651,40 @@ pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreEr
     read_records(directory, manifest, entries)
 }
 
-fn read_records(
-    directory: &Path,
-    manifest: Manifest,
-    entries: impl IntoIterator<Item = JournalEntry>,
-) -> Result<(Notebook, u64), StoreError> {
-    let mut notebook = Notebook {
+pub(crate) fn empty_notebook(manifest: Manifest) -> Notebook {
+    Notebook {
         page_strokes: vec![Vec::new(); manifest.pages.len()],
         page_pastes: vec![BTreeMap::new(); manifest.pages.len()],
         manifest,
         stroke_count: 0,
         sample_count: 0,
-    };
+    }
+}
+
+pub(crate) fn replay_record(
+    notebook: &mut Notebook,
+    page_index: usize,
+    bytes: &[u8],
+    is_paste: bool,
+) -> Result<(), StoreError> {
+    if is_paste {
+        let record = serde_json::from_slice(bytes)?;
+        validate_paste(notebook, page_index, &record)?;
+        append_paste(notebook, page_index, record);
+    } else {
+        let stroke: Stroke = serde_json::from_slice(bytes)?;
+        validate_next_stroke(notebook, page_index, &stroke)?;
+        notebook.append(page_index, stroke);
+    }
+    Ok(())
+}
+
+fn read_records(
+    directory: &Path,
+    manifest: Manifest,
+    entries: impl IntoIterator<Item = JournalEntry>,
+) -> Result<(Notebook, u64), StoreError> {
+    let mut notebook = empty_notebook(manifest);
     let mut journal_bytes = 0;
     for (page_id, id, is_paste) in entries {
         let page_index = match page_id {
@@ -683,15 +705,7 @@ fn read_records(
         if journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
-        if is_paste {
-            let record = serde_json::from_slice(&bytes)?;
-            validate_paste(&notebook, page_index, &record)?;
-            append_paste(&mut notebook, page_index, record);
-        } else {
-            let stroke: Stroke = serde_json::from_slice(&bytes)?;
-            validate_next_stroke(&notebook, page_index, &stroke)?;
-            notebook.append(page_index, stroke);
-        }
+        replay_record(&mut notebook, page_index, &bytes, is_paste)?;
     }
     Ok((notebook, journal_bytes))
 }
@@ -951,7 +965,7 @@ pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, StoreErro
     if metadata.len() > limit {
         return Err(StoreError::Size);
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
     File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(StoreError::Size);

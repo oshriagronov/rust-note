@@ -36,7 +36,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 ## Verification and updates
 
 - Use the pinned toolchains and the relevant formatter, linter, tests, and build commands in [CONTRIBUTING.md](CONTRIBUTING.md). For packaging changes, exercise the [device build script](scripts/build-device.sh) and check the artifacts it reports.
-- Run Android emulator integration tests with [scripts/test-android-device.sh](scripts/test-android-device.sh) so Flutter uses the isolated test package ID and sandbox. Run the Flutter integration suite on a booted iPad simulator.
+- Run Android emulator integration tests with [scripts/test-android-device.sh](scripts/test-android-device.sh) so Flutter uses the isolated test package ID and sandbox. Run the Flutter integration suite on a booted iPad simulator. For backup or performance changes, see the [cross-platform fixture and Android profile checks](CONTRIBUTING.md#required-emulator-and-simulator-checks).
 - State which paths were verified on a host, emulator or simulator, or physical device. Report untested signing or device-dependent behavior explicitly. Use device measurements for handwriting latency, pressure, and palm rejection claims.
 - Update the affected [roadmap](docs/roadmap.md) row and its verification evidence when the task changes status. Revise this guide when repository paths, build commands, team practices, or established constraints change. Record long-lived design decisions in the architecture document.
 - When a roadmap step passes its acceptance checks, commit that step's changes and roadmap update together. Use a concise, clear Git commit message that describes what changed, such as `RN-104 Add notebook folders and page navigation`.

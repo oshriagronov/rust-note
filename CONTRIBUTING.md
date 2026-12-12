@@ -60,6 +60,8 @@ cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all
 
 Pass an empty scratch directory after `--` to keep the portable benchmark's three encodings for each synthetic notebook. The benchmark prints the executable path. Run that executable with `decode json`, `decode gzip`, or `decode msgpack` followed by the matching fixture path to measure one format's peak process memory with the platform's `time` command.
 
+To measure restore separately from fixture generation, run the same release benchmark executable with `restore <scratch-directory>/dense-notebook.rustnote` under `/usr/bin/time -l` on macOS. Each invocation restores to a fresh temporary library and reports elapsed restore time. Compare the maximum resident set size across runs using the same archive.
+
 The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
 
 ```sh
@@ -113,6 +115,16 @@ flutter test integration_test/notebook_test.dart -d <ipad-simulator-id>
 ```
 
 The Android script uses `rsync` and a temporary checkout. It installs **Rust Note Device Tests** as `org.rustnote.rust_note.device_test`, in a sandbox separate from the regular app. The test app stays installed for later reruns. The suite covers simulated stylus drawing, autosave, reopening, the v1 migration, continuous page scrolling, mixed Hebrew and English text, embedded images, nested folders, title search, sorting, saved preferences, Hebrew RTL, page-relative ink after pinch and pan, and exporting and restoring a portable backup beside a damaged original. Use the system file dialogs for native backup and image import smoke tests. [Flutter integration testing](https://docs.flutter.dev/cookbook/testing/integration/introduction)
+
+The portable backup test prints a synthetic two-page backup as a base64 `RN204_FIXTURE` line. With no input it restores its own export. To verify a transfer in both directions, run the Android debug suite first, pass its fixture to the iPad simulator, then pass the iPad fixture to the isolated Android profile run. Use only the synthetic test data. Check for `RN204_RESTORED transferred` and a passing suite on both receivers.
+
+```sh
+./scripts/test-android-device.sh <emulator-serial> | tee /tmp/rust-note-android.log
+android_fixture=$(awk '/^RN204_FIXTURE / { print $2 }' /tmp/rust-note-android.log)
+test -n "$android_fixture" && (cd app && flutter test integration_test/notebook_test.dart -d <ipad-simulator-id> --dart-define="RN204_FIXTURE=$android_fixture") | tee /tmp/rust-note-ipad.log
+ipad_fixture=$(awk '/^RN204_FIXTURE / { print $2 }' /tmp/rust-note-ipad.log)
+test -n "$ipad_fixture" && RN_ANDROID_PROFILE=1 RN204_FIXTURE="$ipad_fixture" ./scripts/test-android-device.sh <emulator-serial>
+```
 
 The dense-page test prints one `RN102_BASELINE` JSON record. It records the p95 of 180 Rust bridge commits after 20 warmup strokes, Flutter's reported p95 build and raster times during 24 simulated strokes on the 200-stroke page, and the process resident memory after drawing. The test uses a 1200 × 800 Flutter view at device pixel ratio 1. Use the same build mode and host conditions for comparisons. Treat the integration runner's near-zero raster readings as uninformative. The optional hardware checks cover physical pen latency, pressure, and palm rejection.
 

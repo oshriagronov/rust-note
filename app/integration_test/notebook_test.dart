@@ -5,7 +5,8 @@ import 'dart:ui' show FrameTiming;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show MethodCall, MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
@@ -187,6 +188,75 @@ void main() {
       'process_rss_bytes': rss,
     };
     debugPrint('RN102_BASELINE ${jsonEncode(baseline)}');
+  });
+
+  testWidgets('portable ink survives a failed import, editing and reopening', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final source = await library.create(title: 'Portable מחברת');
+    final session = await library.openNotebook(id: source.entry.id);
+    const stroke = StrokeInput(
+      width: 4,
+      rgb: 0x3364c2,
+      opacity: 1,
+      brush: InkBrush.fountain,
+      line: StrokeLine.fixed,
+      samples: [
+        PointerSample(x: 80, y: 90, pressure: .8, timeMs: 0),
+        PointerSample(x: 140, y: 100, pressure: 1, timeMs: 10),
+      ],
+    );
+    await session.addPage();
+    await session.commitPageStroke(pageId: 2, input: stroke);
+    await session.setPaper(pageId: 2, paper: PagePaper.grid);
+    final expected = await session.loadPage(pageId: 2);
+    session.dispose();
+    final file = File('${scratch.path}/transfer.rustnote');
+    await library.exportBackup(id: source.entry.id, destination: file.path);
+    // Only this synthetic fixture is printed. A second runner can import
+    // those exact bytes without sharing a filesystem or a network service.
+    final encoded = base64Encode(await file.readAsBytes());
+    debugPrint('RN204_FIXTURE $encoded');
+    const foreign = String.fromEnvironment('RN204_FIXTURE');
+    final bytes = base64Decode(foreign.isEmpty ? encoded : foreign);
+    final incoming = File('${scratch.path}/incoming.rustnote');
+    await incoming.writeAsBytes(bytes.sublist(0, bytes.length - 4));
+    await expectLater(
+      library.restoreBackup(source: incoming.path),
+      throwsA(anything),
+    );
+    expect((await library.list()).single.id, source.entry.id);
+
+    await incoming.writeAsBytes(bytes);
+    final copy = await library.restoreBackup(source: incoming.path);
+    expect(copy.entry.id, isNot(source.entry.id));
+    expect(copy.entry.title, source.entry.title);
+    final restored = await library.openNotebook(id: copy.entry.id);
+    final page = await restored.loadPage(pageId: 2);
+    expect(page.paper, PagePaper.grid);
+    expect(page.strokes.single.brush, InkBrush.fountain);
+    expect(
+      page.strokes.single.points,
+      orderedEquals(expected.strokes.single.points),
+    );
+    await restored.editHistory(pageId: 2, command: PageEdit.undo);
+    expect((await restored.loadPage(pageId: 2)).paper, PagePaper.blank);
+    await restored.editHistory(pageId: 2, command: PageEdit.redo);
+    await restored.commitPageStroke(pageId: 1, input: stroke);
+    restored.dispose();
+
+    final reopened = await library.openNotebook(id: copy.entry.id);
+    expect((await reopened.loadSnapshot()).strokes.single.id, 1);
+    expect((await reopened.loadPage(pageId: 2)).paper, PagePaper.grid);
+    reopened.dispose();
+    final original = await library.openNotebook(id: source.entry.id);
+    expect((await original.loadSnapshot()).strokes, isEmpty);
+    original.dispose();
+    expect(await incoming.readAsBytes(), orderedEquals(bytes));
+    debugPrint('RN204_RESTORED ${foreign.isEmpty ? "local" : "transferred"}');
   });
 
   testWidgets(
@@ -1201,12 +1271,33 @@ void main() {
     await _tap(tester, find.byTooltip('Partial erase'));
     expect(controller.width, 32);
     expect(controller.partialEraser, isTrue);
+    await _tap(tester, find.byTooltip('Highlighter'));
+    // Exercise native gesture messages without requiring paired hardware.
+    Future<void> hold(bool pressed) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'org.rustnote/stylus',
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(Platform.isIOS ? 'squeeze' : 'barrel', pressed),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await hold(true);
+    expect(controller.tool, WritingTool.eraser);
     final eraser = await tester.startGesture(
       center - const Offset(0, 35),
+      buttons: Platform.isIOS ? kPrimaryButton : kPrimaryStylusButton,
       kind: PointerDeviceKind.stylus,
     );
+    expect(controller.tool, WritingTool.eraser);
+    expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
     await eraser.up();
+    expect(controller.tool, WritingTool.eraser);
+    await hold(false);
+    expect(controller.tool, WritingTool.highlighter);
     await _waitUntil(tester, () => controller.canReopen);
     expect(controller.committed.value.single.id, ink.id);
     expect(

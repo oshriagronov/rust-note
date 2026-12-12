@@ -99,7 +99,25 @@ class EditorController extends ChangeNotifier {
   final Queue<StrokeCapture> _pending = Queue();
   StrokeCapture? _active;
   PageDetails page;
-  WritingTool tool = WritingTool.pen;
+  WritingTool _selectedTool = WritingTool.pen;
+  WritingTool _lastNonEraser = WritingTool.pen;
+  bool _temporaryEraser = false;
+  WritingTool get selectedTool => _selectedTool;
+  WritingTool get tool => _temporaryEraser ? WritingTool.eraser : _selectedTool;
+
+  void setTemporaryEraser(bool held) {
+    if (_temporaryEraser == held) return;
+    _temporaryEraser = held;
+    notifyListeners();
+  }
+
+  void toggleEraser() {
+    if (_temporaryEraser) return;
+    selectTool(
+      tool == WritingTool.eraser ? _lastNonEraser : WritingTool.eraser,
+    );
+  }
+
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
@@ -272,7 +290,8 @@ class EditorController extends ChangeNotifier {
   }
 
   void selectTool(WritingTool value) {
-    tool = value;
+    if (value != WritingTool.eraser) _lastNonEraser = value;
+    _selectedTool = value;
     notifyListeners();
   }
 
@@ -292,6 +311,8 @@ class EditorController extends ChangeNotifier {
       return false;
     }
     if (_pending.length >= 32) return false;
+    final updateControls =
+        _pending.isEmpty || reopenError != null || pageError != null;
     reopenError = null;
     pageError = null;
     _scale = scale;
@@ -308,7 +329,8 @@ class EditorController extends ChangeNotifier {
       partialEraser: partialEraser,
     );
     _updatePreview();
-    notifyListeners();
+    // In a burst the controls are already locked by the pending save.
+    if (updateControls) notifyListeners();
     return true;
   }
 
@@ -346,8 +368,15 @@ class EditorController extends ChangeNotifier {
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    _hold?.cancel();
     if (stroke.correction == null) stroke.add(event, pagePosition);
+    finishCapture(event.pointer);
+  }
+
+  // A button transition ends the trace at its last sample, without lift drift.
+  void finishCapture(int pointer) {
+    final stroke = _active;
+    if (stroke == null || pointer != stroke.pointer) return;
+    _hold?.cancel();
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
       final points = stroke
@@ -380,7 +409,6 @@ class EditorController extends ChangeNotifier {
   Future<void> _savePending() async {
     if (saving || saveError != null || _pending.isEmpty) return;
     saving = true;
-    notifyListeners();
     try {
       while (_pending.isNotEmpty && !_disposed) {
         final timing = TimelineTask()..start('Commit notebook stroke');
@@ -412,7 +440,10 @@ class EditorController extends ChangeNotifier {
       saveError = error;
     } finally {
       saving = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed &&
+          (_active == null || saveError != null || durabilityWarning)) {
+        notifyListeners();
+      }
     }
   }
 
@@ -541,6 +572,7 @@ class EditorController extends ChangeNotifier {
 
   void retrySave() {
     saveError = null;
+    notifyListeners();
     unawaited(_savePending());
   }
 

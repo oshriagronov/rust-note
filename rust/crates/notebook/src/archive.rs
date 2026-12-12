@@ -13,7 +13,7 @@ use crate::{
     library::validate_id,
     storage::{
         MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_STROKE_BYTES, PasteRecord, PastedStroke,
-        StoreError, paste_name, stroke_name, write_manifest,
+        StoreError, empty_notebook, paste_name, replay_record, stroke_name, write_manifest,
     },
 };
 
@@ -94,7 +94,11 @@ pub(crate) fn write(
     Ok(())
 }
 
-pub(crate) fn stage(source: &Path, directory: &Path, new_id: String) -> Result<(), StoreError> {
+pub(crate) fn stage(
+    source: &Path,
+    directory: &Path,
+    new_id: String,
+) -> Result<Manifest, StoreError> {
     let metadata = fs::symlink_metadata(source)?;
     if !metadata.is_file() {
         return Err(StoreError::InvalidArchive);
@@ -140,7 +144,9 @@ pub(crate) fn stage(source: &Path, directory: &Path, new_id: String) -> Result<(
     write_manifest(directory, &manifest, false)?;
 
     let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
-    for (index, (page, journal)) in manifest.pages.iter().zip(journals).enumerate() {
+    let mut notebook = empty_notebook(manifest);
+    for (index, journal) in journals.into_iter().enumerate() {
+        let page = notebook.manifest.pages[index].id;
         let mut id = 1;
         while id <= journal.strokes {
             read_line(
@@ -151,28 +157,38 @@ pub(crate) fn stage(source: &Path, directory: &Path, new_id: String) -> Result<(
             remaining_stroke_bytes -= record.len() as u64;
             #[derive(Deserialize)]
             struct RecordKind {
-                paste: Option<Vec<serde::de::IgnoredAny>>,
+                paste: Option<serde::de::IgnoredAny>,
             }
             let kind: RecordKind = serde_json::from_slice(&record)?;
-            let page_id = (index != 0).then_some(page.id);
-            let name = if let Some(paste) = kind.paste {
-                if paste.is_empty() || paste.len() > (journal.strokes + 1 - id) as usize {
-                    return Err(StoreError::InvalidArchive);
-                }
-                let name = paste_name(page_id, id);
-                id += paste.len() as u32;
-                name
+            let page_id = (index != 0).then_some(page);
+            let is_paste = kind.paste.is_some();
+            replay_record(&mut notebook, index, &record, is_paste)?;
+            let name = if is_paste {
+                paste_name(page_id, id)
             } else {
-                let name = stroke_name(page_id, id);
-                id += 1;
-                name
+                stroke_name(page_id, id)
             };
+            id = notebook.next_stroke_id(index);
+            if id > journal.strokes + 1 {
+                return Err(StoreError::InvalidArchive);
+            }
             write_staged(directory, &name, &record)?;
         }
         if journal.edits {
             read_line(&mut decoder, &mut record, edit::MAX_BYTES)?;
-            write_staged(directory, &edit::file_name(page.id), &record)?;
+            write_staged(directory, &edit::file_name(page), &record)?;
         }
+        // Edits and paste groups are page-local. Retain notebook-wide budgets,
+        // but release each validated page before decoding the next one.
+        History::read(
+            directory,
+            &notebook.manifest.pages[index],
+            journal.strokes,
+            Some(&notebook.page_strokes[index]),
+            &notebook.page_pastes[index],
+        )?;
+        notebook.page_strokes[index] = Vec::new();
+        notebook.page_pastes[index].clear();
     }
     // Reading to EOF verifies the gzip CRC and length. The original reader then
     // exposes any bytes after the single expected gzip member.
@@ -180,7 +196,7 @@ pub(crate) fn stage(source: &Path, directory: &Path, new_id: String) -> Result<(
     {
         return Err(StoreError::InvalidArchive);
     }
-    Ok(())
+    Ok(notebook.manifest)
 }
 
 fn write_line(
