@@ -91,8 +91,6 @@ class WritingCanvasState extends State<WritingCanvas>
   _LassoTap? _lastLassoTap;
   Offset? _lassoMenu;
   WritingTool? _inkTool;
-  ShapeInput? _shape;
-  List<InkPath>? _shapeSource;
 
   bool get _usingLasso => _controller.tool == WritingTool.lasso;
   bool get _selectionToolActive =>
@@ -375,61 +373,6 @@ class WritingCanvasState extends State<WritingCanvas>
     );
   }
 
-  bool _startShape(Offset position) {
-    if (!_controller.canReopen ||
-        _controller.commitShape == null ||
-        _shape != null) {
-      return false;
-    }
-    final point = EraserPoint(x: position.dx, y: position.dy);
-    setState(() {
-      _shapeSource = _controller.committed.value;
-      _shape = ShapeInput(
-        kind: _controller.shape,
-        start: point,
-        end: point,
-        width: _controller.shapeWidth,
-        rgb: _controller.shapeColor,
-      );
-    });
-    return true;
-  }
-
-  void _updateShape(Offset position, PaperViewport view) {
-    final draft = _shape!;
-    final end = _clampToPage(position, view.page);
-    setState(
-      () => _shape = ShapeInput(
-        kind: draft.kind,
-        start: draft.start,
-        end: EraserPoint(x: end.dx, y: end.dy),
-        width: draft.width,
-        rgb: draft.rgb,
-      ),
-    );
-  }
-
-  Future<void> _finishShape(double scale) async {
-    final shape = _shape!;
-    final dx = (shape.start.x - shape.end.x).abs() * scale;
-    final dy = (shape.start.y - shape.end.y).abs() * scale;
-    try {
-      if (_shapeSource == _controller.committed.value &&
-          (shape.kind == ShapeKind.line
-              ? math.max(dx, dy) >= 3
-              : dx >= 3 && dy >= 3)) {
-        await _controller.drawShape(shape);
-      }
-    } finally {
-      if (mounted) setState(_resetShape);
-    }
-  }
-
-  void _resetShape() {
-    _shape = null;
-    _shapeSource = null;
-  }
-
   void _down(PointerDownEvent event, DocumentView document) {
     widget.onContact();
     if (event.kind == PointerDeviceKind.touch) {
@@ -524,9 +467,8 @@ class WritingCanvasState extends State<WritingCanvas>
                 ),
           WritingTool.lasso =>
             penOrTouch && isPage && _startLassoTrace(position, view),
-          WritingTool.shape => isPage && penOrTouch && _startShape(position),
           WritingTool.text => isPage && penOrTouch && _controller.canReopen,
-          _ => isPage && _controller.start(event, position),
+          _ => isPage && _controller.start(event, position, scale: view.scale),
         };
     if (editing) {
       _ink = event;
@@ -598,8 +540,6 @@ class WritingCanvasState extends State<WritingCanvas>
             break;
           case WritingTool.laser:
             _laser.move(position);
-          case WritingTool.shape:
-            _updateShape(position, view);
           default:
             _controller.move(event, position);
         }
@@ -653,9 +593,6 @@ class WritingCanvasState extends State<WritingCanvas>
           _laser.finish(position);
         case WritingTool.text:
           widget.onInsertText(position);
-        case WritingTool.shape:
-          _updateShape(position, view);
-          unawaited(_finishShape(view.scale));
         default:
           _controller.end(event, position);
       }
@@ -722,8 +659,6 @@ class WritingCanvasState extends State<WritingCanvas>
         _laser.cancel();
       case WritingTool.text:
         break;
-      case WritingTool.shape:
-        setState(_resetShape);
       default:
         _controller.cancel(ink.pointer);
     }
@@ -824,11 +759,6 @@ class WritingCanvasState extends State<WritingCanvas>
             selectionBounds == null || !document.visible.contains(index)
             ? null
             : _frame(_drag?.bounds ?? selectionBounds, view, _transform);
-        final shape =
-            _controller.tool == WritingTool.shape &&
-                _shapeSource == _controller.committed.value
-            ? _shape
-            : null;
         final ink = _ink;
         if (ink != null && (_inkView != view || _inkTool != _controller.tool)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -906,12 +836,6 @@ class WritingCanvasState extends State<WritingCanvas>
                               _controller.page.id,
                               view,
                             ),
-                          ),
-                        ),
-                      if (shape != null)
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _ShapePainter(view, shape),
                           ),
                         ),
                       if ((_usingLasso && _outline.isNotEmpty) || frame != null)
@@ -1134,41 +1058,6 @@ class _SelectionDrag {
   Offset _around(Offset anchor, double a, double b) =>
       anchor -
       Offset(a * anchor.dx - b * anchor.dy, b * anchor.dx + a * anchor.dy);
-}
-
-class _ShapePainter extends CustomPainter {
-  _ShapePainter(this.view, this.shape);
-
-  final PaperViewport view;
-  final ShapeInput shape;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    view.apply(canvas);
-    final start = Offset(shape.start.x, shape.start.y);
-    final end = Offset(shape.end.x, shape.end.y);
-    final bounds = Rect.fromPoints(start, end);
-    final paint = Paint()
-      ..color = Color(0xff000000 | shape.rgb)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = shape.width
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-    switch (shape.kind) {
-      case ShapeKind.line:
-        canvas.drawLine(start, end, paint);
-      case ShapeKind.rectangle:
-        canvas.drawRect(bounds, paint);
-      case ShapeKind.ellipse:
-        canvas.drawOval(bounds, paint);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ShapePainter oldDelegate) =>
-      oldDelegate.shape != shape || oldDelegate.view != view;
 }
 
 class _PaperPainter extends CustomPainter {

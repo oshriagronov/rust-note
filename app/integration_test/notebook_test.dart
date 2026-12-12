@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show FrameTiming;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -519,6 +520,71 @@ void main() {
     check.dispose();
   });
 
+  testWidgets('held pen circle at 2x survives history, PDF and restart', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    const title = 'Circle correction';
+    await library.create(title: title);
+    library.dispose();
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text(title));
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final center = tester.getCenter(_canvas);
+    final left = await tester.startGesture(center - const Offset(100, 0));
+    final right = await tester.startGesture(center + const Offset(100, 0));
+    await left.moveBy(const Offset(-100, 0));
+    await right.moveBy(const Offset(100, 0));
+    await left.up();
+    await right.up();
+    await tester.pump();
+    Offset point(int i) =>
+        center +
+        Offset(
+          65 * math.cos(i * math.pi / 16),
+          60 * math.sin(i * math.pi / 16),
+        );
+    final pen = await tester.startGesture(
+      point(0),
+      kind: PointerDeviceKind.stylus,
+    );
+    for (var i = 1; i <= 32; i++) {
+      await pen.moveTo(point(i));
+    }
+    await _waitUntil(
+      tester,
+      () => controller.preview.value.single.paint.style == PaintingStyle.stroke,
+    );
+    final preview = controller.preview.value.single.bounds;
+    expect(preview.width, closeTo(preview.height, .01));
+    expect(controller.committed.value, isEmpty);
+    await pen.up();
+    await _waitUntil(tester, () => controller.canReopen);
+    final circle = controller.committed.value.single.bounds;
+    expect(circle.width, closeTo(circle.height, .05));
+    expect(circle.center.dx, closeTo(preview.center.dx, .05));
+    final pdf = await controller.exportPdf!(controller.page.id);
+    await _tap(tester, find.byTooltip('Undo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    expect(controller.committed.value, isEmpty);
+    expect(
+      await controller.exportPdf!(controller.page.id),
+      isNot(orderedEquals(pdf)),
+    );
+    await _tap(tester, find.byTooltip('Redo'));
+    await _waitUntil(tester, () => controller.canReopen);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text(title));
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.committed.value.single.bounds, circle);
+    expect(await reopened.exportPdf!(reopened.page.id), orderedEquals(pdf));
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -627,13 +693,28 @@ void main() {
         const Offset(24, 16),
         stylus: true,
       );
-      await _tap(tester, find.byTooltip('Shapes'));
-      await _tap(tester, find.text('Rectangle'));
-      await drag(
-        center + const Offset(-14, -10),
-        const Offset(61, 33),
-        stylus: true,
+      expect(find.byTooltip('Shapes'), findsNothing);
+      final rect = (center + const Offset(-14, -10)) & const Size(61, 33);
+      final pen = await tester.startGesture(
+        rect.topLeft,
+        kind: PointerDeviceKind.stylus,
       );
+      for (final point in [
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+        rect.topLeft,
+      ]) {
+        await pen.moveTo(point);
+      }
+      await _waitUntil(
+        tester,
+        () =>
+            controller.preview.value.single.paint.style == PaintingStyle.stroke,
+      );
+      expect(ids(), [1, 2]);
+      await pen.up();
+      await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [1, 2, 3]);
       final original = bounds();
 

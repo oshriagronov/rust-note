@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'stroke_capture.dart';
+import 'shape_correction.dart';
 
 typedef PageArtwork = ({PagePaper paper, List<InkPath> ink});
 typedef _CachedPage = ({
@@ -98,7 +99,6 @@ class EditorController extends ChangeNotifier {
   StrokeCapture? _active;
   PageDetails page;
   WritingTool tool = WritingTool.pen;
-  ShapeKind shape = ShapeKind.rectangle;
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
@@ -127,8 +127,7 @@ class EditorController extends ChangeNotifier {
 
   int get color => _colors[tool] ?? tool.rgb;
   double get width => _widths[tool] ?? tool.width;
-  int get shapeColor => _colors[WritingTool.pen] ?? WritingTool.pen.rgb;
-  double get shapeWidth => _widths[WritingTool.pen] ?? WritingTool.pen.width;
+  int get penColor => _colors[WritingTool.pen] ?? WritingTool.pen.rgb;
 
   void selectColor(int value) {
     _colors[tool] = value;
@@ -271,12 +270,7 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void selectShape(ShapeKind value) {
-    shape = value;
-    selectTool(WritingTool.shape);
-  }
-
-  bool start(PointerDownEvent event, Offset pagePosition) {
+  bool start(PointerDownEvent event, Offset pagePosition, {double scale = 1}) {
     if (!tool.usesStrokeCapture ||
         _active != null ||
         reopening ||
@@ -294,6 +288,8 @@ class EditorController extends ChangeNotifier {
     if (_pending.length >= 32) return false;
     reopenError = null;
     pageError = null;
+    _scale = scale;
+    _anchor = event.localPosition;
     _active = StrokeCapture(
       event,
       pagePosition: pagePosition,
@@ -310,15 +306,45 @@ class EditorController extends ChangeNotifier {
     return true;
   }
 
+  Timer? _hold;
+  late Offset _anchor;
+  late double _scale;
+
+  bool _moved(PointerEvent event) =>
+      (event.localPosition - _anchor).distance > 3;
+
   void move(PointerMoveEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (stroke.add(event, pagePosition)) _updatePreview();
+    final added = stroke.add(event, pagePosition);
+    if (stroke.tool == WritingTool.pen &&
+        commitShape != null &&
+        _moved(event)) {
+      _anchor = event.localPosition;
+      _hold?.cancel();
+      stroke.correction = null;
+      stroke.correctedPreview = null;
+      if (added) {
+        _hold = Timer(const Duration(milliseconds: 500), () {
+          final shape = recognizeShape(stroke.finish(), _scale);
+          if (shape == null) return;
+          stroke.correction = shape;
+          stroke.correctedPreview = shapePreview(shape);
+          _updatePreview();
+        });
+      }
+    }
+    _updatePreview();
   }
 
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
+    _hold?.cancel();
+    if (_moved(event)) {
+      stroke.correction = null;
+      stroke.correctedPreview = null;
+    }
     stroke.add(event, pagePosition);
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
@@ -343,6 +369,7 @@ class EditorController extends ChangeNotifier {
 
   void cancel(int pointer) {
     if (_active?.pointer != pointer) return;
+    _hold?.cancel();
     _active = null;
     _updatePreview();
     notifyListeners();
@@ -356,7 +383,16 @@ class EditorController extends ChangeNotifier {
       while (_pending.isNotEmpty && !_disposed) {
         final timing = TimelineTask()..start('Commit notebook stroke');
         try {
-          final result = await commitStroke(_pending.first.finish());
+          final pending = _pending.first;
+          if (pending.correction case final shape?) {
+            final update = await commitShape!(shape);
+            if (_disposed) return;
+            _applyUpdate(update);
+            _pending.removeFirst();
+            _updatePreview();
+            continue;
+          }
+          final result = await commitStroke(pending.finish());
           if (_disposed) return;
           final ink = InkPath.committed(result.stroke);
           _pending.removeFirst();
@@ -427,11 +463,6 @@ class EditorController extends ChangeNotifier {
     return update?.restored.map((stroke) => stroke.id).toList() ?? const [];
   }
 
-  Future<void> drawShape(ShapeInput input) async {
-    final draw = commitShape;
-    if (draw != null) await _applyEdit(() => draw(input));
-  }
-
   Future<bool> insertText(Offset position, String text, double size) async {
     final insert = commitText;
     if (!canReopen || insert == null) return false;
@@ -440,7 +471,7 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        shapeColor,
+        penColor,
       ),
     );
     return editError == null;
@@ -466,6 +497,20 @@ class EditorController extends ChangeNotifier {
     if (command != null) await _applyEdit(() => command(value));
   }
 
+  void _applyUpdate(EditorUpdate update) {
+    if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
+      final removed = update.removed.toSet();
+      committed.value = [
+        ...committed.value.where((ink) => !removed.contains(ink.id)),
+        ...update.restored.map(InkPath.committed),
+      ]..sort((first, second) => first.id!.compareTo(second.id!));
+    }
+    paper = update.paper;
+    canUndo = update.canUndo;
+    canRedo = update.canRedo;
+    durabilityWarning = !update.durable;
+  }
+
   Future<EditorUpdate?> _applyEdit(
     Future<EditorUpdate?> Function() command, {
     InkPath? eraserPreview,
@@ -478,17 +523,7 @@ class EditorController extends ChangeNotifier {
     try {
       final update = await command();
       if (_disposed || update == null) return null;
-      if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
-        final removed = update.removed.toSet();
-        committed.value = [
-          ...committed.value.where((ink) => !removed.contains(ink.id)),
-          ...update.restored.map(InkPath.committed),
-        ]..sort((first, second) => first.id!.compareTo(second.id!));
-      }
-      paper = update.paper;
-      canUndo = update.canUndo;
-      canRedo = update.canRedo;
-      durabilityWarning = !update.durable;
+      _applyUpdate(update);
       return update;
     } catch (error) {
       editError = error;
@@ -592,13 +627,14 @@ class EditorController extends ChangeNotifier {
 
   void _updatePreview() {
     preview.value = [
-      for (final pending in _pending) pending.preview,
-      if (_active case final active?) active.preview,
+      for (final pending in _pending) pending.visiblePreview,
+      if (_active case final active?) active.visiblePreview,
     ];
   }
 
   @override
   void dispose() {
+    _hold?.cancel();
     _disposed = true;
     committed.dispose();
     preview.dispose();

@@ -28,7 +28,6 @@ class EditorToolbar extends StatelessWidget {
     required this.showLibrary,
     required this.showPresets,
     required this.onToolTap,
-    required this.onShapeSelected,
     required this.onPhotoSelected,
     super.key,
   });
@@ -38,7 +37,6 @@ class EditorToolbar extends StatelessWidget {
   final bool showLibrary;
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
-  final ValueChanged<ShapeKind> onShapeSelected;
   final ValueChanged<ImageSource>? onPhotoSelected;
 
   @override
@@ -70,52 +68,6 @@ class EditorToolbar extends StatelessWidget {
             if (controller.commitText != null)
               (WritingTool.text, label('Text', 'טקסט')),
           ]) ...[
-            if (tool == WritingTool.lasso && controller.commitShape != null)
-              PopupMenuButton<ShapeKind>(
-                tooltip: label('Shapes', 'צורות'),
-                enabled: controller.canReopen,
-                initialValue: controller.tool == WritingTool.shape
-                    ? controller.shape
-                    : null,
-                onSelected: onShapeSelected,
-                style: controller.tool == WritingTool.shape
-                    ? (stable ?? const ButtonStyle()).copyWith(
-                        backgroundColor: WidgetStatePropertyAll(
-                          colors.primaryContainer,
-                        ),
-                      )
-                    : stable,
-                icon: const Icon(Icons.category_outlined),
-                itemBuilder: (context) => [
-                  for (final (kind, title, icon) in [
-                    (
-                      ShapeKind.line,
-                      label('Line', 'קו'),
-                      Icons.horizontal_rule,
-                    ),
-                    (
-                      ShapeKind.rectangle,
-                      label('Rectangle', 'מלבן'),
-                      Icons.crop_landscape,
-                    ),
-                    (
-                      ShapeKind.ellipse,
-                      label('Ellipse', 'אליפסה'),
-                      Icons.circle_outlined,
-                    ),
-                  ])
-                    PopupMenuItem(
-                      value: kind,
-                      child: Row(
-                        children: [
-                          Icon(icon),
-                          const SizedBox(width: 12),
-                          Text(title),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
             IconButton(
               tooltip: name,
               isSelected: controller.tool == tool,
@@ -918,8 +870,6 @@ class _ToolPainter extends CustomPainter {
         canvas.drawCircle(const Offset(0, 11), 4, fill);
         canvas.drawCircle(const Offset(0, 11), 4, line);
         canvas.drawLine(const Offset(0, 4), const Offset(0, 11), line);
-      case WritingTool.shape:
-        break;
     }
     canvas.restore();
   }

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-207** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205**, and **RN-207** are complete.
 
 ## Verification policy
 
@@ -121,7 +121,7 @@ Start after the Phase 1 quality pass.
 | RN-202 | Done | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Extend PDF export to include both new element types. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. Compare PDF viewers for selectable bidirectional text, image placement, and mixed-media appearance. [Verification](#rn-202-mixed-media-and-continuous-pages) |
 | RN-203 | Done | Export a single page or a full notebook to PDF from Rust. Preserve page order, dimensions, paper templates, vector ink and shapes, color, and opacity. | Both export scopes and native sharing passed on the Android tablet emulator and iPad simulator. Poppler and PDFKit verified the reference output. [Verification](#rn-203-pdf-export) |
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
-| RN-205 | Planned | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | A held circle becomes a perfect circle; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. |
+| RN-205 | Done | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | A held circle becomes a perfect circle; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. [Verification](#rn-205-shape-correction) |
 | RN-206 | Planned | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. |
 | RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
 | RN-208 | Planned | Add a pencil tool with its own toolbar icon, a pencil-like texture and stroke shape, and the pen's color, width, and line-style options. | Verify the pencil is visually distinct from the pen, supports the same options, and retains its appearance after undo, redo, reopening, backup restore, and PDF export. |
@@ -146,7 +146,7 @@ Start after the Phase 1 quality pass.
 - Use circular resize handles and a curved rotation arrow on a circular background. Double-tap inside the selection for Copy, Cut, and Delete. Tap outside the selection to dismiss it and keep Lasso active. After Copy or Cut, double-tap outside the selection to paste editable elements.
 - Preview transforms on the canvas while dragging and commit each completed transform as one Rust editing command. Test partial overlaps, empty selections, and mixed elements. Verify that selection and handles stay aligned under zoom, undo restores the previous geometry, and reopening preserves the committed edits.
 
-The Shapes tool draws lines, rectangles, and ellipses using the pen's color and width. The lasso selects both shapes and freehand ink. Drag inside the frame to move the selection, drag a corner to resize proportionally, and drag the curved arrow to rotate. Paste assigns new IDs and keeps the copied elements in order. Transforms, Cut, Delete, and Paste participate in persistent undo and redo.
+RN-205 replaces the original Shapes tool with a Pen hold gesture. The lasso selects both shapes and freehand ink. Drag inside the frame to move the selection, drag a corner to resize proportionally, and drag the curved arrow to rotate. Paste assigns new IDs and keeps the copied elements in order. Transforms, Cut, Delete, and Paste participate in persistent undo and redo.
 
 The Flutter integration suite passed all 11 tests on both the Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0 in debug mode. It covered empty and mixed selections, moving ink, resizing at the opening scale, rotating after pinch zoom, clearing and deleting a selection, undo and redo, and reopening with the same bounds and IDs. The regular Android ARM64 debug build and unsigned iOS device build passed.
 
@@ -187,6 +187,12 @@ The editor action rail has a page browser and a PDF share menu. The browser show
 Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page reference notebook and rendered the selected page identically to its counterpart within each viewer. The reference exercised grid, lined and blank paper, colored dashed ink, translucent highlighting over pen ink, a rotated shape, a partial erasure, and hidden ink. A separate three-page notebook with 720,000 samples exported as a 67.9 MiB PDF from 199.4 MiB of drawing commands.
 
 All 11 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. Both native share sheets opened for the current page and entire notebook, and the staged files matched the reference PDFs byte for byte. Host Rust and Flutter checks, the Android ARM64 debug APK, the iPad simulator build, and the unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
+
+### RN-205 shape correction
+
+Draw a line, rectangle, circle or ellipse with Pen and pause for half a second before lifting. The corrected outline follows the pen color and width. Moving beyond the hold tolerance resumes freehand drawing. The toolbar no longer has a Shapes menu.
+
+Host tests covered early release, jitter, movement, cancellation, an irregular stroke and retrying an ellipse after a failed save. The Android tablet emulator and iPad Air simulator verified a near-round stroke at 2× zoom, its circular preview before release, Undo and Redo, and matching PDF output after reopening. The mixed lasso test used a held rectangle with freehand ink. Physical stylus behavior remains untested.
 
 ### RN-207 laser pointer
 

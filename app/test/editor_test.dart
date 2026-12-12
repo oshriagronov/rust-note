@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -27,6 +28,115 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets(
+    'a failed ellipse save keeps its preview and retries the same shape',
+    (tester) async {
+      final attempts = <ShapeInput>[];
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (_) => fail('unexpected ink'),
+        commitShape: (shape) async {
+          attempts.add(shape);
+          throw StateError('disk full');
+        },
+      );
+      addTearDown(controller.dispose);
+      const kind = PointerDeviceKind.stylus;
+      const start = Offset(180, 100);
+      controller.start(
+        const PointerDownEvent(kind: kind, position: start),
+        start,
+      );
+      for (var i = 1; i <= 24; i++) {
+        final angle = i * math.pi / 12;
+        final point = Offset(
+          100 + 80 * math.cos(angle),
+          100 + 36 * math.sin(angle),
+        );
+        controller.move(PointerMoveEvent(kind: kind, position: point), point);
+      }
+      await tester.pump(const Duration(milliseconds: 510));
+      final preview = controller.preview.value.single;
+      controller.end(const PointerUpEvent(kind: kind, position: start), start);
+      await tester.pump();
+      expect(controller.saveError, isA<StateError>());
+      expect(controller.preview.value.single, same(preview));
+      final shape = attempts.single;
+      expect(shape.kind, ShapeKind.ellipse);
+      expect(shape.end.x - shape.start.x, 160);
+      expect(shape.end.y - shape.start.y, 72);
+      expect(shape.rgb, controller.color);
+      expect(shape.width, controller.width);
+      controller.retrySave();
+      await tester.pump();
+      expect(attempts, [shape, shape]);
+      controller.discardFailedStroke();
+      expect(controller.preview.value, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'pen holds respect movement, jitter, early lift and cancellation',
+    (tester) async {
+      final saved = <StrokeInput>[];
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitShape: (_) => fail('unexpected shape'),
+        commitStroke: (ink) async {
+          saved.add(ink);
+          return _update(ink, saved.length);
+        },
+      );
+      addTearDown(controller.dispose);
+      const kind = PointerDeviceKind.stylus;
+      void move(double x, double y) {
+        final p = Offset(x, y);
+        controller.move(PointerMoveEvent(kind: kind, position: p), p);
+      }
+
+      void line() {
+        expect(
+          controller.start(const PointerDownEvent(kind: kind), Offset.zero),
+          isTrue,
+        );
+        move(40, 1);
+        move(80, 0);
+      }
+
+      void lift() => controller.end(
+        const PointerUpEvent(kind: kind, position: Offset(80, 0)),
+        const Offset(80, 0),
+      );
+      PaintingStyle style() => controller.preview.value.single.paint.style;
+      line();
+      await tester.pump(const Duration(milliseconds: 499));
+      lift();
+      await tester.pump(const Duration(seconds: 1));
+      expect(saved.single.samples, hasLength(3));
+      line();
+      await tester.pump(const Duration(milliseconds: 400));
+      move(100, 0);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(style(), PaintingStyle.fill);
+      move(101, 1);
+      await tester.pump(const Duration(milliseconds: 310));
+      expect(style(), PaintingStyle.stroke);
+      move(110, 50);
+      expect(style(), PaintingStyle.fill);
+      move(130, 5);
+      await tester.pump(const Duration(seconds: 1));
+      expect(style(), PaintingStyle.fill);
+      controller.cancel(0);
+      line();
+      controller.cancel(0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.preview.value, isEmpty);
+      expect(saved, hasLength(1));
+    },
+  );
+
   testWidgets(
     'toolbar colors stay steady through drawing, saving and erasing',
     (tester) async {
@@ -58,7 +168,6 @@ void main() {
       Map<String, Color?> tints() => {
         for (final label in [
           'Back',
-          'Shapes',
           'Add photo',
           'Pages',
           'Add page',

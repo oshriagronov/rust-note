@@ -13,7 +13,6 @@ enum WritingTool {
   eraser(width: 16, rgb: 0xba493c, opacity: 0.3),
   laser(width: 3, rgb: 0xff172a, opacity: 1),
   lasso(width: 0, rgb: 0, opacity: 0),
-  shape(width: 0, rgb: 0, opacity: 0),
   text(width: 0, rgb: 0, opacity: 0);
 
   const WritingTool({
@@ -61,6 +60,9 @@ class StrokeCapture {
   final Duration _started;
   final bool _stylus;
   final InkPath preview;
+  ShapeInput? correction;
+  InkPath? correctedPreview;
+  InkPath get visiblePreview => correctedPreview ?? preview;
   final List<PointerSample> _samples = [];
   double _patternUntilNext = 0;
   bool _patternDrawing = false;

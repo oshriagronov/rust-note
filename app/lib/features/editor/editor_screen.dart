@@ -233,10 +233,6 @@ class _EditorScreenState extends State<EditorScreen> {
                                 _showPages || _exporting || _inserting
                                 ? null
                                 : (source) => _addPhoto(source, label),
-                            onShapeSelected: (kind) {
-                              _closePresets();
-                              controller.selectShape(kind);
-                            },
                           ),
                         ),
                       ),
