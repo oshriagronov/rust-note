@@ -209,9 +209,9 @@ impl Store {
         page_id: u32,
         style: Style,
         shape: Shape,
-        endpoints: [[f64; 2]; 2],
+        vertices: impl IntoIterator<Item = [f64; 2]>,
     ) -> Result<Commit, StoreError> {
-        let samples = endpoints
+        let samples = vertices
             .into_iter()
             .map(|[x, y]| Sample {
                 x,

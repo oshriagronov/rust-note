@@ -126,12 +126,14 @@ pub enum ShapeKind {
     Line,
     Rectangle,
     Ellipse,
+    Triangle,
 }
 
 pub struct ShapeInput {
     pub kind: ShapeKind,
     pub start: EraserPoint,
     pub end: EraserPoint,
+    pub third: Option<EraserPoint>,
     pub width: f64,
     pub rgb: u32,
 }
@@ -452,6 +454,7 @@ impl NotebookSession {
             ShapeKind::Line => Shape::Line,
             ShapeKind::Rectangle => Shape::Rectangle,
             ShapeKind::Ellipse => Shape::Ellipse,
+            ShapeKind::Triangle => Shape::Triangle,
         };
         let result = store.commit_shape(
             page_id,
@@ -463,7 +466,9 @@ impl NotebookSession {
                 line_style: LineStyle::Fixed,
             },
             kind,
-            [[input.start.x, input.start.y], [input.end.x, input.end.y]],
+            [[input.start.x, input.start.y], [input.end.x, input.end.y]]
+                .into_iter()
+                .chain(input.third.map(|p| [p.x, p.y])),
         )?;
         inserted(&store, page_id, result)
     }

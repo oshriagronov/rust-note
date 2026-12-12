@@ -2350,6 +2350,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EraserPoint? dco_decode_opt_box_autoadd_eraser_point(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_eraser_point(raw);
+  }
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
@@ -2519,14 +2525,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShapeInput dco_decode_shape_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return ShapeInput(
       kind: dco_decode_shape_kind(arr[0]),
       start: dco_decode_eraser_point(arr[1]),
       end: dco_decode_eraser_point(arr[2]),
-      width: dco_decode_f_64(arr[3]),
-      rgb: dco_decode_u_32(arr[4]),
+      third: dco_decode_opt_box_autoadd_eraser_point(arr[3]),
+      width: dco_decode_f_64(arr[4]),
+      rgb: dco_decode_u_32(arr[5]),
     );
   }
 
@@ -3089,6 +3096,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EraserPoint? sse_decode_opt_box_autoadd_eraser_point(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_eraser_point(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3304,12 +3324,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_kind = sse_decode_shape_kind(deserializer);
     var var_start = sse_decode_eraser_point(deserializer);
     var var_end = sse_decode_eraser_point(deserializer);
+    var var_third = sse_decode_opt_box_autoadd_eraser_point(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_rgb = sse_decode_u_32(deserializer);
     return ShapeInput(
       kind: var_kind,
       start: var_start,
       end: var_end,
+      third: var_third,
       width: var_width,
       rgb: var_rgb,
     );
@@ -3877,6 +3899,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_eraser_point(
+    EraserPoint? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_eraser_point(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4043,6 +4078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_shape_kind(self.kind, serializer);
     sse_encode_eraser_point(self.start, serializer);
     sse_encode_eraser_point(self.end, serializer);
+    sse_encode_opt_box_autoadd_eraser_point(self.third, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_u_32(self.rgb, serializer);
   }

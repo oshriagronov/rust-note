@@ -189,6 +189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditorUpdate? dco_decode_opt_box_autoadd_editor_update(dynamic raw);
 
   @protected
+  EraserPoint? dco_decode_opt_box_autoadd_eraser_point(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -442,6 +445,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EditorUpdate? sse_decode_opt_box_autoadd_editor_update(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EraserPoint? sse_decode_opt_box_autoadd_eraser_point(
     SseDeserializer deserializer,
   );
 
@@ -760,6 +768,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_editor_update(
     EditorUpdate? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_eraser_point(
+    EraserPoint? self,
     SseSerializer serializer,
   );
 

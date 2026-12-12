@@ -59,6 +59,7 @@ pub enum Shape {
     Line,
     Rectangle,
     Ellipse,
+    Triangle,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -83,7 +84,7 @@ pub enum InkError {
     Sample(usize),
     #[error("Stroke samples must start at time zero and be ordered by time.")]
     TimeOrder,
-    #[error("A shape needs two distinct endpoints and a fixed-width outline.")]
+    #[error("A shape needs valid vertices and a fixed-width outline.")]
     Shape,
     #[error("The text or image does not fit on the page.")]
     MediaBounds,
@@ -131,16 +132,15 @@ impl Stroke {
             previous_time = sample.time_ms;
         }
         if let Some(shape) = self.shape {
-            let [a, b] = self.samples.as_slice() else {
-                return Err(InkError::Shape);
-            };
-            if style.line_style != LineStyle::Fixed
-                || if shape == Shape::Line {
-                    a.x == b.x && a.y == b.y
-                } else {
-                    a.x == b.x || a.y == b.y
+            let valid = match (shape, self.samples.as_slice()) {
+                (Shape::Triangle, [a, b, c]) => {
+                    (b.x - a.x) * (c.y - a.y) != (b.y - a.y) * (c.x - a.x)
                 }
-            {
+                (Shape::Line, [a, b]) => a.x != b.x || a.y != b.y,
+                (Shape::Rectangle | Shape::Ellipse, [a, b]) => a.x != b.x && a.y != b.y,
+                _ => false,
+            };
+            if style.line_style != LineStyle::Fixed || !valid {
                 return Err(InkError::Shape);
             }
         }
@@ -191,6 +191,7 @@ impl Stroke {
     pub(crate) fn point_budget(&self) -> usize {
         match self.shape {
             None | Some(Shape::Line) => self.samples.len(),
+            Some(Shape::Triangle) => 4,
             Some(Shape::Rectangle) => 5,
             Some(Shape::Ellipse) => self.ellipse_segments() + 1,
         }
@@ -213,6 +214,15 @@ impl Stroke {
         };
         match shape {
             Shape::Line => vec![point(a.x, a.y), point(b.x, b.y)],
+            Shape::Triangle => {
+                let c = &self.samples[2];
+                vec![
+                    point(a.x, a.y),
+                    point(b.x, b.y),
+                    point(c.x, c.y),
+                    point(a.x, a.y),
+                ]
+            }
             Shape::Rectangle => vec![
                 point(a.x, a.y),
                 point(b.x, a.y),

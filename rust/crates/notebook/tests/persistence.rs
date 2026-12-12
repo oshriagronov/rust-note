@@ -522,3 +522,37 @@ fn line_styles_change_geometry_and_round_trip() {
     assert!(dotted.len() > 1 && dotted.iter().all(|dot| dot.len() == 1));
     assert!(dashed[0].last().unwrap().x < dashed[1][0].x);
 }
+
+#[test]
+fn triangle_is_one_closed_element_after_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let style = Style {
+        line_style: LineStyle::Fixed,
+        ..PEN
+    };
+    let vertices = [[10., 90.], [50., 10.], [120., 90.]];
+    for invalid in [
+        vertices[..2].to_vec(),
+        vec![[0., 0.], [10., 10.], [20., 20.]],
+        vec![[1., 1.], [10., 10.], [-1., 20.]],
+    ] {
+        assert!(
+            store
+                .commit_shape(1, style, Shape::Triangle, invalid)
+                .is_err()
+        );
+    }
+    store
+        .commit_shape(1, style, Shape::Triangle, vertices)
+        .unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    let strokes = store.notebook().strokes();
+    assert_eq!(strokes.len(), 1);
+    let path = strokes[0].geometry();
+    assert_eq!(
+        path.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+        [vertices[0], vertices[1], vertices[2], vertices[0]]
+    );
+}

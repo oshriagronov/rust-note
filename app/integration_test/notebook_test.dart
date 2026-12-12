@@ -520,6 +520,82 @@ void main() {
     check.dispose();
   });
 
+  testWidgets(
+    'pen auto-corrects a quick line, rough square and triangle while down',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      const title = 'Basic shapes';
+      await library.create(title: title);
+      library.dispose();
+      final app = _app(scratch);
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      final center = tester.getCenter(_canvas);
+      Future<Path> hold(List<Offset> points) async {
+        final count = controller.committed.value.length;
+        final pen = await tester.startGesture(
+          center + points.first,
+          kind: PointerDeviceKind.stylus,
+        );
+        for (final p in points.skip(1)) {
+          await pen.moveTo(center + p);
+        }
+        await _waitUntil(
+          tester,
+          () =>
+              controller.preview.value.single.paint.style ==
+              PaintingStyle.stroke,
+        );
+        final preview = controller.preview.value.single.path;
+        expect(controller.committed.value, hasLength(count));
+        await pen.up();
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.committed.value, hasLength(count + 1));
+        return preview;
+      }
+
+      final line = await hold(const [Offset(-80, -95), Offset(80, -90)]);
+      expect(line.computeMetrics().single.isClosed, isFalse);
+      final square = await hold(const [
+        Offset(-50, -50),
+        Offset(-2, -47),
+        Offset(55, -49),
+        Offset(53, 48),
+        Offset(-51, 47),
+        Offset(-48, -44),
+      ]);
+      expect(square.getBounds().width, closeTo(square.getBounds().height, .01));
+      expect(
+        square.computeMetrics().single.length,
+        closeTo(4 * square.getBounds().width, .1),
+      );
+      final triangle = await hold(const [
+        Offset(-55, 170),
+        Offset(-27, 116),
+        Offset(0, 70),
+        Offset(60, 170),
+        Offset(2, 167),
+        Offset(-51, 169),
+      ]);
+      expect(triangle.computeMetrics().single.isClosed, isTrue);
+      expect(
+        triangle.contains(triangle.getBounds().topLeft + const Offset(2, 2)),
+        isFalse,
+      );
+      final pdf = await controller.exportPdf!(controller.page.id);
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text(title));
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(reopened.committed.value, hasLength(3));
+      expect(await reopened.exportPdf!(reopened.page.id), orderedEquals(pdf));
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
+
   testWidgets('held pen circle at 2x survives history, PDF and restart', (
     tester,
   ) async {

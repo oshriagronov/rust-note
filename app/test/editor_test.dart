@@ -28,6 +28,66 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets('a held pen fits uneven edges and ignores tip jitter', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      reopenPage: () async => _blankPage,
+      commitShape: (_) => fail('shape saved before lift'),
+      commitStroke: (_) => fail('ink saved before lift'),
+    );
+    addTearDown(controller.dispose);
+    const kind = PointerDeviceKind.stylus;
+    Future<Path> hold(List<Offset> points) async {
+      controller.start(
+        PointerDownEvent(kind: kind, position: points.first),
+        points.first,
+      );
+      void move(Offset p) =>
+          controller.move(PointerMoveEvent(kind: kind, position: p), p);
+      for (final p in points.skip(1)) {
+        move(p);
+      }
+      for (var i = 0; i < 40; i++) {
+        move(points.last + Offset(i.isEven ? 1 : -1, 0));
+        await tester.pump(const Duration(milliseconds: 13));
+      }
+      final preview = controller.preview.value.single;
+      expect(preview.paint.style, PaintingStyle.stroke);
+      controller.cancel(0);
+      return preview.path;
+    }
+
+    final line = await hold(const [
+      Offset(20, 20),
+      Offset(55, 24),
+      Offset(80, 17),
+      Offset(120, 20),
+    ]);
+    expect(line.getBounds().height, 0);
+    final rectangle = await hold(const [
+      Offset(30, 25),
+      Offset(100, 20),
+      Offset(180, 22),
+      Offset(176, 109),
+      Offset(98, 105),
+      Offset(28, 111),
+      Offset(30, 33),
+    ]);
+    expect(rectangle.getBounds().size, const Size(152, 91));
+    final triangle = await hold(const [
+      Offset(100, 150),
+      Offset(160, 150),
+      Offset(132, 105),
+      Offset(105, 55),
+      Offset(78, 105),
+      Offset(40, 150),
+      Offset(97, 148),
+    ]);
+    expect(triangle.computeMetrics().single.isClosed, isTrue);
+  });
+
   testWidgets(
     'a failed ellipse save keeps its preview and retries the same shape',
     (tester) async {

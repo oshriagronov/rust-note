@@ -2758,6 +2758,17 @@ impl SseDecode for Option<crate::api::EditorUpdate> {
     }
 }
 
+impl SseDecode for Option<crate::api::EraserPoint> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::EraserPoint>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2996,12 +3007,14 @@ impl SseDecode for crate::api::ShapeInput {
         let mut var_kind = <crate::api::ShapeKind>::sse_decode(deserializer);
         let mut var_start = <crate::api::EraserPoint>::sse_decode(deserializer);
         let mut var_end = <crate::api::EraserPoint>::sse_decode(deserializer);
+        let mut var_third = <Option<crate::api::EraserPoint>>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_rgb = <u32>::sse_decode(deserializer);
         return crate::api::ShapeInput {
             kind: var_kind,
             start: var_start,
             end: var_end,
+            third: var_third,
             width: var_width,
             rgb: var_rgb,
         };
@@ -3016,6 +3029,7 @@ impl SseDecode for crate::api::ShapeKind {
             0 => crate::api::ShapeKind::Line,
             1 => crate::api::ShapeKind::Rectangle,
             2 => crate::api::ShapeKind::Ellipse,
+            3 => crate::api::ShapeKind::Triangle,
             _ => unreachable!("Invalid variant for ShapeKind: {}", inner),
         };
     }
@@ -3691,6 +3705,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ShapeInput {
             self.kind.into_into_dart().into_dart(),
             self.start.into_into_dart().into_dart(),
             self.end.into_into_dart().into_dart(),
+            self.third.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.rgb.into_into_dart().into_dart(),
         ]
@@ -3710,6 +3725,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ShapeKind {
             Self::Line => 0.into_dart(),
             Self::Rectangle => 1.into_dart(),
             Self::Ellipse => 2.into_dart(),
+            Self::Triangle => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4148,6 +4164,16 @@ impl SseEncode for Option<crate::api::EditorUpdate> {
     }
 }
 
+impl SseEncode for Option<crate::api::EraserPoint> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::EraserPoint>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4329,6 +4355,7 @@ impl SseEncode for crate::api::ShapeInput {
         <crate::api::ShapeKind>::sse_encode(self.kind, serializer);
         <crate::api::EraserPoint>::sse_encode(self.start, serializer);
         <crate::api::EraserPoint>::sse_encode(self.end, serializer);
+        <Option<crate::api::EraserPoint>>::sse_encode(self.third, serializer);
         <f64>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.rgb, serializer);
     }
@@ -4342,6 +4369,7 @@ impl SseEncode for crate::api::ShapeKind {
                 crate::api::ShapeKind::Line => 0,
                 crate::api::ShapeKind::Rectangle => 1,
                 crate::api::ShapeKind::Ellipse => 2,
+                crate::api::ShapeKind::Triangle => 3,
                 _ => {
                     unimplemented!("");
                 }

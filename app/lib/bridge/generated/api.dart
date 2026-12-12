@@ -658,6 +658,7 @@ class ShapeInput {
   final ShapeKind kind;
   final EraserPoint start;
   final EraserPoint end;
+  final EraserPoint? third;
   final double width;
   final int rgb;
 
@@ -665,6 +666,7 @@ class ShapeInput {
     required this.kind,
     required this.start,
     required this.end,
+    this.third,
     required this.width,
     required this.rgb,
   });
@@ -674,6 +676,7 @@ class ShapeInput {
       kind.hashCode ^
       start.hashCode ^
       end.hashCode ^
+      third.hashCode ^
       width.hashCode ^
       rgb.hashCode;
 
@@ -685,11 +688,12 @@ class ShapeInput {
           kind == other.kind &&
           start == other.start &&
           end == other.end &&
+          third == other.third &&
           width == other.width &&
           rgb == other.rgb;
 }
 
-enum ShapeKind { line, rectangle, ellipse }
+enum ShapeKind { line, rectangle, ellipse, triangle }
 
 class StrokeInput {
   final double width;
