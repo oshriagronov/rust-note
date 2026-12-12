@@ -134,6 +134,8 @@ pub struct ShapeInput {
     pub start: EraserPoint,
     pub end: EraserPoint,
     pub third: Option<EraserPoint>,
+    pub opacity: f64,
+    pub highlighter: bool,
     pub width: f64,
     pub rgb: u32,
 }
@@ -461,8 +463,12 @@ impl NotebookSession {
             Style {
                 width: input.width,
                 rgb: input.rgb,
-                opacity: 1.0,
-                brush: Brush::Pen,
+                opacity: input.opacity,
+                brush: if input.highlighter {
+                    Brush::Highlighter
+                } else {
+                    Brush::Pen
+                },
                 line_style: LineStyle::Fixed,
             },
             kind,

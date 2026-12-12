@@ -2525,15 +2525,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShapeInput dco_decode_shape_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ShapeInput(
       kind: dco_decode_shape_kind(arr[0]),
       start: dco_decode_eraser_point(arr[1]),
       end: dco_decode_eraser_point(arr[2]),
       third: dco_decode_opt_box_autoadd_eraser_point(arr[3]),
-      width: dco_decode_f_64(arr[4]),
-      rgb: dco_decode_u_32(arr[5]),
+      opacity: dco_decode_f_64(arr[4]),
+      highlighter: dco_decode_bool(arr[5]),
+      width: dco_decode_f_64(arr[6]),
+      rgb: dco_decode_u_32(arr[7]),
     );
   }
 
@@ -3325,6 +3327,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_start = sse_decode_eraser_point(deserializer);
     var var_end = sse_decode_eraser_point(deserializer);
     var var_third = sse_decode_opt_box_autoadd_eraser_point(deserializer);
+    var var_opacity = sse_decode_f_64(deserializer);
+    var var_highlighter = sse_decode_bool(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_rgb = sse_decode_u_32(deserializer);
     return ShapeInput(
@@ -3332,6 +3336,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       start: var_start,
       end: var_end,
       third: var_third,
+      opacity: var_opacity,
+      highlighter: var_highlighter,
       width: var_width,
       rgb: var_rgb,
     );
@@ -4079,6 +4085,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_eraser_point(self.start, serializer);
     sse_encode_eraser_point(self.end, serializer);
     sse_encode_opt_box_autoadd_eraser_point(self.third, serializer);
+    sse_encode_f_64(self.opacity, serializer);
+    sse_encode_bool(self.highlighter, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_u_32(self.rgb, serializer);
   }

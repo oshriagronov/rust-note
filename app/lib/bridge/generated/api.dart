@@ -659,6 +659,8 @@ class ShapeInput {
   final EraserPoint start;
   final EraserPoint end;
   final EraserPoint? third;
+  final double opacity;
+  final bool highlighter;
   final double width;
   final int rgb;
 
@@ -667,6 +669,8 @@ class ShapeInput {
     required this.start,
     required this.end,
     this.third,
+    required this.opacity,
+    required this.highlighter,
     required this.width,
     required this.rgb,
   });
@@ -677,6 +681,8 @@ class ShapeInput {
       start.hashCode ^
       end.hashCode ^
       third.hashCode ^
+      opacity.hashCode ^
+      highlighter.hashCode ^
       width.hashCode ^
       rgb.hashCode;
 
@@ -689,6 +695,8 @@ class ShapeInput {
           start == other.start &&
           end == other.end &&
           third == other.third &&
+          opacity == other.opacity &&
+          highlighter == other.highlighter &&
           width == other.width &&
           rgb == other.rgb;
 }

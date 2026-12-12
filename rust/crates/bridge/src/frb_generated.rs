@@ -3008,6 +3008,8 @@ impl SseDecode for crate::api::ShapeInput {
         let mut var_start = <crate::api::EraserPoint>::sse_decode(deserializer);
         let mut var_end = <crate::api::EraserPoint>::sse_decode(deserializer);
         let mut var_third = <Option<crate::api::EraserPoint>>::sse_decode(deserializer);
+        let mut var_opacity = <f64>::sse_decode(deserializer);
+        let mut var_highlighter = <bool>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_rgb = <u32>::sse_decode(deserializer);
         return crate::api::ShapeInput {
@@ -3015,6 +3017,8 @@ impl SseDecode for crate::api::ShapeInput {
             start: var_start,
             end: var_end,
             third: var_third,
+            opacity: var_opacity,
+            highlighter: var_highlighter,
             width: var_width,
             rgb: var_rgb,
         };
@@ -3706,6 +3710,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::ShapeInput {
             self.start.into_into_dart().into_dart(),
             self.end.into_into_dart().into_dart(),
             self.third.into_into_dart().into_dart(),
+            self.opacity.into_into_dart().into_dart(),
+            self.highlighter.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.rgb.into_into_dart().into_dart(),
         ]
@@ -4356,6 +4362,8 @@ impl SseEncode for crate::api::ShapeInput {
         <crate::api::EraserPoint>::sse_encode(self.start, serializer);
         <crate::api::EraserPoint>::sse_encode(self.end, serializer);
         <Option<crate::api::EraserPoint>>::sse_encode(self.third, serializer);
+        <f64>::sse_encode(self.opacity, serializer);
+        <bool>::sse_encode(self.highlighter, serializer);
         <f64>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.rgb, serializer);
     }

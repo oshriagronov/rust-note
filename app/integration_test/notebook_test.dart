@@ -521,7 +521,7 @@ void main() {
   });
 
   testWidgets(
-    'pen auto-corrects a quick line, rough square and triangle while down',
+    'pen shapes and highlighter lines stay fixed through lift and reopen',
     (tester) async {
       final scratch = await _scratch();
       final library = await openLibraryIn(scratch.path);
@@ -548,14 +548,25 @@ void main() {
               controller.preview.value.single.paint.style ==
               PaintingStyle.stroke,
         );
-        final preview = controller.preview.value.single.path;
+        final mark = controller.preview.value.single;
+        final preview = mark.path;
+        expect(mark.paint.strokeWidth, closeTo(controller.width, .001));
+        await pen.moveBy(const Offset(15, 24));
+        expect(controller.preview.value.single, same(mark));
         expect(controller.committed.value, hasLength(count));
         await pen.up();
         await _waitUntil(tester, () => controller.canReopen);
         expect(controller.committed.value, hasLength(count + 1));
+        final saved = controller.committed.value.last;
+        expect(saved.paint.color, mark.paint.color);
+        expect(
+          saved.bounds.height,
+          closeTo(preview.getBounds().height + controller.width, .05),
+        );
         return preview;
       }
 
+      controller.selectWidth(6);
       final line = await hold(const [Offset(-80, -95), Offset(80, -90)]);
       expect(line.computeMetrics().single.isClosed, isFalse);
       final square = await hold(const [
@@ -584,12 +595,31 @@ void main() {
         triangle.contains(triangle.getBounds().topLeft + const Offset(2, 2)),
         isFalse,
       );
+      await _tap(tester, find.byTooltip('Highlighter'));
+      controller.selectWidth(24);
+      final highlight = await hold(const [
+        Offset(-100, 0),
+        Offset(0, 4),
+        Offset(100, 0),
+      ]);
+      expect(highlight.getBounds().height, 0);
+      final savedHighlight = controller.committed.value.last;
+      expect(savedHighlight.bounds.height, closeTo(24, .01));
+      expect(
+        savedHighlight.paint.color.a,
+        closeTo(WritingTool.highlighter.opacity, .001),
+      );
       final pdf = await controller.exportPdf!(controller.page.id);
       await _returnToLibrary(tester);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
       final reopened = tester.widget<EditorScreen>(_editor).controller;
-      expect(reopened.committed.value, hasLength(3));
+      expect(reopened.committed.value, hasLength(4));
+      expect(reopened.committed.value.last.bounds, savedHighlight.bounds);
+      expect(
+        reopened.committed.value.last.paint.color,
+        savedHighlight.paint.color,
+      );
       expect(await reopened.exportPdf!(reopened.page.id), orderedEquals(pdf));
       await _returnToLibrary(tester);
       await _unmount(tester);

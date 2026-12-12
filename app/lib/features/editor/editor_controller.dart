@@ -316,14 +316,14 @@ class EditorController extends ChangeNotifier {
   void move(PointerMoveEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
+    // Once corrected, even lift-off drift must leave the fitted geometry intact.
+    if (stroke.correction != null) return;
     final added = stroke.add(event, pagePosition);
-    if (stroke.tool == WritingTool.pen &&
+    if (stroke.tool != WritingTool.eraser &&
         commitShape != null &&
         _moved(event)) {
       _anchor = event.localPosition;
       _hold?.cancel();
-      stroke.correction = null;
-      stroke.correctedPreview = null;
       if (added) {
         _hold = Timer(const Duration(milliseconds: 500), () {
           final shape = recognizeShape(stroke.finish(), _scale);
@@ -341,11 +341,7 @@ class EditorController extends ChangeNotifier {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
     _hold?.cancel();
-    if (_moved(event)) {
-      stroke.correction = null;
-      stroke.correctedPreview = null;
-    }
-    stroke.add(event, pagePosition);
+    if (stroke.correction == null) stroke.add(event, pagePosition);
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
       final points = stroke

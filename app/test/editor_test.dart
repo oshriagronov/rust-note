@@ -28,6 +28,65 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets(
+    'highlighter locks only lines and ignores displaced lift coordinates',
+    (tester) async {
+      final shapes = <ShapeInput>[];
+      final controller =
+          EditorController(
+              page: _blankPage,
+              reopenPage: () async => _blankPage,
+              commitShape: (shape) async {
+                shapes.add(shape);
+                throw StateError('keep preview pending');
+              },
+              commitStroke: (_) => fail('unexpected freehand save'),
+            )
+            ..selectTool(WritingTool.highlighter)
+            ..selectWidth(28)
+            ..selectColor(0x123456);
+      addTearDown(controller.dispose);
+      const kind = PointerDeviceKind.stylus;
+      void start() =>
+          controller.start(const PointerDownEvent(kind: kind), Offset.zero);
+      void move(Offset p) =>
+          controller.move(PointerMoveEvent(kind: kind, position: p), p);
+      start();
+      for (final point in const [
+        Offset(100, 0),
+        Offset(100, 60),
+        Offset(0, 60),
+        Offset.zero,
+      ]) {
+        move(point);
+      }
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(controller.preview.value.single.paint.style, PaintingStyle.fill);
+      controller.cancel(0);
+      start();
+      move(const Offset(100, 0));
+      await tester.pump(const Duration(milliseconds: 550));
+      final fixed = controller.preview.value.single;
+      expect(fixed.paint.strokeWidth, 28);
+      expect(
+        fixed.paint.color.a,
+        closeTo(WritingTool.highlighter.opacity, .001),
+      );
+      controller.end(
+        const PointerUpEvent(kind: kind, position: Offset(130, 40)),
+        const Offset(130, 40),
+      );
+      await tester.pump();
+      expect(controller.preview.value.single, same(fixed));
+      final line = shapes.single;
+      expect(line.kind, ShapeKind.line);
+      expect(line.highlighter, isTrue);
+      expect(line.width, 28);
+      expect(line.rgb, 0x123456);
+      expect(line.end, const EraserPoint(x: 100, y: 0));
+    },
+  );
+
   testWidgets('a held pen fits uneven edges and ignores tip jitter', (
     tester,
   ) async {
@@ -183,8 +242,13 @@ void main() {
       move(101, 1);
       await tester.pump(const Duration(milliseconds: 310));
       expect(style(), PaintingStyle.stroke);
+      final fixed = controller.preview.value.single;
       move(110, 50);
-      expect(style(), PaintingStyle.fill);
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.preview.value.single, same(fixed));
+      controller.cancel(0);
+      line();
+      move(110, 50);
       move(130, 5);
       await tester.pump(const Duration(seconds: 1));
       expect(style(), PaintingStyle.fill);

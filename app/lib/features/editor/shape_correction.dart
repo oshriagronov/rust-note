@@ -33,6 +33,8 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
         end: EraserPoint(x: b.dx, y: b.dy),
         third: c == null ? null : EraserPoint(x: c.dx, y: c.dy),
         width: ink.width,
+        highlighter: ink.highlighter,
+        opacity: ink.opacity,
         rgb: ink.rgb,
       );
   if (span * scale >= 32 && length <= span * 1.18) {
@@ -44,6 +46,7 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
     }
     return shape(ShapeKind.line, first, points.last);
   }
+  if (ink.highlighter) return null;
   if (short * scale < 28 || span > short * .32 || points.length < 4) {
     return null;
   }
@@ -140,7 +143,7 @@ double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
 }
 
 InkPath shapePreview(ShapeInput shape) {
-  final ink = InkPath(rgb: shape.rgb, opacity: 1);
+  final ink = InkPath(rgb: shape.rgb, opacity: shape.opacity);
   ink.paint
     ..style = PaintingStyle.stroke
     ..strokeWidth = shape.width
