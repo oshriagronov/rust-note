@@ -53,26 +53,57 @@ void main() {
     expect(broad.path.contains(const Offset(27.6, 41.8)), isTrue);
   });
 
-  test('graphite produces repeatable grains beyond the soft core', () async {
-    Future<List<int>> pixels() async {
+  test('dense fountain strokes stay solid in either direction', () async {
+    for (final reverse in [false, true]) {
+      final ink = InkPath(brush: InkBrush.fountain, rgb: 0, opacity: 1);
+      for (var i = 0; i <= 40; i++) {
+        ink.add(Offset(15, reverse ? 90 - i * 2.0 : 10 + i * 2.0), 10);
+      }
       final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
-      final mark = InkPath(brush: InkBrush.pencil, rgb: 0, opacity: .49)
-        ..add(const Offset(12, 12), 8)
-        ..add(const Offset(88, 12), 8);
-      mark.draw(canvas, {});
+      ink.draw(ui.Canvas(recorder), {});
       final picture = recorder.endRecording();
-      final image = await picture.toImage(100, 24);
+      final image = await picture.toImage(30, 100);
       final bytes = (await image.toByteData())!;
       image.dispose();
       picture.dispose();
-      return [
-        for (int x = 15; x < 85; x++) bytes.getUint8((5 * 100 + x) * 4 + 3),
-      ];
+      for (var y = 20; y < 80; y++) {
+        for (var x = 9; x < 21; x++) {
+          expect(
+            bytes.getUint8((y * 30 + x) * 4 + 3),
+            255,
+            reason: 'gap at ($x,$y), reverse=$reverse',
+          );
+        }
+      }
     }
-
-    final row = await pixels();
-    expect(row.toSet().length, greaterThan(4));
-    expect(await pixels(), orderedEquals(row));
   });
+
+  test(
+    'graphite is textured through the center and fades at the edge',
+    () async {
+      Future<List<int>> pixels(int y) async {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        final mark = InkPath(brush: InkBrush.pencil, rgb: 0, opacity: .49)
+          ..add(const Offset(12, 12), 8)
+          ..add(const Offset(88, 12), 8);
+        mark.draw(canvas, {});
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(100, 24);
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        picture.dispose();
+        return [
+          for (int x = 15; x < 85; x++) bytes.getUint8((y * 100 + x) * 4 + 3),
+        ];
+      }
+
+      final center = await pixels(12);
+      final edge = await pixels(4);
+      int total(List<int> row) => row.reduce((a, b) => a + b);
+      expect(center.toSet().length, greaterThan(4));
+      expect(total(edge), inExclusiveRange(0, total(center) ~/ 2));
+      expect(await pixels(12), orderedEquals(center));
+    },
+  );
 }

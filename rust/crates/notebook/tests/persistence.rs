@@ -588,7 +588,13 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
     let page = &pdf_page_streams(&pdf)[0];
     // The first nib tip lies 30 degrees above horizontal at radius 1.6.
     assert!(page.contains("21.386 39.200 l"));
-    assert!(page.matches(" re\n").count() > 100);
+    assert_eq!(page.matches(" scn").count(), 5);
+    assert_eq!(
+        String::from_utf8_lossy(&pdf)
+            .matches("/PaintType 2")
+            .count(),
+        5
+    );
     drop(store);
     let reopened = Store::open(dir.path()).unwrap();
     assert_eq!(notebook::pdf::export(&reopened, None).unwrap(), pdf);

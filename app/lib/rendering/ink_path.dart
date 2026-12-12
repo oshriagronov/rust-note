@@ -56,9 +56,7 @@ class InkPath {
   Rect get bounds {
     final item = media;
     if (item == null) {
-      return _grain == null
-          ? path.getBounds()
-          : path.getBounds().expandToInclude(_grain!.getBounds());
+      return path.getBounds();
     }
     return boundsOf(
       rectCorners(item.localBounds).map(item.transform.apply).toList(),
@@ -74,8 +72,13 @@ class InkPath {
   void draw(Canvas canvas, Map<int, Image> images) {
     final item = media;
     if (item == null) {
-      canvas.drawPath(path, paint);
-      if (_grain case final grain?) canvas.drawPath(grain, paint);
+      if (_pencil case final layers?) {
+        for (final layer in layers) {
+          canvas.drawPath(layer.path, layer.paint);
+        }
+      } else {
+        canvas.drawPath(path, paint);
+      }
       return;
     }
     canvas.save();
@@ -103,82 +106,120 @@ class InkPath {
 
   void startSegment() => _previous = null;
 
-  Path? _grain;
-  int _seed = 17;
-  int _particles = 0;
-  double _fullRadius = 0;
+  // Each outline deposits a different fine grain. Use the outermost path
+  // for bounds and share the five texture tiles across the entire notebook.
+  late final _pencil = brush == InkBrush.pencil
+      ? [
+          for (var i = 0; i < _graphite.length; i++)
+            (
+              path: i == 0 ? path : Path(),
+              paint: Paint()
+                ..shader = _graphite[i]
+                ..colorFilter = ColorFilter.mode(paint.color, BlendMode.srcIn),
+            ),
+        ]
+      : null;
 
-  // Keep the sequence and density in sync with the vector PDF renderer.
-  double _random() {
-    _seed = (_seed * 1664525 + 1013904223) & 0xffffffff;
-    return _seed / 4294967296;
-  }
+  // Match the page-space grain pitch, density and seeds in pdf.rs.
+  static const _scales = [1.0, .91, .82, .71, .55];
+  static final _graphite = [
+    for (final (index, density) in [33, 64, 92, 100, 69].indexed)
+      _tile(index + 17, density),
+  ];
 
-  void _graphite(Offset point, double radius) {
-    final start = _previous ?? point;
-    final delta = point - start;
-    final count =
-        (_previous == null ? 5 * radius * radius : delta.distance * radius * 4)
-            .ceil();
-    final grain = _grain ??= Path();
-    for (var i = 0; i < count && _particles < 24000; i++, _particles++) {
-      final t = _random();
-      final r = _previous == null
-          ? radius
-          : _fullRadius + (radius - _fullRadius) * t;
-      final angle = _random() * 2 * math.pi;
-      final center =
-          start + delta * t + Offset.fromDirection(angle, r * _random());
-      final side = r * (.09 + .21 * _random());
-      grain.addRect(Rect.fromCenter(center: center, width: side, height: side));
+  static ImageShader _tile(int seed, int density) {
+    const size = 128;
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    final dot = Paint()..isAntiAlias = false;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+        if ((seed >> 24) < density) {
+          canvas.drawRect(Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1), dot);
+        }
+      }
     }
+    final picture = recorder.endRecording();
+    final tile = picture.toImageSync(size, size);
+    picture.dispose();
+    final shader = ImageShader(
+      tile,
+      TileMode.repeated,
+      TileMode.repeated,
+      Float64List.fromList([
+        .20,
+        0,
+        0,
+        0,
+        0,
+        .20,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+      ]),
+      filterQuality: FilterQuality.medium,
+    );
+    tile.dispose();
+    return shader;
   }
 
   void add(Offset point, double radius) {
-    if (brush == InkBrush.pencil) {
-      _graphite(point, radius);
-      _fullRadius = radius;
-      radius *= .65;
-    } else if (brush == InkBrush.fountain) {
+    if (brush == InkBrush.fountain) {
       // Sweep the long edge of a slanted nib. Keep winding clockwise.
       const axis = Offset(.8660254, -.5);
       final start = _previous ?? point;
       final delta = point - start;
       final edge = delta.dx * axis.dy - delta.dy * axis.dx < 0 ? -axis : axis;
-      final a = edge * (_previous == null ? radius : _fullRadius);
+      final a = edge * (_previous == null ? radius : _previousRadius);
       final b = edge * radius;
       path.addPolygon([start - a, point - b, point + b, start + a], true);
-      path.addPolygon(
-        [
-          point - b,
-          point + Offset(.09, .156) * radius,
-          point + b,
-          point - Offset(.09, .156) * radius,
-        ].reversed.toList(),
-        true,
-      );
-      _fullRadius = radius;
-      radius *= .18;
+      // The sweep flips on reverse travel, but the cap must never flip.
+      final tip = axis * radius;
+      final cross = const Offset(.09, .156) * radius;
+      path.addPolygon([
+        point - tip,
+        point - cross,
+        point + tip,
+        point + cross,
+      ], true);
     }
+    if (_pencil case final layers?) {
+      for (var i = 0; i < layers.length; i++) {
+        _round(layers[i].path, point, radius, _scales[i]);
+      }
+    } else {
+      _round(path, point, radius, brush == InkBrush.fountain ? 0.18 : 1);
+    }
+    _previous = point;
+    _previousRadius = radius;
+  }
+
+  void _round(Path outline, Offset point, double radius, double scale) {
     final previous = _previous;
     if (previous != null) {
       final delta = point - previous;
       final distance = delta.distance;
       if (distance > 0) {
         final normal = Offset(-delta.dy, delta.dx) / distance;
-        path.addPolygon([
-          previous - normal * _previousRadius,
-          point - normal * radius,
-          point + normal * radius,
-          previous + normal * _previousRadius,
+        outline.addPolygon([
+          previous - normal * (_previousRadius * scale),
+          point - normal * (radius * scale),
+          point + normal * (radius * scale),
+          previous + normal * (_previousRadius * scale),
         ], true);
       }
     }
     if (previous != point || _previousRadius != radius) {
-      path.addOval(Rect.fromCircle(center: point, radius: radius));
+      outline.addOval(Rect.fromCircle(center: point, radius: radius * scale));
     }
-    _previous = point;
-    _previousRadius = radius;
   }
 }
 

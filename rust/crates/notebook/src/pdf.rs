@@ -41,6 +41,7 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
     pdf.object(info, format!("<</Title <{title}> /Creator (Rust Note)>>"));
 
     let mut children = Vec::new();
+    let mut graphite = None;
     let mut opacity_objects = BTreeMap::new();
     let mut font = PdfFont::default();
     for page in pages {
@@ -87,6 +88,9 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
                         id
                     });
                     resources.insert(state);
+                    if stroke.style.brush == Brush::Pencil {
+                        graphite.get_or_insert_with(|| graphite_patterns(&mut pdf));
+                    }
                     write_ink(&mut content, &stroke, state)?;
                 }
             }
@@ -114,10 +118,11 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
         } else {
             String::new()
         };
+        let patterns = graphite.as_deref().unwrap_or_default();
         pdf.object(
             id,
             format!(
-                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource}>>>>",
+                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource} {patterns}>>>>",
                 states.join(" "), images.join(" "),
             ),
         );
@@ -166,11 +171,31 @@ fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) ->
         "q /A{state} gs {:.6} {:.6} {:.6} rg",
         rgb[0], rgb[1], rgb[2]
     )?;
-    let scale = match stroke.style.brush {
-        Brush::Fountain => 0.18,
-        Brush::Pencil => 0.65,
-        _ => 1.0,
-    };
+    if stroke.style.brush == Brush::Pencil {
+        content.write_all(b"/Graphite cs\n")?;
+        for (i, scale) in [1., 0.91, 0.82, 0.71, 0.55].into_iter().enumerate() {
+            writeln!(
+                content,
+                "{:.6} {:.6} {:.6} /G{i} scn",
+                rgb[0], rgb[1], rgb[2]
+            )?;
+            write_outline(content, stroke, scale)?;
+        }
+    } else {
+        write_outline(
+            content,
+            stroke,
+            if stroke.style.brush == Brush::Fountain {
+                0.18
+            } else {
+                1.
+            },
+        )?;
+    }
+    content.write_all(b"Q\n")
+}
+
+fn write_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) -> io::Result<()> {
     for path in &stroke.paths {
         if stroke.style.brush == Brush::Fountain {
             write_nib(content, path)?;
@@ -210,12 +235,7 @@ fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) ->
             )?;
         }
     }
-    if stroke.style.brush == Brush::Pencil {
-        content.write_all(b"f\n")?;
-        write_graphite(content, stroke)?;
-    }
-    // One fill per stroke keeps overlapping pieces at the stroke's opacity.
-    content.write_all(b"f Q\n")
+    content.write_all(b"f ")
 }
 
 // Sweep the same angled edge as InkPath, keeping subpaths clockwise.
@@ -256,42 +276,27 @@ fn write_nib(out: &mut impl Write, path: &[InkPoint]) -> io::Result<()> {
     Ok(())
 }
 
-// Mirror the canvas seed and cap to bound PDF growth on long gestures.
-fn write_graphite(out: &mut impl Write, stroke: &StrokeGeometry) -> io::Result<()> {
-    let mut seed = 17u32;
-    let mut random = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        f64::from(seed) / 4294967296.
-    };
-    let mut remaining = 24000;
-    for path in &stroke.paths {
-        for (i, &p) in path.iter().enumerate() {
-            let start = path[i.saturating_sub(1)];
-            let count = if i == 0 {
-                5. * p.radius * p.radius
-            } else {
-                (p.x - start.x).hypot(p.y - start.y) * p.radius * 4.
-            };
-            let count = (count.ceil() as usize).min(remaining);
-            remaining -= count;
-            for _ in 0..count {
-                let center = start.lerp(p, random());
-                let (sin, cos) = (random() * std::f64::consts::TAU).sin_cos();
-                let r = center.radius * random();
-                let side = center.radius * (0.09 + 0.21 * random());
-                writeln!(
-                    out,
-                    "{:.3} {:.3} {side:.3} {side:.3} re",
-                    center.x + r * cos - side / 2.,
-                    center.y + r * sin - side / 2.
-                )?;
+// Uncolored stencil tiles share the Flutter grain pitch and density.
+// Each PDF embeds them once, independent of the length or number of marks.
+fn graphite_patterns(pdf: &mut Pdf) -> String {
+    let mut entries = String::new();
+    for (index, density) in [33, 64, 92, 100, 69].into_iter().enumerate() {
+        let mut seed = 17 + index as u32;
+        let mut data = b"128 0 0 128 0 0 cm BI /W 128 /H 128 /IM true /BPC 1 /F /AHx ID\n".to_vec();
+        for _ in 0..128 * 128 / 8 {
+            let mut byte = 0u8;
+            for _ in 0..8 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                // A zero bit deposits the current ink color.
+                byte = (byte << 1) | u8::from(seed >> 24 >= density);
             }
-            if remaining == 0 {
-                return Ok(());
-            }
+            write!(data, "{byte:02X}").unwrap();
         }
+        data.extend_from_slice(b">\nEI\n");
+        let id=pdf.stream("/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 128 128] /XStep 128 /YStep 128 /Matrix [.2 0 0 .2 0 0] /Resources <<>>",&data);
+        entries.push_str(&format!("/G{index} {id} 0 R "));
     }
-    Ok(())
+    format!("/ColorSpace <</Graphite [/Pattern /DeviceRGB]>> /Pattern <<{entries}>>")
 }
 
 fn write_circle(content: &mut impl Write, point: InkPoint) -> io::Result<()> {

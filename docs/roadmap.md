@@ -206,7 +206,9 @@ On the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iP
 
 The angled fountain nib makes thin and broad strokes as writing direction changes. Pencil defaults to wide, translucent graphite. Tap either selected tool again to change its color, width or line style independently.
 
-Flutter host tests checked all four line styles with custom ink, broad and narrow diagonals, and repeatable grain in rendered pixels. Rust tests checked the vector nib and grain and identical PDF output after reopening. A Poppler rendering of the sample PDF and the iPad toolbar were inspected visually.
+A rendering revision fixed gaps where overlapping fountain nib caps canceled the fill in one direction. Pencil now builds density with five layers of fine grain, with rounded ends and softer edges. Host pixel tests check solid ink in both drawing directions, texture through the pencil center and lower density at the edge.
+
+Flutter host tests checked all four line styles with custom ink, broad and narrow diagonals, and repeatable grain in rendered pixels. Rust tests checked the vector nib and grain and identical PDF output after reopening. The revised lettering was inspected on a Flutter canvas and sample PDF strokes were checked in both Poppler and PDFKit. The apparent grain darkness varies with viewer and zoom.
 
 On the Android tablet emulator and iPad Air simulator, the integration test drew with each new toolbar tool, exported and restored a backup, checked the brush order, undid and redid pencil, and reproduced the original page PDF byte for byte. All 14 integration tests passed on each platform. Physical stylus behavior remains untested.
 
