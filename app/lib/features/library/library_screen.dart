@@ -130,10 +130,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _newNotebook() async {
     final folder = _folder;
-    final title = await notebookTitleDialog(context);
-    if (title == null || !mounted) return;
+    final edit = await notebookTitleDialog(context);
+    if (edit == null || !mounted) return;
+    final title = edit.name;
     await _change((library) async {
-      final change = folder == null
+      final change = edit.infiniteCanvas
+          ? await library.createCanvas(title: title, folderId: folder?.id)
+          : folder == null
           ? await library.create(title: title)
           : await library.createInFolder(title: title, folderId: folder.id);
       if (mounted) {
@@ -195,7 +198,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           );
         }
       case NotebookAction.rename:
-        final title = await notebookTitleDialog(context, initial: book.title);
+        final title = (await notebookTitleDialog(
+          context,
+          initial: book.title,
+        ))?.name;
         if (title != null && mounted && title != book.title) {
           await _change(
             (library) async =>

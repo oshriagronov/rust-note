@@ -108,6 +108,29 @@ class WritingCanvasState extends State<WritingCanvas>
     return (pageId: _controller.pageIdAt(index), center: visible.center);
   }
 
+  Rect? get _canvasContent {
+    Rect? bounds;
+    for (final mark in _controller.committed.value) {
+      bounds = bounds?.expandToInclude(mark.bounds) ?? mark.bounds;
+    }
+    return bounds;
+  }
+
+  void fitCanvas() {
+    final view = _document;
+    if (view == null || _ink != null || _selecting) return;
+    setState(() {
+      _document = DocumentView.open(
+        view.layout,
+        view.viewport,
+        0,
+        content: _canvasContent,
+      );
+      _lastLassoTap = null;
+      _lassoMenu = null;
+    });
+  }
+
   Rect? get _selectionBounds {
     if (_selection.isEmpty || _selectionSource != _controller.committed.value) {
       return null;
@@ -725,13 +748,21 @@ class WritingCanvasState extends State<WritingCanvas>
         final layout = changedPages
             ? DocumentLayout(
                 List.generate(_controller.pageCount, _controller.pageSizeAt),
+                infiniteCanvas: _controller.infiniteCanvas,
               )
             : previous!.layout;
         final reset = previous?.viewport != viewport;
         final jumped = _lastJump != _controller.pageJump;
         _lastJump = _controller.pageJump;
         final document = _document = reset
-            ? DocumentView.open(layout, viewport, index)
+            ? layout.infiniteCanvas && previous != null
+                  ? previous.resizeCanvas(viewport)
+                  : DocumentView.open(
+                      layout,
+                      viewport,
+                      index,
+                      content: layout.infiniteCanvas ? _canvasContent : null,
+                    )
             : jumped
             ? previous!.jumpTo(index)
             : changedPages

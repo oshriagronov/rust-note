@@ -177,7 +177,9 @@ class _NotebookTile extends StatelessWidget {
     final metadataStyle = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    final subtitle = grid
+    final subtitle = book.infiniteCanvas
+        ? label('Infinite canvas', 'קנבס אינסופי')
+        : grid
         ? MaterialLocalizations.of(context).formatShortDate(
             DateTime.fromMillisecondsSinceEpoch(book.modifiedMs.toInt()),
           )
@@ -201,7 +203,10 @@ class _NotebookTile extends StatelessWidget {
           ),
       ],
     );
-    final preview = _Preview(thumbnail: thumbnail);
+    final preview = _Preview(
+      thumbnail: thumbnail,
+      infiniteCanvas: book.infiniteCanvas,
+    );
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -266,7 +271,8 @@ class _NotebookTile extends StatelessWidget {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.thumbnail});
+  const _Preview({required this.thumbnail, required this.infiniteCanvas});
+  final bool infiniteCanvas;
 
   final Future<NotebookThumbnail> thumbnail;
 
@@ -288,7 +294,7 @@ class _Preview extends StatelessWidget {
               key: ObjectKey(preview),
               marks: marks,
               builder: (images) => CustomPaint(
-                painter: _ThumbnailInk(preview, marks, images),
+                painter: _ThumbnailInk(preview, marks, images, infiniteCanvas),
                 child: const SizedBox.expand(),
               ),
             );
@@ -300,7 +306,8 @@ class _Preview extends StatelessWidget {
 }
 
 class _ThumbnailInk extends CustomPainter {
-  _ThumbnailInk(this.preview, this.strokes, this.images);
+  _ThumbnailInk(this.preview, this.strokes, this.images, this.infiniteCanvas);
+  final bool infiniteCanvas;
 
   final NotebookThumbnail preview;
   final List<InkPath> strokes;
@@ -308,14 +315,17 @@ class _ThumbnailInk extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = math.min(
-      size.width / preview.width,
-      size.height / preview.height,
-    );
+    final area = infiniteCanvas
+        ? strokes
+              .map((mark) => mark.bounds)
+              .reduce((a, b) => a.expandToInclude(b))
+              .inflate(48)
+        : Rect.fromLTWH(0, 0, preview.width, preview.height);
+    final scale = math.min(size.width / area.width, size.height / area.height);
     canvas.save();
     canvas.translate(
-      (size.width - preview.width * scale) / 2,
-      (size.height - preview.height * scale) / 2,
+      size.width / 2 - area.center.dx * scale,
+      size.height / 2 - area.center.dy * scale,
     );
     canvas.scale(scale);
     for (final stroke in strokes) {

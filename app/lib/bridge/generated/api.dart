@@ -19,6 +19,8 @@ Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
 abstract class NotebookLibrary implements RustOpaqueInterface {
   Future<LibraryChange> create({required String title});
 
+  Future<LibraryChange> createCanvas({required String title, String? folderId});
+
   Future<bool> createFolder({
     required String name,
     String? parentId,
@@ -426,6 +428,7 @@ class PageSize {
 }
 
 class PageSnapshot {
+  final bool infiniteCanvas;
   final String notebookId;
   final String title;
   final int pageId;
@@ -438,6 +441,7 @@ class PageSnapshot {
   final List<RenderedStroke> strokes;
 
   const PageSnapshot({
+    required this.infiniteCanvas,
     required this.notebookId,
     required this.title,
     required this.pageId,
@@ -452,6 +456,7 @@ class PageSnapshot {
 
   @override
   int get hashCode =>
+      infiniteCanvas.hashCode ^
       notebookId.hashCode ^
       title.hashCode ^
       pageId.hashCode ^
@@ -468,6 +473,7 @@ class PageSnapshot {
       identical(this, other) ||
       other is PageSnapshot &&
           runtimeType == other.runtimeType &&
+          infiniteCanvas == other.infiniteCanvas &&
           notebookId == other.notebookId &&
           title == other.title &&
           pageId == other.pageId &&
@@ -776,6 +782,7 @@ class WorkspaceBook {
   final double? openedMs;
   final double createdMs;
   final double modifiedMs;
+  final bool infiniteCanvas;
   final int pageCount;
 
   const WorkspaceBook({
@@ -786,6 +793,7 @@ class WorkspaceBook {
     this.openedMs,
     required this.createdMs,
     required this.modifiedMs,
+    required this.infiniteCanvas,
     required this.pageCount,
   });
 
@@ -798,6 +806,7 @@ class WorkspaceBook {
       openedMs.hashCode ^
       createdMs.hashCode ^
       modifiedMs.hashCode ^
+      infiniteCanvas.hashCode ^
       pageCount.hashCode;
 
   @override
@@ -812,6 +821,7 @@ class WorkspaceBook {
           openedMs == other.openedMs &&
           createdMs == other.createdMs &&
           modifiedMs == other.modifiedMs &&
+          infiniteCanvas == other.infiniteCanvas &&
           pageCount == other.pageCount;
 }
 

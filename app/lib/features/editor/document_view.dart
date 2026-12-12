@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 class DocumentLayout {
-  DocumentLayout(this.pages) {
+  DocumentLayout(this.pages, {this.infiniteCanvas = false}) {
     var bottom = 0.0;
     var widest = 0.0;
     for (final page in pages) {
@@ -14,6 +14,7 @@ class DocumentLayout {
     size = Size(widest, bottom - 16);
   }
 
+  final bool infiniteCanvas;
   final List<Size> pages;
   final List<double> tops = [];
   late final Size size;
@@ -24,7 +25,31 @@ class DocumentLayout {
 class DocumentView {
   const DocumentView(this.layout, this.viewport, this.scale, this.offset);
 
-  factory DocumentView.open(DocumentLayout layout, Size viewport, int index) {
+  factory DocumentView.open(
+    DocumentLayout layout,
+    Size viewport,
+    int index, {
+    Rect? content,
+  }) {
+    if (layout.infiniteCanvas) {
+      final center = content?.center ?? layout.size.center(Offset.zero);
+      final area = content?.inflate(96);
+      final scale = area == null
+          ? 1.0
+          : math.min(
+              1.0,
+              math.min(
+                viewport.width / area.width,
+                viewport.height / area.height,
+              ),
+            );
+      return DocumentView(
+        layout,
+        viewport,
+        scale,
+        Offset.zero,
+      )._constrain(scale, viewport.center(Offset.zero) - center * scale);
+    }
     final scale = math.max(
       viewport.width / layout.size.width,
       viewport.height / layout.pages[index].height,
@@ -74,6 +99,17 @@ class DocumentView {
     return best;
   }
 
+  DocumentView resizeCanvas(Size size) {
+    final center = pageAt(0).toPage(viewport.center(Offset.zero));
+    final zoom = math.max(scale, size.shortestSide / layout.size.width);
+    return DocumentView(
+      layout,
+      size,
+      zoom,
+      Offset.zero,
+    )._constrain(zoom, size.center(Offset.zero) - center * zoom);
+  }
+
   DocumentView jumpTo(int index) =>
       _constrain(scale, Offset(offset.dx, -layout.tops[index] * scale));
 
@@ -88,7 +124,7 @@ class DocumentView {
         : (scale * factor)
               .clamp(
                 math.min(widthFit, heightFit),
-                math.max(widthFit, heightFit) * 5,
+                layout.infiniteCanvas ? 8.0 : math.max(widthFit, heightFit) * 5,
               )
               .toDouble();
     return _constrain(zoom, to - (from - offset) * (zoom / scale));

@@ -207,10 +207,12 @@ class _EditorScreenState extends State<EditorScreen> {
                           onContact: _closePresets,
                           onInsertText: (position) =>
                               _enterText(position, label),
-                          accessibilityLabel: label(
-                            'Writing canvas, page $pageNumber',
-                            'אזור כתיבה, עמוד $pageNumber',
-                          ),
+                          accessibilityLabel: controller.infiniteCanvas
+                              ? label('Infinite canvas', 'קנבס אינסופי')
+                              : label(
+                                  'Writing canvas, page $pageNumber',
+                                  'אזור כתיבה, עמוד $pageNumber',
+                                ),
                         ),
                       ),
                       Positioned(
@@ -247,6 +249,8 @@ class _EditorScreenState extends State<EditorScreen> {
                             controller: controller,
                             label: label,
                             showPages: _showPages,
+                            onFitCanvas: () =>
+                                _canvas.currentState?.fitCanvas(),
                             onTogglePages: _togglePages,
                             exporting: _exporting,
                             inserting: _inserting,
@@ -297,6 +301,10 @@ class _EditorScreenState extends State<EditorScreen> {
                                     WritingTool.text => label(
                                       'Tap the page to add text',
                                       'יש להקיש על הדף להוספת טקסט',
+                                    ),
+                                    _ when controller.infiniteCanvas => label(
+                                      'Infinite canvas',
+                                      'קנבס אינסופי',
                                     ),
                                     _ => label(
                                       'Page $pageNumber of $pageCount',

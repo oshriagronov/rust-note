@@ -23,6 +23,8 @@ pub struct Manifest {
     pub notebook_id: String,
     pub title: String,
     pub created_ms: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub infinite_canvas: bool,
     pub pages: Vec<Page>,
 }
 
@@ -39,6 +41,7 @@ impl Manifest {
             notebook_id,
             title,
             created_ms: now_ms(),
+            infinite_canvas: false,
             pages: vec![Page {
                 id: 1,
                 width: 768.0,

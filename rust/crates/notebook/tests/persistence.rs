@@ -599,3 +599,59 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
     let reopened = Store::open(dir.path()).unwrap();
     assert_eq!(notebook::pdf::export(&reopened, None).unwrap(), pdf);
 }
+
+#[test]
+fn canvas_pdf_tracks_visible_transformed_content_and_preserves_grid_phase() {
+    let root = tempfile::tempdir().unwrap();
+    let library = notebook::library::Library::open(root.path()).unwrap();
+    let book = library.create_with_layout("Map", None, true).unwrap().entry;
+    let mut store = library.open_notebook(&book.id).unwrap();
+    assert!(store.add_page().is_err());
+    let empty = notebook::pdf::export(&store, None).unwrap();
+    assert!(String::from_utf8_lossy(&empty).contains("/MediaBox [0 0 768.000 1024.000]"));
+    store.change_paper(1, Paper::Grid).unwrap();
+    store
+        .commit(PEN, vec![sample(16_400., 16_400., 0)])
+        .unwrap();
+    store.move_selection(1, vec![1], [320., -320.]).unwrap();
+    store.commit(PEN, vec![sample(0., 0., 0)]).unwrap();
+    store.step_history(1, false).unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    assert!(String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 96.000 96.000]"));
+    let commands = &pdf_page_streams(&pdf)[0];
+    assert!(commands.contains("1 0 0 1 -16672.000 -16032.000 cm"));
+    assert!(commands.contains("32 0 m 32 96.000 l"));
+    store
+        .commit_text(1, [320., 320.], "Map".into(), 24., 0)
+        .unwrap();
+    store.move_selection(1, vec![3], [320., 0.]).unwrap();
+    let mixed = notebook::pdf::export(&store, Some(1)).unwrap();
+    assert!(String::from_utf8_lossy(&mixed).contains("/MediaBox [0 0 14400.000 "));
+    store.delete_selection(1, vec![3]).unwrap();
+    assert_eq!(notebook::pdf::export(&store, None).unwrap(), pdf);
+}
+
+#[test]
+fn canvas_requires_one_full_size_page_and_plain_notebooks_keep_their_schema() {
+    let root = tempfile::tempdir().unwrap();
+    let mut manifest = Manifest::default();
+    assert!(
+        !serde_json::to_string(&manifest)
+            .unwrap()
+            .contains("infinite_canvas")
+    );
+    manifest.infinite_canvas = true;
+    assert!(matches!(
+        Store::create(root.path(), &manifest),
+        Err(StoreError::InvalidManifest)
+    ));
+    manifest.pages[0].width = 32768.;
+    manifest.pages[0].height = 32768.;
+    let mut second = manifest.pages[0].clone();
+    second.id = 2;
+    manifest.pages.push(second);
+    assert!(matches!(
+        Store::create(root.path(), &manifest),
+        Err(StoreError::InvalidManifest)
+    ));
+}

@@ -455,6 +455,106 @@ void main() {
     },
   );
 
+  testWidgets('draws across a bounded canvas and restores its occupied PDF', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.padding = const FakeViewPadding();
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _launch(tester, _app(scratch));
+    await _tap(tester, _enabledNewNotebook());
+    await _tap(tester, find.text('Infinite canvas'));
+    await _name(tester, 'Notebook title', 'Sketch map', 'Create');
+    await _waitFor(tester, _enabledNewNotebook());
+    await _tap(tester, find.text('Sketch map'));
+    await _waitFor(tester, _canvas);
+    expect(find.byTooltip('Add page'), findsNothing);
+    expect(find.byTooltip('Pages'), findsNothing);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    expect(controller.infiniteCanvas, isTrue);
+    final center = tester.getCenter(_canvas);
+    Future<void> draw() async {
+      final count = controller.committed.value.length;
+      await tester.dragFrom(
+        center,
+        const Offset(60, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await _waitUntil(
+        tester,
+        () => controller.committed.value.length == count + 1,
+      );
+    }
+
+    await draw();
+    final a = await tester.startGesture(center - const Offset(100, 0));
+    final b = await tester.startGesture(center + const Offset(100, 0));
+    await a.moveBy(const Offset(-100, 0));
+    await b.moveBy(const Offset(100, 0));
+    await a.up();
+    await b.up();
+    await tester.pump();
+    await draw();
+    for (final delta in const [
+      Offset(100000, 100000),
+      Offset(-100000, 0),
+      Offset(0, -100000),
+      Offset(100000, 0),
+    ]) {
+      final pan = await tester.startGesture(center);
+      await pan.moveBy(delta);
+      await pan.up();
+      await tester.pump();
+      await draw();
+    }
+    await _tap(tester, find.byTooltip('Fit drawing'));
+    final bounds = controller.committed.value
+        .map((mark) => mark.bounds)
+        .toList();
+    await _returnToLibrary(tester);
+    await _tap(tester, find.text('Sketch map'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.infiniteCanvas, isTrue);
+    expect(reopened.committed.value.map((mark) => mark.bounds), bounds);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+    final library = await openLibraryIn(scratch.path);
+    final original = (await library.list()).single;
+    final path = '${scratch.path}/map.rustnote';
+    await library.exportBackup(id: original.id, destination: path);
+    final copy = await library.restoreBackup(source: path);
+    final session = await library.openNotebook(id: copy.entry.id);
+    final page = await session.loadSnapshot();
+    expect(page.infiniteCanvas, isTrue);
+    expect(page.strokes, hasLength(6));
+    const starts = [
+      Offset(16384, 16384),
+      Offset(16384, 16384),
+      Offset(300, 200),
+      Offset(32468, 200),
+      Offset(32468, 32568),
+      Offset(300, 32568),
+    ];
+    for (final (i, stroke) in page.strokes.indexed) {
+      expect(stroke.points.first.x, closeTo(starts[i].dx, .01));
+      expect(stroke.points.first.y, closeTo(starts[i].dy, .01));
+      expect(
+        stroke.points.last.x - stroke.points.first.x,
+        closeTo(i == 0 ? 60 : 30, .01),
+      );
+    }
+    final pdf = latin1.decode(await session.exportPdf());
+    expect(pdf, contains('/MediaBox [0 0 '));
+    expect(pdf, contains('14400.000'));
+    session.dispose();
+    library.dispose();
+  });
+
   testWidgets('pinches and pans without moving page-relative ink', (
     tester,
   ) async {

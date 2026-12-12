@@ -15,6 +15,7 @@ import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 
 const _blankPage = PageSnapshot(
+  infiniteCanvas: false,
   paper: PagePaper.blank,
   canUndo: false,
   canRedo: false,
@@ -665,6 +666,7 @@ void main() {
     final drawn = <StrokeInput>[];
     final controller = EditorController(
       page: const PageSnapshot(
+        infiniteCanvas: false,
         paper: PagePaper.blank,
         canUndo: false,
         canRedo: false,
