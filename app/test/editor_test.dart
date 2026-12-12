@@ -28,6 +28,104 @@ const _blankPage = PageSnapshot(
 
 void main() {
   testWidgets(
+    'toolbar colors stay steady through drawing, saving and erasing',
+    (tester) async {
+      final save = Completer<StrokeUpdate>();
+      final erase = Completer<EditorUpdate>();
+      late StrokeInput input;
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (stroke) {
+          input = stroke;
+          return save.future;
+        },
+        reopenPage: () async => _blankPage,
+        erase: (_, _, _) => erase.future,
+        commitShape: (_) => fail('unexpected shape'),
+        commitImage: (_, _) => fail('unexpected photo'),
+        stepHistory: (_) => fail('history ran during input'),
+        exportPdf: (_) => fail('unexpected export'),
+        addPage: () => fail('page added during input'),
+        loadPagePreview: (_) => fail('unexpected preview'),
+        setPaper: (_) => fail('unexpected paper change'),
+      )..canUndo = true;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EditorScreen(controller: controller, showLibrary: true),
+        ),
+      );
+      Map<String, Color?> tints() => {
+        for (final label in [
+          'Back',
+          'Shapes',
+          'Add photo',
+          'Pages',
+          'Add page',
+          'Undo',
+          'Redo',
+          'Share PDF',
+          'Paper template',
+        ])
+          label: tester
+              .widget<RichText>(
+                find.descendant(
+                  of: find.byTooltip(label),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .text
+              .style
+              ?.color,
+      };
+      final before = tints();
+      expect(before['Undo'], isNotNull);
+      expect(before['Redo'], isNot(before['Undo']));
+      final origin = tester.getCenter(find.byKey(writingSurfaceKey));
+      for (final erasing in [false, true]) {
+        if (erasing) {
+          await tester.tap(find.byTooltip('Eraser'));
+          await tester.pumpAndSettle();
+        }
+        final pen = await tester.startGesture(
+          origin,
+          kind: PointerDeviceKind.stylus,
+        );
+        await pen.moveBy(const Offset(40, 15));
+        await tester.pumpAndSettle();
+        expect(tints(), before);
+        await pen.up();
+        await tester.pumpAndSettle();
+        expect(tints(), before);
+        expect(controller.canReopen, isFalse);
+        for (final icon in [Icons.undo_rounded, Icons.note_add_outlined]) {
+          final button = tester.widget<IconButton>(
+            find.widgetWithIcon(IconButton, icon),
+          );
+          expect(button.onPressed, isNull);
+        }
+        if (erasing) {
+          erase.complete(
+            EditorUpdate(
+              removed: Uint32List(0),
+              restored: [],
+              paper: PagePaper.blank,
+              canUndo: true,
+              canRedo: false,
+              durable: true,
+            ),
+          );
+        } else {
+          save.complete(_update(input, 1));
+        }
+        await tester.pumpAndSettle();
+        expect(controller.canReopen, isTrue);
+        expect(tints(), before);
+      }
+    },
+  );
+
+  testWidgets(
     'laser presets control dot size and color without leaving a tail',
     (tester) async {
       final controller = EditorController(

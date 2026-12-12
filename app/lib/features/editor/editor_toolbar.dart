@@ -7,6 +7,20 @@ import 'stroke_capture.dart';
 
 typedef EditorLabel = String Function(String english, String hebrew);
 
+// Keep the normal tint during short input and edit locks. The buttons still
+// disable their callbacks and accessibility actions until the edit completes.
+ButtonStyle? _stableIconStyle(
+  BuildContext context,
+  EditorController controller,
+) {
+  if (controller.reopening || controller.saveError != null) return null;
+  final color = Theme.of(context).colorScheme.onSurfaceVariant;
+  return IconButton.styleFrom(
+    foregroundColor: color,
+    disabledForegroundColor: color,
+  );
+}
+
 class EditorToolbar extends StatelessWidget {
   const EditorToolbar({
     required this.controller,
@@ -30,9 +44,11 @@ class EditorToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final stable = _stableIconStyle(context, controller);
     final back = showLibrary
         ? EditorPalette(
             child: IconButton(
+              style: stable,
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               onPressed: controller.canReopen
                   ? () => Navigator.maybePop(context)
@@ -62,11 +78,13 @@ class EditorToolbar extends StatelessWidget {
                     ? controller.shape
                     : null,
                 onSelected: onShapeSelected,
-                style: IconButton.styleFrom(
-                  backgroundColor: controller.tool == WritingTool.shape
-                      ? colors.primaryContainer
-                      : null,
-                ),
+                style: controller.tool == WritingTool.shape
+                    ? (stable ?? const ButtonStyle()).copyWith(
+                        backgroundColor: WidgetStatePropertyAll(
+                          colors.primaryContainer,
+                        ),
+                      )
+                    : stable,
                 icon: const Icon(Icons.category_outlined),
                 itemBuilder: (context) => [
                   for (final (kind, title, icon) in [
@@ -116,6 +134,9 @@ class EditorToolbar extends StatelessWidget {
           ],
           if (controller.commitImage != null)
             PopupMenuButton<ImageSource>(
+              style: onPhotoSelected != null && controller.pageReady
+                  ? stable
+                  : null,
               tooltip: label('Add photo', 'הוספת תמונה'),
               icon: const Icon(Icons.add),
               enabled:
@@ -210,12 +231,17 @@ class EditorActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final stable = exporting || inserting
+        ? null
+        : _stableIconStyle(context, controller);
+    final pageStyle = controller.pageReady ? stable : null;
     return EditorPalette(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (controller.loadPagePreview != null)
             IconButton(
+              style: stable,
               tooltip: label('Pages', 'עמודים'),
               isSelected: showPages,
               onPressed:
@@ -229,6 +255,7 @@ class EditorActions extends StatelessWidget {
             ),
           if (controller.addPage != null)
             IconButton(
+              style: stable,
               tooltip: label('Add page', 'הוספת עמוד'),
               onPressed: !exporting && !inserting && controller.canReopen
                   ? controller.createPage
@@ -236,6 +263,9 @@ class EditorActions extends StatelessWidget {
               icon: const Icon(Icons.note_add_outlined),
             ),
           IconButton(
+            style: controller.canUndo && controller.stepHistory != null
+                ? pageStyle
+                : null,
             tooltip: label('Undo', 'ביטול'),
             onPressed:
                 !exporting &&
@@ -249,6 +279,9 @@ class EditorActions extends StatelessWidget {
             icon: const Icon(Icons.undo_rounded),
           ),
           IconButton(
+            style: controller.canRedo && controller.stepHistory != null
+                ? pageStyle
+                : null,
             tooltip: label('Redo', 'ביצוע חוזר'),
             onPressed:
                 !exporting &&
@@ -264,6 +297,7 @@ class EditorActions extends StatelessWidget {
           if (controller.exportPdf != null)
             Builder(
               builder: (context) => PopupMenuButton<PdfScope>(
+                style: pageStyle,
                 tooltip: label('Share PDF', 'שיתוף PDF'),
                 icon: exporting
                     ? const SizedBox.square(
@@ -298,6 +332,7 @@ class EditorActions extends StatelessWidget {
               ),
             ),
           PopupMenuButton<PagePaper>(
+            style: controller.setPaper != null ? pageStyle : null,
             tooltip: label('Paper template', 'תבנית נייר'),
             icon: const Icon(Icons.more_vert_rounded),
             enabled:
