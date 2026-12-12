@@ -87,7 +87,8 @@ class EditorToolbar extends StatelessWidget {
                   controller.tool != tool
                       ? null
                       : switch (tool) {
-                          WritingTool.lasso => colors.primary,
+                          WritingTool.eraser ||
+                          WritingTool.lasso => colors.onSurfaceVariant,
                           WritingTool.text => Color(
                             0xff000000 | controller.penColor,
                           ),
@@ -923,7 +924,6 @@ class _ToolPainter extends CustomPainter {
           ..moveTo(11, 35)
           ..cubicTo(3, 45, 18, 49, 28, 41)
           ..quadraticBezierTo(36, 35, 43, 39);
-        if (fill != null) canvas.drawPath(rope, fill);
         canvas.drawPath(rope, line);
         canvas.drawCircle(const Offset(14, 31), 4.5, line);
       case WritingTool.eraser:
@@ -941,7 +941,6 @@ class _ToolPainter extends CustomPainter {
           ..close()
           ..moveTo(9, 23)
           ..lineTo(25, 39);
-        if (fill != null) canvas.drawPath(eraser, fill);
         canvas.drawPath(eraser, line);
       case WritingTool.text:
         final letters = Path()
