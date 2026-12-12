@@ -27,6 +27,67 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets(
+    'laser presets control dot size and color without leaving a tail',
+    (tester) async {
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('Laser entered the stroke queue'),
+        reopenPage: () async => _blankPage,
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      final laser = find.byTooltip('Laser pointer');
+      await tap(laser);
+      expect(find.text('Tail'), findsNothing);
+      await tap(laser);
+      await tap(find.byTooltip('Blue'));
+      await tap(find.byTooltip('Pointer size'));
+      await tap(find.text('Wide width'));
+      await tap(find.widgetWithText(ChoiceChip, 'No Tail'));
+      final layer = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is LaserPainter,
+      );
+      final pen = await tester.startGesture(
+        tester.getCenter(find.byKey(writingSurfaceKey)),
+        kind: PointerDeviceKind.stylus,
+      );
+      await pen.moveBy(const Offset(80, 20));
+      await tester.pumpAndSettle();
+      expect(find.text('No Tail'), findsNothing);
+      expect(
+        layer,
+        paints
+          ..circle()
+          ..circle(
+            color: const Color(0xff2089df),
+            radius:
+                10 /
+                (tester.getSize(find.byKey(writingSurfaceKey)).width / 768),
+          ),
+      );
+      expect(layer, isNot(paints..path()));
+      await pen.up();
+      await tester.pump();
+      expect(layer, isNot(paints..circle()));
+      expect(layer, isNot(paints..path()));
+      await tap(find.byTooltip('Pen'));
+      expect(controller.color, WritingTool.pen.rgb);
+      expect(controller.width, WritingTool.pen.width);
+      await tap(laser);
+      expect(controller.laserTail, isFalse);
+      expect(controller.width, 5);
+      expect(controller.color, 0x2089df);
+    },
+  );
+
   testWidgets('laser holds a dot, fades after release and never commits', (
     tester,
   ) async {

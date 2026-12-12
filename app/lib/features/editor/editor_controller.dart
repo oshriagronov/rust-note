@@ -102,6 +102,13 @@ class EditorController extends ChangeNotifier {
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
+  bool laserTail = true;
+
+  void selectLaserTail(bool enabled) {
+    laserTail = enabled;
+    notifyListeners();
+  }
+
   bool partialEraser = false;
 
   StrokeLine get line =>
@@ -270,7 +277,7 @@ class EditorController extends ChangeNotifier {
   }
 
   bool start(PointerDownEvent event, Offset pagePosition) {
-    if (!tool.hasPresets ||
+    if (!tool.usesStrokeCapture ||
         _active != null ||
         reopening ||
         editing ||

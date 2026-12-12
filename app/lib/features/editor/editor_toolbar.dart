@@ -112,10 +112,6 @@ class EditorToolbar extends StatelessWidget {
                   ? null
                   : () => onToolTap(tool),
               icon: switch (tool) {
-                WritingTool.laser => const Icon(
-                  Icons.flare,
-                  color: Color(0xffff172a),
-                ),
                 WritingTool.text => const Icon(Icons.title),
                 _ => _ToolIcon(tool: tool, selected: controller.tool == tool),
               },
@@ -363,6 +359,7 @@ class _Presets extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final laser = controller.tool == WritingTool.laser;
     final highlighter = controller.tool == WritingTool.highlighter;
     final eraser = controller.tool == WritingTool.eraser;
     final widths = eraser
@@ -376,20 +373,27 @@ class _Presets extends StatelessWidget {
       label('Wide width', 'רחב'),
     ];
     final baseColors = <(int, String)>[
-      if (highlighter)
-        (0xf1be49, label('Yellow', 'צהוב'))
-      else
-        (0x292842, label('Ink black', 'שחור')),
-      (0x3364c2, label('Blue ink', 'כחול')),
-      (0xc04968, label('Pink ink', 'ורוד')),
+      if (laser) ...[
+        (WritingTool.laser.rgb, label('Red', 'אדום')),
+        (0x2089df, label('Blue', 'כחול')),
+        (0x439f49, label('Green', 'ירוק')),
+        (0xffd635, label('Yellow', 'צהוב')),
+      ] else ...[
+        if (highlighter)
+          (0xf1be49, label('Yellow', 'צהוב'))
+        else
+          (0x292842, label('Ink black', 'שחור')),
+        (0x3364c2, label('Blue ink', 'כחול')),
+        (0xc04968, label('Pink ink', 'ורוד')),
+      ],
     ];
     final otherColors = [
-      (0x298262, label('Green ink', 'ירוק')),
+      if (!laser) (0x298262, label('Green ink', 'ירוק')),
       (0xa15bc5, label('Purple ink', 'סגול')),
       (0xde693d, label('Orange ink', 'כתום')),
       (0x007e91, label('Teal ink', 'טורקיז')),
       (0x956447, label('Brown ink', 'חום')),
-      (0xf1be49, label('Yellow', 'צהוב')),
+      if (!laser) (0xf1be49, label('Yellow', 'צהוב')),
     ];
     final custom = otherColors.where(
       (color) =>
@@ -425,32 +429,85 @@ class _Presets extends StatelessWidget {
             ),
             const _PresetDivider(),
           ],
-          for (final (index, width) in widths.indexed)
-            IconButton(
-              tooltip: names[index],
-              isSelected: controller.width == width,
+          if (laser)
+            PopupMenuButton<double>(
+              tooltip: label('Pointer size', 'גודל המצביע'),
+              initialValue: controller.width,
+              onSelected: controller.selectWidth,
+              icon: Icon(Icons.circle, size: controller.width * 4),
               style: IconButton.styleFrom(
-                backgroundColor: controller.width == width
-                    ? colors.primaryContainer
-                    : null,
+                side: BorderSide(color: colors.primary, width: 2),
               ),
-              onPressed: () => controller.selectWidth(width),
-              icon: SizedBox.square(
-                dimension: 24,
-                child: Center(
-                  child: Container(
-                    width: 5.0 + index * 5,
-                    height: 5.0 + index * 5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.onSurfaceVariant,
+              itemBuilder: (_) => [
+                for (final (i, size) in [2.0, 3.0, 5.0].indexed)
+                  PopupMenuItem(
+                    value: size,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          child: Icon(Icons.circle, size: size * 4),
+                        ),
+                        Text(names[i]),
+                      ],
+                    ),
+                  ),
+              ],
+            )
+          else
+            for (final (index, width) in widths.indexed)
+              IconButton(
+                tooltip: names[index],
+                isSelected: controller.width == width,
+                style: IconButton.styleFrom(
+                  backgroundColor: controller.width == width
+                      ? colors.primaryContainer
+                      : null,
+                ),
+                onPressed: () => controller.selectWidth(width),
+                icon: SizedBox.square(
+                  dimension: 24,
+                  child: Center(
+                    child: Container(
+                      width: 5.0 + index * 5,
+                      height: 5.0 + index * 5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
           const _PresetDivider(),
-          if (eraser)
+          if (laser)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final tail in [true, false])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      avatar: tail
+                          ? const Icon(Icons.gesture, size: 18)
+                          : const Icon(Icons.circle, size: 14),
+                      label: Text(
+                        tail
+                            ? label('Tail', 'שובל')
+                            : label('No Tail', 'ללא שובל'),
+                      ),
+                      selected: controller.laserTail == tail,
+                      side: controller.laserTail == tail
+                          ? BorderSide(color: colors.primary, width: 2)
+                          : BorderSide.none,
+                      onSelected: (_) => controller.selectLaserTail(tail),
+                    ),
+                  ),
+              ],
+            )
+          else if (eraser)
             for (final (partial, title, icon) in [
               (
                 false,
@@ -746,7 +803,28 @@ class _ToolPainter extends CustomPainter {
           line,
         );
         canvas.drawLine(const Offset(-5, 3), const Offset(5, 3), line);
-      case WritingTool.laser || WritingTool.shape || WritingTool.text:
+      case WritingTool.laser:
+        final fill = Paint()..color = const Color(0xffe93636);
+        line.color = Color.lerp(fill.color, color, .75)!;
+        final body = RRect.fromRectAndCorners(
+          const Rect.fromLTRB(-3.7, -13, 3.7, 4),
+          topLeft: const Radius.circular(3.7),
+          topRight: const Radius.circular(3.7),
+          bottomLeft: const Radius.circular(1.5),
+          bottomRight: const Radius.circular(1.5),
+        );
+        canvas.drawRRect(body, fill);
+        canvas.drawRRect(body, line);
+        canvas.drawLine(const Offset(-3.6, 0), const Offset(3.6, 0), line);
+        canvas.drawCircle(
+          const Offset(0, -4),
+          1.2,
+          Paint()..color = line.color,
+        );
+        canvas.drawCircle(const Offset(0, 11), 4, fill);
+        canvas.drawCircle(const Offset(0, 11), 4, line);
+        canvas.drawLine(const Offset(0, 4), const Offset(0, 11), line);
+      case WritingTool.shape || WritingTool.text:
         break;
     }
     canvas.restore();

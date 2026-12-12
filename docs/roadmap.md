@@ -190,7 +190,9 @@ All 11 Flutter integration tests passed in debug mode on the isolated Android 15
 
 ### RN-207 laser pointer
 
-Host Flutter tests verified the red dot and halo during a stationary hold, the fading stroke and its removal three seconds after release, and cancellation when a second finger starts navigation. The laser follows the finger-drawing preference.
+Tap the selected laser again to open its color, pointer size, and Tail or No Tail controls. The default is red with a fading tail. No Tail shows the dot only during contact. Presets stay separate from the pen for the current editor session.
+
+Host Flutter tests verified the size and color of a blue pointer without a trail, independent pen settings, the red dot and halo during a stationary hold, the fading stroke and its removal three seconds after release, and cancellation when a second finger starts navigation. The laser follows the finger-drawing preference.
 
 On the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, a simulated stylus drew over a notebook containing one saved stroke. The preview queue stayed empty, undo and redo availability stayed unchanged, and the page PDF matched its original bytes. Restoring the backup recovered only the original blue stroke. All 12 debug integration tests passed on each platform.
 

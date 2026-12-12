@@ -513,7 +513,15 @@ class WritingCanvasState extends State<WritingCanvas>
         drag ||
         switch (tool) {
           WritingTool.laser =>
-            isPage && penOrTouch && _laser.start(_controller.page.id, position),
+            isPage &&
+                penOrTouch &&
+                _laser.start(
+                  _controller.page.id,
+                  position,
+                  color: Color(0xff000000 | _controller.color),
+                  width: _controller.width,
+                  tail: _controller.laserTail,
+                ),
           WritingTool.lasso =>
             penOrTouch && isPage && _startLassoTrace(position, view),
           WritingTool.shape => isPage && penOrTouch && _startShape(position),

@@ -244,6 +244,22 @@ void main() {
       final pdf = await editor.exportPdf!(editor.page.id);
       final history = (editor.canUndo, editor.canRedo);
       await _tap(tester, find.byTooltip('Laser pointer'));
+      expect(find.text('No Tail'), findsNothing);
+      await _tap(tester, find.byTooltip('Laser pointer'));
+      await _tap(tester, find.byTooltip('Blue'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'No Tail'));
+      expect(editor.laserTail, isFalse);
+      await tester.dragFrom(
+        tester.getCenter(_canvas),
+        const Offset(45, 20),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No Tail'), findsNothing);
+      await _tap(tester, find.byTooltip('Laser pointer'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Tail'));
+      expect(editor.laserTail, isTrue);
+      await _tap(tester, find.byTooltip('Red'));
       await tester.dragFrom(
         tester.getCenter(_canvas),
         const Offset(65, 30),

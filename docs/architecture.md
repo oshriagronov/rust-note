@@ -34,7 +34,7 @@ Typed text and imported images are immutable page records interleaved with ink a
 
 The Rust library holds the selection clipboard in memory across notebooks while the app is open. Copy takes a snapshot of the selected records, transforms, and trimmed paths. Cut captures the same snapshot and publishes a single deletion. Paste centers the group near the tap and moves it within the page bounds as needed. Text and images use their transformed box corners to measure the group. It assigns fresh IDs in the original order and publishes a single batch, so Undo restores the page in one step. [Paste batch format](file-format.md#paste-batches)
 
-The laser pointer lives entirely in the Flutter canvas. It paints page-relative paths in a separate repaint boundary and uses screen-sized dots and lines at every zoom level. Each released path fades independently. Laser input bypasses stroke capture and the Rust session, so it cannot create history entries, saved records, backup content, or PDF marks.
+The laser pointer lives entirely in the Flutter canvas. It paints page-relative paths in a separate repaint boundary and uses screen-sized dots and lines at every zoom level. Each released path retains its original color and width and fades independently. No Tail tracks only the current tip position. Laser input bypasses stroke capture and the Rust session, so it cannot create history entries, saved records, backup content, or PDF marks.
 
 ## Local notebook library
 
