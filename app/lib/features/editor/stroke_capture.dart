@@ -29,6 +29,9 @@ enum WritingTool {
       this == pen || this == highlighter || this == eraser;
 }
 
+double paintedWidth(double width, StrokeLine line, double pressure) =>
+    line == StrokeLine.variable ? width * (0.35 + 0.65 * pressure) : width;
+
 class StrokeCapture {
   StrokeCapture(
     PointerEvent first, {
@@ -101,14 +104,11 @@ class StrokeCapture {
             : null,
       ),
     );
-    final widthFactor = line == StrokeLine.variable
-        ? 0.35 + 0.65 * pressure
-        : 1.0;
     final point = Offset(x, y);
     if (line == StrokeLine.dashed || line == StrokeLine.dotted) {
       _appendPattern(point, last);
     } else {
-      preview.add(point, width * widthFactor / 2);
+      preview.add(point, paintedWidth(width, line, pressure) / 2);
     }
     return true;
   }

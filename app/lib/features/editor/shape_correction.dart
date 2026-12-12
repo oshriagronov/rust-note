@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import 'stroke_capture.dart';
 
 // Recognition is a preview decision. Rust validates and renders the resulting
 // element just like every other shape in the notebook.
@@ -10,11 +11,19 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
   // Ignore tip jitter in the fit so a stationary hold cannot inflate the
   // measured perimeter. The original samples stay intact for freehand ink.
   final points = <Offset>[];
+  double length = 0, pressureIntegral = 0, previousPressure = 0;
   for (final sample in ink.samples) {
     final point = Offset(sample.x, sample.y);
-    if (points.isEmpty || (point - points.last).distance * scale > 3) {
-      points.add(point);
+    if (points.isNotEmpty) {
+      final distance = (point - points.last).distance;
+      if (distance * scale <= 3) continue;
+      // Weight by distance so extra events during a pause cannot thicken
+      // the outline. Pressure varies linearly between the two sample radii.
+      pressureIntegral += distance * (previousPressure + sample.pressure) / 2;
+      length += distance;
     }
+    previousPressure = sample.pressure;
+    points.add(point);
   }
   if (points.length < 2) return null;
   final bounds = boundsOf(points);
@@ -22,17 +31,13 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
   final first = points.first;
   final chord = points.last - first;
   final span = chord.distance;
-  double length = 0;
-  for (var i = 1; i < points.length; i++) {
-    length += (points[i] - points[i - 1]).distance;
-  }
   ShapeInput shape(ShapeKind kind, Offset a, Offset b, [Offset? c]) =>
       ShapeInput(
         kind: kind,
         start: EraserPoint(x: a.dx, y: a.dy),
         end: EraserPoint(x: b.dx, y: b.dy),
         third: c == null ? null : EraserPoint(x: c.dx, y: c.dy),
-        width: ink.width,
+        width: paintedWidth(ink.width, ink.line, pressureIntegral / length),
         highlighter: ink.highlighter,
         opacity: ink.opacity,
         rgb: ink.rgb,

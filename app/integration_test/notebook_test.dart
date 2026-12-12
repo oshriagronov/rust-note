@@ -566,7 +566,46 @@ void main() {
         return preview;
       }
 
+      // TestGesture defaults to full pressure, which masks a snap to maximum width.
       controller.selectWidth(6);
+      const start = Offset(120, 200), end = Offset(260, 200);
+      const stylus = PointerDeviceKind.stylus;
+      controller.start(
+        const PointerDownEvent(
+          kind: stylus,
+          position: start,
+          pressureMin: 0,
+          pressure: .2,
+        ),
+        start,
+      );
+      controller.move(
+        const PointerMoveEvent(
+          kind: stylus,
+          position: end,
+          pressureMin: 0,
+          pressure: .2,
+        ),
+        end,
+      );
+      final drawnWidth = controller.preview.value.single.bounds.height;
+      expect(drawnWidth, closeTo(2.88, .001));
+      await _waitUntil(
+        tester,
+        () =>
+            controller.preview.value.single.paint.style == PaintingStyle.stroke,
+      );
+      expect(
+        controller.preview.value.single.paint.strokeWidth,
+        closeTo(drawnWidth, .001),
+      );
+      controller.end(const PointerUpEvent(kind: stylus, position: end), end);
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(
+        controller.committed.value.single.bounds.height,
+        closeTo(drawnWidth, .001),
+      );
+
       final line = await hold(const [Offset(-80, -95), Offset(80, -90)]);
       expect(line.computeMetrics().single.isClosed, isFalse);
       final square = await hold(const [
@@ -614,7 +653,11 @@ void main() {
       await _restart(tester, app);
       await _tap(tester, find.text(title));
       final reopened = tester.widget<EditorScreen>(_editor).controller;
-      expect(reopened.committed.value, hasLength(4));
+      expect(reopened.committed.value, hasLength(5));
+      expect(
+        reopened.committed.value.first.bounds.height,
+        closeTo(drawnWidth, .001),
+      );
       expect(reopened.committed.value.last.bounds, savedHighlight.bounds);
       expect(
         reopened.committed.value.last.paint.color,

@@ -29,6 +29,58 @@ const _blankPage = PageSnapshot(
 
 void main() {
   testWidgets(
+    'correction follows painted thickness, ignoring pressure during the hold',
+    (tester) async {
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitShape: (_) => fail('unexpected save'),
+        commitStroke: (_) => fail('unexpected ink'),
+      )..selectWidth(6);
+      addTearDown(controller.dispose);
+      const kind = PointerDeviceKind.stylus;
+      Future<double> snap(double startPressure, double endPressure) async {
+        controller.start(
+          PointerDownEvent(kind: kind, pressureMin: 0, pressure: startPressure),
+          Offset.zero,
+        );
+        void move(double x, double pressure) {
+          final p = Offset(x, 0);
+          controller.move(
+            PointerMoveEvent(
+              kind: kind,
+              position: p,
+              pressureMin: 0,
+              pressure: pressure,
+            ),
+            p,
+          );
+        }
+
+        move(80, startPressure);
+        move(100, endPressure);
+        final freehand = controller.preview.value.single.bounds.height;
+        for (var i = 0; i < 30; i++) {
+          move(100 + i % 2, 1);
+        }
+        await tester.pump(const Duration(milliseconds: 510));
+        final corrected = controller.preview.value.single.paint.strokeWidth;
+        controller.cancel(0);
+        if (startPressure == endPressure) {
+          expect(corrected, closeTo(freehand, .001));
+        }
+        return corrected;
+      }
+
+      expect(await snap(.2, .2), closeTo(2.88, .001));
+      // The last fifth ramps from zero to full pressure, averaging 10% overall.
+      expect(await snap(0, 1), closeTo(2.49, .001));
+      controller.selectLine(StrokeLine.fixed);
+      expect(await snap(.2, .2), 6);
+    },
+  );
+
+  testWidgets(
     'highlighter locks only lines and ignores displaced lift coordinates',
     (tester) async {
       final shapes = <ShapeInput>[];
