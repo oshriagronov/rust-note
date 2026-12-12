@@ -111,10 +111,7 @@ class EditorToolbar extends StatelessWidget {
                       (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
-              icon: switch (tool) {
-                WritingTool.text => const Icon(Icons.title),
-                _ => _ToolIcon(tool: tool, selected: controller.tool == tool),
-              },
+              icon: _ToolIcon(tool: tool, selected: controller.tool == tool),
             ),
           ],
           if (controller.commitImage != null)
@@ -734,7 +731,7 @@ class _ToolIcon extends StatelessWidget {
   }
 }
 
-// Three outlined nib silhouettes, drawn with the same line weight.
+// The outlined tools share a 48-unit drawing grid.
 class _ToolPainter extends CustomPainter {
   _ToolPainter(this.tool, this.color);
 
@@ -744,45 +741,73 @@ class _ToolPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.rotate(.72);
+    final rotated = tool == WritingTool.lasso || tool == WritingTool.laser;
+    if (rotated) {
+      canvas.translate(size.width / 2, size.height / 2);
+      canvas.rotate(.72);
+    } else {
+      canvas.scale(size.width / 48, size.height / 48);
+    }
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.55
+      ..strokeWidth = rotated ? 1.55 : 2.6
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
 
     switch (tool) {
       case WritingTool.pen:
-        canvas.drawPath(
-          Path()
-            ..moveTo(-3, 5)
-            ..lineTo(-3, -8)
-            ..quadraticBezierTo(0, -12, 3, -8)
-            ..lineTo(3, 5)
-            ..lineTo(0, 10)
-            ..close(),
-          line,
-        );
-        canvas.drawLine(const Offset(-3, 4), const Offset(3, 4), line);
+        final pen = Path()
+          ..moveTo(3, 44)
+          ..lineTo(4, 32)
+          ..quadraticBezierTo(4, 30, 6, 28)
+          ..lineTo(27, 7)
+          ..quadraticBezierTo(31, 3, 35, 7)
+          ..lineTo(43, 15)
+          ..quadraticBezierTo(47, 19, 43, 23)
+          ..lineTo(22, 44)
+          ..quadraticBezierTo(20, 46, 17, 46)
+          ..lineTo(5, 46)
+          ..quadraticBezierTo(3, 46, 3, 44)
+          ..close()
+          ..moveTo(4, 34)
+          ..lineTo(16, 46)
+          ..moveTo(23, 11)
+          ..lineTo(39, 27)
+          ..moveTo(35, 7)
+          ..lineTo(38, 4)
+          ..quadraticBezierTo(41, 1, 44, 4)
+          ..lineTo(45, 5)
+          ..quadraticBezierTo(48, 8, 45, 11)
+          ..lineTo(42, 14)
+          ..moveTo(41, 25)
+          ..quadraticBezierTo(44, 28, 41, 31)
+          ..lineTo(33, 39);
+        canvas.drawPath(pen, line);
       case WritingTool.highlighter:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTRB(-4, -9, 4, 5),
-            const Radius.circular(2),
-          ),
-          line,
-        );
-        canvas.drawPath(
-          Path()
-            ..moveTo(-2.5, 5)
-            ..lineTo(-2.5, 10)
-            ..lineTo(2.5, 8)
-            ..lineTo(2.5, 5),
-          line,
-        );
-        canvas.drawLine(const Offset(-4, 1), const Offset(4, 1), line);
+        final marker = Path()
+          ..moveTo(8, 25)
+          ..lineTo(28, 5)
+          ..quadraticBezierTo(32, 1, 36, 5)
+          ..lineTo(45, 14)
+          ..quadraticBezierTo(49, 18, 45, 22)
+          ..lineTo(25, 42)
+          ..quadraticBezierTo(23, 44, 20, 44)
+          ..lineTo(15, 44)
+          ..lineTo(6, 35)
+          ..lineTo(6, 30)
+          ..quadraticBezierTo(6, 27, 8, 25)
+          ..close()
+          ..moveTo(24, 9)
+          ..lineTo(41, 26)
+          ..moveTo(10, 23)
+          ..lineTo(27, 40)
+          ..moveTo(7, 36)
+          ..lineTo(2, 41)
+          ..lineTo(7, 46)
+          ..lineTo(12, 46)
+          ..lineTo(15, 43);
+        canvas.drawPath(marker, line);
       case WritingTool.lasso:
         final loop = Path()
           ..moveTo(-3, 6)
@@ -795,14 +820,48 @@ class _ToolPainter extends CustomPainter {
           }
         }
       case WritingTool.eraser:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTRB(-5, -9, 5, 9),
-            const Radius.circular(2.5),
-          ),
-          line,
-        );
-        canvas.drawLine(const Offset(-5, 3), const Offset(5, 3), line);
+        final eraser = Path()
+          ..moveTo(3, 29)
+          ..lineTo(29, 3)
+          ..quadraticBezierTo(32, 0, 36, 4)
+          ..lineTo(45, 13)
+          ..quadraticBezierTo(48, 16, 45, 19)
+          ..lineTo(20, 44)
+          ..quadraticBezierTo(18, 46, 15, 46)
+          ..lineTo(11, 46)
+          ..lineTo(3, 38)
+          ..quadraticBezierTo(-1, 34, 3, 29)
+          ..close()
+          ..moveTo(9, 23)
+          ..lineTo(25, 39);
+        canvas.drawPath(eraser, line);
+      case WritingTool.text:
+        final letters = Path()
+          ..moveTo(3, 3)
+          ..lineTo(32, 3)
+          ..lineTo(31, 11)
+          ..lineTo(21, 11)
+          ..lineTo(17, 45)
+          ..lineTo(8, 45)
+          ..lineTo(12, 11)
+          ..lineTo(2, 11)
+          ..close()
+          ..moveTo(33, 20)
+          ..lineTo(34, 15)
+          ..lineTo(42, 12)
+          ..lineTo(41, 20)
+          ..lineTo(46, 20)
+          ..lineTo(45, 26)
+          ..lineTo(40, 26)
+          ..lineTo(39, 36)
+          ..quadraticBezierTo(38, 40, 44, 38)
+          ..lineTo(43, 45)
+          ..quadraticBezierTo(29, 48, 31, 36)
+          ..lineTo(32, 26)
+          ..lineTo(27, 26)
+          ..lineTo(28, 20)
+          ..close();
+        canvas.drawPath(letters, line);
       case WritingTool.laser:
         final fill = Paint()..color = const Color(0xffe93636);
         line.color = Color.lerp(fill.color, color, .75)!;
@@ -824,7 +883,7 @@ class _ToolPainter extends CustomPainter {
         canvas.drawCircle(const Offset(0, 11), 4, fill);
         canvas.drawCircle(const Offset(0, 11), 4, line);
         canvas.drawLine(const Offset(0, 4), const Offset(0, 11), line);
-      case WritingTool.shape || WritingTool.text:
+      case WritingTool.shape:
         break;
     }
     canvas.restore();
