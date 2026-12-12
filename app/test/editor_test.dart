@@ -4,7 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -31,6 +32,94 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets('stylus holds end at release and preserve the selected preset', (
+    tester,
+  ) async {
+    final erased = <List<EraserPoint>>[];
+    final controller = EditorController(
+      page: _blankPage,
+      fingerDrawing: true,
+      commitStroke: (_) async => throw StateError('Unexpected ink'),
+      reopenPage: () async => _blankPage,
+      erase: (points, width, partial) async {
+        erased.add(points);
+        return EditorUpdate(
+          removed: Uint32List(0),
+          restored: [],
+          paper: PagePaper.blank,
+          canUndo: false,
+          canRedo: false,
+          durable: true,
+        );
+      },
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final center = tester.getCenter(find.byKey(writingSurfaceKey));
+    Future<void> send(String method, [bool? held]) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'org.rustnote/stylus',
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, held)),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    controller.selectTool(WritingTool.pencil);
+    controller.selectWidth(7);
+    await send('squeeze', true);
+    expect(controller.tool, WritingTool.eraser);
+    await tester.tapAt(center);
+    expect(erased, isEmpty);
+    final pencil = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.stylus,
+    );
+    await pencil.moveBy(const Offset(25, 0));
+    await send('squeeze', false);
+    expect(controller.tool, WritingTool.pencil);
+    expect(controller.width, 7);
+    expect(erased.single, hasLength(2));
+    await pencil.moveBy(const Offset(55, 0));
+    await pencil.up();
+    await tester.pumpAndSettle();
+    expect(erased, hasLength(1));
+
+    await send('toggleEraser');
+    expect(controller.tool, WritingTool.eraser);
+    await send('toggleEraser');
+    expect(controller.tool, WritingTool.pencil);
+    await send('barrel', true);
+    expect(controller.tool, WritingTool.eraser);
+    final held = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.stylus,
+      buttons: kPrimaryStylusButton,
+    );
+    await held.up();
+    await tester.pumpAndSettle();
+    expect(controller.tool, WritingTool.eraser);
+    expect(erased, hasLength(2));
+    await send('barrel', false);
+    expect(controller.tool, WritingTool.pencil);
+    final pen = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.stylus,
+      buttons: kPrimaryButton | kPrimaryStylusButton,
+    );
+    expect(controller.tool, WritingTool.eraser);
+    await pen.cancel();
+    expect(controller.tool, WritingTool.pencil);
+    expect(erased, hasLength(2));
+
+    controller.selectTool(WritingTool.eraser);
+    await send('squeeze', true);
+    await send('squeeze', false);
+    expect(controller.tool, WritingTool.eraser);
+  });
+
   for (final canvas in [false, true]) {
     testWidgets(
       '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',

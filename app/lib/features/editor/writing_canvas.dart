@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +23,8 @@ import 'stroke_capture.dart';
 export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
+
+enum _EraserHold { squeeze, barrel, contact }
 
 enum _LassoAction { copy, cut, delete, paste }
 
@@ -60,11 +63,77 @@ class WritingCanvas extends StatefulWidget {
 }
 
 class WritingCanvasState extends State<WritingCanvas>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  static const _stylus = MethodChannel('org.rustnote/stylus');
+  _EraserHold? _hold;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _stylus.setMethodCallHandler((call) async {
+      if (call.arguments != false &&
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      switch (call.method) {
+        case 'barrel':
+          _setHold(call.arguments == true ? _EraserHold.barrel : null);
+        case 'squeeze':
+          _setHold(call.arguments == true ? _EraserHold.squeeze : null);
+        case 'toggleEraser':
+          if (_ink == null) _controller.toggleEraser();
+      }
+    });
+  }
+
+  void _readButtons(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.stylus ||
+        _hold == _EraserHold.squeeze) {
+      return;
+    }
+    // Android can report a button only in the contact mask. A standalone
+    // press can span multiple contacts, but a clear mask also ends a lost press.
+    if (event.buttons & kPrimaryStylusButton == 0) {
+      _setHold(null);
+    } else if (_hold == null) {
+      _setHold(_EraserHold.contact);
+    }
+  }
+
+  void _setHold(_EraserHold? value) {
+    if (_hold == value) return;
+    _hold = value;
+    final held = value != null;
+    final ink = _ink;
+    final next = held ? WritingTool.eraser : _controller.selectedTool;
+    if (ink != null && _inkTool != next) {
+      if (_drag == null && _inkTool!.usesStrokeCapture) {
+        _controller.finishCapture(ink.pointer);
+        _ink = null;
+        _inkView = null;
+        _inkTool = null;
+      } else {
+        _cancelInk();
+      }
+    }
+    _controller.setTemporaryEraser(held);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    if (_ink != null) _cancelInk();
+    _hold = null;
+    _controller.setTemporaryEraser(false);
+  }
+
   late final _laser = LaserTrail(this);
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
     _zoomBadge?.cancel();
     _laser.dispose();
@@ -406,6 +475,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _down(PointerDownEvent event, DocumentView document) {
     widget.onContact();
+    _readButtons(event);
     if (event.kind == PointerDeviceKind.touch) {
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
@@ -476,7 +546,7 @@ class WritingCanvasState extends State<WritingCanvas>
       if (tool != WritingTool.laser) {
         _trackSelectionTap(event, document, index, canDismiss: bounds != null);
       }
-      if (!_fingerEdits) return;
+      if (!_fingerEdits || _hold != null) return;
     }
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final isPage = (Offset.zero & view.page).contains(position);
@@ -538,6 +608,7 @@ class WritingCanvasState extends State<WritingCanvas>
       : _controller.artworkAt(_controller.pageIdAt(index))?.ink ?? const [];
 
   void _move(PointerMoveEvent event, DocumentView document) {
+    _readButtons(event);
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
       if ((event.localPosition - tap.down.localPosition).distance >
           kTouchSlop) {
@@ -654,6 +725,14 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _end(PointerEvent event, DocumentView document) {
+    _finishPointer(event, document);
+    if (event.kind == PointerDeviceKind.stylus &&
+        (event is PointerCancelEvent || _hold == _EraserHold.contact)) {
+      _setHold(null);
+    }
+  }
+
+  void _finishPointer(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
     if (_fingers.length < 2) {
       _zoomPause?.cancel();

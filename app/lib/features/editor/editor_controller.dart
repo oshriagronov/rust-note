@@ -99,7 +99,25 @@ class EditorController extends ChangeNotifier {
   final Queue<StrokeCapture> _pending = Queue();
   StrokeCapture? _active;
   PageDetails page;
-  WritingTool tool = WritingTool.pen;
+  WritingTool _selectedTool = WritingTool.pen;
+  WritingTool _lastNonEraser = WritingTool.pen;
+  bool _temporaryEraser = false;
+  WritingTool get selectedTool => _selectedTool;
+  WritingTool get tool => _temporaryEraser ? WritingTool.eraser : _selectedTool;
+
+  void setTemporaryEraser(bool held) {
+    if (_temporaryEraser == held) return;
+    _temporaryEraser = held;
+    notifyListeners();
+  }
+
+  void toggleEraser() {
+    if (_temporaryEraser) return;
+    selectTool(
+      tool == WritingTool.eraser ? _lastNonEraser : WritingTool.eraser,
+    );
+  }
+
   final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
@@ -272,7 +290,8 @@ class EditorController extends ChangeNotifier {
   }
 
   void selectTool(WritingTool value) {
-    tool = value;
+    if (value != WritingTool.eraser) _lastNonEraser = value;
+    _selectedTool = value;
     notifyListeners();
   }
 
@@ -346,8 +365,15 @@ class EditorController extends ChangeNotifier {
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    _hold?.cancel();
     if (stroke.correction == null) stroke.add(event, pagePosition);
+    finishCapture(event.pointer);
+  }
+
+  // A button transition ends the trace at its last sample, without lift drift.
+  void finishCapture(int pointer) {
+    final stroke = _active;
+    if (stroke == null || pointer != stroke.pointer) return;
+    _hold?.cancel();
     if (stroke.tool == WritingTool.eraser) {
       _active = null;
       final points = stroke

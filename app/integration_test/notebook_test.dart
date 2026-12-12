@@ -5,7 +5,8 @@ import 'dart:ui' show FrameTiming;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show MethodCall, MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
@@ -1201,12 +1202,33 @@ void main() {
     await _tap(tester, find.byTooltip('Partial erase'));
     expect(controller.width, 32);
     expect(controller.partialEraser, isTrue);
+    await _tap(tester, find.byTooltip('Highlighter'));
+    // Exercise native gesture messages without requiring paired hardware.
+    Future<void> hold(bool pressed) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'org.rustnote/stylus',
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(Platform.isIOS ? 'squeeze' : 'barrel', pressed),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await hold(true);
+    expect(controller.tool, WritingTool.eraser);
     final eraser = await tester.startGesture(
       center - const Offset(0, 35),
+      buttons: Platform.isIOS ? kPrimaryButton : kPrimaryStylusButton,
       kind: PointerDeviceKind.stylus,
     );
+    expect(controller.tool, WritingTool.eraser);
+    expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
     await eraser.up();
+    expect(controller.tool, WritingTool.eraser);
+    await hold(false);
+    expect(controller.tool, WritingTool.highlighter);
     await _waitUntil(tester, () => controller.canReopen);
     expect(controller.committed.value.single.id, ink.id);
     expect(
