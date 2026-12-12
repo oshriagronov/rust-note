@@ -633,6 +633,8 @@ void main() {
     await zoomOutRight.moveBy(const Offset(-100, 0));
     await zoomOutLeft.up();
     await zoomOutRight.up();
+    await tester.pump();
+    expect(find.text('100%'), findsOneWidget);
     await draw(anchor + Offset(0, pan.dy));
     await _returnToLibrary(tester);
     await _unmount(tester);

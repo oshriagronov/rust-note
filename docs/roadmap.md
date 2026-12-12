@@ -200,7 +200,7 @@ Enable **Infinite canvas** when creating a notebook. The 32,768 × 32,768 canvas
 
 All 15 integration tests passed on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The canvas test drew at the center at 1× and 2× and at the moving pan limits in all four directions. It checked bounds after reopening, restored all six strokes from a portable backup, verified their coordinates and lengths, and exported the restored canvas to PDF.
 
-Pinching pauses at the opening edge-to-edge page scale or 1× on the canvas. Host gesture tests checked both directions, one selection haptic request per stop, resistance to jitter, and continued zoom through the stop. Physical haptic feedback remains unverified.
+Pinching pauses at the opening edge-to-edge page scale or 1× on the canvas. A 150 ms pause and an 18% pinch threshold make the stop noticeable. The editor shows a 100% badge for up to 800 ms. Host gesture tests in both layouts checked the badge, the pause, continued zoom, and one Android vibration or iOS medium impact request per stop. Both simulated tablets checked the badge when returning to page scale. Physical haptic feedback remains unverified.
 
 Host tests covered orientation changes, navigation limits after expanding and shrinking the drawing, fitting distant marks, manifest validation, restored grid and history, and PDF bounds after moving and hiding elements. Existing continuous-page and legacy notebook tests passed. Physical tablets and signing were not tested.
 

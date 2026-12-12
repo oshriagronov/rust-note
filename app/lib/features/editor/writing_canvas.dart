@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
@@ -65,6 +66,8 @@ class WritingCanvasState extends State<WritingCanvas>
 
   @override
   void dispose() {
+    _zoomPause?.cancel();
+    _zoomBadge?.cancel();
     _laser.dispose();
     super.dispose();
   }
@@ -590,6 +593,26 @@ class WritingCanvasState extends State<WritingCanvas>
     );
   }
 
+  Timer? _zoomPause;
+  Timer? _zoomBadge;
+
+  void _indicateFullScale() {
+    _zoomPause?.cancel();
+    _zoomPause = Timer(
+      const Duration(milliseconds: 150),
+      () => _zoomPause = null,
+    );
+    _zoomBadge?.cancel();
+    _zoomBadge = Timer(const Duration(milliseconds: 800), () {
+      setState(() => _zoomBadge = null);
+    });
+    unawaited(
+      defaultTargetPlatform == TargetPlatform.android
+          ? HapticFeedback.vibrate()
+          : HapticFeedback.mediumImpact(),
+    );
+  }
+
   bool _snapArmed = false;
   double? _heldPinch;
 
@@ -599,9 +622,11 @@ class WritingCanvasState extends State<WritingCanvas>
       // Absorb small movements at 100%. Only apply the excess once the
       // user deliberately pinches through the stop in either direction.
       final total = held * factor;
-      const release = 1.08;
-      if (total >= 1 / release && total <= release) {
-        _heldPinch = total;
+      const release = 1.18;
+      // Discard excess travel during the pause so a fast pinch cannot
+      // jump several zoom levels on the first frame after the stop.
+      if (_zoomPause != null || (total >= 1 / release && total <= release)) {
+        _heldPinch = total.clamp(1 / release, release);
         return 1;
       }
       _heldPinch = null;
@@ -620,7 +645,7 @@ class WritingCanvasState extends State<WritingCanvas>
             (ratio < 1 && factor <= ratio + 1e-9))) {
       _snapArmed = false;
       _heldPinch = 1;
-      unawaited(HapticFeedback.selectionClick());
+      _indicateFullScale();
       return ratio;
     }
     return factor;
@@ -636,6 +661,8 @@ class WritingCanvasState extends State<WritingCanvas>
   void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
     if (_fingers.length < 2) {
+      _zoomPause?.cancel();
+      _zoomPause = null;
       _heldPinch = null;
       _snapArmed = false;
     }
@@ -750,6 +777,10 @@ class WritingCanvasState extends State<WritingCanvas>
     if (updated != document) {
       setState(() {
         _document = updated;
+        if (_heldPinch == null && updated.scale != document.scale) {
+          _zoomBadge?.cancel();
+          _zoomBadge = null;
+        }
         _lastLassoTap = null;
         _lassoMenu = null;
       });
@@ -935,6 +966,32 @@ class WritingCanvasState extends State<WritingCanvas>
                     ],
                   ),
                 ),
+                if (_zoomBadge != null)
+                  const IgnorePointer(
+                    child: Align(
+                      alignment: Alignment(0, -.55),
+                      child: Material(
+                        color: Color(0xee292842),
+                        elevation: 4,
+                        shape: StadiumBorder(),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            '100%',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (_lassoMenu case final anchor?
                     when _drag == null && !_selecting && _controller.canReopen)
                   _buildLassoMenu(anchor, frame, view),

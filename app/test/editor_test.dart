@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
@@ -76,12 +77,22 @@ void main() {
           MaterialApp(home: EditorScreen(controller: controller)),
         );
         final center = tester.getCenter(find.byKey(writingSurfaceKey));
-        Future<void> pinch(List<double> spans) async {
+        Future<void> pinch(
+          List<double> spans, {
+          bool pushThrough = false,
+        }) async {
           final a = await tester.startGesture(center - const Offset(100, 0));
           final b = await tester.startGesture(center + const Offset(100, 0));
           for (final span in spans) {
             await b.moveTo(center + Offset(span - 100, 0));
             await tester.pump();
+          }
+          if (pushThrough) {
+            expect(find.text('100%'), findsOneWidget);
+            await tester.pump(const Duration(milliseconds: 160));
+            await b.moveTo(center + const Offset(310, 0));
+            await tester.pump();
+            expect(find.text('100%'), findsNothing);
           }
           await a.up();
           await b.up();
@@ -102,16 +113,27 @@ void main() {
         final full = canvas ? 1.0 : 800 / 768;
         await pinch([202, 200, 198, 200]);
         expect(pulses, isEmpty);
-        await pinch([300, 180, 178, 182]);
+        expect(find.text('100%'), findsNothing);
+        await pinch([300, 180, 178, 140]);
+        expect(find.text('100%'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 810));
+        expect(find.text('100%'), findsNothing);
         expect(await measure(), closeTo(full, .0001));
-        expect(pulses, ['HapticFeedbackType.selectionClick']);
+        final pulse = defaultTargetPlatform == TargetPlatform.android
+            ? null
+            : 'HapticFeedbackType.mediumImpact';
+        expect(pulses, [pulse]);
         await pinch([140]);
         expect(await measure(), closeTo(full * .7, .0001));
         expect(pulses, hasLength(1));
-        await pinch([300, 305, 350]);
+        await pinch([300, 305, 350], pushThrough: true);
         expect(await measure(), greaterThan(full));
-        expect(pulses, hasLength(2));
+        expect(pulses, [pulse, pulse]);
       },
+      variant: TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
     );
   }
 
