@@ -741,7 +741,7 @@ class _ToolPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    final rotated = tool == WritingTool.lasso || tool == WritingTool.laser;
+    final rotated = tool == WritingTool.laser;
     if (rotated) {
       canvas.translate(size.width / 2, size.height / 2);
       canvas.rotate(.72);
@@ -809,16 +809,16 @@ class _ToolPainter extends CustomPainter {
           ..lineTo(15, 43);
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
-        final loop = Path()
-          ..moveTo(-3, 6)
-          ..cubicTo(-14, -2, -5, -11, 4, -8)
-          ..cubicTo(12, -5, 8, 3, 1, 7)
-          ..lineTo(-4, 10);
-        for (final metric in loop.computeMetrics()) {
-          for (double start = 0; start < metric.length; start += 4) {
-            canvas.drawPath(metric.extractPath(start, start + 2), line);
-          }
-        }
+        final rope = Path()
+          ..moveTo(10, 29)
+          ..cubicTo(-5, 22, 8, 6, 26, 4)
+          ..cubicTo(47, 1, 53, 19, 33, 28)
+          ..quadraticBezierTo(25, 32, 18, 31)
+          ..moveTo(11, 35)
+          ..cubicTo(3, 45, 18, 49, 28, 41)
+          ..quadraticBezierTo(36, 35, 43, 39);
+        canvas.drawPath(rope, line);
+        canvas.drawCircle(const Offset(14, 31), 4.5, line);
       case WritingTool.eraser:
         final eraser = Path()
           ..moveTo(3, 29)
