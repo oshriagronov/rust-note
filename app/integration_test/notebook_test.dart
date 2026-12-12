@@ -615,6 +615,7 @@ void main() {
         Offset(53, 48),
         Offset(-51, 47),
         Offset(-48, -44),
+        Offset(-8, -48),
       ]);
       expect(square.getBounds().width, closeTo(square.getBounds().height, .01));
       expect(
@@ -627,7 +628,7 @@ void main() {
         Offset(0, 70),
         Offset(60, 170),
         Offset(2, 167),
-        Offset(-51, 169),
+        Offset(-13, 169),
       ]);
       expect(triangle.computeMetrics().single.isClosed, isTrue);
       expect(
@@ -638,7 +639,7 @@ void main() {
       controller.selectWidth(24);
       final highlight = await hold(const [
         Offset(-100, 0),
-        Offset(0, 4),
+        Offset(0, 21),
         Offset(100, 0),
       ]);
       expect(highlight.getBounds().height, 0);
@@ -693,13 +694,13 @@ void main() {
         center +
         Offset(
           65 * math.cos(i * math.pi / 16),
-          60 * math.sin(i * math.pi / 16),
+          (i == 8 ? 42 : 60) * math.sin(i * math.pi / 16),
         );
     final pen = await tester.startGesture(
       point(0),
       kind: PointerDeviceKind.stylus,
     );
-    for (var i = 1; i <= 32; i++) {
+    for (var i = 1; i <= 27; i++) {
       await pen.moveTo(point(i));
     }
     await _waitUntil(

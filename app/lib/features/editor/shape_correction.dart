@@ -42,17 +42,21 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
         opacity: ink.opacity,
         rgb: ink.rgb,
       );
-  if (span * scale >= 32 && length <= span * 1.18) {
-    for (final point in points) {
-      final d = point - first;
-      if ((d.dx * chord.dy - d.dy * chord.dx).abs() > span * span * .07) {
-        return null;
-      }
+  if (span * scale >= 28 && length <= span * 1.30) {
+    double error = 0;
+    for (var i = 1; i < points.length; i++) {
+      final p = points[i - 1], q = points[i];
+      final u = _cross(chord, p - first) / span;
+      final v = _cross(chord, q - first) / span;
+      // Integrate squared distance to the line over each segment.
+      error += (q - p).distance * (u * u + u * v + v * v) / 3;
     }
-    return shape(ShapeKind.line, first, points.last);
+    if (error <= length * span * span * .085 * .085) {
+      return shape(ShapeKind.line, first, points.last);
+    }
   }
   if (ink.highlighter) return null;
-  if (short * scale < 28 || span > short * .32 || points.length < 4) {
+  if (short * scale < 24 || span > short * .62 || points.length < 4) {
     return null;
   }
 
@@ -66,42 +70,37 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
       points[(i + 1) % points.length] - center,
     );
   }
-  final lap = length + span;
-  final triangle = _triangle(points, center, twiceArea.abs(), lap);
+  final triangle = _triangle(points, center, twiceArea.abs(), length, span);
   if (triangle != null) {
     final (p, q, r) = triangle;
     return shape(ShapeKind.triangle, p, q, r);
   }
   if (points.length < 5 ||
-      twiceArea.abs() < bounds.width * bounds.height * 1.2) {
+      twiceArea.abs() < bounds.width * bounds.height * 1.08) {
     return null;
   }
 
-  // Sample along edges too, so a sparse diamond cannot pass as an ellipse.
+  // Compare both outlines in a unit box. Weight by distance, so neither
+  // a slow corner nor a single misplaced sample decides the entire fit.
   final a = bounds.width / 2, b = bounds.height / 2;
-  var rectangle = true, ellipse = true;
-  for (var i = 1; i <= points.length; i++) {
-    final p = points[i - 1], q = points[i % points.length];
-    final steps = math.max(1, ((q - p).distance / short * 10).ceil());
-    for (var j = 0; j < steps; j++) {
-      final d = Offset.lerp(p, q, j / steps)! - center;
-      final x = d.dx.abs(), y = d.dy.abs();
-      if (math.min(a - x, b - y) > short * .11) rectangle = false;
-      if ((math.sqrt(x * x / (a * a) + y * y / (b * b)) - 1).abs() > .19) {
-        ellipse = false;
-      }
-      if (!rectangle && !ellipse) return null;
-    }
+  if (length > 4 * (a + b) * 1.35) return null;
+  double boxError = 0, ovalError = 0;
+  for (final (p, weight) in _outlineSamples(points, short)) {
+    final d = p - center;
+    final x = d.dx.abs() / a, y = d.dy.abs() / b;
+    final edge = 1 - math.max(x, y);
+    final radial = math.sqrt(x * x + y * y) - 1;
+    boxError += edge * edge * weight;
+    ovalError += radial * radial * weight;
   }
-  // Require one lap, rejecting retraced loops and partial outlines.
+  final rectangle = boxError < ovalError;
+  if (math.min(boxError, ovalError) > length * .18 * .18) return null;
   final perimeter = rectangle
       ? 4 * (a + b)
       : math.pi * (3 * (a + b) - math.sqrt((3 * a + b) * (a + 3 * b)));
-  if (lap < perimeter * .82 || lap > perimeter * 1.25) {
-    return null;
-  }
+  if (!_oneLap(length, span, perimeter)) return null;
   // Fit equal sides inside the original bounds, including at page edges.
-  final equalSides = bounds.longestSide <= short * (rectangle ? 1.16 : 1.20);
+  final equalSides = bounds.longestSide <= short * (rectangle ? 1.22 : 1.28);
   final fitted = equalSides
       ? Rect.fromCircle(center: center, radius: short / 2)
       : bounds;
@@ -112,13 +111,35 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
   );
 }
 
+// Include the edges between sparse pointer samples. Each midpoint represents
+// its share of the segment length, even when the pen speed changes.
+Iterable<(Offset, double)> _outlineSamples(
+  List<Offset> points,
+  double size,
+) sync* {
+  for (var i = 1; i < points.length; i++) {
+    final start = points[i - 1], end = points[i];
+    final length = (end - start).distance;
+    final steps = (length / size * 12).ceil().clamp(1, 64);
+    for (var j = 0; j < steps; j++) {
+      yield (Offset.lerp(start, end, (j + .5) / steps)!, length / steps);
+    }
+  }
+}
+
+// A gap can account for missing perimeter, but an overshoot should not
+// count twice when the pen travels past the starting point.
+bool _oneLap(double length, double gap, double perimeter) =>
+    length + gap >= perimeter * .78 && length <= perimeter * 1.35;
+
 double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
 
 (Offset, Offset, Offset)? _triangle(
   List<Offset> points,
   Offset center,
   double twiceArea,
-  double lap,
+  double length,
+  double gap,
 ) {
   Offset extreme(double Function(Offset) score) =>
       points.reduce((p, q) => score(p) > score(q) ? p : q);
@@ -129,21 +150,21 @@ double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
   final altitude = area / (b - a).distance;
   final perimeter = (b - a).distance + (c - b).distance + (a - c).distance;
   if (altitude < (b - a).distance * .15 ||
-      (twiceArea - area).abs() > area * .22 ||
-      (lap - perimeter).abs() > perimeter * .20) {
+      (twiceArea - area).abs() > area * .36 ||
+      !_oneLap(length, gap, perimeter)) {
     return null;
   }
   double distance(Offset p, Offset u, Offset v) =>
       _cross(v - u, p - u).abs() / (v - u).distance;
-  for (final p in points) {
-    if (math.min(
-          distance(p, a, b),
-          math.min(distance(p, b, c), distance(p, c, a)),
-        ) >
-        altitude * .12) {
-      return null;
-    }
+  double error = 0;
+  for (final (p, weight) in _outlineSamples(points, altitude)) {
+    final deviation = math.min(
+      distance(p, a, b),
+      math.min(distance(p, b, c), distance(p, c, a)),
+    );
+    error += deviation * deviation * weight;
   }
+  if (error > length * altitude * altitude * .11 * .11) return null;
   return (a, b, c);
 }
 
