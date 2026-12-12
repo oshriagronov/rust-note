@@ -208,17 +208,32 @@ fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) 
     if paper == Paper::Blank {
         return Ok(());
     }
+    if paper == Paper::Dots {
+        // Round caps on zero-length dashes keep large canvas exports compact.
+        content.write_all(b"q .604 .651 .753 RG 3 w 1 J [0 32] 0 d\n")?;
+        let mut y = 16.0;
+        while y < height && width > 16.0 {
+            writeln!(content, "16 {y} m {width:.3} {y} l S")?;
+            y += 32.0;
+        }
+        return content.write_all(b"Q\n");
+    }
+    let spacing = if paper == Paper::DenseGrid {
+        16.0
+    } else {
+        32.0
+    };
     content.write_all(b".847059 .866667 .913725 RG .9 w\n")?;
     let mut y = 0.0;
     while y < height {
         writeln!(content, "0 {y} m {width:.3} {y} l")?;
-        y += 32.0;
+        y += spacing;
     }
-    if paper == Paper::Grid {
+    if matches!(paper, Paper::Grid | Paper::DenseGrid) {
         let mut x = 0.0;
         while x < width {
             writeln!(content, "{x} 0 m {x} {height:.3} l")?;
-            x += 32.0;
+            x += spacing;
         }
     }
     content.write_all(b"S\n")

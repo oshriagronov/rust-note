@@ -483,14 +483,18 @@ void main() {
       await _waitUntil(tester, () => controller.canReopen);
       expect(controller.committed.value.single.id, original.last.id);
 
-      await _tap(tester, find.byTooltip('Paper template'));
-      await _tap(tester, _menuItem('Lined paper'));
-      await _waitUntil(tester, () => controller.canReopen);
-      expect(controller.paper, PagePaper.lined);
-      await _tap(tester, find.byTooltip('Paper template'));
-      await _tap(tester, _menuItem('Grid paper'));
-      await _waitUntil(tester, () => controller.canReopen);
-      expect(controller.paper, PagePaper.grid);
+      for (final (name, paper) in [
+        ('Dots', PagePaper.dots),
+        ('Dense grid', PagePaper.denseGrid),
+        ('Plain', PagePaper.blank),
+        ('Ruled', PagePaper.lined),
+        ('Grid', PagePaper.grid),
+      ]) {
+        await _tap(tester, find.byTooltip('Paper template'));
+        await _tap(tester, _menuItem(name));
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.paper, paper);
+      }
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(controller.paper, PagePaper.lined);
@@ -2102,7 +2106,11 @@ void main() {
       await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
       expect(tester.getSize(_canvas), const Size(800, 1200));
       expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
-      expect(find.byTooltip('תבנית נייר').hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('תבנית נייר'));
+      await _tap(tester, _menuItem('משבצות צפופות'));
+      final rtlController = tester.widget<EditorScreen>(_editor).controller;
+      await _waitUntil(tester, () => rtlController.canReopen);
+      expect(rtlController.paper, PagePaper.denseGrid);
       expect(tester.takeException(), isNull);
       await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
       await _unmount(tester);

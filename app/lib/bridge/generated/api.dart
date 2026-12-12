@@ -377,7 +377,7 @@ enum NotebookView { grid, list }
 
 enum PageEdit { undo, redo }
 
-enum PagePaper { blank, lined, grid }
+enum PagePaper { blank, lined, grid, dots, denseGrid }
 
 class PagePreview {
   final double width;

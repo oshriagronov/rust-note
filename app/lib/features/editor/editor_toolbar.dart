@@ -2,6 +2,7 @@ import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/paper.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 
@@ -73,17 +74,27 @@ class EditorToolbar extends StatelessWidget {
             IconButton(
               tooltip: name,
               isSelected: controller.tool == tool,
-              style: IconButton.styleFrom(
-                backgroundColor: controller.tool == tool
-                    ? colors.primaryContainer
-                    : null,
-              ),
               onPressed:
                   (tool == WritingTool.eraser && controller.erase == null) ||
                       (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
-              icon: _ToolIcon(tool: tool, selected: controller.tool == tool),
+              icon: CustomPaint(
+                size: const Size(24, 34),
+                painter: _ToolPainter(
+                  tool,
+                  colors.onSurfaceVariant,
+                  controller.tool != tool
+                      ? null
+                      : switch (tool) {
+                          WritingTool.lasso => colors.primary,
+                          WritingTool.text => Color(
+                            0xff000000 | controller.penColor,
+                          ),
+                          _ => Color(0xff000000 | controller.color),
+                        },
+                ),
+              ),
             ),
           ],
           if (controller.commitImage != null)
@@ -302,7 +313,12 @@ class EditorActions extends StatelessWidget {
           PopupMenuButton<PagePaper>(
             style: controller.setPaper != null ? pageStyle : null,
             tooltip: label('Paper template', 'תבנית נייר'),
-            icon: const Icon(Icons.more_vert_rounded),
+            icon: const Icon(Icons.description_outlined),
+            position: PopupMenuPosition.under,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            color: Theme.of(context).colorScheme.surface,
             enabled:
                 !exporting &&
                 !inserting &&
@@ -312,14 +328,46 @@ class EditorActions extends StatelessWidget {
             onSelected: controller.changePaper,
             itemBuilder: (_) => [
               for (final (paper, name) in [
-                (PagePaper.blank, label('Blank paper', 'נייר חלק')),
-                (PagePaper.lined, label('Lined paper', 'נייר שורות')),
-                (PagePaper.grid, label('Grid paper', 'נייר משובץ')),
+                (PagePaper.blank, label('Plain', 'חלק')),
+                (PagePaper.lined, label('Ruled', 'שורות')),
+                (PagePaper.dots, label('Dots', 'נקודות')),
+                (PagePaper.grid, label('Grid', 'משבצות')),
+                (PagePaper.denseGrid, label('Dense grid', 'משבצות צפופות')),
               ])
-                CheckedPopupMenuItem(
+                PopupMenuItem(
                   value: paper,
-                  checked: controller.paper == paper,
-                  child: Text(name),
+                  height: 60,
+                  child: Semantics(
+                    selected: controller.paper == paper,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 58,
+                          height: 42,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          foregroundDecoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant,
+                            ),
+                          ),
+                          child: CustomPaint(painter: _PaperSample(paper)),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(child: Text(name)),
+                        if (controller.paper == paper)
+                          Icon(
+                            Icons.check_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -327,6 +375,22 @@ class EditorActions extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PaperSample extends CustomPainter {
+  const _PaperSample(this.paper);
+  final PagePaper paper;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(.5);
+    paintPaper(canvas, Offset.zero & (size * 2), paper);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PaperSample oldDelegate) => paper != oldDelegate.paper;
 }
 
 class EditorPalette extends StatelessWidget {
@@ -715,41 +779,37 @@ class _LineSamplePainter extends CustomPainter {
       oldDelegate.line != line || oldDelegate.color != color;
 }
 
-class _ToolIcon extends StatelessWidget {
-  const _ToolIcon({required this.tool, required this.selected});
-
-  final WritingTool tool;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return CustomPaint(
-      size: const Size.square(24),
-      painter: _ToolPainter(
-        tool,
-        selected ? colors.onPrimaryContainer : colors.onSurfaceVariant,
-      ),
-    );
-  }
-}
-
 // The outlined tools share a 48-unit drawing grid.
 class _ToolPainter extends CustomPainter {
-  _ToolPainter(this.tool, this.color);
+  _ToolPainter(this.tool, this.color, this.fillColor);
 
   final WritingTool tool;
   final Color color;
+  final Color? fillColor;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final fill = fillColor == null ? null : (Paint()..color = fillColor!);
+    if (fill != null) {
+      // Keep the edge visible even for black ink on a dark palette.
+      final underline = RRect.fromLTRBR(
+        1,
+        30,
+        23,
+        32.5,
+        const Radius.circular(2),
+      );
+      canvas.drawRRect(underline.inflate(.7), Paint()..color = color);
+      canvas.drawRRect(underline, fill);
+    }
     canvas.save();
+    canvas.translate(0, 2);
     final rotated = tool == WritingTool.laser;
     if (rotated) {
-      canvas.translate(size.width / 2, size.height / 2);
+      canvas.translate(12, 12);
       canvas.rotate(.72);
     } else {
-      canvas.scale(size.width / 48, size.height / 48);
+      canvas.scale(.5, .5);
     }
     final line = Paint()
       ..color = color
@@ -786,6 +846,7 @@ class _ToolPainter extends CustomPainter {
           ..moveTo(41, 25)
           ..quadraticBezierTo(44, 28, 41, 31)
           ..lineTo(33, 39);
+        if (fill != null) canvas.drawPath(pen, fill);
         canvas.drawPath(pen, line);
       case WritingTool.fountain:
       case WritingTool.pencil:
@@ -826,6 +887,7 @@ class _ToolPainter extends CustomPainter {
             ..moveTo(23, 32)
             ..lineTo(37, 18);
         }
+        if (fill != null) canvas.drawPath(body, fill);
         canvas.drawPath(body, line);
       case WritingTool.highlighter:
         final marker = Path()
@@ -850,6 +912,7 @@ class _ToolPainter extends CustomPainter {
           ..lineTo(7, 46)
           ..lineTo(12, 46)
           ..lineTo(15, 43);
+        if (fill != null) canvas.drawPath(marker, fill);
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
         final rope = Path()
@@ -860,6 +923,7 @@ class _ToolPainter extends CustomPainter {
           ..moveTo(11, 35)
           ..cubicTo(3, 45, 18, 49, 28, 41)
           ..quadraticBezierTo(36, 35, 43, 39);
+        if (fill != null) canvas.drawPath(rope, fill);
         canvas.drawPath(rope, line);
         canvas.drawCircle(const Offset(14, 31), 4.5, line);
       case WritingTool.eraser:
@@ -877,6 +941,7 @@ class _ToolPainter extends CustomPainter {
           ..close()
           ..moveTo(9, 23)
           ..lineTo(25, 39);
+        if (fill != null) canvas.drawPath(eraser, fill);
         canvas.drawPath(eraser, line);
       case WritingTool.text:
         final letters = Path()
@@ -904,10 +969,9 @@ class _ToolPainter extends CustomPainter {
           ..lineTo(27, 26)
           ..lineTo(28, 20)
           ..close();
+        if (fill != null) canvas.drawPath(letters, fill);
         canvas.drawPath(letters, line);
       case WritingTool.laser:
-        final fill = Paint()..color = const Color(0xffe93636);
-        line.color = Color.lerp(fill.color, color, .75)!;
         final body = RRect.fromRectAndCorners(
           const Rect.fromLTRB(-3.7, -13, 3.7, 4),
           topLeft: const Radius.circular(3.7),
@@ -915,7 +979,7 @@ class _ToolPainter extends CustomPainter {
           bottomLeft: const Radius.circular(1.5),
           bottomRight: const Radius.circular(1.5),
         );
-        canvas.drawRRect(body, fill);
+        if (fill != null) canvas.drawRRect(body, fill);
         canvas.drawRRect(body, line);
         canvas.drawLine(const Offset(-3.6, 0), const Offset(3.6, 0), line);
         canvas.drawCircle(
@@ -923,7 +987,7 @@ class _ToolPainter extends CustomPainter {
           1.2,
           Paint()..color = line.color,
         );
-        canvas.drawCircle(const Offset(0, 11), 4, fill);
+        if (fill != null) canvas.drawCircle(const Offset(0, 11), 4, fill);
         canvas.drawCircle(const Offset(0, 11), 4, line);
         canvas.drawLine(const Offset(0, 4), const Offset(0, 11), line);
     }
@@ -932,5 +996,7 @@ class _ToolPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ToolPainter oldDelegate) =>
-      oldDelegate.tool != tool || oldDelegate.color != color;
+      oldDelegate.tool != tool ||
+      oldDelegate.color != color ||
+      oldDelegate.fillColor != fillColor;
 }

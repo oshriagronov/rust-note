@@ -152,6 +152,8 @@ pub enum Paper {
     Blank,
     Lined,
     Grid,
+    Dots,
+    DenseGrid,
 }
 
 #[derive(Debug)]

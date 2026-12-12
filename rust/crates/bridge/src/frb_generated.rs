@@ -2915,6 +2915,8 @@ impl SseDecode for crate::api::PagePaper {
             0 => crate::api::PagePaper::Blank,
             1 => crate::api::PagePaper::Lined,
             2 => crate::api::PagePaper::Grid,
+            3 => crate::api::PagePaper::Dots,
+            4 => crate::api::PagePaper::DenseGrid,
             _ => unreachable!("Invalid variant for PagePaper: {}", inner),
         };
     }
@@ -3629,6 +3631,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::PagePaper {
             Self::Blank => 0.into_dart(),
             Self::Lined => 1.into_dart(),
             Self::Grid => 2.into_dart(),
+            Self::Dots => 3.into_dart(),
+            Self::DenseGrid => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4373,6 +4377,8 @@ impl SseEncode for crate::api::PagePaper {
                 crate::api::PagePaper::Blank => 0,
                 crate::api::PagePaper::Lined => 1,
                 crate::api::PagePaper::Grid => 2,
+                crate::api::PagePaper::Dots => 3,
+                crate::api::PagePaper::DenseGrid => 4,
                 _ => {
                     unimplemented!("");
                 }

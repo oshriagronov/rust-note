@@ -655,3 +655,43 @@ fn canvas_requires_one_full_size_page_and_plain_notebooks_keep_their_schema() {
         Err(StoreError::InvalidManifest)
     ));
 }
+
+#[test]
+fn paper_patterns_survive_reopening_and_export_at_page_scale() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    for paper in [
+        Paper::Dots,
+        Paper::DenseGrid,
+        Paper::Lined,
+        Paper::Grid,
+        Paper::Blank,
+    ] {
+        store.change_paper(1, paper).unwrap();
+        drop(store);
+        store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.edit_state(1).unwrap().0, paper);
+        let streams = pdf_page_streams(&notebook::pdf::export(&store, None).unwrap());
+        let page = &streams[0];
+        assert_eq!(
+            page.contains("1 J [0 32] 0 d\n16 16 m 768.000 16 l S\n16 48 m"),
+            paper == Paper::Dots
+        );
+        assert_eq!(
+            page.contains("0 32 m 768.000 32 l"),
+            matches!(paper, Paper::Lined | Paper::Grid | Paper::DenseGrid)
+        );
+        assert_eq!(
+            page.contains("32 0 m 32 1024.000 l"),
+            matches!(paper, Paper::Grid | Paper::DenseGrid)
+        );
+        assert_eq!(
+            page.contains("16 0 m 16 1024.000 l"),
+            paper == Paper::DenseGrid
+        );
+        assert_eq!(
+            page.contains("0 16 m 768.000 16 l"),
+            paper == Paper::DenseGrid
+        );
+    }
+}

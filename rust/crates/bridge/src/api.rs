@@ -111,6 +111,8 @@ pub enum PagePaper {
     Blank,
     Lined,
     Grid,
+    Dots,
+    DenseGrid,
 }
 
 pub enum PageEdit {
@@ -641,6 +643,8 @@ impl NotebookSession {
             PagePaper::Blank => Paper::Blank,
             PagePaper::Lined => Paper::Lined,
             PagePaper::Grid => Paper::Grid,
+            PagePaper::Dots => Paper::Dots,
+            PagePaper::DenseGrid => Paper::DenseGrid,
         };
         let change = store.change_paper(page_id, paper)?;
         editor_update(&store, page_id, change)
@@ -745,6 +749,8 @@ fn page_paper(paper: Paper) -> PagePaper {
         Paper::Blank => PagePaper::Blank,
         Paper::Lined => PagePaper::Lined,
         Paper::Grid => PagePaper::Grid,
+        Paper::Dots => PagePaper::Dots,
+        Paper::DenseGrid => PagePaper::DenseGrid,
     }
 }
 

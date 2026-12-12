@@ -48,6 +48,51 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  testWidgets('only the active tool fills and underlines in its ink color', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('unexpected ink'),
+      reopenPage: () async => _blankPage,
+    )..selectColor(0x3364c2);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> check(String name, int? rgb) async {
+      final icon = tester.widget<CustomPaint>(
+        find
+            .descendant(
+              of: find.byTooltip(name),
+              matching: find.byType(CustomPaint),
+            )
+            .last,
+      );
+      final recorder = ui.PictureRecorder();
+      icon.painter!.paint(Canvas(recorder), icon.size);
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(24, 34);
+      final bytes = await tester.runAsync(() => image.toByteData());
+      image.dispose();
+      picture.dispose();
+      int pixel(int x, int y) => bytes!.getUint32((y * 24 + x) * 4);
+      final rgba = rgb == null ? 0 : (rgb << 8) | 255;
+      expect(pixel(12, 31), rgba);
+      expect(pixel(12, 14), rgba);
+    }
+
+    await check('Pen', 0x3364c2);
+    await check('Fountain pen', null);
+    controller.selectTool(WritingTool.fountain);
+    controller.selectColor(0xc04968);
+    await tester.pumpAndSettle();
+    await check('Pen', null);
+    await check('Fountain pen', 0xc04968);
+  });
+
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {
