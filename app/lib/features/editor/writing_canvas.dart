@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
@@ -108,12 +109,17 @@ class WritingCanvasState extends State<WritingCanvas>
     return (pageId: _controller.pageIdAt(index), center: visible.center);
   }
 
+  List<InkPath>? _measuredMarks;
+  Rect? _measuredBounds;
   Rect? get _canvasContent {
+    final marks = _controller.committed.value;
+    if (identical(_measuredMarks, marks)) return _measuredBounds;
+    _measuredMarks = marks;
     Rect? bounds;
-    for (final mark in _controller.committed.value) {
+    for (final mark in marks) {
       bounds = bounds?.expandToInclude(mark.bounds) ?? mark.bounds;
     }
-    return bounds;
+    return _measuredBounds = bounds;
   }
 
   void fitCanvas() {
@@ -576,7 +582,48 @@ class WritingCanvasState extends State<WritingCanvas>
     if (_ink != null || (_fingerEdits && !_navigating)) return;
     final next = _touchMetrics();
     final factor = old.span >= 1 ? next.span / old.span : 1.0;
-    _navigate(document, old.center, next.center, factor);
+    _navigate(
+      document,
+      old.center,
+      next.center,
+      _pinchFactor(document, factor),
+    );
+  }
+
+  bool _snapArmed = false;
+  double? _heldPinch;
+
+  double _pinchFactor(DocumentView view, double factor) {
+    if (_fingers.length < 2 || factor == 1) return factor;
+    if (_heldPinch case final held?) {
+      // Absorb small movements at 100%. Only apply the excess once the
+      // user deliberately pinches through the stop in either direction.
+      final total = held * factor;
+      const release = 1.08;
+      if (total >= 1 / release && total <= release) {
+        _heldPinch = total;
+        return 1;
+      }
+      _heldPinch = null;
+      return total > 1 ? total / release : total * release;
+    }
+    final target = view.layout.fullScale(
+      view.viewport,
+      _controller.pageNumber - 1,
+    );
+    final ratio = target / view.scale;
+    // A two-finger pan delivers its contacts separately. Ignore tiny
+    // alternating span changes when the gesture begins at full scale.
+    if ((ratio - 1).abs() > .03) _snapArmed = true;
+    if (_snapArmed &&
+        ((ratio > 1 && factor >= ratio - 1e-9) ||
+            (ratio < 1 && factor <= ratio + 1e-9))) {
+      _snapArmed = false;
+      _heldPinch = 1;
+      unawaited(HapticFeedback.selectionClick());
+      return ratio;
+    }
+    return factor;
   }
 
   ({Offset center, double span}) _touchMetrics() {
@@ -588,6 +635,10 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _end(PointerEvent event, DocumentView document) {
     _fingers.remove(event.pointer);
+    if (_fingers.length < 2) {
+      _heldPinch = null;
+      _snapArmed = false;
+    }
     if (_fingers.isEmpty) _navigating = false;
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
       _selectionTap = null;
@@ -742,7 +793,10 @@ class WritingCanvasState extends State<WritingCanvas>
         if (bounds.biggest.isEmpty) return const SizedBox.shrink();
         final viewport = bounds.biggest;
         final index = _controller.pageNumber - 1;
-        final previous = _document;
+        var previous = _document;
+        if (_controller.infiniteCanvas && _ink == null && previous != null) {
+          previous = previous.withContent(_canvasContent);
+        }
         final changedPages =
             previous?.layout.pages.length != _controller.pageCount;
         final layout = changedPages

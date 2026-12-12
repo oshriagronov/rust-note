@@ -9,7 +9,7 @@ void main() {
   ], infiniteCanvas: true);
   const landscape = Size(1200, 800);
   const portrait = Size(800, 1200);
-  const anchor = Offset(840, 350);
+  const anchor = Offset(630, 370);
   test('canvas zoom follows the pinch and rotation preserves the focus', () {
     final view = DocumentView.open(layout, landscape, 0);
     expect(
@@ -25,9 +25,31 @@ void main() {
       zoom.pageAt(0).visiblePage.center,
     );
     final overview = rotated.zoomAndPan(anchor, anchor, .00001, 0);
-    expect(overview.scale, 800 / 32768);
-    expect(overview.pageAt(0).visiblePage, Offset.zero & layout.size);
+    expect(overview.scale, .5);
+    expect(
+      overview.pageAt(0).visiblePage.contains(const Offset(16384, 16384)),
+      isTrue,
+    );
   });
+
+  test(
+    'pan and minimum zoom expand with the drawing and shrink after undo',
+    () {
+      const center = Offset(600, 400);
+      const small = Rect.fromLTRB(16200, 16200, 16400, 16400);
+      const wide = Rect.fromLTRB(2000, 16000, 30000, 17000);
+      final page = DocumentView.open(layout, landscape, 0, content: small);
+      for (final sign in [-1.0, 1.0]) {
+        final far = page.zoomAndPan(center, Offset(1e6, 1e6) * sign, 1, 0);
+        expect(far.pageAt(0).visiblePage.overlaps(small), isTrue);
+      }
+      final big = page.withContent(wide).zoomAndPan(center, center, .0001, 0);
+      expect(big.scale, closeTo(1200 / (wide.width + 192), 1e-9));
+      final reduced = big.withContent(small);
+      expect(reduced.scale, .5);
+      expect(reduced.pageAt(0).visiblePage.overlaps(small), isTrue);
+    },
+  );
 
   test('fit frames distant marks and clamps the view at edges', () {
     for (final size in [portrait, landscape]) {

@@ -532,17 +532,20 @@ void main() {
     final page = await session.loadSnapshot();
     expect(page.infiniteCanvas, isTrue);
     expect(page.strokes, hasLength(6));
-    const starts = [
-      Offset(16384, 16384),
-      Offset(16384, 16384),
-      Offset(300, 200),
-      Offset(32468, 200),
-      Offset(32468, 32568),
-      Offset(300, 32568),
-    ];
+    var area = bounds.first;
     for (final (i, stroke) in page.strokes.indexed) {
-      expect(stroke.points.first.x, closeTo(starts[i].dx, .01));
-      expect(stroke.points.first.y, closeTo(starts[i].dy, .01));
+      // At 2×, a 1200 × 800 screen leaves 240 × 160 units of
+      // room from each ink edge to the furthest reachable center.
+      final start = switch (i) {
+        0 || 1 => const Offset(16384, 16384),
+        2 => area.topLeft - const Offset(240, 160),
+        3 => Offset(area.right + 240, bounds[2].center.dy),
+        4 => Offset(bounds[3].center.dx - 15, area.bottom + 160),
+        _ => Offset(area.left - 240, bounds[4].center.dy),
+      };
+      expect(stroke.points.first.x, closeTo(start.dx, .02));
+      expect(stroke.points.first.y, closeTo(start.dy, .02));
+      area = area.expandToInclude(bounds[i]);
       expect(
         stroke.points.last.x - stroke.points.first.x,
         closeTo(i == 0 ? 60 : 30, .01),
@@ -550,7 +553,7 @@ void main() {
     }
     final pdf = latin1.decode(await session.exportPdf());
     expect(pdf, contains('/MediaBox [0 0 '));
-    expect(pdf, contains('14400.000'));
+    expect(pdf, isNot(contains('32768.000 32768.000')));
     session.dispose();
     library.dispose();
   });

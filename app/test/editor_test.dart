@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -29,6 +30,91 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  for (final canvas in [false, true]) {
+    testWidgets(
+      '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final pulses = <Object?>[];
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            pulses.add(call.arguments);
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final saved = <StrokeInput>[];
+        final controller = EditorController(
+          page: canvas
+              ? const PageSnapshot(
+                  infiniteCanvas: true,
+                  paper: PagePaper.blank,
+                  canUndo: false,
+                  canRedo: false,
+                  notebookId: 'canvas',
+                  title: 'Map',
+                  pageId: 1,
+                  width: 32768,
+                  height: 32768,
+                  maxStrokeSamples: 16384,
+                  strokes: [],
+                )
+              : _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async {
+            saved.add(input);
+            return _update(input, saved.length);
+          },
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(home: EditorScreen(controller: controller)),
+        );
+        final center = tester.getCenter(find.byKey(writingSurfaceKey));
+        Future<void> pinch(List<double> spans) async {
+          final a = await tester.startGesture(center - const Offset(100, 0));
+          final b = await tester.startGesture(center + const Offset(100, 0));
+          for (final span in spans) {
+            await b.moveTo(center + Offset(span - 100, 0));
+            await tester.pump();
+          }
+          await a.up();
+          await b.up();
+          await tester.pump();
+        }
+
+        Future<double> measure() async {
+          await tester.dragFrom(
+            center,
+            const Offset(60, 0),
+            kind: PointerDeviceKind.stylus,
+          );
+          await tester.pumpAndSettle();
+          final points = saved.last.samples;
+          return 60 / (points.last.x - points.first.x);
+        }
+
+        final full = canvas ? 1.0 : 800 / 768;
+        await pinch([202, 200, 198, 200]);
+        expect(pulses, isEmpty);
+        await pinch([300, 180, 178, 182]);
+        expect(await measure(), closeTo(full, .0001));
+        expect(pulses, ['HapticFeedbackType.selectionClick']);
+        await pinch([140]);
+        expect(await measure(), closeTo(full * .7, .0001));
+        expect(pulses, hasLength(1));
+        await pinch([300, 305, 350]);
+        expect(await measure(), greaterThan(full));
+        expect(pulses, hasLength(2));
+      },
+    );
+  }
+
   testWidgets(
     'correction follows painted thickness, ignoring pressure during the hold',
     (tester) async {

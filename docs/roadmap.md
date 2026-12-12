@@ -196,11 +196,13 @@ Host tests covered early release, jitter, movement, cancellation, an irregular s
 
 ### RN-206 infinite canvas
 
-Enable **Infinite canvas** when creating a notebook. The 32,768 × 32,768 canvas starts at its center and supports panning in all directions and pinch zoom up to 8×. **Fit drawing** and reopening frame the saved content. The PDF contains one cropped page with grid-aligned padding and a maximum side of 14,400 points. A blank canvas exports a 768 × 1024 sheet.
+Enable **Infinite canvas** when creating a notebook. The 32,768 × 32,768 canvas starts at its center and supports panning in all directions and pinch zoom up to 8×. Panning stays close to the drawing and expands as you write. The minimum zoom is 50% or the scale needed to fit larger drawings, whichever is smaller. **Fit drawing** and reopening frame the saved content. The PDF contains one cropped page with grid-aligned padding and a maximum side of 14,400 points. A blank canvas exports a 768 × 1024 sheet.
 
-All 15 integration tests passed on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The canvas test drew at the center at 1× and 2× and near each corner after panning to the limits. It checked bounds after reopening, restored all six strokes from a portable backup, verified their coordinates and lengths, and exported the restored canvas to PDF.
+All 15 integration tests passed on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The canvas test drew at the center at 1× and 2× and at the moving pan limits in all four directions. It checked bounds after reopening, restored all six strokes from a portable backup, verified their coordinates and lengths, and exported the restored canvas to PDF.
 
-Host tests covered orientation changes, zoom limits, fitting distant marks, manifest validation, restored grid and history, and PDF bounds after moving and hiding elements. Existing continuous-page and legacy notebook tests passed. Physical tablets and signing were not tested.
+Pinching pauses at the opening edge-to-edge page scale or 1× on the canvas. Host gesture tests checked both directions, one selection haptic request per stop, resistance to jitter, and continued zoom through the stop. Physical haptic feedback remains unverified.
+
+Host tests covered orientation changes, navigation limits after expanding and shrinking the drawing, fitting distant marks, manifest validation, restored grid and history, and PDF bounds after moving and hiding elements. Existing continuous-page and legacy notebook tests passed. Physical tablets and signing were not tested.
 
 ### RN-207 laser pointer
 
