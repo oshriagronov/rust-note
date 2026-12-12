@@ -1140,17 +1140,32 @@ class _PageLayer extends StatelessWidget {
           return ArtworkImages(
             marks: ink,
             visible: moving.isEmpty ? view.visiblePage : null,
-            builder: (images) => RepaintBoundary(
-              child: CustomPaint(
-                painter: _InkPainter(
-                  view,
-                  marks: ink,
-                  images: images,
-                  moving: moving,
-                  transform: transform,
+            builder: (images) {
+              Widget layer(int start, int end) => RepaintBoundary(
+                child: CustomPaint(
+                  painter: _InkPainter(
+                    view,
+                    marks: ink,
+                    start: start,
+                    end: end,
+                    images: images,
+                    moving: moving,
+                    transform: transform,
+                  ),
                 ),
-              ),
-            ),
+              );
+
+              // Keep at most two ink layers. Appends usually repaint only
+              // the newest marks, without changing their compositing order.
+              if (activeMarks == null || ink.length < 128) {
+                return layer(0, ink.length);
+              }
+              final split = ink.length ~/ 64 * 64;
+              return Stack(
+                fit: StackFit.expand,
+                children: [layer(0, split), layer(split, ink.length)],
+              );
+            },
           );
         },
       ),
@@ -1162,6 +1177,8 @@ class _InkPainter extends CustomPainter {
   _InkPainter(
     this.view, {
     this.marks = const [],
+    this.start = 0,
+    this.end = 0,
     this.preview,
     this.images = const {},
     this.moving = const {},
@@ -1169,6 +1186,8 @@ class _InkPainter extends CustomPainter {
   }) : super(repaint: preview);
 
   final List<InkPath> marks;
+  final int start;
+  final int end;
   final ValueListenable<List<InkPath>>? preview;
   final Map<int, ui.Image> images;
   final Set<int> moving;
@@ -1180,7 +1199,7 @@ class _InkPainter extends CustomPainter {
     canvas.save();
     view.apply(canvas);
     final visible = view.visiblePage;
-    for (final stroke in preview?.value ?? marks) {
+    for (final stroke in preview?.value ?? marks.getRange(start, end)) {
       if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();
         transform.applyTo(canvas);
@@ -1196,7 +1215,7 @@ class _InkPainter extends CustomPainter {
   @override
   SemanticsBuilderCallback get semanticsBuilder =>
       (_) => [
-        for (final mark in marks)
+        for (final mark in marks.getRange(start, end))
           if (mark.media?.label case final text?
               when view.visiblePage.overlaps(mark.bounds))
             CustomPainterSemantics(
@@ -1211,9 +1230,19 @@ class _InkPainter extends CustomPainter {
             ),
       ];
 
+  bool _sameMarks(_InkPainter old) {
+    if (old.start != start || old.end != end) return false;
+    if (identical(old.marks, marks)) return true;
+    // Undo and transforms can replace geometry while retaining stroke IDs.
+    for (var i = start; i < end; i++) {
+      if (!identical(old.marks[i], marks[i])) return false;
+    }
+    return true;
+  }
+
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
-      oldDelegate.marks != marks ||
+      !_sameMarks(oldDelegate) ||
       oldDelegate.preview != preview ||
       oldDelegate.images != images ||
       oldDelegate.view != view ||

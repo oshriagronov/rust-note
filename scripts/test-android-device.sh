@@ -57,4 +57,10 @@ mv "$test_checkout/isolated-manifest.xml" "$manifest"
 
 cd "$test_checkout/app"
 "$flutter_bin" pub get --enforce-lockfile
-"$flutter_bin" test integration_test/notebook_test.dart --no-pub --no-uninstall -d "$serial"
+fixture="--dart-define=RN204_FIXTURE=${RN204_FIXTURE:-}"
+if [[ ${RN_ANDROID_PROFILE:-0} == 1 ]]; then
+    "$flutter_bin" drive --profile --no-pub -d "$serial" "$fixture" \
+        --driver=test_driver/integration_test.dart --target=integration_test/notebook_test.dart
+else
+    "$flutter_bin" test integration_test/notebook_test.dart --no-pub --no-uninstall -d "$serial" "$fixture"
+fi

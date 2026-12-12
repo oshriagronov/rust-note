@@ -492,3 +492,52 @@ fn restored_canvas_retains_layout_grid_history_and_edge_ink_without_folder_membe
         0
     );
 }
+
+#[test]
+fn invalid_last_page_rolls_back_prior_pages_and_allows_retry() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Recovery").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    store.commit(PEN, vec![sample(8., 12., 0)]).unwrap();
+    let last = store.add_page().unwrap().id;
+    store
+        .commit_on_page(last, PEN, vec![sample(25., 36., 0)])
+        .unwrap();
+    store.change_paper(last, Paper::Grid).unwrap();
+    drop(store);
+
+    let path = support.path().join("copy.rustnote");
+    library.export_backup(&original.id, &path).unwrap();
+    let mut records = String::new();
+    GzDecoder::new(File::open(&path).unwrap())
+        .read_to_string(&mut records)
+        .unwrap();
+    let broken = support.path().join("broken.rustnote");
+    // Valid gzip and complete first page, but the final edit refers to missing ink.
+    fs::write(
+        &broken,
+        gzip(&records.replace("\"after_stroke\":1", "\"after_stroke\":2")),
+    )
+    .unwrap();
+    assert!(matches!(
+        library.restore_backup(broken),
+        Err(StoreError::Incomplete)
+    ));
+    assert_eq!(library.list().unwrap(), [original]);
+    assert_eq!(
+        fs::read_dir(support.path().join("notebooks-v1"))
+            .unwrap()
+            .count(),
+        2
+    );
+
+    let copy = library.restore_backup(path).unwrap().entry;
+    let mut restored = library.open_notebook(&copy.id).unwrap();
+    assert_eq!(restored.notebook().strokes().len(), 1);
+    restored.step_history(last, false).unwrap();
+    assert_eq!(
+        restored.edit_state(last).unwrap(),
+        (Paper::Blank, true, true)
+    );
+}

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
@@ -16,6 +17,7 @@ import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
+import 'package:rust_note/rendering/ink_path.dart';
 
 const _blankPage = PageSnapshot(
   infiniteCanvas: false,
@@ -31,7 +33,52 @@ const _blankPage = PageSnapshot(
   strokes: [],
 );
 
+class _CountedMark extends InkPath {
+  _CountedMark(int id) : super(id: id, rgb: 0, opacity: 1) {
+    add(const Offset(100, 100), 2);
+  }
+
+  int draws = 0;
+
+  @override
+  void draw(Canvas canvas, Map<int, ui.Image> images) {
+    draws++;
+    super.draw(canvas, images);
+  }
+}
+
 void main() {
+  testWidgets('dense pages reuse older ink until its geometry changes', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) async => throw StateError('Unexpected ink'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    final marks = List.generate(200, (i) => _CountedMark(i + 1));
+    controller.committed.value = [...marks];
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    final firstDraws = marks.first.draws;
+    expect(firstDraws, greaterThan(0));
+    final next = _CountedMark(201);
+    controller.committed.value = [...marks, next];
+    await tester.pump();
+    expect(next.draws, greaterThan(0));
+    expect(marks.first.draws, firstDraws);
+    final replacement = _CountedMark(1);
+    controller.committed.value = [replacement, ...marks.skip(1), next];
+    await tester.pump();
+    expect(replacement.draws, greaterThan(0));
+    controller.committed.value = [...marks.take(127)];
+    await tester.pump();
+    expect(marks.first.draws, greaterThan(firstDraws));
+  });
+
   testWidgets('stylus holds end at release and preserve the selected preset', (
     tester,
   ) async {

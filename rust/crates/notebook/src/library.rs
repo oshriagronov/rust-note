@@ -276,12 +276,11 @@ impl Library {
         let temporary = Builder::new()
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
-        crate::archive::stage(source.as_ref(), temporary.path(), id)?;
-        let mut store = Store::open(temporary.path())?;
+        let manifest = crate::archive::stage(source.as_ref(), temporary.path(), id)?;
         File::open(temporary.path())?.sync_all()?;
-        store.relocate(&path)?;
+        fs::rename(temporary.path(), &path)?;
         Ok(NotebookChange {
-            entry: entry_from_manifest(store.notebook().manifest()),
+            entry: entry_from_manifest(&manifest),
             durable: sync_directory(&self.directory),
         })
     }

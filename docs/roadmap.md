@@ -120,7 +120,7 @@ Start after the Phase 1 quality pass.
 | RN-201 | Done | Add a lasso tool to the editor toolbar, with a live outline, selection handles, and contextual actions. Add hit testing, move/resize/rotate, and geometric elements. Shape correction is tracked in RN-205. Use spatial indexing when profiling justifies it. | Select, transform, and undo mixed elements at different zoom levels. Verify stable IDs, bounds, and persisted transforms after reopening. [Verification](#rn-201-lasso-and-contextual-controls) |
 | RN-202 | Done | Add typed text with Hebrew and bidirectional layout, embedded images, and continuous vertical scrolling with lazy page rendering. Extend PDF export to include both new element types. Paper templates are tracked in RN-209. | Reopen ordered mixed-media notes offline. Check both orientations with dense documents on the Android tablet emulator and iPad simulator. Verify continuous page navigation as described below. Compare PDF viewers for selectable bidirectional text, image placement, and mixed-media appearance. [Verification](#rn-202-mixed-media-and-continuous-pages) |
 | RN-203 | Done | Export a single page or a full notebook to PDF from Rust. Preserve page order, dimensions, paper templates, vector ink and shapes, color, and opacity. | Both export scopes and native sharing passed on the Android tablet emulator and iPad simulator. Poppler and PDFKit verified the reference output. [Verification](#rn-203-pdf-export) |
-| RN-204 | In progress | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Stylus controls](#rn-204-stylus-controls) |
+| RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
 | RN-205 | Done | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | Held circles and squares snap to equal dimensions, Pen and Highlighter lines straighten, and rectangles and triangles close with straight sides; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. [Verification](#rn-205-shape-correction) |
 | RN-206 | Done | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. [Verification](#rn-206-infinite-canvas) |
 | RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
@@ -188,11 +188,33 @@ Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page
 
 All 11 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. Both native share sheets opened for the current page and entire notebook, and the staged files matched the reference PDFs byte for byte. Host Rust and Flutter checks, the Android ARM64 debug APK, the iPad simulator build, and the unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
 
+### RN-204 performance and recovery
+
+The [RN-102 workload](#simulated-performance-baseline) uses 180 timed bridge commits and 24 new strokes over 200 saved strokes. The table compares Phase 1 with RN-204 on the same simulated tablet models and Flutter version. Each cell gives Phase 1 → RN-204. Integration runner raster times were again too small to be useful.
+
+| Environment | Build p95 (ms) | Commit p95 (ms) | Process RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Android 15 tablet, debug | 21.9 → 17.5 | 23.5 → 17.4 | 469 → 476.2 |
+| Android 15 tablet, profile | 3.2 → 1.2 | 17.0 → 25.2 | 248 → 248.9 |
+| iPad Air M4, iPadOS 27, debug | 14.3 → 14.3 | 9.7 → 8.3 | 496 → 486.5 |
+
+The debug runs recorded 103 frames each and the profile run recorded 102. Android profile commit p95 exceeded Phase 1 even with one emulator running. A concurrent run measured 30.3 ms. The timed commits go directly through the bridge before drawing begins. RN-204 leaves the per-stroke save path and file and directory syncs unchanged. These measurements do not establish why write time differed.
+
+Flutter keeps the older part of a dense page in a separate repaint boundary and skips redundant toolbar updates while saves overlap. A widget test counted draw calls to verify that adding mark 201 left the first mark untouched, replacing geometry with the same ID repainted it and shrinking below the split restored the single layer. Simulated timings vary with host load and do not measure physical writing latency.
+
+On the Mac, three fresh release processes per version restored the same 37.34 MiB backup with 18 pages and 2,988 strokes. Median peak RSS fell from 64.3 to 6.6 MiB after switching to page-by-page validation. Median restore time was 11.67 s before and 11.40 s after. Local replay on the dense fixture took 261 ms compared with 260.6 ms before the change and 520 ms in RN-107. The separate 256-point host benchmark measured 1.5 µs for geometry, 10.6 ms p95 local commit and 18.5 ms to reopen 200 strokes. The original host figures were 0.8 µs, 8.1 ms and 17.6 ms respectively.
+
+The [portable fixture test](../CONTRIBUTING.md#required-emulator-and-simulator-checks) transferred actual gzip bytes between the Android emulator and iPad simulator in both directions. Each receiver rejected a truncated copy, imported the intact two-page notebook under a fresh ID, compared fountain ink geometry, undid and redid grid paper, added ink and reopened the result. The original note and the incoming archive remained unchanged. The test transfers bytes through the test runner and does not exercise system file dialogs.
+
+On the host, a malformed final-page edit left no partially restored notebook. Retrying the intact file succeeded. A separate 32 MiB HFS+ volume ran out of space during writes, export and restore. The original ink, history and backup survived, and retries succeeded after freeing space.
+
+All 16 integration cases passed in Android debug and profile builds and on the iPad simulator. The host passed 41 Flutter tests, 36 default Rust tests and the separate disk-full check.
+
 ### RN-204 stylus controls
 
 Hold the S Pen side button or squeeze Apple Pencil Pro to erase with the current eraser mode and width. Release to restore the selected tool. When switching during a stroke, lift the tip and touch down again to start the new tool. On compatible Apple Pencils, double-tap toggles the eraser if selected in iPadOS settings.
 
-Host tests covered release during a sweep, cancellation, finger input, double-tap, preserving a pencil preset and holding while Eraser was already selected. The isolated Android tablet emulator and iPad Air simulator received simulated barrel and squeeze messages respectively. Both kept the wide partial eraser active through tip lift, restored Highlighter on release, and verified the gap through undo, redo and reopening. Physical button delivery and iPad signing remain untested. Large-notebook performance, backup and recovery remain open under RN-204.
+Host tests covered release during a sweep, cancellation, finger input, double-tap, preserving a pencil preset and holding while Eraser was already selected. The isolated Android tablet emulator and iPad Air simulator received simulated barrel and squeeze messages respectively. Both kept the wide partial eraser active through tip lift, restored Highlighter on release, and verified the gap through undo, redo and reopening. Physical button delivery and iPad signing remain untested.
 
 #### Settings research
 

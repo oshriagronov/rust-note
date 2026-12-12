@@ -20,6 +20,16 @@ fn main() {
         .skip(1)
         .filter(|arg| arg != "--bench")
         .collect();
+    if let [mode, path] = args.as_slice() {
+        assert_eq!(mode, "restore");
+        let support = tempfile::tempdir().unwrap();
+        let library = Library::open(support.path()).unwrap();
+        let start = Instant::now();
+        let restored = library.restore_backup(path).unwrap();
+        assert!(restored.durable);
+        println!("restore {:?}", start.elapsed());
+        return;
+    }
     if let [mode, codec, path] = args.as_slice() {
         assert_eq!(mode, "decode");
         println!(

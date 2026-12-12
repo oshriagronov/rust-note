@@ -311,6 +311,8 @@ class EditorController extends ChangeNotifier {
       return false;
     }
     if (_pending.length >= 32) return false;
+    final updateControls =
+        _pending.isEmpty || reopenError != null || pageError != null;
     reopenError = null;
     pageError = null;
     _scale = scale;
@@ -327,7 +329,8 @@ class EditorController extends ChangeNotifier {
       partialEraser: partialEraser,
     );
     _updatePreview();
-    notifyListeners();
+    // In a burst the controls are already locked by the pending save.
+    if (updateControls) notifyListeners();
     return true;
   }
 
@@ -406,7 +409,6 @@ class EditorController extends ChangeNotifier {
   Future<void> _savePending() async {
     if (saving || saveError != null || _pending.isEmpty) return;
     saving = true;
-    notifyListeners();
     try {
       while (_pending.isNotEmpty && !_disposed) {
         final timing = TimelineTask()..start('Commit notebook stroke');
@@ -438,7 +440,10 @@ class EditorController extends ChangeNotifier {
       saveError = error;
     } finally {
       saving = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed &&
+          (_active == null || saveError != null || durabilityWarning)) {
+        notifyListeners();
+      }
     }
   }
 
@@ -567,6 +572,7 @@ class EditorController extends ChangeNotifier {
 
   void retrySave() {
     saveError = null;
+    notifyListeners();
     unawaited(_savePending());
   }
 
