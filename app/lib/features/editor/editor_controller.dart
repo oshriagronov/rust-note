@@ -113,7 +113,11 @@ class EditorController extends ChangeNotifier {
 
   StrokeLine get line =>
       _lines[tool] ??
-      (tool == WritingTool.pen ? StrokeLine.variable : StrokeLine.fixed);
+      ((tool == WritingTool.pen ||
+              tool == WritingTool.fountain ||
+              tool == WritingTool.pencil)
+          ? StrokeLine.variable
+          : StrokeLine.fixed);
 
   void selectLine(StrokeLine value) {
     _lines[tool] = value;

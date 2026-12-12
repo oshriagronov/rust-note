@@ -132,7 +132,7 @@ void main() {
       expect(controller.preview.value.single, same(fixed));
       final line = shapes.single;
       expect(line.kind, ShapeKind.line);
-      expect(line.highlighter, isTrue);
+      expect(line.brush, InkBrush.highlighter);
       expect(line.width, 28);
       expect(line.rgb, 0x123456);
       expect(line.end, const EraserPoint(x: 100, y: 0));
@@ -626,6 +626,7 @@ void main() {
     tester,
   ) async {
     const lower = RenderedStroke(
+      brush: InkBrush.pen,
       id: 1,
       rgb: 0,
       opacity: 1,
@@ -641,6 +642,7 @@ void main() {
     );
     const diagonal = .7071067811865476;
     const upper = RenderedStroke(
+      brush: InkBrush.pen,
       id: 2,
       rgb: 0,
       opacity: 1,
@@ -753,7 +755,7 @@ void main() {
       kind: PointerDeviceKind.stylus,
     );
     await tester.pumpAndSettle();
-    expect(drawn.single.highlighter, isTrue);
+    expect(drawn.single.brush, InkBrush.highlighter);
     expect(find.byKey(lassoSelectionKey), findsNothing);
     expect(controller.tool, WritingTool.highlighter);
 
@@ -763,7 +765,7 @@ void main() {
     await tester.dragFrom(outside, const Offset(54, 16));
     await tester.pumpAndSettle();
     expect(drawn, hasLength(2));
-    expect(drawn.last.highlighter, isTrue);
+    expect(drawn.last.brush, InkBrush.highlighter);
     expect(find.byKey(lassoSelectionKey), findsNothing);
   });
 
@@ -843,6 +845,7 @@ void main() {
 StrokeUpdate _update(StrokeInput input, int id) => StrokeUpdate(
   durable: true,
   stroke: RenderedStroke(
+    brush: InkBrush.pen,
     id: id,
     rgb: input.rgb,
     opacity: input.opacity,

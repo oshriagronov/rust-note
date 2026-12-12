@@ -51,6 +51,8 @@ pub struct Style {
 pub enum Brush {
     Pen,
     Highlighter,
+    Fountain,
+    Pencil,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

@@ -123,6 +123,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  InkBrush dco_decode_ink_brush(dynamic raw);
+
+  @protected
   LibraryChange dco_decode_library_change(dynamic raw);
 
   @protected
@@ -369,6 +372,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  InkBrush sse_decode_ink_brush(SseDeserializer deserializer);
 
   @protected
   LibraryChange sse_decode_library_change(SseDeserializer deserializer);
@@ -662,6 +668,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ink_brush(InkBrush self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_change(LibraryChange self, SseSerializer serializer);

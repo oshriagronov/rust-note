@@ -2181,6 +2181,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InkBrush dco_decode_ink_brush(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return InkBrush.values[raw as int];
+  }
+
+  @protected
   LibraryChange dco_decode_library_change(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2496,14 +2502,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RenderedStroke dco_decode_rendered_stroke(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return RenderedStroke(
-      id: dco_decode_u_32(arr[0]),
-      rgb: dco_decode_u_32(arr[1]),
-      opacity: dco_decode_f_64(arr[2]),
-      points: dco_decode_list_render_point(arr[3]),
-      media: dco_decode_opt_box_autoadd_rendered_media(arr[4]),
+      brush: dco_decode_ink_brush(arr[0]),
+      id: dco_decode_u_32(arr[1]),
+      rgb: dco_decode_u_32(arr[2]),
+      opacity: dco_decode_f_64(arr[3]),
+      points: dco_decode_list_render_point(arr[4]),
+      media: dco_decode_opt_box_autoadd_rendered_media(arr[5]),
     );
   }
 
@@ -2533,7 +2540,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       end: dco_decode_eraser_point(arr[2]),
       third: dco_decode_opt_box_autoadd_eraser_point(arr[3]),
       opacity: dco_decode_f_64(arr[4]),
-      highlighter: dco_decode_bool(arr[5]),
+      brush: dco_decode_ink_brush(arr[5]),
       width: dco_decode_f_64(arr[6]),
       rgb: dco_decode_u_32(arr[7]),
     );
@@ -2555,7 +2562,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       width: dco_decode_f_64(arr[0]),
       rgb: dco_decode_u_32(arr[1]),
       opacity: dco_decode_f_64(arr[2]),
-      highlighter: dco_decode_bool(arr[3]),
+      brush: dco_decode_ink_brush(arr[3]),
       line: dco_decode_stroke_line(arr[4]),
       samples: dco_decode_list_pointer_sample(arr[5]),
     );
@@ -2851,6 +2858,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  InkBrush sse_decode_ink_brush(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return InkBrush.values[inner];
   }
 
   @protected
@@ -3294,12 +3308,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   RenderedStroke sse_decode_rendered_stroke(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_brush = sse_decode_ink_brush(deserializer);
     var var_id = sse_decode_u_32(deserializer);
     var var_rgb = sse_decode_u_32(deserializer);
     var var_opacity = sse_decode_f_64(deserializer);
     var var_points = sse_decode_list_render_point(deserializer);
     var var_media = sse_decode_opt_box_autoadd_rendered_media(deserializer);
     return RenderedStroke(
+      brush: var_brush,
       id: var_id,
       rgb: var_rgb,
       opacity: var_opacity,
@@ -3328,7 +3344,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_end = sse_decode_eraser_point(deserializer);
     var var_third = sse_decode_opt_box_autoadd_eraser_point(deserializer);
     var var_opacity = sse_decode_f_64(deserializer);
-    var var_highlighter = sse_decode_bool(deserializer);
+    var var_brush = sse_decode_ink_brush(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_rgb = sse_decode_u_32(deserializer);
     return ShapeInput(
@@ -3337,7 +3353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       end: var_end,
       third: var_third,
       opacity: var_opacity,
-      highlighter: var_highlighter,
+      brush: var_brush,
       width: var_width,
       rgb: var_rgb,
     );
@@ -3356,14 +3372,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_width = sse_decode_f_64(deserializer);
     var var_rgb = sse_decode_u_32(deserializer);
     var var_opacity = sse_decode_f_64(deserializer);
-    var var_highlighter = sse_decode_bool(deserializer);
+    var var_brush = sse_decode_ink_brush(deserializer);
     var var_line = sse_decode_stroke_line(deserializer);
     var var_samples = sse_decode_list_pointer_sample(deserializer);
     return StrokeInput(
       width: var_width,
       rgb: var_rgb,
       opacity: var_opacity,
-      highlighter: var_highlighter,
+      brush: var_brush,
       line: var_line,
       samples: var_samples,
     );
@@ -3669,6 +3685,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_ink_brush(InkBrush self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -4059,6 +4081,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ink_brush(self.brush, serializer);
     sse_encode_u_32(self.id, serializer);
     sse_encode_u_32(self.rgb, serializer);
     sse_encode_f_64(self.opacity, serializer);
@@ -4086,7 +4109,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_eraser_point(self.end, serializer);
     sse_encode_opt_box_autoadd_eraser_point(self.third, serializer);
     sse_encode_f_64(self.opacity, serializer);
-    sse_encode_bool(self.highlighter, serializer);
+    sse_encode_ink_brush(self.brush, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_u_32(self.rgb, serializer);
   }
@@ -4103,7 +4126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.width, serializer);
     sse_encode_u_32(self.rgb, serializer);
     sse_encode_f_64(self.opacity, serializer);
-    sse_encode_bool(self.highlighter, serializer);
+    sse_encode_ink_brush(self.brush, serializer);
     sse_encode_stroke_line(self.line, serializer);
     sse_encode_list_pointer_sample(self.samples, serializer);
   }

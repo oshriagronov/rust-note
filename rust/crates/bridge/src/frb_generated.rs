@@ -2505,6 +2505,20 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for crate::api::InkBrush {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::InkBrush::Pen,
+            1 => crate::api::InkBrush::Highlighter,
+            2 => crate::api::InkBrush::Fountain,
+            3 => crate::api::InkBrush::Pencil,
+            _ => unreachable!("Invalid variant for InkBrush: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::LibraryChange {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2970,12 +2984,14 @@ impl SseDecode for crate::api::RenderedMedia {
 impl SseDecode for crate::api::RenderedStroke {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_brush = <crate::api::InkBrush>::sse_decode(deserializer);
         let mut var_id = <u32>::sse_decode(deserializer);
         let mut var_rgb = <u32>::sse_decode(deserializer);
         let mut var_opacity = <f64>::sse_decode(deserializer);
         let mut var_points = <Vec<crate::api::RenderPoint>>::sse_decode(deserializer);
         let mut var_media = <Option<crate::api::RenderedMedia>>::sse_decode(deserializer);
         return crate::api::RenderedStroke {
+            brush: var_brush,
             id: var_id,
             rgb: var_rgb,
             opacity: var_opacity,
@@ -3009,7 +3025,7 @@ impl SseDecode for crate::api::ShapeInput {
         let mut var_end = <crate::api::EraserPoint>::sse_decode(deserializer);
         let mut var_third = <Option<crate::api::EraserPoint>>::sse_decode(deserializer);
         let mut var_opacity = <f64>::sse_decode(deserializer);
-        let mut var_highlighter = <bool>::sse_decode(deserializer);
+        let mut var_brush = <crate::api::InkBrush>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_rgb = <u32>::sse_decode(deserializer);
         return crate::api::ShapeInput {
@@ -3018,7 +3034,7 @@ impl SseDecode for crate::api::ShapeInput {
             end: var_end,
             third: var_third,
             opacity: var_opacity,
-            highlighter: var_highlighter,
+            brush: var_brush,
             width: var_width,
             rgb: var_rgb,
         };
@@ -3045,14 +3061,14 @@ impl SseDecode for crate::api::StrokeInput {
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_rgb = <u32>::sse_decode(deserializer);
         let mut var_opacity = <f64>::sse_decode(deserializer);
-        let mut var_highlighter = <bool>::sse_decode(deserializer);
+        let mut var_brush = <crate::api::InkBrush>::sse_decode(deserializer);
         let mut var_line = <crate::api::StrokeLine>::sse_decode(deserializer);
         let mut var_samples = <Vec<crate::api::PointerSample>>::sse_decode(deserializer);
         return crate::api::StrokeInput {
             width: var_width,
             rgb: var_rgb,
             opacity: var_opacity,
-            highlighter: var_highlighter,
+            brush: var_brush,
             line: var_line,
             samples: var_samples,
         };
@@ -3385,6 +3401,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::EraserPoint> for crate::api::
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::InkBrush {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Pen => 0.into_dart(),
+            Self::Highlighter => 1.into_dart(),
+            Self::Fountain => 2.into_dart(),
+            Self::Pencil => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::InkBrush {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::InkBrush> for crate::api::InkBrush {
+    fn into_into_dart(self) -> crate::api::InkBrush {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::LibraryChange {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3664,6 +3698,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderedMedia> for crate::api
 impl flutter_rust_bridge::IntoDart for crate::api::RenderedStroke {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.brush.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
             self.rgb.into_into_dart().into_dart(),
             self.opacity.into_into_dart().into_dart(),
@@ -3711,7 +3746,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ShapeInput {
             self.end.into_into_dart().into_dart(),
             self.third.into_into_dart().into_dart(),
             self.opacity.into_into_dart().into_dart(),
-            self.highlighter.into_into_dart().into_dart(),
+            self.brush.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.rgb.into_into_dart().into_dart(),
         ]
@@ -3749,7 +3784,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::StrokeInput {
             self.width.into_into_dart().into_dart(),
             self.rgb.into_into_dart().into_dart(),
             self.opacity.into_into_dart().into_dart(),
-            self.highlighter.into_into_dart().into_dart(),
+            self.brush.into_into_dart().into_dart(),
             self.line.into_into_dart().into_dart(),
             self.samples.into_into_dart().into_dart(),
         ]
@@ -3957,6 +3992,24 @@ impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::InkBrush {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::InkBrush::Pen => 0,
+                crate::api::InkBrush::Highlighter => 1,
+                crate::api::InkBrush::Fountain => 2,
+                crate::api::InkBrush::Pencil => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -4337,6 +4390,7 @@ impl SseEncode for crate::api::RenderedMedia {
 impl SseEncode for crate::api::RenderedStroke {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::InkBrush>::sse_encode(self.brush, serializer);
         <u32>::sse_encode(self.id, serializer);
         <u32>::sse_encode(self.rgb, serializer);
         <f64>::sse_encode(self.opacity, serializer);
@@ -4363,7 +4417,7 @@ impl SseEncode for crate::api::ShapeInput {
         <crate::api::EraserPoint>::sse_encode(self.end, serializer);
         <Option<crate::api::EraserPoint>>::sse_encode(self.third, serializer);
         <f64>::sse_encode(self.opacity, serializer);
-        <bool>::sse_encode(self.highlighter, serializer);
+        <crate::api::InkBrush>::sse_encode(self.brush, serializer);
         <f64>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.rgb, serializer);
     }
@@ -4393,7 +4447,7 @@ impl SseEncode for crate::api::StrokeInput {
         <f64>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.rgb, serializer);
         <f64>::sse_encode(self.opacity, serializer);
-        <bool>::sse_encode(self.highlighter, serializer);
+        <crate::api::InkBrush>::sse_encode(self.brush, serializer);
         <crate::api::StrokeLine>::sse_encode(self.line, serializer);
         <Vec<crate::api::PointerSample>>::sse_encode(self.samples, serializer);
     }

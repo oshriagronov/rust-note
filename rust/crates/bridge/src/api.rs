@@ -129,13 +129,40 @@ pub enum ShapeKind {
     Triangle,
 }
 
+#[derive(Clone, Copy)]
+pub enum InkBrush {
+    Pen,
+    Highlighter,
+    Fountain,
+    Pencil,
+}
+impl From<InkBrush> for Brush {
+    fn from(value: InkBrush) -> Self {
+        match value {
+            InkBrush::Pen => Self::Pen,
+            InkBrush::Highlighter => Self::Highlighter,
+            InkBrush::Fountain => Self::Fountain,
+            InkBrush::Pencil => Self::Pencil,
+        }
+    }
+}
+impl From<Brush> for InkBrush {
+    fn from(value: Brush) -> Self {
+        match value {
+            Brush::Pen => Self::Pen,
+            Brush::Highlighter => Self::Highlighter,
+            Brush::Fountain => Self::Fountain,
+            Brush::Pencil => Self::Pencil,
+        }
+    }
+}
 pub struct ShapeInput {
     pub kind: ShapeKind,
     pub start: EraserPoint,
     pub end: EraserPoint,
     pub third: Option<EraserPoint>,
     pub opacity: f64,
-    pub highlighter: bool,
+    pub brush: InkBrush,
     pub width: f64,
     pub rgb: u32,
 }
@@ -186,7 +213,7 @@ pub struct StrokeInput {
     pub width: f64,
     pub rgb: u32,
     pub opacity: f64,
-    pub highlighter: bool,
+    pub brush: InkBrush,
     pub line: StrokeLine,
     pub samples: Vec<PointerSample>,
 }
@@ -208,6 +235,7 @@ pub struct RenderPoint {
 }
 
 pub struct RenderedStroke {
+    pub brush: InkBrush,
     pub id: u32,
     pub rgb: u32,
     pub opacity: f64,
@@ -464,11 +492,7 @@ impl NotebookSession {
                 width: input.width,
                 rgb: input.rgb,
                 opacity: input.opacity,
-                brush: if input.highlighter {
-                    Brush::Highlighter
-                } else {
-                    Brush::Pen
-                },
+                brush: input.brush.into(),
                 line_style: LineStyle::Fixed,
             },
             kind,
@@ -644,18 +668,15 @@ fn commit(store: &mut Store, page_id: u32, input: StrokeInput) -> Result<StrokeU
             width: input.width,
             rgb: input.rgb,
             opacity: input.opacity,
-            line_style: match (input.line, input.highlighter) {
-                (StrokeLine::Variable, false) | (StrokeLine::Fixed, true) => LineStyle::Legacy,
-                (StrokeLine::Variable, true) => LineStyle::Variable,
-                (StrokeLine::Fixed, false) => LineStyle::Fixed,
+            line_style: match (input.line, input.brush) {
+                (StrokeLine::Variable, InkBrush::Pen)
+                | (StrokeLine::Fixed, InkBrush::Highlighter) => LineStyle::Legacy,
+                (StrokeLine::Variable, _) => LineStyle::Variable,
+                (StrokeLine::Fixed, _) => LineStyle::Fixed,
                 (StrokeLine::Dashed, _) => LineStyle::Dashed,
                 (StrokeLine::Dotted, _) => LineStyle::Dotted,
             },
-            brush: if input.highlighter {
-                Brush::Highlighter
-            } else {
-                Brush::Pen
-            },
+            brush: input.brush.into(),
         },
         input
             .samples
@@ -821,6 +842,7 @@ fn render_thumbnail(mut stroke: StrokeGeometry) -> RenderedStroke {
 fn render(stroke: StrokeGeometry) -> RenderedStroke {
     RenderedStroke {
         id: stroke.id,
+        brush: stroke.style.brush.into(),
         rgb: stroke.style.rgb,
         opacity: stroke.style.opacity,
         media: stroke.media.map(|(media, transform)| {

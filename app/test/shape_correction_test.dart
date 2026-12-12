@@ -10,7 +10,7 @@ ShapeInput? fit(List<Offset> path, {bool highlighter = false}) =>
         width: 4,
         rgb: 0,
         opacity: 1,
-        highlighter: highlighter,
+        brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
         line: StrokeLine.fixed,
         samples: [
           for (final p in path)

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205**, and **RN-207** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205**, **RN-207**, and **RN-208** are complete.
 
 ## Verification policy
 
@@ -124,7 +124,7 @@ Start after the Phase 1 quality pass.
 | RN-205 | Done | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | Held circles and squares snap to equal dimensions, Pen and Highlighter lines straighten, and rectangles and triangles close with straight sides; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. [Verification](#rn-205-shape-correction) |
 | RN-206 | Planned | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. |
 | RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
-| RN-208 | Planned | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. |
+| RN-208 | Done | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. [Test results](#rn-208-fountain-pen-and-pencil) |
 | RN-209 | Planned | Modernize the notebook overflow menu in the app's style and add a dedicated page-template selector: plain, ruled, dots, grid, and denser grid. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. |
 | RN-210 | Planned | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. |
 
@@ -201,6 +201,14 @@ Tap the selected laser again to open its color, pointer size, and Tail or No Tai
 Host Flutter tests verified the size and color of a blue pointer without a trail, independent pen settings, the red dot and halo during a stationary hold, the fading stroke and its removal three seconds after release, and cancellation when a second finger starts navigation. The laser follows the finger-drawing preference.
 
 On the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, a simulated stylus drew over a notebook containing one saved stroke. The preview queue stayed empty, undo and redo availability stayed unchanged, and the page PDF matched its original bytes. Restoring the backup recovered only the original blue stroke. All 12 debug integration tests passed on each platform.
+
+### RN-208 fountain pen and pencil
+
+The angled fountain nib makes thin and broad strokes as writing direction changes. Pencil defaults to wide, translucent graphite. Tap either selected tool again to change its color, width or line style independently.
+
+Flutter host tests checked all four line styles with custom ink, broad and narrow diagonals, and repeatable grain in rendered pixels. Rust tests checked the vector nib and grain and identical PDF output after reopening. A Poppler rendering of the sample PDF and the iPad toolbar were inspected visually.
+
+On the Android tablet emulator and iPad Air simulator, the integration test drew with each new toolbar tool, exported and restored a backup, checked the brush order, undid and redid pencil, and reproduced the original page PDF byte for byte. All 14 integration tests passed on each platform. Physical stylus behavior remains untested.
 
 ## Updating the roadmap
 

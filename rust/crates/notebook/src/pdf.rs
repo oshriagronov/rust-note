@@ -9,7 +9,7 @@ use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
     edit::{Paper, Transform},
-    ink::{InkPoint, StrokeGeometry},
+    ink::{Brush, InkPoint, StrokeGeometry},
     media::{self, Bounds, FACE, FONT_DATA, Media},
     storage::{Store, StoreError},
 };
@@ -166,12 +166,28 @@ fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) ->
         "q /A{state} gs {:.6} {:.6} {:.6} rg",
         rgb[0], rgb[1], rgb[2]
     )?;
+    let scale = match stroke.style.brush {
+        Brush::Fountain => 0.18,
+        Brush::Pencil => 0.65,
+        _ => 1.0,
+    };
     for path in &stroke.paths {
+        if stroke.style.brush == Brush::Fountain {
+            write_nib(content, path)?;
+        }
         for point in path {
-            write_circle(content, *point)?;
+            write_circle(
+                content,
+                InkPoint {
+                    radius: point.radius * scale,
+                    ..*point
+                },
+            )?;
         }
         for pair in path.windows(2) {
-            let [a, b] = [pair[0], pair[1]];
+            let [mut a, mut b] = [pair[0], pair[1]];
+            a.radius *= scale;
+            b.radius *= scale;
             let dx = b.x - a.x;
             let dy = b.y - a.y;
             let length = dx.hypot(dy);
@@ -194,8 +210,88 @@ fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) ->
             )?;
         }
     }
+    if stroke.style.brush == Brush::Pencil {
+        content.write_all(b"f\n")?;
+        write_graphite(content, stroke)?;
+    }
     // One fill per stroke keeps overlapping pieces at the stroke's opacity.
     content.write_all(b"f Q\n")
+}
+
+// Sweep the same angled edge as InkPath, keeping subpaths clockwise.
+fn write_nib(out: &mut impl Write, path: &[InkPoint]) -> io::Result<()> {
+    let edge = |p: InkPoint, sign: f64| {
+        (
+            p.x + 0.8660254 * sign * p.radius,
+            p.y - 0.5 * sign * p.radius,
+        )
+    };
+    for &p in path {
+        let (x, y) = edge(p, -1.);
+        let (u, v) = edge(p, 1.);
+        let (dx, dy) = (0.09 * p.radius, 0.156 * p.radius);
+        writeln!(
+            out,
+            "{x:.3} {y:.3} m {:.3} {:.3} l {u:.3} {v:.3} l {:.3} {:.3} l h",
+            p.x - dx,
+            p.y - dy,
+            p.x + dx,
+            p.y + dy
+        )?;
+    }
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let sign = if -0.5 * (b.x - a.x) - 0.8660254 * (b.y - a.y) < 0. {
+            -1.
+        } else {
+            1.
+        };
+        let (x, y) = edge(a, -sign);
+        writeln!(out, "{x:.3} {y:.3} m")?;
+        for (u, v) in [edge(b, -sign), edge(b, sign), edge(a, sign)] {
+            writeln!(out, "{u:.3} {v:.3} l")?;
+        }
+        out.write_all(b"h\n")?;
+    }
+    Ok(())
+}
+
+// Mirror the canvas seed and cap to bound PDF growth on long gestures.
+fn write_graphite(out: &mut impl Write, stroke: &StrokeGeometry) -> io::Result<()> {
+    let mut seed = 17u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(seed) / 4294967296.
+    };
+    let mut remaining = 24000;
+    for path in &stroke.paths {
+        for (i, &p) in path.iter().enumerate() {
+            let start = path[i.saturating_sub(1)];
+            let count = if i == 0 {
+                5. * p.radius * p.radius
+            } else {
+                (p.x - start.x).hypot(p.y - start.y) * p.radius * 4.
+            };
+            let count = (count.ceil() as usize).min(remaining);
+            remaining -= count;
+            for _ in 0..count {
+                let center = start.lerp(p, random());
+                let (sin, cos) = (random() * std::f64::consts::TAU).sin_cos();
+                let r = center.radius * random();
+                let side = center.radius * (0.09 + 0.21 * random());
+                writeln!(
+                    out,
+                    "{:.3} {:.3} {side:.3} {side:.3} re",
+                    center.x + r * cos - side / 2.,
+                    center.y + r * sin - side / 2.
+                )?;
+            }
+            if remaining == 0 {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn write_circle(content: &mut impl Write, point: InkPoint) -> io::Result<()> {

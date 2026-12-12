@@ -90,7 +90,7 @@ void main() {
         width: 3.2,
         rgb: 0x292842,
         opacity: 1,
-        highlighter: false,
+        brush: InkBrush.pen,
         line: StrokeLine.variable,
         samples: List.generate(
           sampleCount,
@@ -203,9 +203,12 @@ void main() {
           width: 4,
           rgb: 0x3364c2,
           opacity: 1,
-          highlighter: false,
+          brush: InkBrush.pen,
           line: StrokeLine.fixed,
-          samples: [PointerSample(x: 80, y: 90, pressure: .8, timeMs: 0)],
+          samples: [
+            PointerSample(x: 80, y: 90, pressure: .8, timeMs: 0),
+            PointerSample(x: 140, y: 100, pressure: 1, timeMs: 10),
+          ],
         ),
       );
       final second = await notebook.addPage();
@@ -271,6 +274,20 @@ void main() {
       expect(editor.committed.value.single.id, 1);
       expect((editor.canUndo, editor.canRedo), history);
       expect(await editor.exportPdf!(editor.page.id), orderedEquals(pdf));
+      for (final (name, brush, dy) in [
+        ('Fountain pen', InkBrush.fountain, -35.0),
+        ('Pencil', InkBrush.pencil, 35.0),
+      ]) {
+        await _tap(tester, find.byTooltip(name));
+        await tester.dragFrom(
+          tester.getCenter(_canvas) + Offset(-60, dy),
+          const Offset(120, 28),
+          kind: PointerDeviceKind.stylus,
+        );
+        await _waitUntil(tester, () => editor.canReopen);
+        expect(editor.committed.value.last.brush, brush);
+      }
+      final brushPdf = await editor.exportPdf!(editor.page.id);
       await _returnToLibrary(tester);
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, find.text('Export notebook backup'));
@@ -310,9 +327,23 @@ void main() {
       await _waitFor(tester, _canvas);
       final controller = tester.widget<EditorScreen>(_editor).controller;
       expect(controller.paper, PagePaper.grid);
-      expect(controller.committed.value.single.id, 1);
+      expect(controller.committed.value.map((s) => s.brush), [
+        InkBrush.pen,
+        InkBrush.fountain,
+        InkBrush.pencil,
+      ]);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.committed.value.last.brush, InkBrush.fountain);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.committed.value.last.brush, InkBrush.pencil);
       expect(
-        controller.committed.value.single.paint.color.toARGB32(),
+        await controller.exportPdf!(controller.page.id),
+        orderedEquals(brushPdf),
+      );
+      expect(
+        controller.committed.value.first.paint.color.toARGB32(),
         0xff3364c2,
       );
       expect(find.text('Page 1 of 2'), findsOneWidget);
@@ -1122,7 +1153,7 @@ void main() {
           width: highlighter ? 38 : 13,
           rgb: color,
           opacity: highlighter ? .45 : 1,
-          highlighter: highlighter,
+          brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
           line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
           samples: [
             PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
@@ -1207,7 +1238,7 @@ void main() {
               width: 3.2,
               rgb: 0x292842,
               opacity: 1,
-              highlighter: false,
+              brush: InkBrush.pen,
               line: StrokeLine.variable,
               samples: List.generate(
                 24,

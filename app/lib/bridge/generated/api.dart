@@ -8,7 +8,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
     RustLib.instance.api.crateApiOpenLibrary(
@@ -239,6 +239,8 @@ class EraserPoint {
           x == other.x &&
           y == other.y;
 }
+
+enum InkBrush { pen, highlighter, fountain, pencil }
 
 class LibraryChange {
   final LibraryEntry entry;
@@ -593,6 +595,7 @@ class RenderedMedia {
 }
 
 class RenderedStroke {
+  final InkBrush brush;
   final int id;
   final int rgb;
   final double opacity;
@@ -600,6 +603,7 @@ class RenderedStroke {
   final RenderedMedia? media;
 
   const RenderedStroke({
+    required this.brush,
     required this.id,
     required this.rgb,
     required this.opacity,
@@ -609,6 +613,7 @@ class RenderedStroke {
 
   @override
   int get hashCode =>
+      brush.hashCode ^
       id.hashCode ^
       rgb.hashCode ^
       opacity.hashCode ^
@@ -620,6 +625,7 @@ class RenderedStroke {
       identical(this, other) ||
       other is RenderedStroke &&
           runtimeType == other.runtimeType &&
+          brush == other.brush &&
           id == other.id &&
           rgb == other.rgb &&
           opacity == other.opacity &&
@@ -660,7 +666,7 @@ class ShapeInput {
   final EraserPoint end;
   final EraserPoint? third;
   final double opacity;
-  final bool highlighter;
+  final InkBrush brush;
   final double width;
   final int rgb;
 
@@ -670,7 +676,7 @@ class ShapeInput {
     required this.end,
     this.third,
     required this.opacity,
-    required this.highlighter,
+    required this.brush,
     required this.width,
     required this.rgb,
   });
@@ -682,7 +688,7 @@ class ShapeInput {
       end.hashCode ^
       third.hashCode ^
       opacity.hashCode ^
-      highlighter.hashCode ^
+      brush.hashCode ^
       width.hashCode ^
       rgb.hashCode;
 
@@ -696,7 +702,7 @@ class ShapeInput {
           end == other.end &&
           third == other.third &&
           opacity == other.opacity &&
-          highlighter == other.highlighter &&
+          brush == other.brush &&
           width == other.width &&
           rgb == other.rgb;
 }
@@ -707,7 +713,7 @@ class StrokeInput {
   final double width;
   final int rgb;
   final double opacity;
-  final bool highlighter;
+  final InkBrush brush;
   final StrokeLine line;
   final List<PointerSample> samples;
 
@@ -715,7 +721,7 @@ class StrokeInput {
     required this.width,
     required this.rgb,
     required this.opacity,
-    required this.highlighter,
+    required this.brush,
     required this.line,
     required this.samples,
   });
@@ -725,7 +731,7 @@ class StrokeInput {
       width.hashCode ^
       rgb.hashCode ^
       opacity.hashCode ^
-      highlighter.hashCode ^
+      brush.hashCode ^
       line.hashCode ^
       samples.hashCode;
 
@@ -737,7 +743,7 @@ class StrokeInput {
           width == other.width &&
           rgb == other.rgb &&
           opacity == other.opacity &&
-          highlighter == other.highlighter &&
+          brush == other.brush &&
           line == other.line &&
           samples == other.samples;
 }

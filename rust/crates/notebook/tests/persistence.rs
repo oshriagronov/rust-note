@@ -556,3 +556,40 @@ fn triangle_is_one_closed_element_after_reopening() {
         [vertices[0], vertices[1], vertices[2], vertices[0]]
     );
 }
+
+#[test]
+fn fountain_edges_and_pencil_grain_survive_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    for (brush, y, width, opacity) in [
+        (Brush::Fountain, 40., 3.2, 1.),
+        (Brush::Pencil, 100., 6., 0.49),
+    ] {
+        let samples = (0..=100)
+            .map(|i| {
+                let x = f64::from(i);
+                sample(20. + x, y + 14. * (x / 9.).sin(), i)
+            })
+            .collect();
+        store
+            .commit(
+                Style {
+                    brush,
+                    width,
+                    opacity,
+                    line_style: LineStyle::Fixed,
+                    ..PEN
+                },
+                samples,
+            )
+            .unwrap();
+    }
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    // The first nib tip lies 30 degrees above horizontal at radius 1.6.
+    assert!(page.contains("21.386 39.200 l"));
+    assert!(page.matches(" re\n").count() > 100);
+    drop(store);
+    let reopened = Store::open(dir.path()).unwrap();
+    assert_eq!(notebook::pdf::export(&reopened, None).unwrap(), pdf);
+}

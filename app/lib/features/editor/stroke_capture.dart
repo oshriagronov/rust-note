@@ -9,6 +9,8 @@ import '../../rendering/ink_path.dart';
 
 enum WritingTool {
   pen(width: 3.2, rgb: 0x292842, opacity: 1),
+  fountain(width: 3.2, rgb: 0x292842, opacity: 1),
+  pencil(width: 6, rgb: 0x292842, opacity: .49),
   highlighter(width: 18, rgb: 0xf1be49, opacity: 0.45),
   eraser(width: 16, rgb: 0xba493c, opacity: 0.3),
   laser(width: 3, rgb: 0xff172a, opacity: 1),
@@ -24,9 +26,19 @@ enum WritingTool {
   final double width;
   final int rgb;
   final double opacity;
+  InkBrush get brush => switch (this) {
+    fountain => InkBrush.fountain,
+    pencil => InkBrush.pencil,
+    highlighter => InkBrush.highlighter,
+    _ => InkBrush.pen,
+  };
   bool get hasPresets => this == laser || usesStrokeCapture;
   bool get usesStrokeCapture =>
-      this == pen || this == highlighter || this == eraser;
+      this == pen ||
+      this == fountain ||
+      this == pencil ||
+      this == highlighter ||
+      this == eraser;
 }
 
 double paintedWidth(double width, StrokeLine line, double pressure) =>
@@ -48,7 +60,11 @@ class StrokeCapture {
        _stylus = first.kind == PointerDeviceKind.stylus,
        width = width ?? tool.width,
        rgb = rgb ?? tool.rgb,
-       preview = InkPath(rgb: rgb ?? tool.rgb, opacity: tool.opacity) {
+       preview = InkPath(
+         brush: tool.brush,
+         rgb: rgb ?? tool.rgb,
+         opacity: tool.opacity,
+       ) {
     add(first, pagePosition);
   }
 
@@ -160,7 +176,7 @@ class StrokeCapture {
     width: width,
     rgb: rgb,
     opacity: tool.opacity,
-    highlighter: tool == WritingTool.highlighter,
+    brush: tool.brush,
     line: line,
     samples: _samples,
   );

@@ -61,6 +61,8 @@ class EditorToolbar extends StatelessWidget {
         children: [
           for (final (tool, name) in [
             (WritingTool.pen, label('Pen', 'עט')),
+            (WritingTool.fountain, label('Fountain pen', 'עט נובע')),
+            (WritingTool.pencil, label('Pencil', 'עיפרון')),
             (WritingTool.highlighter, label('Highlighter', 'מרקר')),
             (WritingTool.eraser, label('Eraser', 'מחק')),
             (WritingTool.laser, label('Laser pointer', 'מצביע לייזר')),
@@ -126,8 +128,8 @@ class EditorToolbar extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        // Reserve space on both sides of the centered eight-tool palette.
-        final compact = bounds.maxWidth < (showLibrary ? 508 : 388);
+        // Reserve space on both sides of the centered ten-tool palette.
+        final compact = bounds.maxWidth < (showLibrary ? 604 : 484);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -771,6 +773,46 @@ class _ToolPainter extends CustomPainter {
           ..quadraticBezierTo(44, 28, 41, 31)
           ..lineTo(33, 39);
         canvas.drawPath(pen, line);
+      case WritingTool.fountain:
+      case WritingTool.pencil:
+        final fountain = tool == WritingTool.fountain;
+        final body = Path()
+          ..moveTo(13, 22)
+          ..lineTo(30, 5)
+          ..quadraticBezierTo(33, 2, 36, 5)
+          ..lineTo(44, 13)
+          ..quadraticBezierTo(47, 16, 44, 19)
+          ..lineTo(27, 36)
+          ..close()
+          ..moveTo(27, 8)
+          ..lineTo(41, 22);
+        if (fountain) {
+          body
+            ..moveTo(15, 24)
+            ..lineTo(4, 31)
+            ..lineTo(3, 46)
+            ..lineTo(18, 45)
+            ..lineTo(25, 34)
+            ..moveTo(3, 46)
+            ..lineTo(13, 36);
+          canvas.drawCircle(const Offset(13, 36), 2, line);
+        } else {
+          body
+            ..moveTo(13, 22)
+            ..lineTo(6, 29)
+            ..lineTo(3, 46)
+            ..lineTo(20, 43)
+            ..lineTo(27, 36)
+            ..moveTo(6, 29)
+            ..lineTo(20, 43)
+            ..moveTo(5, 38)
+            ..lineTo(11, 44)
+            ..moveTo(18, 27)
+            ..lineTo(32, 13)
+            ..moveTo(23, 32)
+            ..lineTo(37, 18);
+        }
+        canvas.drawPath(body, line);
       case WritingTool.highlighter:
         final marker = Path()
           ..moveTo(8, 25)

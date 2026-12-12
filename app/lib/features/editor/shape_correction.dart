@@ -38,7 +38,7 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
         end: EraserPoint(x: b.dx, y: b.dy),
         third: c == null ? null : EraserPoint(x: c.dx, y: c.dy),
         width: paintedWidth(ink.width, ink.line, pressureIntegral / length),
-        highlighter: ink.highlighter,
+        brush: ink.brush,
         opacity: ink.opacity,
         rgb: ink.rgb,
       );
@@ -55,7 +55,7 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
       return shape(ShapeKind.line, first, points.last);
     }
   }
-  if (ink.highlighter) return null;
+  if (ink.brush == InkBrush.highlighter) return null;
   if (short * scale < 24 || span > short * .62 || points.length < 4) {
     return null;
   }
@@ -169,14 +169,53 @@ double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
 }
 
 InkPath shapePreview(ShapeInput shape) {
-  final ink = InkPath(rgb: shape.rgb, opacity: shape.opacity);
+  final ink = InkPath(
+    brush: shape.brush,
+    rgb: shape.rgb,
+    opacity: shape.opacity,
+  );
+  final start = Offset(shape.start.x, shape.start.y);
+  final end = Offset(shape.end.x, shape.end.y);
+  if (shape.brush == InkBrush.fountain || shape.brush == InkBrush.pencil) {
+    final rect = Rect.fromPoints(start, end);
+    final segments = (math.sqrt(rect.longestSide / 2).floor() * 4).clamp(
+      32,
+      512,
+    );
+    final points = switch (shape.kind) {
+      ShapeKind.line => [start, end],
+      ShapeKind.triangle => [
+        start,
+        end,
+        Offset(shape.third!.x, shape.third!.y),
+        start,
+      ],
+      ShapeKind.rectangle => [
+        start,
+        Offset(end.dx, start.dy),
+        end,
+        Offset(start.dx, end.dy),
+        start,
+      ],
+      ShapeKind.ellipse => [
+        for (var i = 0; i <= segments; i++)
+          rect.center +
+              Offset(
+                rect.width * math.cos(2 * math.pi * i / segments) / 2,
+                rect.height * math.sin(2 * math.pi * i / segments) / 2,
+              ),
+      ],
+    };
+    for (final point in points) {
+      ink.add(point, shape.width / 2);
+    }
+    return ink;
+  }
   ink.paint
     ..style = PaintingStyle.stroke
     ..strokeWidth = shape.width
     ..strokeJoin = StrokeJoin.round
     ..strokeCap = StrokeCap.round;
-  final start = Offset(shape.start.x, shape.start.y);
-  final end = Offset(shape.end.x, shape.end.y);
   switch (shape.kind) {
     case ShapeKind.line:
       ink.path

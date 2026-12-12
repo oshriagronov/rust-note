@@ -6,12 +6,18 @@ import 'dart:ui';
 import '../bridge/generated/api.dart';
 
 class InkPath {
-  InkPath({required int rgb, required double opacity, this.id, this.media})
-    : paint = (Paint()
-        ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
+  InkPath({
+    this.brush = InkBrush.pen,
+    required int rgb,
+    required double opacity,
+    this.id,
+    this.media,
+  }) : paint = (Paint()
+         ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
 
   factory InkPath.committed(RenderedStroke stroke) {
     final ink = InkPath(
+      brush: stroke.brush,
       rgb: stroke.rgb,
       opacity: stroke.opacity,
       id: stroke.id,
@@ -42,13 +48,18 @@ class InkPath {
     return ink;
   }
 
+  final InkBrush brush;
   final int? id;
   final RenderedMedia? media;
   Uint8List? get png => media?.png;
 
   Rect get bounds {
     final item = media;
-    if (item == null) return path.getBounds();
+    if (item == null) {
+      return _grain == null
+          ? path.getBounds()
+          : path.getBounds().expandToInclude(_grain!.getBounds());
+    }
     return boundsOf(
       rectCorners(item.localBounds).map(item.transform.apply).toList(),
     );
@@ -64,6 +75,7 @@ class InkPath {
     final item = media;
     if (item == null) {
       canvas.drawPath(path, paint);
+      if (_grain case final grain?) canvas.drawPath(grain, paint);
       return;
     }
     canvas.save();
@@ -91,7 +103,63 @@ class InkPath {
 
   void startSegment() => _previous = null;
 
+  Path? _grain;
+  int _seed = 17;
+  int _particles = 0;
+  double _fullRadius = 0;
+
+  // Keep the sequence and density in sync with the vector PDF renderer.
+  double _random() {
+    _seed = (_seed * 1664525 + 1013904223) & 0xffffffff;
+    return _seed / 4294967296;
+  }
+
+  void _graphite(Offset point, double radius) {
+    final start = _previous ?? point;
+    final delta = point - start;
+    final count =
+        (_previous == null ? 5 * radius * radius : delta.distance * radius * 4)
+            .ceil();
+    final grain = _grain ??= Path();
+    for (var i = 0; i < count && _particles < 24000; i++, _particles++) {
+      final t = _random();
+      final r = _previous == null
+          ? radius
+          : _fullRadius + (radius - _fullRadius) * t;
+      final angle = _random() * 2 * math.pi;
+      final center =
+          start + delta * t + Offset.fromDirection(angle, r * _random());
+      final side = r * (.09 + .21 * _random());
+      grain.addRect(Rect.fromCenter(center: center, width: side, height: side));
+    }
+  }
+
   void add(Offset point, double radius) {
+    if (brush == InkBrush.pencil) {
+      _graphite(point, radius);
+      _fullRadius = radius;
+      radius *= .65;
+    } else if (brush == InkBrush.fountain) {
+      // Sweep the long edge of a slanted nib. Keep winding clockwise.
+      const axis = Offset(.8660254, -.5);
+      final start = _previous ?? point;
+      final delta = point - start;
+      final edge = delta.dx * axis.dy - delta.dy * axis.dx < 0 ? -axis : axis;
+      final a = edge * (_previous == null ? radius : _fullRadius);
+      final b = edge * radius;
+      path.addPolygon([start - a, point - b, point + b, start + a], true);
+      path.addPolygon(
+        [
+          point - b,
+          point + Offset(.09, .156) * radius,
+          point + b,
+          point - Offset(.09, .156) * radius,
+        ].reversed.toList(),
+        true,
+      );
+      _fullRadius = radius;
+      radius *= .18;
+    }
     final previous = _previous;
     if (previous != null) {
       final delta = point - previous;
