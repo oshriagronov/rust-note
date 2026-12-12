@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -26,6 +27,82 @@ const _blankPage = PageSnapshot(
 );
 
 void main() {
+  testWidgets('laser holds a dot, fades after release and never commits', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('Laser entered the stroke queue'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.tap(find.byTooltip('Laser pointer'));
+    await tester.pumpAndSettle();
+    final layer = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is LaserPainter,
+    );
+    final origin = tester.getCenter(find.byKey(writingSurfaceKey));
+    final pen = await tester.startGesture(
+      origin,
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pump(const Duration(seconds: 4));
+    const red = Color(0xffff172a);
+    expect(
+      layer,
+      paints
+        ..circle(color: red.withValues(alpha: .24))
+        ..circle(color: red),
+    );
+    await pen.moveBy(const Offset(80, 20));
+    await pen.up();
+    await tester.pump();
+    expect(layer, paints..path(color: red));
+    expect(layer, isNot(paints..circle()));
+    await tester.pump(const Duration(milliseconds: 2400));
+    expect(layer, paints..path());
+    expect(layer, isNot(paints..path(color: red)));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(layer, isNot(paints..path()));
+    expect(controller.canUndo, isFalse);
+    expect(controller.preview.value, isEmpty);
+    expect(controller.committed.value, isEmpty);
+  });
+
+  testWidgets('a second finger cancels the laser for navigation', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      fingerDrawing: true,
+      commitStroke: (_) => fail('Cancelled laser entered the stroke queue'),
+      reopenPage: () async => _blankPage,
+    )..selectTool(WritingTool.laser);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final origin = tester.getCenter(find.byKey(writingSurfaceKey));
+    final layer = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is LaserPainter,
+    );
+    final finger = await tester.startGesture(origin);
+    await finger.moveBy(const Offset(35, 12));
+    await tester.pump();
+    expect(layer, paints..circle());
+    final second = await tester.startGesture(origin - const Offset(50, 0));
+    await tester.pump();
+    expect(layer, isNot(paints..circle()));
+    expect(layer, isNot(paints..path()));
+    await second.up();
+    await finger.up();
+    expect(controller.canUndo, isFalse);
+  });
+
   testWidgets('previews stylus ink and keeps pending strokes in order', (
     tester,
   ) async {

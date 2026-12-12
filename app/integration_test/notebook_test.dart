@@ -238,6 +238,23 @@ void main() {
       );
 
       await _launch(tester, app);
+      await _tap(tester, find.text('Field notes'));
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      final pdf = await editor.exportPdf!(editor.page.id);
+      final history = (editor.canUndo, editor.canRedo);
+      await _tap(tester, find.byTooltip('Laser pointer'));
+      await tester.dragFrom(
+        tester.getCenter(_canvas),
+        const Offset(65, 30),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pump();
+      expect(editor.preview.value, isEmpty);
+      expect(editor.committed.value.single.id, 1);
+      expect((editor.canUndo, editor.canRedo), history);
+      expect(await editor.exportPdf!(editor.page.id), orderedEquals(pdf));
+      await _returnToLibrary(tester);
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, find.text('Export notebook backup'));
       final error = find.byType(SnackBar);

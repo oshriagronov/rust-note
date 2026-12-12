@@ -49,6 +49,7 @@ class EditorToolbar extends StatelessWidget {
             (WritingTool.pen, label('Pen', 'עט')),
             (WritingTool.highlighter, label('Highlighter', 'מרקר')),
             (WritingTool.eraser, label('Eraser', 'מחק')),
+            (WritingTool.laser, label('Laser pointer', 'מצביע לייזר')),
             (WritingTool.lasso, label('Lasso', 'לאסו')),
             if (controller.commitText != null)
               (WritingTool.text, label('Text', 'טקסט')),
@@ -111,6 +112,10 @@ class EditorToolbar extends StatelessWidget {
                   ? null
                   : () => onToolTap(tool),
               icon: switch (tool) {
+                WritingTool.laser => const Icon(
+                  Icons.flare,
+                  color: Color(0xffff172a),
+                ),
                 WritingTool.text => const Icon(Icons.title),
                 _ => _ToolIcon(tool: tool, selected: controller.tool == tool),
               },
@@ -155,7 +160,8 @@ class EditorToolbar extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        final compact = bounds.maxWidth < 350;
+        // Reserve space on both sides of the centered eight-tool palette.
+        final compact = bounds.maxWidth < (showLibrary ? 508 : 388);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -740,7 +746,7 @@ class _ToolPainter extends CustomPainter {
           line,
         );
         canvas.drawLine(const Offset(-5, 3), const Offset(5, 3), line);
-      case WritingTool.shape || WritingTool.text:
+      case WritingTool.laser || WritingTool.shape || WritingTool.text:
         break;
     }
     canvas.restore();

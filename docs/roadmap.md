@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass and **RN-201** through **RN-203** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-207** are complete.
 
 ## Verification policy
 
@@ -123,7 +123,7 @@ Start after the Phase 1 quality pass.
 | RN-204 | Planned | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. |
 | RN-205 | Planned | Correct hand-drawn geometric shapes when the user pauses while keeping the pen on the screen. Depends on RN-201 geometric elements. | A held circle becomes a perfect circle; supported shapes correct only after a stationary hold, while ordinary writing and strokes released before the hold remain unchanged. Verify preview, undo, zoom, persistence, and PDF export. |
 | RN-206 | Planned | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. |
-| RN-207 | Planned | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. |
+| RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
 | RN-208 | Planned | Add a pencil tool with its own toolbar icon, a pencil-like texture and stroke shape, and the pen's color, width, and line-style options. | Verify the pencil is visually distinct from the pen, supports the same options, and retains its appearance after undo, redo, reopening, backup restore, and PDF export. |
 | RN-209 | Planned | Modernize the notebook overflow menu in the app's style and add a dedicated page-template selector: plain, ruled, dots, grid, and denser grid. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. |
 | RN-210 | Planned | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. |
@@ -187,6 +187,12 @@ The editor action rail has a page browser and a PDF share menu. The browser show
 Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page reference notebook and rendered the selected page identically to its counterpart within each viewer. The reference exercised grid, lined and blank paper, colored dashed ink, translucent highlighting over pen ink, a rotated shape, a partial erasure, and hidden ink. A separate three-page notebook with 720,000 samples exported as a 67.9 MiB PDF from 199.4 MiB of drawing commands.
 
 All 11 Flutter integration tests passed in debug mode on the isolated Android 15 ARM64 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. Both native share sheets opened for the current page and entire notebook, and the staged files matched the reference PDFs byte for byte. Host Rust and Flutter checks, the Android ARM64 debug APK, the iPad simulator build, and the unsigned iPad device build passed. Physical tablets and signed iPad installation were outside this verification.
+
+### RN-207 laser pointer
+
+Host Flutter tests verified the red dot and halo during a stationary hold, the fading stroke and its removal three seconds after release, and cancellation when a second finger starts navigation. The laser follows the finger-drawing preference.
+
+On the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, a simulated stylus drew over a notebook containing one saved stroke. The preview queue stayed empty, undo and redo availability stayed unchanged, and the page PDF matched its original bytes. Restoring the backup recovered only the original blue stroke. All 12 debug integration tests passed on each platform.
 
 ## Updating the roadmap
 

@@ -34,6 +34,8 @@ Typed text and imported images are immutable page records interleaved with ink a
 
 The Rust library holds the selection clipboard in memory across notebooks while the app is open. Copy takes a snapshot of the selected records, transforms, and trimmed paths. Cut captures the same snapshot and publishes a single deletion. Paste centers the group near the tap and moves it within the page bounds as needed. Text and images use their transformed box corners to measure the group. It assigns fresh IDs in the original order and publishes a single batch, so Undo restores the page in one step. [Paste batch format](file-format.md#paste-batches)
 
+The laser pointer lives entirely in the Flutter canvas. It paints page-relative paths in a separate repaint boundary and uses screen-sized dots and lines at every zoom level. Each released path fades independently. Laser input bypasses stroke capture and the Rust session, so it cannot create history entries, saved records, backup content, or PDF marks.
+
 ## Local notebook library
 
 The Flutter app starts in the library. A notebook route owns one Rust writer session. Returning to the library releases the session and restores the selected filter or folder, search, and scroll position. Search sits above the notebook gallery and follows the active view. The landscape sidebar stays visible on tablets. Portrait uses a leading drawer opened from the library heading. Hebrew mirrors navigation. The floating notebook creation button stays at the bottom right in both languages. The editor's handedness preference places the page controls on the chosen physical side, and the floating writing palette stays centered.

@@ -14,6 +14,7 @@ import '../../rendering/paper.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
+import 'laser.dart';
 import 'selection_overlay.dart';
 import 'stroke_capture.dart';
 
@@ -57,7 +58,16 @@ class WritingCanvas extends StatefulWidget {
   State<WritingCanvas> createState() => WritingCanvasState();
 }
 
-class WritingCanvasState extends State<WritingCanvas> {
+class WritingCanvasState extends State<WritingCanvas>
+    with TickerProviderStateMixin {
+  late final _laser = LaserTrail(this);
+
+  @override
+  void dispose() {
+    _laser.dispose();
+    super.dispose();
+  }
+
   final _fingers = <int, Offset>{};
   DocumentView? _document;
   DocumentView? _reported;
@@ -489,7 +499,9 @@ class WritingCanvasState extends State<WritingCanvas> {
             (event.kind == PointerDeviceKind.touch || _usingLasso) &&
                 frame.contains(position));
     if (event.kind == PointerDeviceKind.touch && !drag) {
-      _trackSelectionTap(event, document, index, canDismiss: bounds != null);
+      if (tool != WritingTool.laser) {
+        _trackSelectionTap(event, document, index, canDismiss: bounds != null);
+      }
       if (!_fingerEdits) return;
     }
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
@@ -500,6 +512,8 @@ class WritingCanvasState extends State<WritingCanvas> {
     final editing =
         drag ||
         switch (tool) {
+          WritingTool.laser =>
+            isPage && penOrTouch && _laser.start(_controller.page.id, position),
           WritingTool.lasso =>
             penOrTouch && isPage && _startLassoTrace(position, view),
           WritingTool.shape => isPage && penOrTouch && _startShape(position),
@@ -574,6 +588,8 @@ class WritingCanvasState extends State<WritingCanvas> {
           case WritingTool.text:
           case null:
             break;
+          case WritingTool.laser:
+            _laser.move(position);
           case WritingTool.shape:
             _updateShape(position, view);
           default:
@@ -625,6 +641,8 @@ class WritingCanvasState extends State<WritingCanvas> {
             _updateSelectionGesture(position, view);
             unawaited(_finishSelectionGesture());
           }
+        case WritingTool.laser:
+          _laser.finish(position);
         case WritingTool.text:
           widget.onInsertText(position);
         case WritingTool.shape:
@@ -692,6 +710,8 @@ class WritingCanvasState extends State<WritingCanvas> {
           _lastLassoTap = null;
           _resetSelectionGesture();
         });
+      case WritingTool.laser:
+        _laser.cancel();
       case WritingTool.text:
         break;
       case WritingTool.shape:
@@ -868,6 +888,16 @@ class WritingCanvasState extends State<WritingCanvas> {
                               preview: _controller.preview,
                             ),
                             willChange: true,
+                          ),
+                        ),
+                      if (_controller.tool == WritingTool.laser)
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: LaserPainter(
+                              _laser,
+                              _controller.page.id,
+                              view,
+                            ),
                           ),
                         ),
                       if (shape != null)
