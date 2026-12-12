@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show SystemChannels;
+import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -37,6 +37,12 @@ void main() {
       (tester) async {
         final messenger = tester.binding.defaultBinaryMessenger;
         final pulses = <Object?>[];
+        const haptics = MethodChannel('org.rustnote/haptics');
+        messenger.setMockMethodCallHandler(haptics, (call) async {
+          pulses.add(call.method);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
         messenger.setMockMethodCallHandler(SystemChannels.platform, (
           call,
         ) async {
@@ -92,6 +98,7 @@ void main() {
             await tester.pump(const Duration(milliseconds: 160));
             await b.moveTo(center + const Offset(310, 0));
             await tester.pump();
+            await tester.pump(const Duration(milliseconds: 210));
             expect(find.text('100%'), findsNothing);
           }
           await a.up();
@@ -116,11 +123,29 @@ void main() {
         expect(find.text('100%'), findsNothing);
         await pinch([300, 180, 178, 140]);
         expect(find.text('100%'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 810));
+        double opacity() => tester
+            .widget<FadeTransition>(
+              find
+                  .ancestor(
+                    of: find.text('100%'),
+                    matching: find.byType(FadeTransition),
+                  )
+                  .first,
+            )
+            .opacity
+            .value;
+        await tester.pump(const Duration(milliseconds: 65));
+        expect(opacity(), inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 110));
+        expect(opacity(), 1);
+        await tester.pump(const Duration(milliseconds: 635));
+        await tester.pump(const Duration(milliseconds: 95));
+        expect(opacity(), inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 110));
         expect(find.text('100%'), findsNothing);
         expect(await measure(), closeTo(full, .0001));
         final pulse = defaultTargetPlatform == TargetPlatform.android
-            ? null
+            ? 'zoomStop'
             : 'HapticFeedbackType.mediumImpact';
         expect(pulses, [pulse]);
         await pinch([140]);

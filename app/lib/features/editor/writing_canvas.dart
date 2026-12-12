@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/zoom_haptics.dart';
 import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
@@ -606,11 +605,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _zoomBadge = Timer(const Duration(milliseconds: 800), () {
       setState(() => _zoomBadge = null);
     });
-    unawaited(
-      defaultTargetPlatform == TargetPlatform.android
-          ? HapticFeedback.vibrate()
-          : HapticFeedback.mediumImpact(),
-    );
+    unawaited(vibrateZoomStop());
   }
 
   bool _snapArmed = false;
@@ -966,32 +961,44 @@ class WritingCanvasState extends State<WritingCanvas>
                     ],
                   ),
                 ),
-                if (_zoomBadge != null)
-                  const IgnorePointer(
-                    child: Align(
-                      alignment: Alignment(0, -.55),
-                      child: Material(
-                        color: Color(0xee292842),
-                        elevation: 4,
-                        shape: StadiumBorder(),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 10,
-                          ),
-                          child: Text(
-                            '100%',
-                            textDirection: TextDirection.ltr,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 22,
+                IgnorePointer(
+                  child: Align(
+                    alignment: const Alignment(0, -.65),
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      reverseDuration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 190),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInOut,
+                      child: _zoomBadge == null
+                          ? null
+                          : const DecoratedBox(
+                              decoration: ShapeDecoration(
+                                shape: StadiumBorder(),
+                                color: Color(0xb52a293e),
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                child: Text(
+                                  '100%',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
+                ),
                 if (_lassoMenu case final anchor?
                     when _drag == null && !_selecting && _controller.canReopen)
                   _buildLassoMenu(anchor, frame, view),
