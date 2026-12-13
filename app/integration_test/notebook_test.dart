@@ -28,6 +28,7 @@ import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/platform/document_import.dart';
 
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
@@ -1615,39 +1616,47 @@ void main() {
           ),
         ),
       );
+      // Exercise the renderer and archive together without a toolbar picker.
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      Future<void> append(File file, {bool damaged = false}) async {
+        final context = tester.element(find.byType(Scaffold));
+        var done = false;
+        final render = renderDocument(context, XFile(file.path), 256, (
+          paths,
+        ) async {
+          await book.importPages(paths: paths);
+        });
+        final checked = expectLater(
+          render,
+          damaged ? throwsA(anything) : completes,
+        ).whenComplete(() => done = true);
+        await _waitUntil(tester, () => done, attempts: 1000);
+        await checked;
+      }
+
+      await append(
+        await File('${scratch.path}/bad.pptx').writeAsString('broken'),
+        damaged: true,
+      );
+      expect(await book.pageIds(), [1, 2]);
+      await append(pdf);
+      await append(pptx);
       book.dispose();
       library.dispose();
-      final selector = FileSelectorPlatform.instance;
-      final picker = _FilePicker();
-      FileSelectorPlatform.instance = picker;
-      addTearDown(() => FileSelectorPlatform.instance = selector);
       await _launch(tester, _app(scratch));
       await _tap(tester, find.text('Import sample'));
       await _waitFor(tester, _canvas);
       final editor = tester.widget<EditorScreen>(_editor).controller;
-      Future<void> pick(File? file) async {
-        picker.selection = file;
-        await _tap(tester, find.byTooltip('Add photo'));
-        await _tap(tester, find.text('Import PDF or PowerPoint'));
-      }
-
-      await pick(null);
-      expect(editor.pageCount, 2);
-      await pick(
-        await File('${scratch.path}/bad.pptx').writeAsString('broken'),
-      );
-      await _waitFor(tester, find.textContaining('Cannot import'));
-      expect(editor.pageCount, 2);
-      await pick(pdf);
-      await _waitUntil(tester, () => editor.pageCount == 4, attempts: 1000);
+      await editor.goToPage(3);
+      await tester.pumpAndSettle();
       expect(editor.pageNumber, 3);
       expect(editor.page.size.aspectRatio, closeTo(.75, .01));
       expect(
         await editor.insertText(const Offset(100, 100), 'PDF ink', 20),
         isTrue,
       );
-      await pick(pptx);
-      await _waitUntil(tester, () => editor.pageCount == 6, attempts: 1000);
+      await editor.goToPage(5);
+      await tester.pumpAndSettle();
       expect(editor.pageNumber, 5);
       expect(editor.page.size.aspectRatio, greaterThan(1));
       expect(
@@ -2096,6 +2105,7 @@ void main() {
       FileSelectorPlatform.instance = files;
       addTearDown(() => FileSelectorPlatform.instance = originalFiles);
       await _tap(tester, find.byTooltip('Add photo'));
+      expect(find.text('Import PDF or PowerPoint'), findsNothing);
       await _tap(tester, find.text('From your files'));
       expect(controller.committed.value, hasLength(101));
       files.selection = photo;

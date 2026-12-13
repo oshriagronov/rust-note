@@ -33,7 +33,6 @@ class EditorController extends ChangeNotifier {
     this.exportPdf,
     this.exportNote,
     this.sharePdf,
-    this.importPages,
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
@@ -75,7 +74,6 @@ class EditorController extends ChangeNotifier {
   final Future<Uint8List> Function(int?)? exportPdf;
   final Future<void> Function(String, List<int>)? exportNote;
   final Future<Uint8List> Function(List<int>)? sharePdf;
-  final Future<bool> Function(List<String>)? importPages;
 
   final Future<AddedPage> Function()? addPage;
   final Future<List<PageSize>> Function()? loadSizes;
@@ -303,34 +301,18 @@ class EditorController extends ChangeNotifier {
   }) async {
     final command = managePage;
     if (!canReopen || command == null || infiniteCanvas) return;
-    await _updateLayout(
-      () => command(
-        pageId: id,
-        action: action,
-        destination: destination,
-        paper: template,
-      ),
-    );
-  }
-
-  Future<void> appendDocument(List<String> paths) async {
-    if (!canReopen || infiniteCanvas) return;
-    await _updateLayout(() => importPages!(paths), firstNew: pageCount);
-  }
-
-  Future<void> _updateLayout(
-    Future<bool> Function() command, {
-    int? firstNew,
-  }) async {
     editing = true;
     pageError = null;
     notifyListeners();
     try {
-      final durable = await command();
+      final durable = await command(
+        pageId: id,
+        action: action,
+        destination: destination,
+        paper: template,
+      );
       final sizes = await loadSizes!();
-      final target = firstNew != null
-          ? sizes[firstNew].id
-          : sizes.any((p) => p.id == page.id)
+      final target = sizes.any((p) => p.id == page.id)
           ? page.id
           : sizes[(pageNumber - 1).clamp(0, sizes.length - 1)].id;
       final snapshot = await loadPage!(target);

@@ -8,7 +8,7 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show ImagePickerPlatform;
 
-enum PhotoSource { files, gallery, camera, document }
+enum PhotoSource { files, gallery, camera }
 
 Future<XFile?> _choosePhoto(PhotoSource source) async {
   if (source == PhotoSource.files) {

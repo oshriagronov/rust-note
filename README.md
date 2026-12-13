@@ -25,7 +25,7 @@ In continuous notebooks, scroll vertically between pages or jump to one from **P
 
 To start a new notebook from a PDF or PowerPoint presentation, choose **Rust Note** from the file’s **Open with** menu. On Android you can also share a single PDF or PPTX to Rust Note. Each import creates a separate notebook named after the file. The original file stays unchanged.
 
-To add a PDF or PowerPoint presentation to an existing continuous notebook, tap **+ → Import PDF or PowerPoint** and select a `.pdf` or `.pptx` file. Rust Note appends one image per page or slide and opens the first imported page. You can write over the images, move them and erase your ink. The images are static, so slide animations and searchable source text do not carry over. Complex slides and missing fonts may look different. Files can be up to 64 MiB and the resulting notebook can contain up to 256 pages.
+Rust Note creates one image per PDF page or PowerPoint slide and opens the first page. You can write over the images, move them and erase your ink. The images are static, so slide animations and searchable source text do not carry over. Complex slides and missing fonts may look different. Files can be up to 64 MiB and the resulting notebook can contain up to 256 pages.
 
 Open **Share** to export all pages as a PDF by default. Tap **Page range** to select thumbnails, then go back to the format choices. The selection applies to every format and follows notebook order. **JPG** and **PNG** share separate images together. **Note** creates one editable `.rustnote` file with the selected pages and their edit history. Open it with **Restore backup** in Rust Note.
 

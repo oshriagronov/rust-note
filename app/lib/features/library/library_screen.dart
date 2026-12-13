@@ -411,7 +411,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ? session.exportNote(destination: path)
               : session.shareNote(destination: path, ids: ids),
           sharePdf: (ids) => session.sharePdf(ids: ids),
-          importPages: (paths) => session.importPages(paths: paths),
           addPage: session.addPage,
           managePage: session.managePage,
           loadSizes: session.pageSizes,

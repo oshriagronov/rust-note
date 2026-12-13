@@ -64,6 +64,7 @@ void main() {
     await tester.tap(find.byTooltip('Add photo'));
     await tester.pumpAndSettle();
     final rows = ['From your files', 'From your photos', 'Take a photo'];
+    expect(find.text('Import PDF or PowerPoint'), findsNothing);
     final positions = rows
         .map((title) => tester.getCenter(find.text(title)).dy)
         .toList();

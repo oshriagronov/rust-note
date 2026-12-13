@@ -126,16 +126,6 @@ class EditorToolbar extends StatelessWidget {
                     label('From your files', 'מהקבצים שלך'),
                     Icons.insert_drive_file_outlined,
                   ),
-                  if (!controller.infiniteCanvas &&
-                      controller.importPages != null)
-                    (
-                      PhotoSource.document,
-                      label(
-                        'Import PDF or PowerPoint',
-                        'ייבוא PDF או PowerPoint',
-                      ),
-                      Icons.picture_as_pdf_outlined,
-                    ),
                   (
                     PhotoSource.gallery,
                     label('From your photos', 'מהתמונות שלך'),

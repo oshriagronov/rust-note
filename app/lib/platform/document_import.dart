@@ -14,31 +14,6 @@ import 'package:flutter_office/src/pptx/read.dart';
 import 'package:flutter_office/src/pptx/view.dart' show PptxSlideView;
 import 'package:path_provider/path_provider.dart';
 
-Future<void> importDocument(
-  BuildContext context,
-  int remaining,
-  Future<void> Function(List<String>) commit,
-) async {
-  final file = await openFile(
-    acceptedTypeGroups: const [
-      XTypeGroup(
-        label: 'PDF / PowerPoint',
-        extensions: ['pdf', 'pptx'],
-        mimeTypes: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        ],
-        uniformTypeIdentifiers: [
-          'com.adobe.pdf',
-          'org.openxmlformats.presentationml.presentation',
-        ],
-      ),
-    ],
-  );
-  if (file == null || !context.mounted) return;
-  await renderDocument(context, file, remaining, commit);
-}
-
 Future<void> renderDocument(
   BuildContext context,
   XFile file,

@@ -9,7 +9,6 @@ import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'page_browser.dart';
 import '../../platform/file_share.dart';
-import '../../platform/document_import.dart';
 import '../../platform/photo_picker.dart';
 import '../../rendering/page_image.dart';
 import 'share_sheet.dart';
@@ -75,37 +74,6 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
     if (_inserting || _exporting || _showPages || !controller.canReopen) return;
-    if (source == PhotoSource.document) {
-      setState(() => _inserting = true);
-      try {
-        await importDocument(
-          context,
-          256 - controller.pageCount,
-          controller.appendDocument,
-        );
-      } catch (error, stack) {
-        developer.log(
-          'Document import failed',
-          error: error,
-          stackTrace: stack,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                label(
-                  'Cannot import this document. Check the file and page limit.',
-                  'לא ניתן לייבא את המסמך. יש לבדוק את הקובץ ואת מגבלת העמודים.',
-                ),
-              ),
-            ),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _inserting = false);
-      }
-      return;
-    }
     final placement = _canvas.currentState?.photoPlacement;
     if (placement == null || !controller.activatePage(placement.pageId)) return;
     setState(() {
@@ -134,9 +102,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 'Could not take a picture',
                 'לא ניתן לצלם תמונה',
               ),
-              PhotoSource.document ||
-              PhotoSource.files ||
-              PhotoSource.gallery => label(
+              PhotoSource.files || PhotoSource.gallery => label(
                 'Could not open the selected photo',
                 'לא ניתן לפתוח את התמונה שנבחרה',
               ),
