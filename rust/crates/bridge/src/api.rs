@@ -469,6 +469,10 @@ impl NotebookSession {
         })
     }
 
+    pub fn export_note(&self, destination: String) -> Result<()> {
+        Ok(self.lock()?.write_archive(destination.as_ref())?)
+    }
+
     pub fn export_pdf(&self, page_id: Option<u32>) -> Result<Vec<u8>> {
         Ok(notebook::pdf::export(&*self.lock()?, page_id)?)
     }
@@ -907,4 +911,8 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
             })
             .collect(),
     }
+}
+
+pub fn encode_page_jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(media::encode_page_jpeg(width, height, rgba)?)
 }

@@ -15,6 +15,16 @@ Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
       applicationSupport: applicationSupport,
     );
 
+Future<Uint8List> encodePageJpeg({
+  required int width,
+  required int height,
+  required List<int> rgba,
+}) => RustLib.instance.api.crateApiEncodePageJpeg(
+  width: width,
+  height: height,
+  rgba: rgba,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookLibrary>>
 abstract class NotebookLibrary implements RustOpaqueInterface {
   Future<LibraryChange> create({required String title});
@@ -117,6 +127,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required double width,
     required bool partial,
   });
+
+  Future<void> exportNote({required String destination});
 
   Future<Uint8List> exportPdf({int? pageId});
 

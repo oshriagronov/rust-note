@@ -173,8 +173,6 @@ class EditorToolbar extends StatelessWidget {
   }
 }
 
-enum PdfScope { page, notebook }
-
 class EditorActions extends StatelessWidget {
   const EditorActions({
     required this.controller,
@@ -195,7 +193,7 @@ class EditorActions extends StatelessWidget {
   final VoidCallback onTogglePages;
   final bool exporting;
   final bool inserting;
-  final void Function(PdfScope, Rect) onExport;
+  final ValueChanged<Rect> onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -273,42 +271,25 @@ class EditorActions extends StatelessWidget {
           ),
           if (controller.exportPdf != null)
             Builder(
-              builder: (context) => PopupMenuButton<PdfScope>(
+              builder: (context) => IconButton(
                 style: pageStyle,
-                tooltip: label('Share PDF', 'שיתוף PDF'),
+                tooltip: label('Share', 'שיתוף'),
                 icon: exporting
                     ? const SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.share_outlined),
-                enabled:
+                onPressed:
                     !exporting &&
-                    !inserting &&
-                    controller.canReopen &&
-                    controller.pageReady,
-                onSelected: (scope) {
-                  if (!context.mounted) return;
-                  final box = context.findRenderObject()! as RenderBox;
-                  onExport(scope, box.localToGlobal(Offset.zero) & box.size);
-                },
-                itemBuilder: (_) => [
-                  if (!controller.infiniteCanvas)
-                    PopupMenuItem(
-                      value: PdfScope.page,
-                      child: Text(
-                        label('Current page as PDF', 'העמוד הנוכחי כ-PDF'),
-                      ),
-                    ),
-                  PopupMenuItem(
-                    value: PdfScope.notebook,
-                    child: Text(
-                      controller.infiniteCanvas
-                          ? label('Drawing as PDF', 'הציור כ-PDF')
-                          : label('Entire notebook as PDF', 'כל המחברת כ-PDF'),
-                    ),
-                  ),
-                ],
+                        !inserting &&
+                        controller.canReopen &&
+                        controller.pageReady
+                    ? () {
+                        final box = context.findRenderObject()! as RenderBox;
+                        onExport(box.localToGlobal(Offset.zero) & box.size);
+                      }
+                    : null,
               ),
             ),
           IconButton(

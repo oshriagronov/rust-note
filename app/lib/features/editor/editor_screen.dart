@@ -8,6 +8,8 @@ import 'editor_toolbar.dart';
 import 'page_browser.dart';
 import '../../platform/file_share.dart';
 import '../../platform/photo_picker.dart';
+import '../../rendering/page_image.dart';
+import 'share_sheet.dart';
 import 'stroke_capture.dart';
 import 'writing_canvas.dart';
 
@@ -111,10 +113,24 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _export(PdfScope scope, Rect origin, EditorLabel label) async {
+  Future<void> _export(Rect origin, EditorLabel label) async {
     final export = controller.exportPdf;
     if (export == null || !controller.canReopen || _exporting) return;
-    final current = scope == PdfScope.page;
+    final choice = await showModalBottomSheet<ShareChoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => ShareSheet(
+        title: controller.page.title,
+        canvas: controller.infiniteCanvas,
+        allowNote: controller.exportNote != null,
+        label: label,
+      ),
+    );
+    if (!mounted || choice == null || !controller.canReopen) return;
+    final current = choice.currentPage;
     final title = current
         ? '${controller.page.title} - ${label('Page', 'עמוד')} ${controller.pageNumber}'
         : controller.page.title;
@@ -123,20 +139,30 @@ class _EditorScreenState extends State<EditorScreen> {
       _showPresets = false;
     });
     try {
-      final bytes = await export(current ? controller.page.id : null);
-      if (mounted) {
-        await exportFile(
-          type: ExportFileType.pdf,
-          title: title,
-          origin: origin,
-          write: (file) async {
-            await file.writeAsBytes(bytes, flush: true);
-          },
-        );
-      }
+      await exportFile(
+        type: choice.type,
+        title: title,
+        origin: origin,
+        write: (file) async {
+          if (choice.type == ExportFileType.backup) {
+            await controller.exportNote!(file.path);
+            return;
+          }
+          final bytes = choice.type == ExportFileType.pdf
+              ? await export(current ? controller.page.id : null)
+              : await renderPageImage(
+                  size: controller.page.size,
+                  paper: controller.paper,
+                  marks: controller.committed.value,
+                  infiniteCanvas: controller.infiniteCanvas,
+                  jpeg: choice.type == ExportFileType.jpg,
+                );
+          await file.writeAsBytes(bytes, flush: true);
+        },
+      );
     } catch (error, stack) {
       developer.log(
-        'PDF share failed',
+        'File share failed',
         name: 'rust_note',
         error: error,
         stackTrace: stack,
@@ -145,7 +171,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              label('Could not share the PDF', 'לא ניתן לשתף את ה-PDF'),
+              label('Could not share the file', 'לא ניתן לשתף את הקובץ'),
             ),
           ),
         );
@@ -254,8 +280,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             onTogglePages: _togglePages,
                             exporting: _exporting,
                             inserting: _inserting,
-                            onExport: (scope, rect) =>
-                                _export(scope, rect, label),
+                            onExport: (rect) => _export(rect, label),
                           ),
                         ),
                       ),

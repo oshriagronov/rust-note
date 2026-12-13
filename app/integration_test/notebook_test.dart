@@ -1352,7 +1352,7 @@ void main() {
     check.dispose();
   });
 
-  testWidgets('browses pages and prepares both PDF share scopes', (
+  testWidgets('shares PDF scopes, an editable note and current page images', (
     tester,
   ) async {
     final scratch = await _scratch();
@@ -1405,7 +1405,7 @@ void main() {
     await _tap(tester, find.text('PDF sample'));
     await _waitFor(tester, _canvas);
     final pages = find.byTooltip('Pages');
-    final share = find.byTooltip('Share PDF');
+    final share = find.byTooltip('Share');
     expect(tester.getCenter(pages).dx, closeTo(tester.getCenter(share).dx, 1));
     expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
     await _tap(tester, pages);
@@ -1413,12 +1413,20 @@ void main() {
     await _tap(tester, find.bySemanticsLabel('Open page 2'));
     await _waitFor(tester, find.text('Page 2 of 2'));
 
+    await _tap(tester, share);
+    expect(find.text('Share “PDF sample”'), findsOneWidget);
+    expect(find.text('Link'), findsNothing);
+    expect(find.text('Gallery'), findsNothing);
+    await _tap(tester, find.text('Cancel'));
+    expect(exports, isEmpty);
+
     for (final (index, (scope, filename)) in [
-      ('Current page as PDF', 'PDF sample - Page 2.pdf'),
-      ('Entire notebook as PDF', 'PDF sample.pdf'),
+      ('Current page', 'PDF sample - Page 2.pdf'),
+      ('Entire notebook', 'PDF sample.pdf'),
     ].indexed) {
       await _tap(tester, share);
-      await _tap(tester, _menuItem(scope));
+      await _tap(tester, find.text(scope));
+      await _tap(tester, find.text('Share PDF'));
       await _waitUntil(tester, () => exports.length == index + 1);
       await tester.pumpAndSettle();
       final call = exports.last;
@@ -1432,6 +1440,48 @@ void main() {
       expect(pdf, startsWith('%PDF-1.7'));
       expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
       expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
+    }
+    for (final (format, mime) in [
+      ('Note', 'application/octet-stream'),
+      ('JPG', 'image/jpeg'),
+      ('PNG', 'image/png'),
+    ]) {
+      final count = exports.length;
+      await _tap(tester, share);
+      await _tap(tester, find.widgetWithText(ChoiceChip, format));
+      await _tap(tester, find.text('Share $format'));
+      await _waitUntil(tester, () => exports.length > count, attempts: 600);
+      await tester.pumpAndSettle();
+      final call = exports.last;
+      expect(call.method, 'shareFile');
+      expect(call.arguments['mimeType'], mime);
+      final file = File(call.arguments['path'] as String);
+      if (format == 'Note') {
+        expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+        final target = await openLibraryIn((await _scratch()).path);
+        final copy = await target.restoreBackup(source: file.path);
+        final restored = await target.openNotebook(id: copy.entry.id);
+        expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
+        expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
+        restored.dispose();
+        target.dispose();
+      } else {
+        expect(
+          file.uri.pathSegments.last,
+          'PDF sample - Page 2.${format.toLowerCase()}',
+        );
+        final bytes = await file.readAsBytes();
+        expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
+        final image = await decodeImageFromList(bytes);
+        expect((image.width, image.height), (1536, 2048));
+        final pixels = (await image.toByteData())!;
+        final offset = (840 * image.width + 200) * 4;
+        expect(
+          pixels.getUint8(offset + 1),
+          greaterThan(pixels.getUint8(offset)),
+        );
+        image.dispose();
+      }
     }
     await _returnToLibrary(tester);
     await _unmount(tester);
@@ -2288,8 +2338,12 @@ Future<void> _waitFor(WidgetTester tester, Finder finder) async {
   fail('Timed out waiting for $finder. Visible labels: $labels');
 }
 
-Future<void> _waitUntil(WidgetTester tester, bool Function() condition) async {
-  for (var attempt = 0; attempt < 100 && !condition(); attempt++) {
+Future<void> _waitUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int attempts = 100,
+}) async {
+  for (var attempt = 0; attempt < attempts && !condition(); attempt++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );

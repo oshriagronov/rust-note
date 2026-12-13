@@ -31,6 +31,7 @@ class EditorController extends ChangeNotifier {
     this.loadPage,
     this.loadPagePreview,
     this.exportPdf,
+    this.exportNote,
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
@@ -68,6 +69,7 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<PagePreview> Function(int)? loadPagePreview;
   final Future<Uint8List> Function(int?)? exportPdf;
+  final Future<void> Function(String)? exportNote;
 
   final Future<AddedPage> Function()? addPage;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;

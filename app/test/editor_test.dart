@@ -747,7 +747,7 @@ void main() {
           'Add page',
           'Undo',
           'Redo',
-          'Share PDF',
+          'Share',
           'Paper template',
         ])
           label: tester

@@ -463,3 +463,30 @@ pub fn thumbnail_png(png: &[u8]) -> Result<Vec<u8>, InkError> {
         .map_err(|_| InkError::Image)?;
     Ok(output.into_inner())
 }
+
+/// Encode a page already composited onto opaque paper by the editor.
+pub fn encode_page_jpeg(width: u32, height: u32, mut rgba: Vec<u8>) -> image::ImageResult<Vec<u8>> {
+    if !(1..=3072).contains(&width)
+        || !(1..=3072).contains(&height)
+        || rgba.len() != (width * height * 4) as usize
+    {
+        return Err(image::ImageError::Parameter(
+            image::error::ParameterError::from_kind(
+                image::error::ParameterErrorKind::DimensionMismatch,
+            ),
+        ));
+    }
+    // Reuse the input allocation for RGB rather than copying a second frame.
+    for i in 0..rgba.len() / 4 {
+        rgba.copy_within(i * 4..i * 4 + 3, i * 3);
+    }
+    rgba.truncate((width * height * 3) as usize);
+    let mut output = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut output, 92).encode(
+        &rgba,
+        width,
+        height,
+        image::ExtendedColorType::Rgb8,
+    )?;
+    Ok(output)
+}

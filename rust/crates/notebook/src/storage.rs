@@ -148,7 +148,7 @@ impl Store {
         &self.notebook
     }
 
-    pub(crate) fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
+    pub fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
         let directory = destination.parent().filter(|p| !p.as_os_str().is_empty());
         let directory = directory.unwrap_or(Path::new("."));
         let name = destination.file_name().ok_or(StoreError::InvalidArchive)?;

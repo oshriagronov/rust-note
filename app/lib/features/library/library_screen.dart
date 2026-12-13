@@ -220,6 +220,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     try {
       await exportFile(
         type: ExportFileType.backup,
+        saveBackup: true,
         title: book.title,
         origin: origin,
         write: (file) =>
@@ -320,6 +321,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           loadPage: (id) => session.loadPage(pageId: id),
           loadPagePreview: (id) => session.previewPage(pageId: id),
           exportPdf: (id) => session.exportPdf(pageId: id),
+          exportNote: (path) => session.exportNote(destination: path),
           addPage: session.addPage,
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,

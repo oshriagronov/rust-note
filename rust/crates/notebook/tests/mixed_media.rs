@@ -242,3 +242,21 @@ fn validates_payloads_before_publishing_and_wraps_long_words() {
     store.reopen().unwrap();
     assert_eq!(store.notebook().strokes(), before);
 }
+
+#[test]
+fn page_jpeg_encodes_opaque_pixels_and_rejects_bad_dimensions() {
+    use notebook::media::encode_page_jpeg;
+    let bytes = encode_page_jpeg(12, 8, [40, 150, 72, 255].repeat(96)).unwrap();
+    let image = image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg)
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(image.dimensions(), (12, 8));
+    for pixel in image.pixels() {
+        assert!(
+            pixel[0].abs_diff(40) < 4 && pixel[1].abs_diff(150) < 4 && pixel[2].abs_diff(72) < 4
+        );
+    }
+    assert!(encode_page_jpeg(2, 1, vec![0; 4]).is_err());
+    assert!(encode_page_jpeg(0, 1, vec![]).is_err());
+    assert!(encode_page_jpeg(u32::MAX, u32::MAX, vec![]).is_err());
+}
