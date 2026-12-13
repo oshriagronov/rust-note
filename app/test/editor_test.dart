@@ -466,7 +466,19 @@ void main() {
       pages: pages,
       commitStroke: (_) => fail('unexpected stroke'),
       reopenPage: () async => _blankPage,
-      loadPage: (_) async => _blankPage,
+      loadPage: (id) async => PageSnapshot(
+        infiniteCanvas: false,
+        paper: PagePaper.blank,
+        canUndo: false,
+        canRedo: false,
+        notebookId: 'test-notebook',
+        title: 'Test notebook',
+        pageId: id,
+        width: 768,
+        height: 1024,
+        maxStrokeSamples: 16_384,
+        strokes: const [],
+      ),
       loadSizes: () async => pages,
     );
     addTearDown(controller.dispose);
