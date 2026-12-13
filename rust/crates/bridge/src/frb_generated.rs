@@ -2938,6 +2938,20 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for crate::api::ImportedDocument {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_durable = <bool>::sse_decode(deserializer);
+        let mut var_session = <NotebookSession>::sse_decode(deserializer);
+        return crate::api::ImportedDocument {
+            id: var_id,
+            durable: var_durable,
+            session: var_session,
+        };
+    }
+}
+
 impl SseDecode for crate::api::InkBrush {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3920,6 +3934,25 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::EraserPoint> for crate::api::
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ImportedDocument {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.durable.into_into_dart().into_dart(),
+            self.session.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ImportedDocument {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ImportedDocument>
+    for crate::api::ImportedDocument
+{
+    fn into_into_dart(self) -> crate::api::ImportedDocument {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::InkBrush {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -4536,6 +4569,15 @@ impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::ImportedDocument {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <bool>::sse_encode(self.durable, serializer);
+        <NotebookSession>::sse_encode(self.session, serializer);
     }
 }
 

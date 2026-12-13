@@ -121,7 +121,7 @@ abstract class RustLibApi extends BaseApi {
     required String destination,
   });
 
-  Future<LibraryChange> crateApiNotebookLibraryImportDocument({
+  Future<ImportedDocument> crateApiNotebookLibraryImportDocument({
     required NotebookLibrary that,
     required String title,
     required List<String> paths,
@@ -666,7 +666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<LibraryChange> crateApiNotebookLibraryImportDocument({
+  Future<ImportedDocument> crateApiNotebookLibraryImportDocument({
     required NotebookLibrary that,
     required String title,
     required List<String> paths,
@@ -689,7 +689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_library_change,
+          decodeSuccessData: sse_decode_imported_document,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookLibraryImportDocumentConstMeta,
@@ -2549,6 +2549,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ImportedDocument dco_decode_imported_document(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return ImportedDocument(
+      id: dco_decode_String(arr[0]),
+      durable: dco_decode_bool(arr[1]),
+      session:
+          dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+            arr[2],
+          ),
+    );
+  }
+
+  @protected
   InkBrush dco_decode_ink_brush(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return InkBrush.values[raw as int];
@@ -3266,6 +3282,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  ImportedDocument sse_decode_imported_document(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_durable = sse_decode_bool(deserializer);
+    var var_session =
+        sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+          deserializer,
+        );
+    return ImportedDocument(
+      id: var_id,
+      durable: var_durable,
+      session: var_session,
+    );
   }
 
   @protected
@@ -4167,6 +4199,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_imported_document(
+    ImportedDocument self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_bool(self.durable, serializer);
+    sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookSession(
+      self.session,
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_ink_brush(InkBrush self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -4801,7 +4847,7 @@ class NotebookLibraryImpl extends RustOpaque implements NotebookLibrary {
     destination: destination,
   );
 
-  Future<LibraryChange> importDocument({
+  Future<ImportedDocument> importDocument({
     required String title,
     required List<String> paths,
   }) => RustLib.instance.api.crateApiNotebookLibraryImportDocument(

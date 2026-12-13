@@ -66,6 +66,8 @@ Android accepts single PDF and PPTX content URIs through VIEW and SEND. The iPad
 
 The editor’s + menu is reserved for photos. Flutter stages one PNG per PDF page or PowerPoint slide in a private temporary directory. Android PdfRenderer and iPad Core Graphics rasterize PDF pages on background threads. The MIT-licensed flutter_office package parses PPTX locally. Its slide widget and loss report are internal APIs, so its version is pinned. Recheck rendering and partial-deck rejection before upgrades. Presentation fonts and complex effects may differ from PowerPoint. Imported content is static.
 
+Android renders PDF pages serially and encodes PNGs on two workers with at most two page bitmaps in flight. Flutter lays out the next slide while encoding the previous slide and waits for embedded images before capture. Rust validates every page before publication and passes the open store and its writer lock directly to the editor, avoiding a second replay of the new notebook.
+
 Rust reserves fresh page IDs and writes the staged images as ordinary full-page media records. A final manifest replacement appends the batch in source order. Until then the journals are unreachable, as with page duplication. The first imported page becomes active. The original source file is unnecessary for reopening, editing, backups or export. Imports are limited to 64 MiB per source and 256 pages per notebook.
 
 ## Page overview and file sharing

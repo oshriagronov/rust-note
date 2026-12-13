@@ -144,21 +144,30 @@ impl Media {
     }
 
     pub(crate) fn document_page(bytes: Vec<u8>) -> Result<Self, InkError> {
-        let mut image = decode_png(&bytes)?.into_rgb8();
-        let scale = 1024.0 / f64::from(image.width().max(image.height()));
+        // Renderers already supply page-sized PNGs. Read only their geometry
+        // here. validate_next_stroke fully decodes the PNG before publication.
+        let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
+            .into_dimensions()
+            .map_err(|_| InkError::Image)?;
+        let scale = 1024.0 / f64::from(width.max(height));
         let bounds = Bounds {
             x: 0.,
             y: 0.,
-            width: f64::from(image.width()) * scale,
-            height: f64::from(image.height()) * scale,
+            width: f64::from(width) * scale,
+            height: f64::from(height) * scale,
         };
+        // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
+        const MAX_PAGE_PNG: usize = 3_000_000;
+        if bytes.len() <= MAX_PAGE_PNG {
+            return Ok(Self::Image { bounds, png: bytes });
+        }
+        let mut image = decode_png(&bytes)?.into_rgb8();
         loop {
             let mut png = Cursor::new(Vec::new());
             image
                 .write_to(&mut png, ImageFormat::Png)
                 .map_err(|_| InkError::Image)?;
-            // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
-            if png.get_ref().len() <= 3_000_000 {
+            if png.get_ref().len() <= MAX_PAGE_PNG {
                 return Ok(Self::Image {
                     bounds,
                     png: png.into_inner(),

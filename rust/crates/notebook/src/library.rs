@@ -251,7 +251,7 @@ impl Library {
         &self,
         title: &str,
         paths: Vec<String>,
-    ) -> Result<NotebookChange, StoreError> {
+    ) -> Result<(Store, bool), StoreError> {
         let _lock = self.lock()?;
         let (id, path) = self.new_notebook_path()?;
         let temporary = Builder::new()
@@ -262,10 +262,9 @@ impl Library {
         store.stage_pages(paths, true)?;
         File::open(temporary.path())?.sync_all()?;
         store.relocate(&path)?;
-        Ok(NotebookChange {
-            entry: entry_from_manifest(store.notebook().manifest()),
-            durable: sync_directory(&self.directory),
-        })
+        // Keep the validated pages and writer lock for the editor instead of
+        // replaying the entire newly published journal from disk.
+        Ok((store, sync_directory(&self.directory)))
     }
 
     pub fn open_default(&self) -> Result<Store, StoreError> {

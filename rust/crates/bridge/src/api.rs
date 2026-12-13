@@ -28,6 +28,13 @@ pub struct LibraryEntry {
     pub title: String,
 }
 
+#[frb(non_opaque)]
+pub struct ImportedDocument {
+    pub id: String,
+    pub durable: bool,
+    pub session: NotebookSession,
+}
+
 pub struct LibraryChange {
     pub entry: LibraryEntry,
     pub durable: bool,
@@ -356,8 +363,13 @@ impl NotebookLibrary {
         Ok(self.library.export_backup(&id, destination)?)
     }
 
-    pub fn import_document(&self, title: String, paths: Vec<String>) -> Result<LibraryChange> {
-        Ok(library_change(self.library.import_document(&title, paths)?))
+    pub fn import_document(&self, title: String, paths: Vec<String>) -> Result<ImportedDocument> {
+        let (store, durable) = self.library.import_document(&title, paths)?;
+        Ok(ImportedDocument {
+            id: store.notebook().manifest().notebook_id.clone(),
+            durable,
+            session: self.session(store),
+        })
     }
 
     pub fn restore_backup(&self, source: String) -> Result<LibraryChange> {

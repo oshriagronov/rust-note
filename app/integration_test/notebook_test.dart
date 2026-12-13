@@ -80,6 +80,76 @@ void main() {
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
 
+  if (const bool.fromEnvironment('RN_DOCUMENT_BENCH')) {
+    testWidgets('measures external document opening', (tester) async {
+      const count = 12;
+      final root = await _scratch();
+      final library = await openLibraryIn(root.path);
+      final source = await library.create(title: 'Source');
+      final book = await library.openNotebook(id: source.entry.id);
+      for (int i = 1; i < count; i++) {
+        await book.addPage();
+      }
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      final pdf = await book.exportPdf();
+      book.dispose();
+      library.dispose();
+      final deck = writePptx(
+        ppt.Presentation(
+          slides: [
+            for (int i = 0; i < count; i++)
+              ppt.Slide(
+                id: ppt.SlideId(256 + i),
+                background: ppt.FillBackground(
+                  SolidFill(ppt.ColorRef.rgb(ppt.Rgba(i * 18, 80, 120))),
+                ),
+              ),
+          ],
+        ),
+      );
+      const channel = MethodChannel('org.rustnote/inbox');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? pending;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final name = pending;
+        pending = null;
+        if (name == null) return null;
+        final file = await File('${call.arguments}/$name')
+            .writeAsBytes(name.endsWith('pdf') ? pdf : deck);
+        return {'path': file.path, 'name': name};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (int run = 0; run < 3; run++) {
+        for (final ext in ['pdf', 'pptx']) {
+          await _launch(tester, _app(await _scratch()));
+          pending = 'sample.$ext';
+          final timer = Stopwatch()..start();
+          await messenger.handlePlatformMessage(
+            channel.name,
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('available'),
+            ),
+            (_) {},
+          );
+          await _waitUntil(
+            tester,
+            () => _editor.evaluate().isNotEmpty,
+            attempts: 3000,
+          );
+          timer.stop();
+          final editor = tester.widget<EditorScreen>(_editor).controller;
+          expect(editor.pageCount, count);
+          expect(editor.committed.value, hasLength(1));
+          debugPrint('RN211_OPEN $ext $count ${timer.elapsedMilliseconds} ms');
+          await tester.pumpAndSettle();
+          await _returnToLibrary(tester);
+          await _unmount(tester);
+        }
+      }
+    });
+    return;
+  }
+
   testWidgets('keeps dense-page stroke bursts in order across reopen', (
     tester,
   ) async {

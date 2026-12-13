@@ -130,6 +130,13 @@ test -n "$ipad_fixture" && RN_ANDROID_PROFILE=1 RN204_FIXTURE="$ipad_fixture" ./
 
 The dense-page test prints one `RN102_BASELINE` JSON record. It records the p95 of 180 Rust bridge commits after 20 warmup strokes, Flutter's reported p95 build and raster times during 24 simulated strokes on the 200-stroke page, and the process resident memory after drawing. The test uses a 1200 × 800 Flutter view at device pixel ratio 1. Use the same build mode and host conditions for comparisons. Treat the integration runner's near-zero raster readings as uninformative. The optional hardware checks cover physical pen latency, pressure, and palm rejection.
 
+To measure RN-211 opening time, run the optional benchmark separately from the integration suite. Compare the median of three `RN211_OPEN` readings per format on the same device and build mode. The benchmark simulates incoming files with the library already open and measures through editor mount.
+
+```sh
+RN_DOCUMENT_BENCH=1 RN_ANDROID_PROFILE=1 ./scripts/test-android-device.sh <emulator-serial>
+(cd app && flutter test integration_test/notebook_test.dart -d <ipad-simulator-id> --dart-define=RN_DOCUMENT_BENCH=true)
+```
+
 ### Optional Galaxy Tab S9 checks
 
 Enable USB debugging and authorize this Mac on the tablet. For a wireless connection, enable **Wireless debugging** and pair the Mac from **Pair device with pairing code**. Use `adb pair <ip>:<pairing-port>` and, if needed, connect with the separate address shown on the Wireless debugging screen using `adb connect <ip>:<connection-port>`. Pass the tablet serial to `scripts/test-android-device.sh` for an isolated integration run. [Android device setup](https://developer.android.com/studio/run/device)

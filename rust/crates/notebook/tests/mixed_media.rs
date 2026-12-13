@@ -330,15 +330,37 @@ fn external_document_creates_only_complete_notebooks_without_a_leading_blank() {
             .is_err()
     );
     assert!(library.list().unwrap().is_empty());
-    let entry = library
+    let (store, _) = library
         .import_document("Slides", vec![path.clone(), path])
-        .unwrap()
-        .entry;
-    let store = library.open_notebook(&entry.id).unwrap();
+        .unwrap();
+    let first = store.notebook().manifest().pages[0].id;
+    let stroke = store.visible_strokes(first).unwrap().next().unwrap();
+    assert!(matches!(&stroke.media, Some(Media::Image { png, .. }) if png == &reference_image()));
+    let id = store.notebook().manifest().notebook_id.clone();
+    assert!(matches!(library.open_notebook(&id), Err(StoreError::Busy)));
+    let expected = pdf::export(&store, None).unwrap();
+    drop(store);
+    let store = library.open_notebook(&id).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), expected);
     let manifest = store.notebook().manifest();
     assert_eq!(manifest.title, "Slides");
     assert_eq!(manifest.pages.len(), 2);
     for page in &manifest.pages {
         assert_eq!(store.visible_strokes(page.id).unwrap().count(), 1);
     }
+}
+
+#[test]
+fn page_with_valid_dimensions_but_truncated_pixels_is_not_published() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let png = reference_image();
+    let path = root.path().join("partial.png");
+    fs::write(&path, &png[..png.len() / 2]).unwrap();
+    assert!(
+        library
+            .import_document("Broken", vec![path.to_string_lossy().into_owned()])
+            .is_err()
+    );
+    assert!(library.list().unwrap().is_empty());
 }

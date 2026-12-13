@@ -24,6 +24,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 private const val SAVE_BACKUP_REQUEST = 3407
 
@@ -191,23 +194,42 @@ class MainActivity : FlutterActivity() {
         ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             PdfRenderer(descriptor).use { pdf ->
                 require(pdf.pageCount in 1..remaining)
-                for (i in 0 until pdf.pageCount) {
-                    pdf.openPage(i).use { page ->
-                        val scale = 1600.0 / maxOf(page.width, page.height)
-                        val bitmap = Bitmap.createBitmap(
-                            (page.width * scale).toInt(), (page.height * scale).toInt(),
-                            Bitmap.Config.ARGB_8888
-                        )
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            File(directory, "$i.png").outputStream().use {
-                                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                // PdfRenderer opens one page at a time. Encode completed pages
+                // independently, keeping at most two full-size bitmaps alive.
+                val encoders = Executors.newFixedThreadPool(2)
+                val pending = ArrayDeque<Future<*>>()
+                try {
+                    for (i in 0 until pdf.pageCount) {
+                        if (pending.size == 2) pending.removeFirst().get()
+                        pdf.openPage(i).use { page ->
+                            val scale = 1600.0 / maxOf(page.width, page.height)
+                            val bitmap = Bitmap.createBitmap(
+                                (page.width * scale).toInt(), (page.height * scale).toInt(),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                pending.addLast(encoders.submit {
+                                    try {
+                                        File(directory, "$i.png").outputStream().use {
+                                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                                        }
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                })
+                            } catch (error: Exception) {
+                                bitmap.recycle()
+                                throw error
                             }
-                        } finally {
-                            bitmap.recycle()
                         }
                     }
+                    pending.forEach { it.get() }
+                } finally {
+                    // Dart deletes the staging directory as soon as we return.
+                    encoders.shutdown()
+                    encoders.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
                 }
                 return pdf.pageCount
             }

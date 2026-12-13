@@ -52,7 +52,7 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<void> exportBackup({required String id, required String destination});
 
-  Future<LibraryChange> importDocument({
+  Future<ImportedDocument> importDocument({
     required String title,
     required List<String> paths,
   });
@@ -274,6 +274,30 @@ class EraserPoint {
           runtimeType == other.runtimeType &&
           x == other.x &&
           y == other.y;
+}
+
+class ImportedDocument {
+  final String id;
+  final bool durable;
+  final NotebookSession session;
+
+  const ImportedDocument({
+    required this.id,
+    required this.durable,
+    required this.session,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ durable.hashCode ^ session.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImportedDocument &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          durable == other.durable &&
+          session == other.session;
 }
 
 enum InkBrush { pen, highlighter, fountain, pencil }

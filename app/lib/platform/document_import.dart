@@ -50,10 +50,15 @@ Future<void> renderDocument(
     }
   }
 
-  Future<void> stage(Uint8List data) async {
-    final output = File('${dir.path}/${paths.length}.png');
-    await output.writeAsBytes(data);
-    paths.add(output.path);
+  Future<void> stage(ui.Image image) async {
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final output = File('${dir.path}/${paths.length}.png');
+      await output.writeAsBytes(data!.buffer.asUint8List());
+      paths.add(output.path);
+    } finally {
+      image.dispose();
+    }
   }
 
   try {
@@ -83,6 +88,7 @@ Future<void> renderDocument(
       if (size.width <= 0 || size.height <= 0 || edge > 16384) {
         throw const FormatException('Invalid slide size');
       }
+      Future<void>? encoding;
       for (final item in deck.slides) {
         final key = GlobalKey();
         slide = RepaintBoundary(
@@ -98,8 +104,10 @@ Future<void> renderDocument(
             ),
           ),
         );
+        // Lay out the next slide while the previous snapshot is encoded.
+        // Join both before capturing again to bound memory and preserve order.
         progress.markNeedsBuild();
-        await WidgetsBinding.instance.endOfFrame;
+        await Future.wait([WidgetsBinding.instance.endOfFrame, ?encoding]);
         final current = key.currentContext!;
         final images = <Future<void>>[];
         void visit(Element element) {
@@ -110,18 +118,16 @@ Future<void> renderDocument(
 
         if (!current.mounted) return;
         current.visitChildElements(visit);
-        await Future.wait(images);
-        await WidgetsBinding.instance.endOfFrame;
+        // Text and vector shapes are already painted in the first frame.
+        if (images.isNotEmpty) {
+          await Future.wait(images);
+          await WidgetsBinding.instance.endOfFrame;
+        }
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await boundary.toImage(pixelRatio: 1598 / edge);
-        try {
-          final data = await image.toByteData(format: ui.ImageByteFormat.png);
-          await stage(data!.buffer.asUint8List());
-        } finally {
-          image.dispose();
-        }
+        encoding = stage(await boundary.toImage(pixelRatio: 1598 / edge));
       }
+      await encoding;
     } else {
       throw const FormatException('Unsupported document');
     }

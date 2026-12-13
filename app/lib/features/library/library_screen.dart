@@ -330,16 +330,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final title = name.isEmpty
               ? _label('Imported document', 'מסמך מיובא')
               : String.fromCharCodes(name.runes.take(250));
-          LibraryChange? created;
+          ImportedDocument? created;
           await renderDocument(context, file, 256, (paths) async {
             created = await _library!.importDocument(
               title: title,
               paths: paths,
             );
           });
-          if (!mounted || created == null) return;
-          if (!created!.durable) _warnDurability();
-          unawaited(_showBook(created!.entry.id));
+          final imported = created;
+          if (imported == null) return;
+          if (!mounted) {
+            imported.session.dispose();
+            return;
+          }
+          if (!imported.durable) _warnDurability();
+          unawaited(_showBook(imported.id, imported.session));
         } on MissingPluginException {
           return;
         } catch (error) {
@@ -371,15 +376,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _showBook(String id) async {
+  Future<void> _showBook(String id, [NotebookSession? imported]) async {
     final library = _library;
     final preferences = _preferences;
-    if (library == null || preferences == null) return;
+    if (library == null || preferences == null) {
+      imported?.dispose();
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
 
     Object? recentError;
     try {
-      final session = await library.openNotebook(id: id);
+      final session = imported ?? await library.openNotebook(id: id);
       EditorController? editor;
       try {
         final page = await session.loadSnapshot();
