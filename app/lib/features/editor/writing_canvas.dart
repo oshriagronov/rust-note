@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
@@ -204,7 +205,7 @@ class WritingCanvasState extends State<WritingCanvas>
         vsync: this,
         duration: const Duration(milliseconds: 240),
       )..addListener(() {
-        final t = Curves.easeOutCubic.transform(_motion.value);
+        final t = _curve.transform(_motion.value);
         setState(() {
           _document = t == 1
               ? _targetView
@@ -218,9 +219,23 @@ class WritingCanvasState extends State<WritingCanvas>
         });
       });
 
-  void _settle(DocumentView target, {int milliseconds = 240}) {
+  Curve _curve = Curves.easeOutCubic;
+
+  // Momentum of the running page flick, kept so a quick follow-up flick in
+  // the same direction speeds up instead of starting over.
+  _Momentum? _momentum;
+  double _carry = 0;
+  Duration? _carryFrom;
+
+  void _settle(
+    DocumentView target, {
+    int milliseconds = 240,
+    Curve curve = Curves.easeOutCubic,
+  }) {
     if (_ink != null || _selecting || _fingers.isNotEmpty) return;
     _motion.stop();
+    _momentum = null;
+    _curve = curve;
     _lastLassoTap = null;
     _lassoMenu = null;
     _startView = _document!;
@@ -247,30 +262,37 @@ class WritingCanvasState extends State<WritingCanvas>
     _settle(view.zoomAndPan(Offset.zero, delta, 1, _controller.pageNumber - 1));
   }
 
-  void _glide(DocumentView view, Offset velocity) {
+  void _glide(DocumentView view, Offset velocity, {double carry = 0}) {
     final speed = velocity.distance;
     if (speed <= 250) return;
     final delta = velocity * math.min(.085, 640 / speed);
     final vertical = velocity.dy.abs();
-    if (view.layout.pages.length < 2 ||
+    if (view.layout.infiniteCanvas ||
+        view.layout.pages.length < 2 ||
         vertical <= velocity.dx.abs() ||
         vertical <= 600) {
       _scroll(view, delta);
       return;
     }
 
-    // Ramp up only after release. Direct drags and pinch anchors stay 1:1.
-    final index = view.primary;
-    final full = view.layout.fullScale(view.viewport, index);
-    final zoomOut = ((1 - view.scale / full) * 2).clamp(0.0, 1.0);
-    final flick = ((vertical - 600) / 1200).clamp(0.0, 1.0);
-    final boost = zoomOut * flick;
-    final extra = math.min(vertical * .7, view.viewport.height * 4) * boost;
-    final travel = delta + Offset(0, velocity.dy.sign * extra);
-    _settle(
-      view.zoomAndPan(Offset.zero, travel, 1, index),
-      milliseconds: 240 + (320 * boost).round(),
+    // A flick keeps moving after release and slows down with friction, so
+    // fast flicks pass several pages. Direct drags and pinch anchors stay 1:1.
+    final dy = velocity.dy + (carry.sign == velocity.dy.sign ? carry : 0);
+    final travel = Offset(
+      delta.dx,
+      dy.sign * flickDistance(dy.abs(), view.viewport.height),
     );
+    final target = view.zoomAndPan(Offset.zero, travel, 1, view.primary);
+    final distance = (target.offset - view.offset).distance;
+    if (distance < 1) return;
+    // Start at the release speed and decay exponentially to rest at the
+    // target. A clamped target at either end of the notebook just brakes
+    // harder, so the glide never stops abruptly.
+    final rate = dy.abs() / distance;
+    final seconds = (math.log(dy.abs() / 15) / rate).clamp(.24, 3.0);
+    final momentum = _Momentum(dy, rate * seconds);
+    _settle(target, milliseconds: (seconds * 1000).round(), curve: momentum);
+    if (_motion.isAnimating) _momentum = momentum;
   }
 
   Rect? get _selectionBounds {
@@ -539,7 +561,16 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _down(PointerDownEvent event, DocumentView document) {
+    final momentum = _momentum;
+    _carry =
+        event.kind == PointerDeviceKind.touch &&
+            momentum != null &&
+            _motion.isAnimating
+        ? momentum.velocityAt(_motion.value)
+        : 0;
+    _carryFrom = event.timeStamp;
     _motion.stop();
+    _momentum = null;
     _swipe = null;
     widget.onContact();
     _readButtons(event);
@@ -805,7 +836,16 @@ class WritingCanvasState extends State<WritingCanvas>
         event.kind == PointerDeviceKind.touch &&
         !MediaQuery.disableAnimationsOf(context)) {
       swipe.addPosition(event.timeStamp, event.localPosition);
-      _glide(document, swipe.getVelocity().pixelsPerSecond);
+      final from = _carryFrom;
+      final quick =
+          from != null &&
+          event.timeStamp - from < const Duration(milliseconds: 300);
+      _glide(
+        document,
+        swipe.getVelocity().pixelsPerSecond,
+        carry: quick ? _carry : 0,
+      );
+      _carry = 0;
     }
     if (event.kind == PointerDeviceKind.stylus &&
         (event is PointerCancelEvent || _hold == _EraserHold.contact)) {
@@ -1417,4 +1457,33 @@ class _PaperPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PaperPainter oldDelegate) =>
       oldDelegate.paper != paper || oldDelegate.view != view;
+}
+
+/// Screen distance a vertical page flick travels for a release [speed] in
+/// logical pixels per second. Gentle flicks glide a short way; fast flicks
+/// pass several pages, up to ten screen heights.
+@visibleForTesting
+double flickDistance(double speed, double screen) {
+  final glide = math.min(speed * .085, 640.0);
+  final ramp = ((speed - 600) / 1200).clamp(0.0, 1.0);
+  final boost = 1 + ((speed - 1800) / 2200).clamp(0.0, 1.5);
+  final momentum = speed / 2 * ramp * boost;
+  return math.min(math.max(glide, momentum), screen * 10);
+}
+
+/// Exponential decay from the release speed to rest, normalized to the
+/// motion controller's 0 to 1 range.
+class _Momentum extends Curve {
+  const _Momentum(this.speed, this.decay);
+
+  final double speed;
+  final double decay;
+
+  @override
+  double transformInternal(double t) =>
+      (1 - math.exp(-decay * t)) / (1 - math.exp(-decay));
+
+  /// Signed vertical speed in pixels per second at progress [t].
+  double velocityAt(double t) =>
+      speed * math.exp(-decay * t) / (1 - math.exp(-decay));
 }

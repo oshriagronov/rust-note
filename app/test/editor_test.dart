@@ -440,6 +440,96 @@ void main() {
     );
   }
 
+  test('flick distance grows with release speed', () {
+    const screen = 600.0;
+    var previous = 0.0;
+    for (var speed = 300.0; speed <= 12000; speed += 100) {
+      final distance = flickDistance(speed, screen);
+      expect(distance, greaterThanOrEqualTo(previous));
+      previous = distance;
+    }
+    expect(flickDistance(700, screen), lessThan(120));
+    expect(flickDistance(3000, screen), greaterThan(screen * 3));
+    expect(flickDistance(6000, screen), greaterThan(screen * 8));
+    expect(flickDistance(20000, screen), screen * 10);
+  });
+
+  testWidgets('page flicks carry momentum across several pages', (
+    tester,
+  ) async {
+    final pages = [
+      for (var id = 1; id <= 12; id++)
+        PageSize(id: id, width: 768, height: 1024),
+    ];
+    final controller = EditorController(
+      page: _blankPage,
+      pages: pages,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      loadPage: (_) async => _blankPage,
+      loadSizes: () async => pages,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600)),
+          child: EditorScreen(controller: controller),
+        ),
+      ),
+    );
+    final surface = find.byKey(writingSurfaceKey);
+    final state = tester.state<WritingCanvasState>(find.byType(WritingCanvas));
+    int page() => state.photoPlacement!.pageId;
+    Future<int> flick(double dy, double speed) async {
+      await tester.fling(surface, Offset(0, dy), speed);
+      await tester.pumpAndSettle();
+      return page();
+    }
+
+    expect(page(), 1);
+    // A gentle flick at full scale stays on the page.
+    expect(await flick(-90, 800), 1);
+    // A fast flick at full scale passes several pages and keeps moving
+    // after release, then a reverse flick returns to the first page.
+    await tester.fling(surface, const Offset(0, -160), 5000);
+    await tester.pump();
+    final released = page();
+    await tester.pumpAndSettle();
+    expect(page(), greaterThanOrEqualTo(released + 3));
+    expect(await flick(160, 9000), 1);
+    expect(await flick(160, 9000), 1);
+
+    // The end of the notebook stops the glide on the last page.
+    for (var i = 0; i < 4; i++) {
+      await flick(-160, 9000);
+    }
+    expect(page(), 12);
+    expect(await flick(160, 9000), lessThan(12));
+
+    // A second flick during the glide adds to the remaining momentum.
+    Future<int> travel({required bool chained}) async {
+      await flick(200, 9000);
+      await flick(200, 9000);
+      expect(page(), 1);
+      await tester.fling(surface, const Offset(0, -160), 2400);
+      await tester.pump(const Duration(milliseconds: 80));
+      if (chained) {
+        await tester.fling(surface, const Offset(0, -160), 2400);
+      } else {
+        await tester.pumpAndSettle();
+        await tester.fling(surface, const Offset(0, -160), 2400);
+      }
+      await tester.pumpAndSettle();
+      return page();
+    }
+
+    expect(
+      await travel(chained: true),
+      greaterThan(await travel(chained: false)),
+    );
+  });
+
   for (final canvas in [false, true]) {
     testWidgets(
       '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',
