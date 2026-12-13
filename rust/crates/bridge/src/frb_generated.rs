@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1675564140;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1245688160;
 
 // Section: executor
 
@@ -1773,6 +1773,59 @@ fn wire__crate__api__NotebookSession_has_selection_clipboard_impl(
         },
     )
 }
+fn wire__crate__api__NotebookSession_import_pages_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_import_pages",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_paths = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::NotebookSession::import_pages(&*api_that_guard, api_paths)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__NotebookSession_load_page_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2434,6 +2487,116 @@ fn wire__crate__api__NotebookSession_set_paper_impl(
         },
     )
 }
+fn wire__crate__api__NotebookSession_share_note_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_share_note",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_destination = <String>::sse_decode(&mut deserializer);
+            let api_ids = <Vec<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::NotebookSession::share_note(
+                            &*api_that_guard,
+                            api_destination,
+                            api_ids,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__NotebookSession_share_pdf_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_share_pdf",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_ids = <Vec<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::NotebookSession::share_pdf(&*api_that_guard, api_ids)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__NotebookSession_transform_selection_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2769,6 +2932,18 @@ impl SseDecode for crate::api::LibraryFolder {
             parent_id: var_parentId,
             color: var_color,
         };
+    }
+}
+
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -3527,37 +3702,42 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
-        33 => {
+        32 => {
+            wire__crate__api__NotebookSession_import_pages_impl(port, ptr, rust_vec_len, data_len)
+        }
+        33 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__NotebookSession_load_snapshot_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
-        35 => {
+        35 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
+        36 => {
             wire__crate__api__NotebookSession_move_selection_impl(port, ptr, rust_vec_len, data_len)
         }
-        36 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__NotebookSession_paste_selection_impl(
+        37 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__NotebookSession_paste_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => {
+        40 => {
             wire__crate__api__NotebookSession_preview_page_impl(port, ptr, rust_vec_len, data_len)
         }
-        40 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__NotebookSession_transform_selection_impl(
+        41 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__NotebookSession_share_note_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__NotebookSession_share_pdf_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__NotebookSession_transform_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4337,6 +4517,16 @@ impl SseEncode for crate::api::LibraryFolder {
         <String>::sse_encode(self.name, serializer);
         <Option<String>>::sse_encode(self.parent_id, serializer);
         <Option<u32>>::sse_encode(self.color, serializer);
+    }
+}
+
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
     }
 }
 

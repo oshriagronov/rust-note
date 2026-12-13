@@ -134,6 +134,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<bool> hasSelectionClipboard();
 
+  Future<bool> importPages({required List<String> paths});
+
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
@@ -176,6 +178,10 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required int pageId,
     required PagePaper paper,
   });
+
+  Future<void> shareNote({required String destination, required List<int> ids});
+
+  Future<Uint8List> sharePdf({required List<int> ids});
 
   Future<EditorUpdate> transformSelection({
     required int pageId,

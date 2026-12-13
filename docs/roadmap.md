@@ -2,9 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-210** are complete.
-
-**RN-211** is ready for PDF and PowerPoint notebook import.
+The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-211** are complete.
 
 ## Verification policy
 
@@ -129,7 +127,7 @@ Start after the Phase 1 quality pass.
 | RN-208 | Done | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. [Test results](#rn-208-fountain-pen-and-pencil) |
 | RN-209 | Done | Support page actions, per-page templates and long-press reordering. Default PDF sharing to the entire notebook. Add an editor Share sheet for PDF, Note, JPG and PNG, modernize the notebook overflow menu, add a Templates dialog that applies plain, ruled, dots, grid or dense grid to all existing and future pages, and polish the toolbar: mark the active tool with a minimal underscore and use the selected ink on tool accents and underscores. Give the selected eraser a pink tip and gray underline. Keep the lasso outlined. Keep inactive tools empty as they are now. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. Verify the active tool and underscore reflect the selected color and inactive tools remain empty. [Verification](#rn-209-paper-and-tool-selection) |
 | RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
-| RN-211 | Ready | Import PDF and PowerPoint (`.pptx`) files into a notebook, turning document pages or slides into notebook pages that can be annotated. | On the Android tablet emulator and iPad simulator, import multi-page PDFs and presentations through the system file picker; verify page order, appearance, annotation alignment, reopening offline, backup and restore, and PDF export. Check cancellation and unsupported or damaged files without losing existing notebook data. |
+| RN-211 | Done | Import PDF and PowerPoint (`.pptx`) files into a notebook, turning document pages or slides into notebook pages that can be annotated. Choose any set of pages for PDF, Note, JPG and PNG sharing. | On the Android tablet emulator and iPad simulator, import multi-page PDFs and presentations through the system file picker; verify page order, appearance, annotation alignment, reopening offline, backup and restore, and PDF export. Check cancellation and unsupported or damaged files without losing existing notebook data. [Test results](#rn-211-document-import-and-page-range) |
 | RN-212 | Ready | General work and polish on the notebook editor. Define the specific improvements when work begins. | Verify the chosen improvements and affected editor workflows on the Android tablet emulator and iPad simulator, including portrait, landscape, and Hebrew RTL where relevant. Record the completed scope and test evidence. |
 
 ### Continuous pages and canvas navigation
@@ -283,6 +281,14 @@ All 50 Flutter host tests, all 18 debug integration tests on each tablet and the
 The [Phase 1 workload](#simulated-performance-baseline) measured Flutter frame build time during dense-page drawing. The Android 15 RustNoteTablet emulator recorded debug p95 of 15.7 ms over 103 frames against 21.9 ms in Phase 1. The iPad Air 11-inch (M4) simulator on iPadOS 27.0 recorded 14.8 ms over 105 frames against 14.3 ms. Earlier debug samples were 13.5 ms and 10.2 ms respectively. Android profile p95 was 2.6 ms over 102 frames against 3.2 ms in Phase 1. Host load varied during testing. These timings do not measure physical pen latency or menu animation frame rates.
 
 The fast-scrolling follow-up lets multi-page notebooks zoom out to show about 1.8 page heights. Below 100%, a quick vertical flick can travel up to four additional screen heights. On both tablet targets, one flick advanced at least three pages in a 12-page notebook and the reverse flick returned to page one. Host tests checked both ends of the document in portrait and landscape. The single-page and infinite-canvas zoom limits are unchanged.
+
+### RN-211 document import and page range
+
+In continuous notebooks, **+ → Import PDF or PowerPoint** appends static page images in source order. **Share → Page range** starts with all pages selected. The selection survives format changes, and sharing is disabled when no pages are selected. PDF and editable Note each export one file. JPG and PNG send one image per selected page together.
+
+The Flutter host suite passed 52 tests, including empty, all and nonconsecutive selections. Rust verified that a damaged second image leaves the original PDF unchanged after reopening, and that selected archives preserve notebook order. All 43 active Rust tests passed. The disposable full-volume test was skipped.
+
+All 19 debug integration tests passed on both the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0. The tests import a two-page PDF and two slides, check a red mark near the bottom-right corner and the slide colors, add text annotations, reopen from disk and restore three selected pages. The restored PDF matches the selection byte for byte. The tests also cover picker cancellation, a damaged PPTX, PDF page counts, editable Note restore and multi-image sharing. The file picker and outgoing share channel are simulated. Native PDF rendering and PPTX rendering run on the tablets. Physical styluses, system dialogs and receiving apps are unverified.
 
 ## Updating the roadmap
 

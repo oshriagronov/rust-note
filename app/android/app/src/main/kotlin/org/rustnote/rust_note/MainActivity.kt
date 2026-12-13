@@ -3,6 +3,10 @@ package org.rustnote.rust_note
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.media.AudioAttributes
 import android.os.Build
 import android.os.VibrationAttributes
@@ -38,6 +42,27 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/document")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "renderPdf") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val source = call.argument<String>("source")
+                val directory = call.argument<String>("directory")
+                val remaining = call.argument<Int>("remaining")
+                if (source == null || directory == null || remaining == null) {
+                    result.error("invalid_pdf", null, null)
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    try {
+                        result.success(renderPdf(File(source), File(directory), remaining))
+                    } catch (error: Exception) {
+                        result.error("invalid_pdf", error.message, null)
+                    }
+                }.start()
+            }
         stylus = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/stylus")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/haptics")
             .setMethodCallHandler { call, result ->
@@ -74,11 +99,17 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
                 try {
-                    val uri = FileProvider.getUriForFile(this, "$packageName.shares", File(path))
-                    val send = Intent(Intent.ACTION_SEND).apply {
+                    val paths = call.argument<List<String>>("paths") ?: listOf(path)
+                    val uris = paths.mapTo(ArrayList()) {
+                        FileProvider.getUriForFile(this, "$packageName.shares", File(it))
+                    }
+                    val send = Intent(if (uris.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).apply {
                         type = mimeType
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri(File(path).name, uri)
+                        if (uris.size > 1) putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        else putExtra(Intent.EXTRA_STREAM, uris.first())
+                        clipData = ClipData.newRawUri(File(path).name, uris.first()).apply {
+                            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                        }
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(send, null))
@@ -87,6 +118,33 @@ class MainActivity : FlutterActivity() {
                     result.error("share_failed", error.message, null)
                 }
             }
+    }
+
+    private fun renderPdf(source: File, directory: File, remaining: Int): Int {
+        ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            PdfRenderer(descriptor).use { pdf ->
+                require(pdf.pageCount in 1..remaining)
+                for (i in 0 until pdf.pageCount) {
+                    pdf.openPage(i).use { page ->
+                        val scale = 1600.0 / maxOf(page.width, page.height)
+                        val bitmap = Bitmap.createBitmap(
+                            (page.width * scale).toInt(), (page.height * scale).toInt(),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            bitmap.eraseColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            File(directory, "$i.png").outputStream().use {
+                                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+                return pdf.pageCount
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

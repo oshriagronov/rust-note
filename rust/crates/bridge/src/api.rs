@@ -507,6 +507,18 @@ impl NotebookSession {
         })
     }
 
+    pub fn import_pages(&self, paths: Vec<String>) -> Result<bool> {
+        Ok(self.lock()?.import_pages(paths)?)
+    }
+
+    pub fn share_note(&self, destination: String, ids: Vec<u32>) -> Result<()> {
+        Ok(self.lock()?.write_pages(destination.as_ref(), &ids)?)
+    }
+
+    pub fn share_pdf(&self, ids: Vec<u32>) -> Result<Vec<u8>> {
+        Ok(notebook::pdf::export_pages(&*self.lock()?, &ids)?)
+    }
+
     pub fn export_note(&self, destination: String) -> Result<()> {
         Ok(self.lock()?.write_archive(destination.as_ref())?)
     }

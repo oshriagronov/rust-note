@@ -260,3 +260,59 @@ fn page_jpeg_encodes_opaque_pixels_and_rejects_bad_dimensions() {
     assert!(encode_page_jpeg(0, 1, vec![]).is_err());
     assert!(encode_page_jpeg(u32::MAX, u32::MAX, vec![]).is_err());
 }
+
+#[test]
+fn import_is_atomic_and_selected_archives_follow_notebook_order() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Import").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let png = support.path().join("page.png");
+    fs::write(&png, reference_image()).unwrap();
+    let path = png.to_str().unwrap().to_owned();
+    let bad = support.path().join("broken.png");
+    fs::write(&bad, b"broken").unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    assert!(
+        store
+            .import_pages(vec![path.clone(), bad.to_str().unwrap().into()])
+            .is_err()
+    );
+    drop(store);
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store
+        .import_pages(vec![path.clone(), path.clone(), path])
+        .unwrap();
+    let ids: Vec<_> = store
+        .notebook()
+        .manifest()
+        .pages
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(ids.len(), 4);
+    store
+        .commit_text(ids[3], [80., 90.], "Annotation".into(), 20., 0)
+        .unwrap();
+    let archive = support.path().join("selection.rustnote");
+    let selected = [ids[3], ids[1]];
+    assert!(store.write_pages(&archive, &[ids[1], ids[1]]).is_err());
+    assert!(pdf::export_pages(&store, &[ids[1], 999]).is_err());
+    store.write_pages(&archive, &selected).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    assert_eq!(
+        copy.notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        [ids[1], ids[3]]
+    );
+    assert_eq!(
+        pdf::export(&copy, None).unwrap(),
+        pdf::export_pages(&store, &selected).unwrap()
+    );
+}

@@ -167,11 +167,26 @@ impl Store {
     }
 
     pub fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
+        self.write_pages(destination, &[])
+    }
+
+    pub fn write_pages(&self, destination: &Path, ids: &[u32]) -> Result<(), StoreError> {
+        let mut manifest = self.notebook.manifest.clone();
+        if !ids.is_empty() {
+            if !manifest.infinite_canvas {
+                manifest = self.editable_layout()?;
+                manifest.layout.as_mut().unwrap().retained_template = self.template();
+            }
+            manifest.pages.retain(|p| ids.contains(&p.id));
+            if manifest.pages.len() != ids.len() {
+                return Err(StoreError::PageNotFound);
+            }
+        }
         let directory = destination.parent().filter(|p| !p.as_os_str().is_empty());
         let directory = directory.unwrap_or(Path::new("."));
         let name = destination.file_name().ok_or(StoreError::InvalidArchive)?;
         let durable = publish_with(directory, name, false, |file| {
-            crate::archive::write(file, &self.notebook, &self.histories)
+            crate::archive::write(file, &self.notebook, &self.histories, manifest)
         })?;
         if !durable {
             File::open(directory)?.sync_all()?;

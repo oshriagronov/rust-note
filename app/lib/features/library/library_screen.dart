@@ -223,7 +223,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         saveBackup: true,
         title: book.title,
         origin: origin,
-        write: (file) =>
+        write: (file, _) =>
             library.exportBackup(id: book.id, destination: file.path),
       );
     } catch (error) {
@@ -321,7 +321,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
           loadPage: (id) => session.loadPage(pageId: id),
           loadPagePreview: (id) => session.previewPage(pageId: id),
           exportPdf: (id) => session.exportPdf(pageId: id),
-          exportNote: (path) => session.exportNote(destination: path),
+          exportNote: (path, ids) => ids.length == controller.pageCount
+              ? session.exportNote(destination: path)
+              : session.shareNote(destination: path, ids: ids),
+          sharePdf: (ids) => session.sharePdf(ids: ids),
+          importPages: (paths) => session.importPages(paths: paths),
           addPage: session.addPage,
           managePage: session.managePage,
           loadSizes: session.pageSizes,

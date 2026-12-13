@@ -48,7 +48,8 @@ void main() {
       expect(find.text('שיתוף הציור כולו כקובץ PNG.'), findsOneWidget);
       await tester.tap(find.text('שיתוף PNG'));
       await tester.pumpAndSettle();
-      expect(result, (type: ExportFileType.png, currentPage: false));
+      expect(result?.type, ExportFileType.png);
+      expect(result?.numbers, [1]);
     },
   );
 }

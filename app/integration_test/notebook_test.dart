@@ -3,6 +3,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show FrameTiming;
 
+// ignore: implementation_imports
+import 'package:flutter_office/src/drawingml/style.dart' show SolidFill;
+// ignore: implementation_imports
+import 'package:flutter_office/src/pptx/model.dart' as ppt;
+// ignore: implementation_imports
+import 'package:flutter_office/src/pptx/write.dart' show writePptx;
+
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
@@ -1505,140 +1512,282 @@ void main() {
     check.dispose();
   });
 
-  testWidgets('shares PDF scopes, an editable note and current page images', (
-    tester,
-  ) async {
-    final scratch = await _scratch();
-    final library = await openLibraryIn(scratch.path);
-    final created = await library.create(title: 'PDF sample');
-    final book = await library.openNotebook(id: created.entry.id);
-    final second = await book.addPage();
-    await book.setPaper(pageId: 1, paper: PagePaper.grid);
-    await book.setPaper(pageId: second.page.pageId, paper: PagePaper.lined);
-
-    Future<void> draw(int page, int color, bool highlighter, double y) async {
+  testWidgets(
+    'imports slides and PDF pages, annotates and restores selected pages',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final created = await library.create(title: 'Import sample');
+      final book = await library.openNotebook(id: created.entry.id);
+      await book.addPage();
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
       await book.commitPageStroke(
-        pageId: page,
-        input: StrokeInput(
-          width: highlighter ? 38 : 13,
-          rgb: color,
-          opacity: highlighter ? .45 : 1,
-          brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
-          line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
+        pageId: 1,
+        input: const StrokeInput(
+          width: 24,
+          rgb: 0xff0000,
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
           samples: [
-            PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
-            PointerSample(x: 370, y: y + 60, pressure: 1, timeMs: 10),
-            PointerSample(x: 650, y: y - 20, pressure: 1, timeMs: 20),
+            PointerSample(x: 680, y: 975, pressure: 1, timeMs: 0),
+            PointerSample(x: 750, y: 975, pressure: 1, timeMs: 10),
           ],
         ),
       );
-    }
-
-    await draw(1, 0x3364c2, false, 230);
-    await draw(1, 0xd53ab1, true, 265);
-    await draw(second.page.pageId, 0x298262, false, 420);
-    book.dispose();
-    library.dispose();
-
-    final exports = <MethodCall>[];
-    const channel = MethodChannel('org.rustnote/file_share');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      exports.add(call);
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
-    );
-    await _launch(tester, _app(scratch));
-    await _tap(tester, find.text('PDF sample'));
-    await _waitFor(tester, _canvas);
-    final pages = find.byTooltip('Pages');
-    final share = find.byTooltip('Share');
-    expect(tester.getCenter(pages).dx, closeTo(tester.getCenter(share).dx, 1));
-    expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
-    await _tap(tester, pages);
-    await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
-    await _tap(tester, find.bySemanticsLabel('Open page 2'));
-    await _waitFor(tester, find.text('Page 2 of 2'));
-
-    await _tap(tester, share);
-    expect(find.text('Share “PDF sample”'), findsOneWidget);
-    expect(find.text('Link'), findsNothing);
-    expect(find.text('Gallery'), findsNothing);
-    await _tap(tester, find.text('Cancel'));
-    expect(exports, isEmpty);
-
-    for (final (index, (scope, filename)) in [
-      ('Current page', 'PDF sample - Page 2.pdf'),
-      ('Entire notebook', 'PDF sample.pdf'),
-    ].indexed) {
-      await _tap(tester, share);
-      if (index == 0) await _tap(tester, find.text(scope));
-      await _tap(tester, find.text('Share PDF'));
-      await _waitUntil(tester, () => exports.length == index + 1);
-      await tester.pumpAndSettle();
-      final call = exports.last;
-      expect(call.method, 'shareFile');
-      expect(call.arguments['mimeType'], 'application/pdf');
-      expect(call.arguments['width'], greaterThan(0));
-      expect(call.arguments['height'], greaterThan(0));
-      final file = File(call.arguments['path'] as String);
-      expect(file.uri.pathSegments.last, filename);
-      final pdf = latin1.decode(await file.readAsBytes());
-      expect(pdf, startsWith('%PDF-1.7'));
-      expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
-      expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
-    }
-    for (final (format, mime) in [
-      ('Note', 'application/octet-stream'),
-      ('JPG', 'image/jpeg'),
-      ('PNG', 'image/png'),
-    ]) {
-      final count = exports.length;
-      await _tap(tester, share);
-      await _tap(tester, find.widgetWithText(ChoiceChip, format));
-      await _tap(tester, find.text('Share $format'));
-      await _waitUntil(tester, () => exports.length > count, attempts: 600);
-      await tester.pumpAndSettle();
-      final call = exports.last;
-      expect(call.method, 'shareFile');
-      expect(call.arguments['mimeType'], mime);
-      final file = File(call.arguments['path'] as String);
-      if (format == 'Note') {
-        expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
-        final target = await openLibraryIn((await _scratch()).path);
-        final copy = await target.restoreBackup(source: file.path);
-        final restored = await target.openNotebook(id: copy.entry.id);
-        expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
-        expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
-        restored.dispose();
-        target.dispose();
-      } else {
-        expect(
-          file.uri.pathSegments.last,
-          'PDF sample - Page 2.${format.toLowerCase()}',
-        );
-        final bytes = await file.readAsBytes();
-        expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
-        final image = await decodeImageFromList(bytes);
-        expect((image.width, image.height), (1536, 2048));
-        final pixels = (await image.toByteData())!;
-        final offset = (840 * image.width + 200) * 4;
-        expect(
-          pixels.getUint8(offset + 1),
-          greaterThan(pixels.getUint8(offset)),
-        );
-        image.dispose();
+      final pdf = await File('${scratch.path}/sample.pdf')
+          .writeAsBytes(await book.exportPdf());
+      final pptx = await File('${scratch.path}/sample.pptx').writeAsBytes(
+        writePptx(
+          ppt.Presentation(
+            slides: [
+              for (final i in [1, 2])
+                ppt.Slide(
+                  id: ppt.SlideId(255 + i),
+                  background: ppt.FillBackground(
+                    SolidFill(ppt.ColorRef.rgb(ppt.Rgba(100 * i, 50, 100))),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      book.dispose();
+      library.dispose();
+      final selector = FileSelectorPlatform.instance;
+      final picker = _FilePicker();
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = selector);
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text('Import sample'));
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      Future<void> pick(File? file) async {
+        picker.selection = file;
+        await _tap(tester, find.byTooltip('Add photo'));
+        await _tap(tester, find.text('Import PDF or PowerPoint'));
       }
-    }
-    await _returnToLibrary(tester);
-    await _unmount(tester);
-  });
+
+      await pick(null);
+      expect(editor.pageCount, 2);
+      await pick(
+        await File('${scratch.path}/bad.pptx').writeAsString('broken'),
+      );
+      await _waitFor(tester, find.textContaining('Cannot import'));
+      expect(editor.pageCount, 2);
+      await pick(pdf);
+      await _waitUntil(tester, () => editor.pageCount == 4, attempts: 1000);
+      expect(editor.pageNumber, 3);
+      expect(editor.page.size.aspectRatio, closeTo(.75, .01));
+      expect(
+        await editor.insertText(const Offset(100, 100), 'PDF ink', 20),
+        isTrue,
+      );
+      await pick(pptx);
+      await _waitUntil(tester, () => editor.pageCount == 6, attempts: 1000);
+      expect(editor.pageNumber, 5);
+      expect(editor.page.size.aspectRatio, greaterThan(1));
+      expect(
+        await editor.insertText(const Offset(100, 100), 'Slide ink', 20),
+        isTrue,
+      );
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      final check = await openLibraryIn(scratch.path);
+      final reopened = await check.openNotebook(id: created.entry.id);
+      expect(await reopened.pageIds(), [1, 2, 3, 4, 5, 6]);
+      Future<List<int>> pixel(int id, double x, double y) async {
+        final page = await reopened.loadPage(pageId: id);
+        final media = page.strokes.first.media!;
+        expect(media.width, page.width);
+        expect(media.height, page.height);
+        final image = await decodeImageFromList(media.png!);
+        try {
+          final data = (await image.toByteData())!;
+          final offset =
+              ((image.height * y).floor() * image.width +
+                  (image.width * x).floor()) *
+              4;
+          return [for (var i = 0; i < 3; i++) data.getUint8(offset + i)];
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final bottom = await pixel(3, 715 / 768, 975 / 1024);
+      expect(bottom.first, greaterThan(220));
+      expect(bottom[1], lessThan(40));
+      for (final i in [1, 2]) {
+        final color = await pixel(4 + i, .5, .5);
+        expect(color.first, closeTo(100 * i, 2));
+      }
+      final path = '${scratch.path}/selected.rustnote';
+      await reopened.shareNote(destination: path, ids: [6, 3, 5]);
+      final restored = await check.openNotebook(
+        id: (await check.restoreBackup(source: path)).entry.id,
+      );
+      expect(await restored.pageIds(), [3, 5, 6]);
+      for (final id in [3, 5, 6]) {
+        expect(
+          (await restored.loadPage(pageId: id)).strokes,
+          hasLength(id == 6 ? 1 : 2),
+        );
+      }
+      expect(
+        await restored.exportPdf(),
+        orderedEquals(await reopened.sharePdf(ids: [3, 5, 6])),
+      );
+      restored.dispose();
+      reopened.dispose();
+      check.dispose();
+    },
+  );
+
+  testWidgets(
+    'shares selected PDF pages, an editable note and multiple images',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final created = await library.create(title: 'PDF sample');
+      final book = await library.openNotebook(id: created.entry.id);
+      final second = await book.addPage();
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      await book.setPaper(pageId: second.page.pageId, paper: PagePaper.lined);
+
+      Future<void> draw(int page, int color, bool highlighter, double y) async {
+        await book.commitPageStroke(
+          pageId: page,
+          input: StrokeInput(
+            width: highlighter ? 38 : 13,
+            rgb: color,
+            opacity: highlighter ? .45 : 1,
+            brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
+            line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
+            samples: [
+              PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
+              PointerSample(x: 370, y: y + 60, pressure: 1, timeMs: 10),
+              PointerSample(x: 650, y: y - 20, pressure: 1, timeMs: 20),
+            ],
+          ),
+        );
+      }
+
+      await draw(1, 0x3364c2, false, 230);
+      await draw(1, 0xd53ab1, true, 265);
+      await draw(second.page.pageId, 0x298262, false, 420);
+      book.dispose();
+      library.dispose();
+
+      final exports = <MethodCall>[];
+      const channel = MethodChannel('org.rustnote/file_share');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        exports.add(call);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text('PDF sample'));
+      await _waitFor(tester, _canvas);
+      final pages = find.byTooltip('Pages');
+      final share = find.byTooltip('Share');
+      expect(
+        tester.getCenter(pages).dx,
+        closeTo(tester.getCenter(share).dx, 1),
+      );
+      expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
+      await _tap(tester, pages);
+      await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
+      await _tap(tester, find.bySemanticsLabel('Open page 2'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
+
+      await _tap(tester, share);
+      expect(find.text('Share “PDF sample”'), findsOneWidget);
+      expect(find.text('Link'), findsNothing);
+      expect(find.text('Gallery'), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      expect(exports, isEmpty);
+
+      for (final (index, filename) in [
+        'PDF sample - Page 2.pdf',
+        'PDF sample.pdf',
+      ].indexed) {
+        await _tap(tester, share);
+        expect(find.text('All'), findsOneWidget);
+        if (index == 0) {
+          await _tap(tester, find.text('Page range'));
+          await _tap(tester, find.bySemanticsLabel('Select page 1'));
+          await _tap(tester, find.byType(BackButton).last);
+        }
+        await _tap(tester, find.text('Share PDF'));
+        await _waitUntil(tester, () => exports.length == index + 1);
+        await tester.pumpAndSettle();
+        final call = exports.last;
+        expect(call.method, 'shareFile');
+        expect(call.arguments['mimeType'], 'application/pdf');
+        expect(call.arguments['width'], greaterThan(0));
+        expect(call.arguments['height'], greaterThan(0));
+        final file = File(call.arguments['path'] as String);
+        expect(file.uri.pathSegments.last, filename);
+        final pdf = latin1.decode(await file.readAsBytes());
+        expect(pdf, startsWith('%PDF-1.7'));
+        expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
+        expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
+      }
+      for (final (format, mime) in [
+        ('Note', 'application/octet-stream'),
+        ('JPG', 'image/jpeg'),
+        ('PNG', 'image/png'),
+      ]) {
+        final count = exports.length;
+        await _tap(tester, share);
+        await _tap(tester, find.widgetWithText(ChoiceChip, format));
+        await _tap(tester, find.text('Share $format'));
+        await _waitUntil(tester, () => exports.length > count, attempts: 600);
+        await tester.pumpAndSettle();
+        final call = exports.last;
+        expect(call.method, 'shareFile');
+        expect(call.arguments['mimeType'], mime);
+        final file = File(call.arguments['path'] as String);
+        if (format == 'Note') {
+          expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+          final target = await openLibraryIn((await _scratch()).path);
+          final copy = await target.restoreBackup(source: file.path);
+          final restored = await target.openNotebook(id: copy.entry.id);
+          expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
+          expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
+          restored.dispose();
+          target.dispose();
+        } else {
+          expect(
+            file.uri.pathSegments.last,
+            'PDF sample - Page 1.${format.toLowerCase()}',
+          );
+          final paths = call.arguments['paths'] as List;
+          expect(paths, hasLength(2));
+          final bytes = await File(paths.last as String).readAsBytes();
+          expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
+          final image = await decodeImageFromList(bytes);
+          expect((image.width, image.height), (1536, 2048));
+          final pixels = (await image.toByteData())!;
+          final offset = (840 * image.width + 200) * 4;
+          expect(
+            pixels.getUint8(offset + 1),
+            greaterThan(pixels.getUint8(offset)),
+          );
+          image.dispose();
+        }
+      }
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
 
   testWidgets(
     'inserts mixed media and scrolls a dense notebook in both orientations',
