@@ -369,6 +369,77 @@ void main() {
     expect(controller.tool, WritingTool.eraser);
   });
 
+  for (final reduced in [false, true]) {
+    testWidgets(
+      'swipe, stylus interruption and presets with reduced motion $reduced',
+      (tester) async {
+        final controller = EditorController(
+          page: _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async => _update(input, 1),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                disableAnimations: reduced,
+                size: const Size(800, 600),
+              ),
+              child: EditorScreen(controller: controller),
+            ),
+          ),
+        );
+        final surface = find.byKey(writingSurfaceKey);
+        final state = tester.state<WritingCanvasState>(
+          find.byType(WritingCanvas),
+        );
+        double y() => state.photoPlacement!.center.dy;
+        final start = y();
+        await tester.fling(surface, const Offset(0, -90), 900);
+        await tester.pump();
+        final released = y();
+        expect(released, greaterThan(start));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(y(), reduced ? equals(released) : greaterThan(released));
+        final interrupted = y();
+        final pen = await tester.startGesture(
+          tester.getCenter(surface),
+          kind: PointerDeviceKind.stylus,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await pen.moveBy(const Offset(10, 0));
+        expect(controller.preview.value, hasLength(1));
+        await pen.cancel();
+        await tester.pumpAndSettle();
+        expect(y(), interrupted);
+
+        final tool = find.byTooltip('Pen');
+        final preset = find.byTooltip('Blue ink');
+        await tester.tap(tool);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final fade = tester.widget<FadeTransition>(
+          find
+              .ancestor(of: preset, matching: find.byType(FadeTransition))
+              .first,
+        );
+        expect(
+          fade.opacity.value,
+          reduced ? equals(1.0) : inExclusiveRange(0.0, 1.0),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(tool);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(preset.hitTestable(), findsNothing);
+        expect(preset, reduced ? findsNothing : findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(preset, findsNothing);
+      },
+    );
+  }
+
   for (final canvas in [false, true]) {
     testWidgets(
       '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',

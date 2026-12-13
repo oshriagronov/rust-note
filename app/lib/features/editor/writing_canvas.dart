@@ -123,6 +123,7 @@ class WritingCanvasState extends State<WritingCanvas>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
+    _motion.stop();
     if (_ink != null) _cancelInk();
     _hold = null;
     _controller.setTemporaryEraser(false);
@@ -136,6 +137,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
     _zoomBadge?.cancel();
+    _motion.dispose();
     _laser.dispose();
     super.dispose();
   }
@@ -194,19 +196,54 @@ class WritingCanvasState extends State<WritingCanvas>
     return _measuredBounds = bounds;
   }
 
+  VelocityTracker? _swipe;
+  late DocumentView _startView;
+  late DocumentView _targetView;
+  late final AnimationController _motion =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 240),
+      )..addListener(() {
+        final t = Curves.easeOutCubic.transform(_motion.value);
+        setState(() {
+          _document = t == 1
+              ? _targetView
+              : DocumentView(
+                  _startView.layout,
+                  _startView.viewport,
+                  ui.lerpDouble(_startView.scale, _targetView.scale, t)!,
+                  Offset.lerp(_startView.offset, _targetView.offset, t)!,
+                  content: _targetView.content,
+                );
+        });
+      });
+
+  void _settle(DocumentView target) {
+    if (_ink != null || _selecting || _fingers.isNotEmpty) return;
+    _motion.stop();
+    _lastLassoTap = null;
+    _lassoMenu = null;
+    _startView = _document!;
+    _targetView = target;
+    if (MediaQuery.disableAnimationsOf(context) ||
+        (_startView.offset == target.offset &&
+            _startView.scale == target.scale)) {
+      setState(() => _document = target);
+    } else {
+      _motion.forward(from: 0);
+    }
+  }
+
   void fitCanvas() {
     final view = _document;
-    if (view == null || _ink != null || _selecting) return;
-    setState(() {
-      _document = DocumentView.open(
-        view.layout,
-        view.viewport,
-        0,
-        content: _canvasContent,
-      );
-      _lastLassoTap = null;
-      _lassoMenu = null;
-    });
+    if (view == null) return;
+    _settle(
+      DocumentView.open(view.layout, view.viewport, 0, content: _canvasContent),
+    );
+  }
+
+  void _scroll(DocumentView view, Offset delta) {
+    _settle(view.zoomAndPan(Offset.zero, delta, 1, _controller.pageNumber - 1));
   }
 
   Rect? get _selectionBounds {
@@ -475,9 +512,15 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _down(PointerDownEvent event, DocumentView document) {
+    _motion.stop();
+    _swipe = null;
     widget.onContact();
     _readButtons(event);
     if (event.kind == PointerDeviceKind.touch) {
+      if (_fingers.isEmpty && !_fingerEdits && _ink == null) {
+        _swipe = VelocityTracker.withKind(event.kind)
+          ..addPosition(event.timeStamp, event.localPosition);
+      }
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
         _selectionTap = null;
@@ -651,6 +694,7 @@ class WritingCanvasState extends State<WritingCanvas>
     }
     if (!_fingers.containsKey(event.pointer)) return;
 
+    _swipe?.addPosition(event.timeStamp, event.localPosition);
     final old = _touchMetrics();
     _fingers[event.pointer] = event.localPosition;
     if (_ink != null || (_fingerEdits && !_navigating)) return;
@@ -726,7 +770,20 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _end(PointerEvent event, DocumentView document) {
+    final swipe = _swipe;
+    _swipe = null;
     _finishPointer(event, document);
+    if (swipe != null &&
+        event is PointerUpEvent &&
+        event.kind == PointerDeviceKind.touch &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      swipe.addPosition(event.timeStamp, event.localPosition);
+      final velocity = swipe.getVelocity().pixelsPerSecond;
+      if (velocity.distance > 250) {
+        // Match the initial slope of easeOutCubic and bound fast flicks.
+        _scroll(document, velocity * math.min(.085, 640 / velocity.distance));
+      }
+    }
     if (event.kind == PointerDeviceKind.stylus &&
         (event is PointerCancelEvent || _hold == _EraserHold.contact)) {
       _setHold(null);
@@ -843,6 +900,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _navigate(DocumentView document, Offset from, Offset to, double factor) {
     if (_ink != null) return;
+    _motion.stop();
     final updated = document.zoomAndPan(
       from,
       to,
@@ -916,6 +974,14 @@ class WritingCanvasState extends State<WritingCanvas>
         final reset = revised || previous?.viewport != viewport;
         final jumped = _lastJump != _controller.pageJump;
         _lastJump = _controller.pageJump;
+        if (reset ||
+            jumped ||
+            changedPages ||
+            previous != _document ||
+            MediaQuery.disableAnimationsOf(context)) {
+          _motion.stop();
+          _swipe = null;
+        }
         final document = _document = reset
             ? layout.infiniteCanvas && previous != null
                   ? previous.resizeCanvas(viewport)
@@ -961,23 +1027,13 @@ class WritingCanvasState extends State<WritingCanvas>
         return Semantics(
           label: widget.accessibilityLabel,
           onScrollUp: document.offset.dy < 0
-              ? () => _navigate(
-                  document,
-                  Offset.zero,
-                  Offset(0, viewport.height * .8),
-                  1,
-                )
+              ? () => _scroll(document, Offset(0, viewport.height * .8))
               : null,
           onScrollDown:
               document.offset.dy +
                       document.layout.size.height * document.scale >
                   viewport.height
-              ? () => _navigate(
-                  document,
-                  Offset.zero,
-                  Offset(0, -viewport.height * .8),
-                  1,
-                )
+              ? () => _scroll(document, Offset(0, -viewport.height * .8))
               : null,
           child: ClipRect(
             child: Stack(
