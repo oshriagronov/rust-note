@@ -1,7 +1,7 @@
-import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/photo_picker.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
@@ -38,7 +38,7 @@ class EditorToolbar extends StatelessWidget {
   final bool showLibrary;
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
-  final ValueChanged<ImageSource>? onPhotoSelected;
+  final ValueChanged<PhotoSource>? onPhotoSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -99,12 +99,20 @@ class EditorToolbar extends StatelessWidget {
             ),
           ],
           if (controller.commitImage != null)
-            PopupMenuButton<ImageSource>(
+            PopupMenuButton<PhotoSource>(
               style: onPhotoSelected != null && controller.pageReady
                   ? stable
                   : null,
               tooltip: label('Add photo', 'הוספת תמונה'),
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_circle_outline),
+              position: PopupMenuPosition.under,
+              offset: const Offset(0, 10),
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xff20252b)
+                  : Theme.of(context).colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                side: BorderSide(color: Theme.of(context).colorScheme.outline),
+              ),
               enabled:
                   onPhotoSelected != null &&
                   controller.canReopen &&
@@ -113,18 +121,25 @@ class EditorToolbar extends StatelessWidget {
               itemBuilder: (_) => [
                 for (final (source, title, icon) in [
                   (
-                    ImageSource.camera,
-                    label('Take a picture', 'צילום תמונה'),
-                    Icons.photo_camera_outlined,
+                    PhotoSource.files,
+                    label('From your files', 'מהקבצים שלך'),
+                    Icons.insert_drive_file_outlined,
                   ),
                   (
-                    ImageSource.gallery,
-                    label('Choose from gallery', 'בחירה מהגלריה'),
-                    Icons.photo_library_outlined,
+                    PhotoSource.gallery,
+                    label('From your photos', 'מהתמונות שלך'),
+                    Icons.photo_outlined,
+                  ),
+                  (
+                    PhotoSource.camera,
+                    label('Take a photo', 'צילום תמונה'),
+                    Icons.photo_camera_outlined,
                   ),
                 ])
                   PopupMenuItem(
                     value: source,
+                    height: 56,
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
                     child: Row(
                       children: [
                         Icon(icon),

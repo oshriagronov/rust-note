@@ -1,6 +1,5 @@
 import 'dart:developer' as developer;
 
-import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
@@ -70,7 +69,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _addPhoto(ImageSource source, EditorLabel label) async {
+  Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
     if (_inserting || _exporting || _showPages || !controller.canReopen) return;
     final placement = _canvas.currentState?.photoPlacement;
     if (placement == null || !controller.activatePage(placement.pageId)) return;
@@ -96,11 +95,11 @@ class _EditorScreenState extends State<EditorScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(switch (source) {
-              ImageSource.camera => label(
+              PhotoSource.camera => label(
                 'Could not take a picture',
                 'לא ניתן לצלם תמונה',
               ),
-              ImageSource.gallery => label(
+              PhotoSource.files || PhotoSource.gallery => label(
                 'Could not open the selected photo',
                 'לא ניתן לפתוח את התמונה שנבחרה',
               ),

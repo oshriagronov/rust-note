@@ -258,6 +258,8 @@ On the Android tablet emulator and iPad Air simulator, the integration test drew
 
 ### RN-209 paper and tool selection
 
+The toolbar + menu inserts images from Files, Photos or Camera. All 48 host tests and 17 integration tests on each tablet target passed, including simulated image selection and cancellation on the Android emulator and iPad simulator.
+
 Notebook options group backup separately from favorite, move and rename. The editor rail opens a Templates dialog with five large previews. The Current badge marks the original template. Cancel discards the selection and Save applies it to all current and future pages. Undo on the originating page restores the previous paper choices. Selected pens, pencil and highlighter use the chosen color on distinct parts of the icon and the underline. Lighter barrels, caps and tips distinguish the tools. The eraser has a pink tip, pale sleeve and gray underline. Lasso stays outlined. Text follows pen ink. Flutter host pixel tests check the accents, highlights, inactive outlines and underlines. The latest shading revision was verified on the host only.
 
 Rust tests reopened all five templates and checked the exported PDF drawing commands. Poppler rendered the new dots and dense grid at the expected spacing. Flutter host tests checked paper pixels at two viewport offsets and tool fill and underline pixels before and after switching tools. All 48 host tests passed, including a late page load after a template change. Rust tests also checked mixed-paper fallback, multi-page PDF output, a failed save, retry and backup restore.

@@ -34,7 +34,7 @@ final _libraryLocation = find.byKey(const ValueKey('library-location'));
 final _canvas = find.byKey(writingSurfaceKey);
 final _editor = find.byType(EditorScreen);
 
-class _BackupPicker extends FileSelectorPlatform {
+class _FilePicker extends FileSelectorPlatform {
   File? selection;
 
   @override
@@ -288,7 +288,7 @@ void main() {
       library.dispose();
 
       final selector = FileSelectorPlatform.instance;
-      final picker = _BackupPicker();
+      final picker = _FilePicker();
       FileSelectorPlatform.instance = picker;
       addTearDown(() => FileSelectorPlatform.instance = selector);
       const channel = MethodChannel('org.rustnote/file_share');
@@ -1637,7 +1637,7 @@ void main() {
 
       await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Choose from gallery'));
+      await _tap(tester, find.text('From your photos'));
       expect(picker.sources, [ImageSource.gallery]);
       await _waitUntil(
         tester,
@@ -1779,7 +1779,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.page.id, 2);
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Take a picture'));
+      await _tap(tester, find.text('Take a photo'));
       expect(picker.sources, [ImageSource.gallery, ImageSource.camera]);
       await _waitUntil(
         tester,
@@ -1794,9 +1794,29 @@ void main() {
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Choose from gallery'));
+      await _tap(tester, find.text('From your photos'));
       expect(picker.sources.last, ImageSource.gallery);
       expect(controller.committed.value, hasLength(101));
+
+      final originalFiles = FileSelectorPlatform.instance;
+      final files = _FilePicker();
+      FileSelectorPlatform.instance = files;
+      addTearDown(() => FileSelectorPlatform.instance = originalFiles);
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('From your files'));
+      expect(controller.committed.value, hasLength(101));
+      files.selection = photo;
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('From your files'));
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 102 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      expect(controller.committed.value.last.media?.png, isNotEmpty);
+
       for (var number = 3; number <= 6; number++) {
         await _scrollPages(tester, 1);
         await _waitFor(tester, find.text('Page $number of 7'));

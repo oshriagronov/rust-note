@@ -63,7 +63,12 @@ void main() {
     );
     await tester.tap(find.byTooltip('Add photo'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose from gallery'));
+    final rows = ['From your files', 'From your photos', 'Take a photo'];
+    final positions = rows
+        .map((title) => tester.getCenter(find.text(title)).dy)
+        .toList();
+    expect(positions, orderedEquals(positions.toList()..sort()));
+    await tester.tap(find.text('From your photos'));
     await tester.pumpAndSettle();
     expect(picker.sources, [ImageSource.gallery]);
     expect(center?.x, closeTo(384, .01));
