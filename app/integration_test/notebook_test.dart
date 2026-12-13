@@ -428,7 +428,9 @@ void main() {
     final library = await openLibraryIn(scratch.path);
     final book = await library.create(title: 'Motion');
     final seed = await library.openNotebook(id: book.entry.id);
-    await seed.addPage();
+    for (var i = 1; i < 12; i++) {
+      await seed.addPage();
+    }
     seed.dispose();
     library.dispose();
     final reduced = ValueNotifier(false);
@@ -470,6 +472,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(y(), disabled ? equals(released) : greaterThan(released));
     }
+    reduced.value = false;
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(_canvas);
+    final left = await tester.startGesture(center - const Offset(160, 0));
+    final right = await tester.startGesture(center + const Offset(160, 0));
+    await left.moveBy(const Offset(140, 0));
+    await right.moveBy(const Offset(-140, 0));
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final first = controller.pageNumber;
+    await tester.fling(_canvas, const Offset(0, -160), 3000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber >= first + 3);
+    await tester.fling(_canvas, const Offset(0, 160), 3000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber == 1);
     await _returnToLibrary(tester);
     await _unmount(tester);
   });

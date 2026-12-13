@@ -218,7 +218,7 @@ class WritingCanvasState extends State<WritingCanvas>
         });
       });
 
-  void _settle(DocumentView target) {
+  void _settle(DocumentView target, {int milliseconds = 240}) {
     if (_ink != null || _selecting || _fingers.isNotEmpty) return;
     _motion.stop();
     _lastLassoTap = null;
@@ -230,6 +230,7 @@ class WritingCanvasState extends State<WritingCanvas>
             _startView.scale == target.scale)) {
       setState(() => _document = target);
     } else {
+      _motion.duration = Duration(milliseconds: milliseconds);
       _motion.forward(from: 0);
     }
   }
@@ -244,6 +245,32 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _scroll(DocumentView view, Offset delta) {
     _settle(view.zoomAndPan(Offset.zero, delta, 1, _controller.pageNumber - 1));
+  }
+
+  void _glide(DocumentView view, Offset velocity) {
+    final speed = velocity.distance;
+    if (speed <= 250) return;
+    final delta = velocity * math.min(.085, 640 / speed);
+    final vertical = velocity.dy.abs();
+    if (view.layout.pages.length < 2 ||
+        vertical <= velocity.dx.abs() ||
+        vertical <= 600) {
+      _scroll(view, delta);
+      return;
+    }
+
+    // Ramp up only after release. Direct drags and pinch anchors stay 1:1.
+    final index = view.primary;
+    final full = view.layout.fullScale(view.viewport, index);
+    final zoomOut = ((1 - view.scale / full) * 2).clamp(0.0, 1.0);
+    final flick = ((vertical - 600) / 1200).clamp(0.0, 1.0);
+    final boost = zoomOut * flick;
+    final extra = math.min(vertical * .7, view.viewport.height * 4) * boost;
+    final travel = delta + Offset(0, velocity.dy.sign * extra);
+    _settle(
+      view.zoomAndPan(Offset.zero, travel, 1, index),
+      milliseconds: 240 + (320 * boost).round(),
+    );
   }
 
   Rect? get _selectionBounds {
@@ -778,11 +805,7 @@ class WritingCanvasState extends State<WritingCanvas>
         event.kind == PointerDeviceKind.touch &&
         !MediaQuery.disableAnimationsOf(context)) {
       swipe.addPosition(event.timeStamp, event.localPosition);
-      final velocity = swipe.getVelocity().pixelsPerSecond;
-      if (velocity.distance > 250) {
-        // Match the initial slope of easeOutCubic and bound fast flicks.
-        _scroll(document, velocity * math.min(.085, 640 / velocity.distance));
-      }
+      _glide(document, swipe.getVelocity().pixelsPerSecond);
     }
     if (event.kind == PointerDeviceKind.stylus &&
         (event is PointerCancelEvent || _hold == _EraserHold.contact)) {

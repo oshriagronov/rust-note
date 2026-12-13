@@ -278,6 +278,8 @@ All 50 Flutter host tests, all 18 debug integration tests on each tablet and the
 
 The [Phase 1 workload](#simulated-performance-baseline) measured Flutter frame build time during dense-page drawing. The Android 15 RustNoteTablet emulator recorded debug p95 of 15.7 ms over 103 frames against 21.9 ms in Phase 1. The iPad Air 11-inch (M4) simulator on iPadOS 27.0 recorded 14.8 ms over 105 frames against 14.3 ms. Earlier debug samples were 13.5 ms and 10.2 ms respectively. Android profile p95 was 2.6 ms over 102 frames against 3.2 ms in Phase 1. Host load varied during testing. These timings do not measure physical pen latency or menu animation frame rates.
 
+The fast-scrolling follow-up lets multi-page notebooks zoom out to show about 1.8 page heights. Below 100%, a quick vertical flick can travel up to four additional screen heights. On both tablet targets, one flick advanced at least three pages in a 12-page notebook and the reverse flick returned to page one. Host tests checked both ends of the document in portrait and landscape. The single-page and infinite-canvas zoom limits are unchanged.
+
 ## Updating the roadmap
 
 Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.
