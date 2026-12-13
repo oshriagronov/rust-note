@@ -6,6 +6,8 @@ Choose one feature from the [roadmap](docs/roadmap.md). Before starting, pull th
 
 When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. Before merging, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass and the user approves the feature as done.
 
+Bump the app version in `app/pubspec.yaml` only when app changes are merged into `main` or committed directly to `main`. Choose the major, minor, or patch increment according to the changes, and increment the build number after `+` for each bump. Include the bump in the merge or direct commit, not in feature-branch commits. Documentation-only, Markdown-only, and other changes that do not affect the app do not need a version bump.
+
 ## Toolchain
 
 - Flutter **3.50.2** with Dart 3.14. Set its `bin` directory on your PATH. This checkout was set up with the SDK at `~/develop/flutter` on macOS.
