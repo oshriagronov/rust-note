@@ -4,6 +4,8 @@
 
 The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-210** are complete.
 
+**RN-211** is ready for PDF and PowerPoint notebook import.
+
 ## Verification policy
 
 Use the Android tablet emulator and iPad simulator for platform acceptance. Run the isolated Android integration suite and the Flutter integration suite on a booted iPad simulator, alongside the relevant host checks. Record the simulated model, OS, and build mode when reporting performance. [Test commands](../CONTRIBUTING.md#checks-and-builds)
@@ -127,6 +129,8 @@ Start after the Phase 1 quality pass.
 | RN-208 | Done | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. [Test results](#rn-208-fountain-pen-and-pencil) |
 | RN-209 | Done | Support page actions, per-page templates and long-press reordering. Default PDF sharing to the entire notebook. Add an editor Share sheet for PDF, Note, JPG and PNG, modernize the notebook overflow menu, add a Templates dialog that applies plain, ruled, dots, grid or dense grid to all existing and future pages, and polish the toolbar: mark the active tool with a minimal underscore and use the selected ink on tool accents and underscores. Give the selected eraser a pink tip and gray underline. Keep the lasso outlined. Keep inactive tools empty as they are now. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. Verify the active tool and underscore reflect the selected color and inactive tools remain empty. [Verification](#rn-209-paper-and-tool-selection) |
 | RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
+| RN-211 | Ready | Import PDF and PowerPoint (`.pptx`) files into a notebook, turning document pages or slides into notebook pages that can be annotated. | On the Android tablet emulator and iPad simulator, import multi-page PDFs and presentations through the system file picker; verify page order, appearance, annotation alignment, reopening offline, backup and restore, and PDF export. Check cancellation and unsupported or damaged files without losing existing notebook data. |
+| RN-212 | Ready | General work and polish on the notebook editor. Define the specific improvements when work begins. | Verify the chosen improvements and affected editor workflows on the Android tablet emulator and iPad simulator, including portrait, landscape, and Hebrew RTL where relevant. Record the completed scope and test evidence. |
 
 ### Continuous pages and canvas navigation
 
