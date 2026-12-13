@@ -87,7 +87,7 @@ class EditorToolbar extends StatelessWidget {
                   controller.tool != tool
                       ? null
                       : switch (tool) {
-                          WritingTool.eraser ||
+                          WritingTool.eraser => const Color(0xffa9b5c5),
                           WritingTool.lasso => colors.onSurfaceVariant,
                           WritingTool.text => Color(
                             0xff000000 | controller.penColor,
@@ -717,19 +717,100 @@ class _ToolPainter extends CustomPainter {
   final Color color;
   final Color? fillColor;
 
+  // In the 48-unit icon grid, x - y runs from the tip to the cap.
+  // Clip the color bands and beveled edge to the original silhouette.
+  void _shade(Canvas canvas, Path shape, Paint line) {
+    if (fillColor == null) return;
+    final ink = tool == WritingTool.eraser
+        ? const Color(0xfff28eac)
+        : fillColor!;
+    Color tint(double amount) => Color.lerp(ink, Colors.white, amount)!;
+    final edge = Color.lerp(ink, Colors.black, .55)!;
+    line.color = color.computeLuminance() > .5
+        ? Color.lerp(edge, color, .72)!
+        : edge;
+    canvas.save();
+    canvas.clipPath(shape);
+    void band(double from, double to, Color shade) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(from, 0)
+          ..lineTo(to, 0)
+          ..lineTo(to + 48, 48)
+          ..lineTo(from + 48, 48)
+          ..close(),
+        Paint()..color = shade,
+      );
+    }
+
+    canvas.drawColor(ink, BlendMode.srcOver);
+    switch (tool) {
+      case WritingTool.pen:
+        band(-30, 12, tint(.73));
+        band(28, 48, tint(.82));
+      case WritingTool.fountain:
+        band(-48, -9, tint(.82));
+        band(19, 48, tint(.84));
+      case WritingTool.pencil:
+        band(-33, -23, tint(.82));
+        band(19, 48, tint(.84));
+      case WritingTool.highlighter:
+        band(-30, -13, tint(.78));
+        band(15, 48, tint(.76));
+      case WritingTool.eraser:
+        band(-14, 48, tint(.78));
+      default:
+        break;
+    }
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 55)
+        ..lineTo(55, 0)
+        ..lineTo(55, 55)
+        ..close(),
+      Paint()..color = Colors.black.withValues(alpha: .20),
+    );
+    if (tool == WritingTool.fountain ||
+        tool == WritingTool.pencil ||
+        tool == WritingTool.pen) {
+      canvas.drawLine(
+        const Offset(10, 30),
+        const Offset(36, 4),
+        Paint()
+          ..color = Colors.white.withValues(alpha: .40)
+          ..strokeWidth = 4,
+      );
+    }
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final fill = fillColor == null ? null : (Paint()..color = fillColor!);
     if (fill != null) {
-      // Keep the edge visible even for black ink on a dark palette.
+      final thickness = switch (tool) {
+        WritingTool.fountain => 1.5,
+        WritingTool.highlighter => 4.0,
+        _ => 2.5,
+      };
+      final original =
+          tool == WritingTool.lasso ||
+          tool == WritingTool.text ||
+          tool == WritingTool.laser;
+      final center = original ? 31.25 : 31.0;
       final underline = RRect.fromLTRBR(
         1,
-        30,
+        center - thickness / 2,
         23,
-        32.5,
+        center + thickness / 2,
         const Radius.circular(2),
       );
-      canvas.drawRRect(underline.inflate(.7), Paint()..color = color);
+      if (original ||
+          tool == WritingTool.highlighter ||
+          (color.computeLuminance() > .5 &&
+              fill.color.computeLuminance() < .15)) {
+        canvas.drawRRect(underline.inflate(.7), Paint()..color = color);
+      }
       canvas.drawRRect(underline, fill);
     }
     canvas.save();
@@ -776,7 +857,7 @@ class _ToolPainter extends CustomPainter {
           ..moveTo(41, 25)
           ..quadraticBezierTo(44, 28, 41, 31)
           ..lineTo(33, 39);
-        if (fill != null) canvas.drawPath(pen, fill);
+        _shade(canvas, pen, line);
         canvas.drawPath(pen, line);
       case WritingTool.fountain:
       case WritingTool.pencil:
@@ -800,7 +881,6 @@ class _ToolPainter extends CustomPainter {
             ..lineTo(25, 34)
             ..moveTo(3, 46)
             ..lineTo(13, 36);
-          canvas.drawCircle(const Offset(13, 36), 2, line);
         } else {
           body
             ..moveTo(13, 22)
@@ -817,8 +897,9 @@ class _ToolPainter extends CustomPainter {
             ..moveTo(23, 32)
             ..lineTo(37, 18);
         }
-        if (fill != null) canvas.drawPath(body, fill);
+        _shade(canvas, body, line);
         canvas.drawPath(body, line);
+        if (fountain) canvas.drawCircle(const Offset(13, 36), 2, line);
       case WritingTool.highlighter:
         final marker = Path()
           ..moveTo(8, 25)
@@ -842,7 +923,7 @@ class _ToolPainter extends CustomPainter {
           ..lineTo(7, 46)
           ..lineTo(12, 46)
           ..lineTo(15, 43);
-        if (fill != null) canvas.drawPath(marker, fill);
+        _shade(canvas, marker, line);
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
         final rope = Path()
@@ -870,6 +951,7 @@ class _ToolPainter extends CustomPainter {
           ..close()
           ..moveTo(9, 23)
           ..lineTo(25, 39);
+        _shade(canvas, eraser, line);
         canvas.drawPath(eraser, line);
       case WritingTool.text:
         final letters = Path()

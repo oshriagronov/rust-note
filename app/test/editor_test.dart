@@ -167,7 +167,7 @@ void main() {
   });
 
   testWidgets(
-    'selection fills ink tools and only underlines eraser and lasso',
+    'selected tool colors stay confined to their accents and underline',
     (tester) async {
       final controller = EditorController(
         page: _blankPage,
@@ -193,53 +193,60 @@ void main() {
               .last,
         );
         final recorder = ui.PictureRecorder();
-        icon.painter!.paint(Canvas(recorder), icon.size);
+        icon.painter!.paint(Canvas(recorder)..scale(4), icon.size);
         final picture = recorder.endRecording();
-        final image = picture.toImageSync(24, 34);
+        final image = picture.toImageSync(96, 136);
         final bytes = await tester.runAsync(() => image.toByteData());
         image.dispose();
         picture.dispose();
         return bytes!;
       }
 
-      Future<void> check(String name, int? rgb) async {
-        final bytes = await renderIcon(name);
-        int pixel(int x, int y) => bytes.getUint32((y * 24 + x) * 4);
-        final rgba = rgb == null ? 0 : (rgb << 8) | 255;
-        expect(pixel(12, 31), rgba);
-        expect(pixel(12, 14), rgba);
-      }
-
-      await check('Pen', 0x3364c2);
-      await check('Fountain pen', null);
-      controller.selectTool(WritingTool.fountain);
-      controller.selectColor(0xc04968);
-      await tester.pumpAndSettle();
-      await check('Pen', null);
-      await check('Fountain pen', 0xc04968);
-
-      for (final name in ['Eraser', 'Lasso']) {
+      int pixel(ByteData data, int x, int y) =>
+          data.getUint32((y * 96 + x) * 4);
+      for (final (tool, name, accent, light) in [
+        (WritingTool.pen, 'Pen', (62, 37), (44, 55)),
+        (WritingTool.fountain, 'Fountain pen', (50, 52), (18, 74)),
+        (WritingTool.pencil, 'Pencil', (50, 52), (20, 84)),
+        (WritingTool.highlighter, 'Highlighter', (46, 54), (65, 26)),
+        (WritingTool.eraser, 'Eraser', (25, 76), (47, 48)),
+      ]) {
+        controller.selectTool(WritingTool.lasso);
+        await tester.pumpAndSettle();
         final before = await renderIcon(name);
-        final button = find.byTooltip(name);
-        final outline = Theme.of(tester.element(button))
-            .colorScheme
-            .onSurfaceVariant;
-        await tester.tap(button);
+        expect(pixel(before, 48, 124), 0);
+        expect(pixel(before, accent.$1, accent.$2), 0, reason: name);
+        controller.selectTool(tool);
+        final eraser = tool == WritingTool.eraser;
+        if (!eraser) controller.selectColor(0x3364c2);
         await tester.pumpAndSettle();
         final after = await renderIcon(name);
-        const bodyBytes = 24 * 28 * 4;
         expect(
-          Uint8List.sublistView(after, 0, bodyBytes),
-          Uint8List.sublistView(before, 0, bodyBytes),
+          pixel(after, 48, 124),
+          eraser ? 0xa9b5c5ff : 0x3364c2ff,
           reason: name,
         );
-        const underline = (31 * 24 + 12) * 4;
-        expect(before.getUint32(underline), 0);
         expect(
-          after.getUint32(underline),
-          ((outline.toARGB32() & 0xffffff) << 8) | 255,
+          pixel(after, accent.$1, accent.$2),
+          eraser ? 0xf28eacff : 0x3364c2ff,
+          reason: name,
+        );
+        expect(
+          pixel(after, light.$1, light.$2) >> 24,
+          greaterThan(160),
+          reason: name,
         );
       }
+      final before = await renderIcon('Lasso');
+      controller.selectTool(WritingTool.lasso);
+      await tester.pumpAndSettle();
+      final after = await renderIcon('Lasso');
+      const bodyBytes = 96 * 112 * 4;
+      expect(
+        Uint8List.sublistView(after, 0, bodyBytes),
+        Uint8List.sublistView(before, 0, bodyBytes),
+      );
+      expect(pixel(after, 48, 124), isNot(0));
     },
   );
 
