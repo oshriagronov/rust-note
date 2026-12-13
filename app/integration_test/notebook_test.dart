@@ -552,6 +552,15 @@ void main() {
     }
     reduced.value = false;
     await tester.pumpAndSettle();
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    expect(controller.pageNumber, 1);
+    await tester.fling(_canvas, const Offset(0, -160), 6000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber >= 4);
+    await tester.fling(_canvas, const Offset(0, 160), 9000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber == 1);
+
     final center = tester.getCenter(_canvas);
     final left = await tester.startGesture(center - const Offset(160, 0));
     final right = await tester.startGesture(center + const Offset(160, 0));
@@ -560,7 +569,6 @@ void main() {
     await left.up();
     await right.up();
     await tester.pumpAndSettle();
-    final controller = tester.widget<EditorScreen>(_editor).controller;
     final first = controller.pageNumber;
     await tester.fling(_canvas, const Offset(0, -160), 3000);
     await tester.pumpAndSettle();
