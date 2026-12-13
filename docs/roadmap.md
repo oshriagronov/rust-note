@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-210** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205** through **RN-210**, and **RN-213** are complete.
 
 **RN-211** is ready for PDF and PowerPoint notebook import.
 
@@ -131,6 +131,7 @@ Start after the Phase 1 quality pass.
 | RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
 | RN-211 | Ready | Import PDF and PowerPoint (`.pptx`) files into a notebook, turning document pages or slides into notebook pages that can be annotated. | On the Android tablet emulator and iPad simulator, import multi-page PDFs and presentations through the system file picker; verify page order, appearance, annotation alignment, reopening offline, backup and restore, and PDF export. Check cancellation and unsupported or damaged files without losing existing notebook data. |
 | RN-212 | Ready | General work and polish on the notebook editor. Define the specific improvements when work begins. | Verify the chosen improvements and affected editor workflows on the Android tablet emulator and iPad simulator, including portrait, landscape, and Hebrew RTL where relevant. Record the completed scope and test evidence. |
+| RN-213 | Done | Add momentum flicking to continuous pages so a quick single-finger flick carries the view across several pages at once, at any zoom level. Scale travel with release velocity and decelerate naturally. Builds on the RN-210 glide and fast-scrolling follow-up, which only boosts travel below 100% zoom. | On the Android tablet emulator and iPad simulator, a fast flick at 100% zoom advances several pages in a 12-page notebook, slow swipes stay precise, and a reverse flick returns. Verify that a new touch or stylus contact stops motion, travel clamps at the first and last pages, ink stays page-relative, and the infinite canvas and single-page limits are unchanged in portrait, landscape and Hebrew RTL. [Verification](#rn-213-momentum-page-flicking) |
 
 ### Continuous pages and canvas navigation
 
@@ -283,6 +284,10 @@ All 50 Flutter host tests, all 18 debug integration tests on each tablet and the
 The [Phase 1 workload](#simulated-performance-baseline) measured Flutter frame build time during dense-page drawing. The Android 15 RustNoteTablet emulator recorded debug p95 of 15.7 ms over 103 frames against 21.9 ms in Phase 1. The iPad Air 11-inch (M4) simulator on iPadOS 27.0 recorded 14.8 ms over 105 frames against 14.3 ms. Earlier debug samples were 13.5 ms and 10.2 ms respectively. Android profile p95 was 2.6 ms over 102 frames against 3.2 ms in Phase 1. Host load varied during testing. These timings do not measure physical pen latency or menu animation frame rates.
 
 The fast-scrolling follow-up lets multi-page notebooks zoom out to show about 1.8 page heights. Below 100%, a quick vertical flick can travel up to four additional screen heights. On both tablet targets, one flick advanced at least three pages in a 12-page notebook and the reverse flick returned to page one. Host tests checked both ends of the document in portrait and landscape. The single-page and infinite-canvas zoom limits are unchanged.
+
+### RN-213 momentum page flicking
+
+On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.
 
 ## Updating the roadmap
 
