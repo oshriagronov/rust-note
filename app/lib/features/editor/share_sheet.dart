@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../platform/file_share.dart';
 import 'editor_toolbar.dart';
+import 'editor_controller.dart';
+import 'page_browser.dart';
 
-typedef ShareChoice = ({ExportFileType type, bool currentPage});
+typedef ShareChoice = ({ExportFileType type, List<int> numbers});
 
 class ShareSheet extends StatefulWidget {
   const ShareSheet({
+    this.controller,
     required this.title,
     required this.canvas,
     required this.allowNote,
@@ -14,6 +17,7 @@ class ShareSheet extends StatefulWidget {
     super.key,
   });
 
+  final EditorController? controller;
   final String title;
   final bool canvas;
   final bool allowNote;
@@ -25,7 +29,103 @@ class ShareSheet extends StatefulWidget {
 
 class _ShareSheetState extends State<ShareSheet> {
   ExportFileType type = ExportFileType.pdf;
-  bool pageOnly = false;
+  int get count => widget.controller?.pageCount ?? 1;
+  late final selected = List.filled(count, true);
+  List<int> get numbers => [
+    for (int i = 0; i < count; i++)
+      if (selected[i]) i + 1,
+  ];
+  Future<void> _choose() async {
+    final controller = widget.controller!;
+    final label = widget.label;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) {
+          final total = numbers.length;
+          return FractionallySizedBox(
+            heightFactor: .82,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const BackButton(),
+                    title: Text(
+                      label('Page range', 'טווח עמודים'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  Expanded(
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(16),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            childAspectRatio: .7,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 12,
+                          ),
+                      itemCount: count,
+                      itemBuilder: (_, i) => PageTile(
+                        selectable: true,
+                        number: i + 1,
+                        name: label(
+                          'Select page ${i + 1}',
+                          'בחירת עמוד ${i + 1}',
+                        ),
+                        unavailable: label(
+                          'Preview unavailable',
+                          'אין תצוגה מקדימה',
+                        ),
+                        load: () =>
+                            controller.loadPagePreview!(controller.pageIdAt(i)),
+                        current: selected[i],
+                        onTap: () => refresh(() => selected[i] = !selected[i]),
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton(
+                          onPressed: () => refresh(
+                            () => selected.fillRange(0, count, total != count),
+                          ),
+                          child: Text(
+                            total == count
+                                ? label('Deselect All', 'ביטול בחירת הכול')
+                                : label('Select All', 'בחירת הכול'),
+                          ),
+                        ),
+                        Text(
+                          label(
+                            '$total of $count selected',
+                            'נבחרו $total מתוך $count',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,13 +139,7 @@ class _ShareSheetState extends State<ShareSheet> {
       ExportFileType.png: ('PNG', Icons.image_outlined),
     };
     final format = options[type]!.$1;
-    final currentPage =
-        !widget.canvas &&
-        switch (type) {
-          ExportFileType.pdf => pageOnly,
-          ExportFileType.backup => false,
-          ExportFileType.jpg || ExportFileType.png => true,
-        };
+    final pages = numbers;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -82,43 +176,27 @@ class _ShareSheetState extends State<ShareSheet> {
               ],
             ),
             const SizedBox(height: 16),
-            if (type == ExportFileType.pdf && !widget.canvas)
-              RadioGroup<bool>(
-                groupValue: pageOnly,
-                onChanged: (value) => setState(() => pageOnly = value!),
-                child: Column(
-                  children: [
-                    for (final (value, name) in [
-                      (true, label('Current page', 'העמוד הנוכחי')),
-                      (false, label('Entire notebook', 'כל המחברת')),
-                    ])
-                      RadioListTile<bool>(
-                        value: value,
-                        title: Text(name),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                  ],
+            if (!widget.canvas)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.copy_outlined),
+                title: Text(label('Page range', 'טווח עמודים')),
+                subtitle: Text(
+                  pages.length == count
+                      ? label('All', 'הכול')
+                      : label(
+                          '${pages.length} of $count selected',
+                          'נבחרו ${pages.length} מתוך $count',
+                        ),
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _choose,
               )
             else
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  type == ExportFileType.backup
-                      ? label(
-                          'Share the entire notebook as an editable .rustnote file.',
-                          'שיתוף המחברת כולה כקובץ ‎.rustnote הניתן לעריכה.',
-                        )
-                      : widget.canvas
-                      ? label(
-                          'Share the full drawing as a $format file.',
-                          'שיתוף הציור כולו כקובץ $format.',
-                        )
-                      : label(
-                          'Share the current page as a $format image.',
-                          'שיתוף העמוד הנוכחי כתמונת $format.',
-                        ),
-                  style: theme.textTheme.bodyLarge,
+              Text(
+                label(
+                  'Share the full drawing as a $format file.',
+                  'שיתוף הציור כולו כקובץ $format.',
                 ),
               ),
             const Divider(height: 32),
@@ -131,10 +209,12 @@ class _ShareSheetState extends State<ShareSheet> {
                   child: Text(label('Cancel', 'ביטול')),
                 ),
                 FilledButton.icon(
-                  onPressed: () => Navigator.pop(context, (
-                    type: type,
-                    currentPage: currentPage,
-                  )),
+                  onPressed: pages.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, (
+                          type: type,
+                          numbers: pages,
+                        )),
                   icon: const Icon(Icons.share_outlined, size: 18),
                   label: Text(label('Share $format', 'שיתוף $format')),
                 ),

@@ -126,6 +126,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  ImportedDocument dco_decode_imported_document(dynamic raw);
+
+  @protected
   InkBrush dco_decode_ink_brush(dynamic raw);
 
   @protected
@@ -136,6 +139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryFolder dco_decode_library_folder(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
 
   @protected
   List<EraserPoint> dco_decode_list_eraser_point(dynamic raw);
@@ -392,6 +398,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  ImportedDocument sse_decode_imported_document(SseDeserializer deserializer);
+
+  @protected
   InkBrush sse_decode_ink_brush(SseDeserializer deserializer);
 
   @protected
@@ -402,6 +411,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryFolder sse_decode_library_folder(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
   List<EraserPoint> sse_decode_list_eraser_point(SseDeserializer deserializer);
@@ -708,6 +720,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_imported_document(
+    ImportedDocument self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ink_brush(InkBrush self, SseSerializer serializer);
 
   @protected
@@ -718,6 +736,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_library_folder(LibraryFolder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_eraser_point(

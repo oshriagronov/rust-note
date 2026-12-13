@@ -14,7 +14,7 @@ impl Drop for PendingCopy {
 }
 
 impl Store {
-    fn editable_layout(&self) -> Result<Manifest, StoreError> {
+    pub(super) fn editable_layout(&self) -> Result<Manifest, StoreError> {
         let mut m = self.notebook.manifest.clone();
         if m.infinite_canvas {
             return Err(StoreError::InvalidEdit);
@@ -26,6 +26,108 @@ impl Store {
             retained_template: None,
         });
         Ok(m)
+    }
+
+    /// Reserve IDs first so abandoned journals stay unreachable after a crash.
+    /// Publish the entire batch with one manifest replacement.
+    pub fn import_pages(&mut self, paths: Vec<String>) -> Result<bool, StoreError> {
+        self.stage_pages(paths, false)
+    }
+
+    pub(crate) fn stage_pages(
+        &mut self,
+        paths: Vec<String>,
+        replace_blank: bool,
+    ) -> Result<bool, StoreError> {
+        let mut m = self.editable_layout()?;
+        if replace_blank && (m.pages.len() != 1 || self.notebook.stroke_count != 0) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let start = if replace_blank { 0 } else { m.pages.len() };
+        if paths.is_empty() || paths.len() > MAX_PAGES - start {
+            return Err(StoreError::Size);
+        }
+        let ids = (0..paths.len())
+            .map(|_| next_page_id(&mut m))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !write_manifest(&self.directory, &m, true)? {
+            return Err(StoreError::Incomplete);
+        }
+        self.notebook.manifest = m.clone();
+        if replace_blank {
+            m.pages.clear();
+        }
+        let mut staged = empty_notebook(m);
+        staged.stroke_count = self.notebook.stroke_count;
+        staged.sample_count = self.notebook.sample_count;
+        let mut pending = PendingCopy::default();
+        let mut total = self.journal_bytes;
+        for (id, path) in ids.into_iter().zip(paths) {
+            if fs::metadata(&path)?.len() > crate::media::MAX_IMAGE_INPUT as u64 {
+                return Err(StoreError::Size);
+            }
+            let media = crate::media::Media::document_page(fs::read(path)?)?;
+            let b = media.bounds();
+            if b.width.min(b.height) < 1. {
+                return Err(StoreError::InvalidEdit);
+            }
+            let index = staged.manifest.pages.len();
+            staged.manifest.pages.push(Page {
+                background: crate::document::Background::Blank,
+                id,
+                width: b.width,
+                height: b.height,
+            });
+            staged.page_strokes.push(Vec::new());
+            staged.page_pastes.push(Default::default());
+            let stroke = Stroke {
+                id: 1,
+                style: Style {
+                    width: 1.,
+                    rgb: 0,
+                    opacity: 1.,
+                    brush: crate::ink::Brush::Pen,
+                    line_style: crate::ink::LineStyle::Fixed,
+                },
+                samples: vec![],
+                shape: None,
+                media: Some(media),
+            };
+            validate_next_stroke(&staged, index, &stroke)?;
+            let data = serde_json::to_vec(&stroke)?;
+            total += data.len() as u64;
+            if data.len() as u64 > MAX_STROKE_BYTES || total > MAX_JOURNAL_BYTES {
+                return Err(StoreError::Size);
+            }
+            let name = stroke_name(Some(id), 1);
+            let durable = publish(&self.directory, &name, &data, false)?;
+            pending.0.push(self.directory.join(name));
+            if !durable {
+                return Err(StoreError::Incomplete);
+            }
+            staged.append(index, stroke);
+        }
+        let durable = write_manifest(&self.directory, &staged.manifest, true)?;
+        pending.0.clear();
+        self.notebook.manifest = staged.manifest;
+        self.journal_bytes = total;
+        if replace_blank {
+            self.histories.clear();
+            self.notebook.page_strokes.clear();
+            self.notebook.page_pastes.clear();
+        }
+        for strokes in staged.page_strokes.into_iter().skip(start) {
+            let index = self.histories.len();
+            self.notebook.page_strokes.push(Vec::new());
+            self.notebook.page_pastes.push(Default::default());
+            let mut history = History::default();
+            history.draw(1);
+            self.histories.push(history);
+            for stroke in strokes {
+                self.notebook.append(index, stroke);
+            }
+        }
+        Ok(durable)
     }
 
     pub fn move_page(&mut self, id: u32, to: usize) -> Result<bool, StoreError> {

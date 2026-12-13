@@ -228,7 +228,7 @@ class PageBrowser extends StatelessWidget {
                           enabled:
                               controller.managePage != null &&
                               controller.canReopen,
-                          child: _PageTile(
+                          child: PageTile(
                             key: ValueKey((
                               id,
                               current ? controller.committed.value : null,
@@ -270,8 +270,9 @@ class PageBrowser extends StatelessWidget {
   }
 }
 
-class _PageTile extends StatefulWidget {
-  const _PageTile({
+class PageTile extends StatefulWidget {
+  const PageTile({
+    this.selectable = false,
     required this.load,
     required this.number,
     required this.name,
@@ -281,6 +282,7 @@ class _PageTile extends StatefulWidget {
     super.key,
   });
 
+  final bool selectable;
   final Future<PagePreview> Function() load;
   final int number;
   final String name;
@@ -289,10 +291,10 @@ class _PageTile extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_PageTile> createState() => _PageTileState();
+  State<PageTile> createState() => _PageTileState();
 }
 
-class _PageTileState extends State<_PageTile> {
+class _PageTileState extends State<PageTile> {
   late final _preview = widget.load();
 
   @override
@@ -309,66 +311,87 @@ class _PageTileState extends State<_PageTile> {
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              FutureBuilder<PagePreview>(
-                future: _preview,
-                builder: (context, snapshot) {
-                  final page = snapshot.data;
-                  return AspectRatio(
-                    aspectRatio: (page == null ? .75 : page.width / page.height)
-                        .clamp(.45, 2.2),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: page != null
-                              ? Builder(
-                                  builder: (_) {
-                                    final marks = page.strokes
-                                        .map(InkPath.committed)
-                                        .toList();
-                                    return ArtworkImages(
-                                      marks: marks,
-                                      builder: (images) => CustomPaint(
-                                        painter: _ThumbnailPainter(
-                                          page,
-                                          marks,
-                                          images,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                )
-                              : Center(
-                                  child: snapshot.hasError
-                                      ? Text(
-                                          widget.unavailable,
-                                          textAlign: TextAlign.center,
-                                        )
-                                      : const SizedBox.square(
-                                          dimension: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
+              Flexible(
+                child: FutureBuilder<PagePreview>(
+                  future: _preview,
+                  builder: (context, snapshot) {
+                    final page = snapshot.data;
+                    return AspectRatio(
+                      aspectRatio:
+                          (widget.selectable || page == null
+                                  ? .75
+                                  : page.width / page.height)
+                              .clamp(.45, 2.2),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: page != null
+                                ? Builder(
+                                    builder: (_) {
+                                      final marks = page.strokes
+                                          .map(InkPath.committed)
+                                          .toList();
+                                      return ArtworkImages(
+                                        marks: marks,
+                                        builder: (images) => CustomPaint(
+                                          painter: _ThumbnailPainter(
+                                            page,
+                                            marks,
+                                            images,
                                           ),
                                         ),
+                                      );
+                                    },
+                                  )
+                                : Center(
+                                    child: snapshot.hasError
+                                        ? Text(
+                                            widget.unavailable,
+                                            textAlign: TextAlign.center,
+                                          )
+                                        : const SizedBox.square(
+                                            dimension: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                  ),
+                          ),
+                          if (widget.selectable && widget.current)
+                            PositionedDirectional(
+                              top: 6,
+                              start: 6,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  shape: BoxShape.circle,
                                 ),
-                        ),
-                        IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: outline,
-                                width: widget.current ? 2 : 1,
+                                child: Icon(
+                                  Icons.check_circle,
+                                  color: colors.primary,
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: outline,
+                                  width: widget.current ? 2 : 1,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
               const SizedBox(height: 5),
               ExcludeSemantics(

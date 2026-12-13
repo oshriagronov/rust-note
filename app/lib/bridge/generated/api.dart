@@ -52,6 +52,11 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<void> exportBackup({required String id, required String destination});
 
+  Future<ImportedDocument> importDocument({
+    required String title,
+    required List<String> paths,
+  });
+
   Future<List<LibraryEntry>> list();
 
   Future<bool> markOpened({required String id});
@@ -134,6 +139,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<bool> hasSelectionClipboard();
 
+  Future<bool> importPages({required List<String> paths});
+
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
@@ -176,6 +183,10 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required int pageId,
     required PagePaper paper,
   });
+
+  Future<void> shareNote({required String destination, required List<int> ids});
+
+  Future<Uint8List> sharePdf({required List<int> ids});
 
   Future<EditorUpdate> transformSelection({
     required int pageId,
@@ -263,6 +274,30 @@ class EraserPoint {
           runtimeType == other.runtimeType &&
           x == other.x &&
           y == other.y;
+}
+
+class ImportedDocument {
+  final String id;
+  final bool durable;
+  final NotebookSession session;
+
+  const ImportedDocument({
+    required this.id,
+    required this.durable,
+    required this.session,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ durable.hashCode ^ session.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImportedDocument &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          durable == other.durable &&
+          session == other.session;
 }
 
 enum InkBrush { pen, highlighter, fountain, pencil }

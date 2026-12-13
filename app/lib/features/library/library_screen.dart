@@ -1,9 +1,16 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
@@ -42,6 +49,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    _inbox.setMethodCallHandler((call) async {
+      if (call.method == 'available') _checkInbox();
+    });
     _search.addListener(_searchChanged);
     _open();
   }
@@ -58,6 +68,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _library = opened;
       opened = null;
       _showWorkspace(workspace);
+      _checkInbox();
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
     } finally {
@@ -223,7 +234,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         saveBackup: true,
         title: book.title,
         origin: origin,
-        write: (file) =>
+        write: (file, _) =>
             library.exportBackup(id: book.id, destination: file.path),
       );
     } catch (error) {
@@ -285,15 +296,98 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  static const _inbox = MethodChannel('org.rustnote/inbox');
+  bool _reading = false;
+  bool _pending = false;
+
+  void _checkInbox() {
+    if (_library == null) return;
+    _pending = true;
+    if (!_reading) unawaited(_drainInbox());
+  }
+
+  Future<void> _drainInbox() async {
+    _reading = true;
+    try {
+      while (mounted && _pending) {
+        _pending = false;
+        Directory? directory;
+        try {
+          directory = await (await getTemporaryDirectory()).createTemp(
+            'rn-open-',
+          );
+          if (!mounted) return;
+          final source = await _inbox.invokeMapMethod<String, String>(
+            'take',
+            directory.path,
+          );
+          if (source == null || !mounted) continue;
+          _pending = true;
+          final file = XFile(source['path']!);
+          final name = source['name']!
+              .replaceFirst(RegExp(r'\.(pdf|pptx)$', caseSensitive: false), '')
+              .trim();
+          final title = name.isEmpty
+              ? _label('Imported document', 'מסמך מיובא')
+              : String.fromCharCodes(name.runes.take(250));
+          ImportedDocument? created;
+          await renderDocument(context, file, 256, (paths) async {
+            created = await _library!.importDocument(
+              title: title,
+              paths: paths,
+            );
+          });
+          final imported = created;
+          if (imported == null) return;
+          if (!mounted) {
+            imported.session.dispose();
+            return;
+          }
+          if (!imported.durable) _warnDurability();
+          unawaited(_showBook(imported.id, imported.session));
+        } on MissingPluginException {
+          return;
+        } catch (error) {
+          if (mounted) {
+            _message(
+              _label('Cannot open this document', 'לא ניתן לפתוח את המסמך'),
+            );
+          }
+        } finally {
+          try {
+            await directory?.delete(recursive: true);
+          } on FileSystemException {
+            // The system can reclaim temporary files.
+          }
+        }
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
   Future<void> _openBook(WorkspaceBook book) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _showBook(book.id);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showBook(String id, [NotebookSession? imported]) async {
     final library = _library;
     final preferences = _preferences;
-    if (library == null || preferences == null || _busy) return;
+    if (library == null || preferences == null) {
+      imported?.dispose();
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _busy = true);
+
     Object? recentError;
     try {
-      final session = await library.openNotebook(id: book.id);
+      final session = imported ?? await library.openNotebook(id: id);
       EditorController? editor;
       try {
         final page = await session.loadSnapshot();
@@ -301,7 +395,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted) return;
         try {
-          if (!await library.markOpened(id: book.id) && mounted) {
+          if (!await library.markOpened(id: id) && mounted) {
             _warnDurability();
           }
         } catch (error) {
@@ -321,7 +415,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           loadPage: (id) => session.loadPage(pageId: id),
           loadPagePreview: (id) => session.previewPage(pageId: id),
           exportPdf: (id) => session.exportPdf(pageId: id),
-          exportNote: (path) => session.exportNote(destination: path),
+          exportNote: (path, ids) => ids.length == controller.pageCount
+              ? session.exportNote(destination: path)
+              : session.shareNote(destination: path, ids: ids),
+          sharePdf: (ids) => session.sharePdf(ids: ids),
           addPage: session.addPage,
           managePage: session.managePage,
           loadSizes: session.pageSizes,
@@ -384,7 +481,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         session.dispose();
       }
       if (!mounted) return;
-      _thumbnails.remove(book.id);
+      _thumbnails.remove(id);
       final workspace = await library.workspace();
       if (!mounted) return;
       _showWorkspace(workspace);
@@ -404,8 +501,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           error,
         );
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -483,6 +578,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
+    _inbox.setMethodCallHandler(null);
     _search.dispose();
     _library?.dispose();
     super.dispose();

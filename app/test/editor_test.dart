@@ -13,6 +13,7 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/share_sheet.dart';
 import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
@@ -49,6 +50,74 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  testWidgets('page range survives format switches and blocks empty exports', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('stroke'),
+      reopenPage: () async => _blankPage,
+      pages: [
+        for (final id in [1, 7, 4]) PageSize(id: id, width: 768, height: 1024),
+      ],
+      loadPagePreview: (_) async => const PagePreview(
+        width: 1024,
+        height: 768,
+        paper: PagePaper.blank,
+        strokes: [],
+      ),
+    );
+    addTearDown(controller.dispose);
+    ShareChoice? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showModalBottomSheet<ShareChoice>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => ShareSheet(
+                    controller: controller,
+                    title: 'Test',
+                    canvas: false,
+                    allowNote: true,
+                    label: (en, _) => en,
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Open'));
+    expect(find.text('All'), findsOneWidget);
+    await tap(find.text('Page range'));
+    await tap(find.text('Deselect All'));
+    expect(find.text('0 of 3 selected'), findsOneWidget);
+    await tap(find.byType(BackButton));
+    await tap(find.text('Share PDF'));
+    expect(find.text('Page range'), findsOneWidget);
+    await tap(find.text('Page range'));
+    await tap(find.text('Select All'));
+    await tap(find.bySemanticsLabel('Select page 2'));
+    await tap(find.byType(BackButton));
+    for (final type in ['JPG', 'PNG', 'Note']) {
+      await tap(find.widgetWithText(ChoiceChip, type));
+      expect(find.text('2 of 3 selected'), findsOneWidget);
+    }
+    await tap(find.text('Share Note'));
+    expect(result?.numbers, [1, 3]);
+  });
+
   testWidgets('holding a thumbnail moves the page without opening it', (
     tester,
   ) async {

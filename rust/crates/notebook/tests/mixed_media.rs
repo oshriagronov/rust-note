@@ -260,3 +260,107 @@ fn page_jpeg_encodes_opaque_pixels_and_rejects_bad_dimensions() {
     assert!(encode_page_jpeg(0, 1, vec![]).is_err());
     assert!(encode_page_jpeg(u32::MAX, u32::MAX, vec![]).is_err());
 }
+
+#[test]
+fn import_is_atomic_and_selected_archives_follow_notebook_order() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Import").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let png = support.path().join("page.png");
+    fs::write(&png, reference_image()).unwrap();
+    let path = png.to_str().unwrap().to_owned();
+    let bad = support.path().join("broken.png");
+    fs::write(&bad, b"broken").unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    assert!(
+        store
+            .import_pages(vec![path.clone(), bad.to_str().unwrap().into()])
+            .is_err()
+    );
+    drop(store);
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store
+        .import_pages(vec![path.clone(), path.clone(), path])
+        .unwrap();
+    let ids: Vec<_> = store
+        .notebook()
+        .manifest()
+        .pages
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(ids.len(), 4);
+    store
+        .commit_text(ids[3], [80., 90.], "Annotation".into(), 20., 0)
+        .unwrap();
+    let archive = support.path().join("selection.rustnote");
+    let selected = [ids[3], ids[1]];
+    assert!(store.write_pages(&archive, &[ids[1], ids[1]]).is_err());
+    assert!(pdf::export_pages(&store, &[ids[1], 999]).is_err());
+    store.write_pages(&archive, &selected).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    assert_eq!(
+        copy.notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        [ids[1], ids[3]]
+    );
+    assert_eq!(
+        pdf::export(&copy, None).unwrap(),
+        pdf::export_pages(&store, &selected).unwrap()
+    );
+}
+
+#[test]
+fn external_document_creates_only_complete_notebooks_without_a_leading_blank() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let page = root.path().join("image.png");
+    fs::write(&page, reference_image()).unwrap();
+    let path = page.to_str().unwrap().to_owned();
+    assert!(
+        library
+            .import_document("Broken", vec![path.clone(), String::new()])
+            .is_err()
+    );
+    assert!(library.list().unwrap().is_empty());
+    let (store, _) = library
+        .import_document("Slides", vec![path.clone(), path])
+        .unwrap();
+    let first = store.notebook().manifest().pages[0].id;
+    let stroke = store.visible_strokes(first).unwrap().next().unwrap();
+    assert!(matches!(&stroke.media, Some(Media::Image { png, .. }) if png == &reference_image()));
+    let id = store.notebook().manifest().notebook_id.clone();
+    assert!(matches!(library.open_notebook(&id), Err(StoreError::Busy)));
+    let expected = pdf::export(&store, None).unwrap();
+    drop(store);
+    let store = library.open_notebook(&id).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), expected);
+    let manifest = store.notebook().manifest();
+    assert_eq!(manifest.title, "Slides");
+    assert_eq!(manifest.pages.len(), 2);
+    for page in &manifest.pages {
+        assert_eq!(store.visible_strokes(page.id).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn page_with_valid_dimensions_but_truncated_pixels_is_not_published() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let png = reference_image();
+    let path = root.path().join("partial.png");
+    fs::write(&path, &png[..png.len() / 2]).unwrap();
+    assert!(
+        library
+            .import_document("Broken", vec![path.to_string_lossy().into_owned()])
+            .is_err()
+    );
+    assert!(library.list().unwrap().is_empty());
+}

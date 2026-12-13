@@ -28,6 +28,13 @@ pub struct LibraryEntry {
     pub title: String,
 }
 
+#[frb(non_opaque)]
+pub struct ImportedDocument {
+    pub id: String,
+    pub durable: bool,
+    pub session: NotebookSession,
+}
+
 pub struct LibraryChange {
     pub entry: LibraryEntry,
     pub durable: bool,
@@ -356,6 +363,15 @@ impl NotebookLibrary {
         Ok(self.library.export_backup(&id, destination)?)
     }
 
+    pub fn import_document(&self, title: String, paths: Vec<String>) -> Result<ImportedDocument> {
+        let (store, durable) = self.library.import_document(&title, paths)?;
+        Ok(ImportedDocument {
+            id: store.notebook().manifest().notebook_id.clone(),
+            durable,
+            session: self.session(store),
+        })
+    }
+
     pub fn restore_backup(&self, source: String) -> Result<LibraryChange> {
         Ok(library_change(self.library.restore_backup(source)?))
     }
@@ -505,6 +521,18 @@ impl NotebookSession {
                 .map(|id| Ok(render_thumbnail(store.render_stroke(page_id, id)?)))
                 .collect::<Result<_>>()?,
         })
+    }
+
+    pub fn import_pages(&self, paths: Vec<String>) -> Result<bool> {
+        Ok(self.lock()?.import_pages(paths)?)
+    }
+
+    pub fn share_note(&self, destination: String, ids: Vec<u32>) -> Result<()> {
+        Ok(self.lock()?.write_pages(destination.as_ref(), &ids)?)
+    }
+
+    pub fn share_pdf(&self, ids: Vec<u32>) -> Result<Vec<u8>> {
+        Ok(notebook::pdf::export_pages(&*self.lock()?, &ids)?)
     }
 
     pub fn export_note(&self, destination: String) -> Result<()> {

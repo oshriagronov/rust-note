@@ -1,4 +1,7 @@
 import 'dart:developer' as developer;
+import 'dart:io';
+
+import '../../rendering/ink_path.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -122,6 +125,7 @@ class _EditorScreenState extends State<EditorScreen> {
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => ShareSheet(
+        controller: controller,
         title: controller.page.title,
         canvas: controller.infiniteCanvas,
         allowNote: controller.exportNote != null,
@@ -129,10 +133,30 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (!mounted || choice == null || !controller.canReopen) return;
-    final current = choice.currentPage;
-    final title = current
-        ? '${controller.page.title} - ${label('Page', 'עמוד')} ${controller.pageNumber}'
+    final numbers = choice.numbers;
+    final ids = [for (final n in numbers) controller.pageIdAt(n - 1)];
+    final images =
+        choice.type == ExportFileType.jpg || choice.type == ExportFileType.png;
+    final title = !images && numbers.length == 1 && controller.pageCount > 1
+        ? '${controller.page.title} - ${label('Page', 'עמוד')} ${numbers.single}'
         : controller.page.title;
+    Future<void> image(File file, int number) async {
+      final id = controller.pageIdAt(number - 1);
+      final snapshot = id == controller.page.id
+          ? null
+          : await controller.loadPage!(id);
+      final bytes = await renderPageImage(
+        size: controller.pageSizeAt(number - 1),
+        paper: snapshot?.paper ?? controller.paper,
+        marks:
+            snapshot?.strokes.map(InkPath.committed).toList() ??
+            controller.committed.value,
+        infiniteCanvas: controller.infiniteCanvas,
+        jpeg: choice.type == ExportFileType.jpg,
+      );
+      await file.writeAsBytes(bytes, flush: true);
+    }
+
     setState(() {
       _exporting = true;
       _showPresets = false;
@@ -142,20 +166,17 @@ class _EditorScreenState extends State<EditorScreen> {
         type: choice.type,
         title: title,
         origin: origin,
-        write: (file) async {
+        suffixes: images && !controller.infiniteCanvas
+            ? [for (final n in numbers) " - ${label('Page', 'עמוד')} $n"]
+            : const [''],
+        write: (file, index) async {
+          if (images) return image(file, numbers[index]);
           if (choice.type == ExportFileType.backup) {
-            await controller.exportNote!(file.path);
-            return;
+            return controller.exportNote!(file.path, ids);
           }
-          final bytes = choice.type == ExportFileType.pdf
-              ? await export(current ? controller.page.id : null)
-              : await renderPageImage(
-                  size: controller.page.size,
-                  paper: controller.paper,
-                  marks: controller.committed.value,
-                  infiniteCanvas: controller.infiniteCanvas,
-                  jpeg: choice.type == ExportFileType.jpg,
-                );
+          final bytes = ids.length == controller.pageCount
+              ? await export(null)
+              : await controller.sharePdf!(ids);
           await file.writeAsBytes(bytes, flush: true);
         },
       );

@@ -21,8 +21,9 @@ Future<void> exportFile({
   required ExportFileType type,
   required String title,
   bool saveBackup = false,
+  List<String> suffixes = const [''],
   required Rect origin,
-  required Future<void> Function(File) write,
+  required Future<void> Function(File, int) write,
 }) async {
   final cache = await getTemporaryDirectory();
   final exports = Directory('${cache.path}/file-shares');
@@ -50,15 +51,24 @@ Future<void> exportFile({
   final filename = clean.isEmpty
       ? 'Rust Note'
       : String.fromCharCodes(clean.runes.take(60));
-  final file = File('${directory.path}/$filename.${type.extension}');
   try {
-    await write(file);
+    final files = <File>[];
+    for (final (index, suffix) in suffixes.indexed) {
+      final output = File(
+        '${directory.path}/$filename$suffix.${type.extension}',
+      );
+      await write(output, index);
+      files.add(output);
+    }
     if (Platform.isAndroid && saveBackup && type == ExportFileType.backup) {
-      await _shareChannel.invokeMethod<void>('saveBackup', {'path': file.path});
+      await _shareChannel.invokeMethod<void>('saveBackup', {
+        'path': files.single.path,
+      });
       await _deleteExport(directory);
     } else {
       await _shareChannel.invokeMethod<void>('shareFile', {
-        'path': file.path,
+        'path': files.first.path,
+        if (files.length > 1) 'paths': files.map((f) => f.path).toList(),
         'mimeType': type.mimeType,
         'x': origin.left,
         'y': origin.top,

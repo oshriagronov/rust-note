@@ -18,13 +18,17 @@ const MAX_EXPORT_BYTES: usize = 128 * 1024 * 1024;
 const CIRCLE_CONTROL: f64 = 0.552_284_749_830_793_6;
 
 pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError> {
+    export_pages(store, page_id.as_slice())
+}
+
+pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     let manifest = store.notebook().manifest();
     let pages: Vec<_> = manifest
         .pages
         .iter()
-        .filter(|page| page_id.is_none_or(|id| id == page.id))
+        .filter(|page| ids.is_empty() || ids.contains(&page.id))
         .collect();
-    if pages.is_empty() {
+    if pages.is_empty() || (!ids.is_empty() && pages.len() != ids.len()) {
         return Err(StoreError::PageNotFound);
     }
 

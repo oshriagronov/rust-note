@@ -143,6 +143,45 @@ impl Media {
         })
     }
 
+    pub(crate) fn document_page(bytes: Vec<u8>) -> Result<Self, InkError> {
+        // Renderers already supply page-sized PNGs. Read only their geometry
+        // here. validate_next_stroke fully decodes the PNG before publication.
+        let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
+            .into_dimensions()
+            .map_err(|_| InkError::Image)?;
+        let scale = 1024.0 / f64::from(width.max(height));
+        let bounds = Bounds {
+            x: 0.,
+            y: 0.,
+            width: f64::from(width) * scale,
+            height: f64::from(height) * scale,
+        };
+        // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
+        const MAX_PAGE_PNG: usize = 3_000_000;
+        if bytes.len() <= MAX_PAGE_PNG {
+            return Ok(Self::Image { bounds, png: bytes });
+        }
+        let mut image = decode_png(&bytes)?.into_rgb8();
+        loop {
+            let mut png = Cursor::new(Vec::new());
+            image
+                .write_to(&mut png, ImageFormat::Png)
+                .map_err(|_| InkError::Image)?;
+            if png.get_ref().len() <= MAX_PAGE_PNG {
+                return Ok(Self::Image {
+                    bounds,
+                    png: png.into_inner(),
+                });
+            }
+            image = image::imageops::resize(
+                &image,
+                (image.width() * 3 / 4).max(1),
+                (image.height() * 3 / 4).max(1),
+                image::imageops::FilterType::Triangle,
+            );
+        }
+    }
+
     pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
         let bounds = self.bounds();
         if bounds.width <= 0.0
@@ -196,9 +235,9 @@ fn validate_text(text: &str, size: f64) -> Result<(), InkError> {
 pub(crate) fn decode_png(png: &[u8]) -> Result<DynamicImage, InkError> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_EDGE);
-    limits.max_image_height = Some(MAX_IMAGE_EDGE);
-    limits.max_alloc = Some(8 * 1024 * 1024);
+    limits.max_image_width = Some(1600);
+    limits.max_image_height = Some(1600);
+    limits.max_alloc = Some(24 * 1024 * 1024);
     reader.limits(limits);
     reader.decode().map_err(|_| InkError::Image)
 }
