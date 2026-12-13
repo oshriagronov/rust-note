@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     document::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
-        MAX_STROKES, Manifest, Notebook, Page, unix_ms,
+        MAX_STROKES, Manifest, Notebook, Page, PageLayout, unix_ms,
     },
     edit::{self, EditChange, Eraser, History, Paper, PasteGeometry, Transform},
     ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
@@ -96,6 +96,24 @@ pub struct SelectionClipboard {
     max: [f64; 2],
 }
 
+fn effective(h: &History, global: Option<(u64, Paper)>) -> Paper {
+    h.local
+        .into_iter()
+        .chain(global)
+        .max_by_key(|t| t.0)
+        .map_or(h.state().0, |t| t.1)
+}
+
+fn next_page_id(manifest: &mut Manifest) -> Result<u32, StoreError> {
+    let last = manifest.pages.last().unwrap().id;
+    if let Some(layout) = &mut manifest.layout {
+        layout.last_id = layout.last_id.checked_add(1).ok_or(StoreError::Size)?;
+        Ok(layout.last_id)
+    } else {
+        last.checked_add(1).ok_or(StoreError::Size)
+    }
+}
+
 impl Store {
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, StoreError> {
         let directory = directory.as_ref();
@@ -112,7 +130,7 @@ impl Store {
             Err(error) => return Err(error.into()),
         }
         let writer_lock = lock_notebook(directory)?;
-        if !journal_entries(directory, &manifest.pages)?.is_empty() {
+        if !journal_entries(directory, manifest)?.is_empty() {
             return Err(StoreError::Incomplete);
         }
         let parent = directory
@@ -148,7 +166,7 @@ impl Store {
         &self.notebook
     }
 
-    pub(crate) fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
+    pub fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
         let directory = destination.parent().filter(|p| !p.as_os_str().is_empty());
         let directory = directory.unwrap_or(Path::new("."));
         let name = destination.file_name().ok_or(StoreError::InvalidArchive)?;
@@ -184,7 +202,7 @@ impl Store {
         }
         let mut manifest = self.notebook.manifest.clone();
         let mut page = manifest.pages.last().unwrap().clone();
-        page.id = page.id.checked_add(1).ok_or(StoreError::Size)?;
+        page.id = next_page_id(&mut manifest)?;
         let id = page.id;
         manifest.pages.push(page);
         manifest.format_version = FORMAT_VERSION;
@@ -294,7 +312,7 @@ impl Store {
             return Err(StoreError::Size);
         }
 
-        let name = stroke_name((page_index != 0).then_some(page_id), id);
+        let name = stroke_name(self.notebook.manifest.file_page(page_id), id);
         let durable = publish(&self.directory, &name, &bytes, false)?;
         self.notebook.append(page_index, stroke);
         self.histories[page_index].draw(id);
@@ -309,7 +327,76 @@ impl Store {
     }
 
     pub fn edit_state(&self, page_id: u32) -> Result<(Paper, bool, bool), StoreError> {
-        Ok(self.histories[self.index(page_id)?].state())
+        let history = &self.histories[self.index(page_id)?];
+        let (_, undo, redo) = history.state();
+        Ok((effective(history, self.template()), undo, redo))
+    }
+
+    // One journal owns each change. Undo on that page reveals the latest
+    // still-active selection across all pages, or the original page papers.
+    fn template(&self) -> Option<(u64, Paper)> {
+        self.histories
+            .iter()
+            .filter_map(|h| h.template)
+            .chain(
+                self.notebook
+                    .manifest
+                    .layout
+                    .as_ref()
+                    .and_then(|l| l.retained_template),
+            )
+            .max_by_key(|(revision, _)| *revision)
+    }
+
+    pub fn page_papers(&self) -> Vec<Paper> {
+        let template = self.template();
+        self.histories
+            .iter()
+            .map(|h| effective(h, template))
+            .collect()
+    }
+
+    pub fn set_template(&mut self, page_id: u32, paper: Paper) -> Result<EditChange, StoreError> {
+        self.apply_template(page_id, paper, false)
+    }
+
+    fn next_revision(&self) -> Result<u64, StoreError> {
+        self.histories
+            .iter()
+            .map(|h| h.last_revision)
+            .chain(self.template().map(|t| t.0))
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(StoreError::Size)
+    }
+
+    pub fn apply_template(
+        &mut self,
+        page_id: u32,
+        paper: Paper,
+        local: bool,
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        if (local && self.edit_state(page_id)?.0 == paper)
+            || (!local
+                && self.template().is_some_and(|(_, p)| p == paper)
+                && self.page_papers().iter().all(|p| *p == paper))
+        {
+            return Ok(EditChange {
+                durable: true,
+                ..Default::default()
+            });
+        }
+        let revision = self.next_revision()?;
+        self.histories[index].set_template(
+            &self.directory,
+            &self.notebook.manifest.pages[index],
+            self.notebook.page_strokes[index].len() as u32,
+            revision,
+            paper,
+            local,
+        )
     }
 
     pub fn visible_strokes(
@@ -479,7 +566,7 @@ impl Store {
         if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
-        let name = paste_name((index != 0).then_some(page_id), first);
+        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
         let durable = publish(&self.directory, &name, &bytes, false)?;
         let count = record.paste.len() as u32;
         append_paste(&mut self.notebook, index, record);
@@ -595,6 +682,7 @@ pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
                 created_ms: unix_ms(metadata.created().or_else(|_| metadata.modified())?),
                 infinite_canvas: false,
                 pages: vec![legacy.page],
+                layout: None,
             }
         }
         unsupported => return Err(StoreError::UnsupportedVersion(unsupported)),
@@ -630,10 +718,21 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
             LEGACY_FORMAT_VERSION | FORMAT_VERSION
         )
         || (manifest.format_version == LEGACY_FORMAT_VERSION && manifest.pages.len() != 1)
-        || manifest
-            .pages
-            .windows(2)
-            .any(|pair| pair[0].id >= pair[1].id)
+        || match &manifest.layout {
+            None => manifest
+                .pages
+                .windows(2)
+                .any(|pair| pair[0].id >= pair[1].id),
+            Some(layout) => {
+                manifest.infinite_canvas
+                    || manifest.format_version != FORMAT_VERSION
+                    || layout.original == 0
+                    || layout.original > layout.last_id
+                    || manifest.pages.iter().enumerate().any(|(i, p)| {
+                        p.id > layout.last_id || manifest.pages[..i].iter().any(|q| q.id == p.id)
+                    })
+            }
+        }
         || manifest.pages.iter().any(|page| {
             page.id == 0
                 || !(1.0..=MAX_PAGE_DIMENSION).contains(&page.width)
@@ -647,7 +746,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
 
 pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
     let manifest = read_manifest(directory)?;
-    let entries = journal_entries(directory, &manifest.pages)?;
+    let entries = journal_entries(directory, &manifest)?;
     read_records(directory, manifest, entries)
 }
 
@@ -687,13 +786,21 @@ fn read_records(
     let mut notebook = empty_notebook(manifest);
     let mut journal_bytes = 0;
     for (page_id, id, is_paste) in entries {
-        let page_index = match page_id {
-            None => 0,
-            Some(id) => notebook
-                .page_index(id)
-                .filter(|&index| index != 0)
-                .ok_or(StoreError::Incomplete)?,
-        };
+        let original = notebook
+            .manifest
+            .layout
+            .as_ref()
+            .map_or(notebook.manifest.pages[0].id, |l| l.original);
+        let page_index = notebook
+            .page_index(page_id.unwrap_or(original))
+            .ok_or(StoreError::Incomplete)?;
+        if notebook
+            .manifest
+            .file_page(notebook.manifest.pages[page_index].id)
+            != page_id
+        {
+            return Err(StoreError::Incomplete);
+        }
         if id != notebook.next_stroke_id(page_index) {
             return Err(StoreError::Incomplete);
         }
@@ -722,7 +829,7 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
         }
     }
     // A damaged journal is still listed. Opening the notebook performs strict validation.
-    let mut entries = match journal_entries(directory, &manifest.pages) {
+    let mut entries = match journal_entries(directory, manifest) {
         Ok(entries) => entries.into_iter().peekable(),
         Err(StoreError::Incomplete | StoreError::Size) => return Ok(latest),
         Err(error) => return Err(error),
@@ -744,9 +851,9 @@ pub(crate) fn preview(
     let page = &manifest.pages[0];
     let mut ids = Vec::new();
     let history = if directory.join(edit::file_name(page.id)).try_exists()? {
-        let first_page: Vec<_> = journal_entries(directory, &manifest.pages)?
+        let first_page: Vec<_> = journal_entries(directory, manifest)?
             .into_iter()
-            .take_while(|(page, _, _)| page.is_none())
+            .filter(|(id, _, _)| *id == manifest.file_page(page.id))
             .collect();
         if first_page.iter().any(|&(_, _, paste)| paste) {
             return preview_with_pastes(directory, manifest, first_page);
@@ -769,13 +876,19 @@ pub(crate) fn preview(
     };
     let mut strokes = Vec::new();
     for id in ids {
-        let bytes = match read_limited(&directory.join(stroke_name(None, id)), MAX_STROKE_BYTES) {
+        let bytes = match read_limited(
+            &directory.join(stroke_name(manifest.file_page(page.id), id)),
+            MAX_STROKE_BYTES,
+        ) {
             Ok(bytes) => bytes,
             Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                if directory.join(paste_name(None, id)).try_exists()? {
-                    let first_page = journal_entries(directory, &manifest.pages)?
+                if directory
+                    .join(paste_name(manifest.file_page(page.id), id))
+                    .try_exists()?
+                {
+                    let first_page = journal_entries(directory, manifest)?
                         .into_iter()
-                        .take_while(|(page, _, _)| page.is_none());
+                        .filter(|(id, _, _)| *id == manifest.file_page(page.id));
                     return preview_with_pastes(directory, manifest, first_page);
                 }
                 break;
@@ -889,7 +1002,8 @@ fn validate_next_stroke(
 
 type JournalEntry = (Option<u32>, u32, bool);
 
-fn journal_entries(directory: &Path, pages: &[Page]) -> Result<Vec<JournalEntry>, StoreError> {
+fn journal_entries(directory: &Path, manifest: &Manifest) -> Result<Vec<JournalEntry>, StoreError> {
+    let pages = &manifest.pages;
     let mut ids = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -908,6 +1022,13 @@ fn journal_entries(directory: &Path, pages: &[Page]) -> Result<Vec<JournalEntry>
             }
             None => (None, name),
         };
+        // A crash may leave files from a reserved duplicate or a deleted page.
+        if let Some(layout) = &manifest.layout {
+            let id = page.unwrap_or(layout.original);
+            if id > 0 && id <= layout.last_id && !pages.iter().any(|p| p.id == id) {
+                continue;
+            }
+        }
         if stroke == "edits.json" {
             if !page.is_some_and(|id| {
                 name == edit::file_name(id) && pages.iter().any(|page| page.id == id)
@@ -1028,3 +1149,4 @@ fn publish_with(
     .map_err(|error| error.error)?;
     Ok(parent.sync_all().is_ok())
 }
+mod pages;

@@ -31,6 +31,7 @@ class EditorController extends ChangeNotifier {
     this.loadPage,
     this.loadPagePreview,
     this.exportPdf,
+    this.exportNote,
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
@@ -44,6 +45,8 @@ class EditorController extends ChangeNotifier {
     this.setPaper,
     this.stepHistory,
     this.addPage,
+    this.managePage,
+    this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
   }) : infiniteCanvas = page.infiniteCanvas,
@@ -68,8 +71,18 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<PagePreview> Function(int)? loadPagePreview;
   final Future<Uint8List> Function(int?)? exportPdf;
+  final Future<void> Function(String)? exportNote;
 
   final Future<AddedPage> Function()? addPage;
+  final Future<List<PageSize>> Function()? loadSizes;
+  final Future<bool> Function({
+    required int pageId,
+    required PageAction action,
+    int? destination,
+    PagePaper? paper,
+  })?
+  managePage;
+  int layoutRevision = 0;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
@@ -185,7 +198,16 @@ class EditorController extends ChangeNotifier {
   int get pageCount => _pages.length;
   int pageIdAt(int index) => _pages[index].id;
   Size pageSizeAt(int index) => Size(_pages[index].width, _pages[index].height);
-  PageArtwork? artworkAt(int id) => _cachedPages[id]?.artwork;
+  // Keep template updates separate from the ink cache so a pending page
+  // load cannot replace newer paper with an older snapshot.
+  final _papers = <int, PagePaper>{};
+  int paperRevision = 0;
+
+  PageArtwork? artworkAt(int id) {
+    final artwork = _cachedPages[id]?.artwork;
+    if (artwork == null) return null;
+    return (paper: _papers[id] ?? artwork.paper, ink: artwork.ink);
+  }
 
   void syncViewport(Set<int> nearby, int primary) {
     if (_viewportTarget == primary && setEquals(_nearby, nearby)) {
@@ -237,7 +259,9 @@ class EditorController extends ChangeNotifier {
             .firstOrNull;
         if (next == null) return;
         try {
+          final revision = layoutRevision;
           final snapshot = await load(next);
+          if (revision != layoutRevision) continue;
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
             _cachedPages[next] = _cache(snapshot);
@@ -264,6 +288,51 @@ class EditorController extends ChangeNotifier {
     if (!_disposed && page.id == id) {
       pageJump++;
       notifyListeners();
+    }
+  }
+
+  Future<void> changePages(
+    int id,
+    PageAction action, {
+    int? destination,
+    PagePaper? template,
+  }) async {
+    final command = managePage;
+    if (!canReopen || command == null || infiniteCanvas) return;
+    editing = true;
+    pageError = null;
+    notifyListeners();
+    try {
+      final durable = await command(
+        pageId: id,
+        action: action,
+        destination: destination,
+        paper: template,
+      );
+      final sizes = await loadSizes!();
+      final target = sizes.any((p) => p.id == page.id)
+          ? page.id
+          : sizes[(pageNumber - 1).clamp(0, sizes.length - 1)].id;
+      final snapshot = await loadPage!(target);
+      if (_disposed) return;
+      _pages
+        ..clear()
+        ..addAll(sizes);
+      _cachedPages.clear();
+      _failedPages.clear();
+      _papers.clear();
+      _nearby = const {};
+      _viewportTarget = target;
+      layoutRevision++;
+      paperRevision++;
+      pageJump++;
+      _usePage(_cache(snapshot));
+      pageDurabilityWarning = !durable;
+    } catch (error) {
+      pageError = error;
+    } finally {
+      editing = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -520,7 +589,7 @@ class EditorController extends ChangeNotifier {
 
   Future<void> changePaper(PagePaper value) async {
     final command = setPaper;
-    if (command != null && value != paper) {
+    if (command != null) {
       await _applyEdit(() => command(value));
     }
   }
@@ -538,6 +607,13 @@ class EditorController extends ChangeNotifier {
         ...update.restored.map(InkPath.committed),
       ]..sort((first, second) => first.id!.compareTo(second.id!));
     }
+    if (update.pagePapers case final papers?) {
+      for (var i = 0; i < papers.length; i++) {
+        _papers[_pages[i].id] = papers[i];
+      }
+      paperRevision++;
+    }
+    _papers[page.id] = update.paper;
     paper = update.paper;
     canUndo = update.canUndo;
     canRedo = update.canRedo;
@@ -602,6 +678,12 @@ class EditorController extends ChangeNotifier {
     try {
       final snapshot = await load();
       if (_disposed) return;
+      if (fromDisk) {
+        _papers.clear();
+        _cachedPages.clear();
+        paperRevision++;
+        unawaited(_loadNearby());
+      }
       if (page.id != snapshot.pageId && _nearby.contains(page.id)) {
         _cachedPages[page.id] = _currentPage();
       }
@@ -640,7 +722,7 @@ class EditorController extends ChangeNotifier {
 
   void _usePage(_CachedPage cached) {
     page = cached.details;
-    paper = cached.artwork.paper;
+    paper = _papers[page.id] ?? cached.artwork.paper;
     committed.value = cached.artwork.ink;
     canUndo = cached.canUndo;
     canRedo = cached.canRedo;

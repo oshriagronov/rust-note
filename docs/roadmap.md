@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-208** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-209** are complete.
 
 ## Verification policy
 
@@ -125,7 +125,7 @@ Start after the Phase 1 quality pass.
 | RN-206 | Done | Add a bounded, pannable and zoomable infinite-canvas notebook experience alongside continuous pages. | Draw and navigate in every direction within practical coordinate and zoom limits. Verify ink alignment, reopening, backup and restore, and a defined PDF export for occupied content. Check large canvases on both simulated platforms. [Verification](#rn-206-infinite-canvas) |
 | RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
 | RN-208 | Done | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. [Test results](#rn-208-fountain-pen-and-pencil) |
-| RN-209 | Planned | Modernize the notebook overflow menu in the app's style, add a dedicated page-template selector (plain, ruled, dots, grid, and denser grid), and polish the toolbar: mark the active tool with a minimal underscore and fill both the tool and underscore with its selected color. Keep inactive tools empty as they are now. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. Verify the active tool and underscore reflect the selected color and inactive tools remain empty. |
+| RN-209 | Done | Support page actions, per-page templates and long-press reordering. Default PDF sharing to the entire notebook. Add an editor Share sheet for PDF, Note, JPG and PNG, modernize the notebook overflow menu, add a Templates dialog that applies plain, ruled, dots, grid or dense grid to all existing and future pages, and polish the toolbar: mark the active tool with a minimal underscore and use the selected ink on tool accents and underscores. Give the selected eraser a pink tip and gray underline. Keep the lasso outlined. Keep inactive tools empty as they are now. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. Verify the active tool and underscore reflect the selected color and inactive tools remain empty. [Verification](#rn-209-paper-and-tool-selection) |
 | RN-210 | Planned | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. |
 
 ### Continuous pages and canvas navigation
@@ -182,7 +182,7 @@ Both eraser modes affect ink and shapes. The mixed-media regression sweeps over 
 
 ### RN-203 PDF export
 
-The editor action rail has a page browser and a PDF share menu. The browser shows scrollable thumbnails and opens the selected page. The share menu exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 extends export to selectable typed text and embedded images.
+The editor action rail has a page browser and a Share sheet. The browser shows scrollable thumbnails and opens the selected page. The PDF option exports the current page or the entire notebook. Rust writes each page's dimensions, paper template, and committed vector ink and shapes in notebook order. RN-202 extends export to selectable typed text and embedded images.
 
 Poppler and Apple PDFKit agreed on the page order and dimensions of a three-page reference notebook and rendered the selected page identically to its counterpart within each viewer. The reference exercised grid, lined and blank paper, colored dashed ink, translucent highlighting over pen ink, a rotated shape, a partial erasure, and hidden ink. A separate three-page notebook with 720,000 samples exported as a 67.9 MiB PDF from 199.4 MiB of drawing commands.
 
@@ -255,6 +255,20 @@ A rendering revision fixed gaps where overlapping fountain nib caps canceled the
 Flutter host tests checked all four line styles with custom ink, broad and narrow diagonals, and repeatable grain in rendered pixels. Rust tests checked the vector nib and grain and identical PDF output after reopening. The revised lettering was inspected on a Flutter canvas and sample PDF strokes were checked in both Poppler and PDFKit. The apparent grain darkness varies with viewer and zoom.
 
 On the Android tablet emulator and iPad Air simulator, the integration test drew with each new toolbar tool, exported and restored a backup, checked the brush order, undid and redid pencil, and reproduced the original page PDF byte for byte. All 14 integration tests passed on each platform. Physical stylus behavior remains untested.
+
+### RN-209 paper and tool selection
+
+The toolbar + menu inserts images from Files, Photos or Camera. All 48 host tests and 17 integration tests on each tablet target passed, including simulated image selection and cancellation on the Android emulator and iPad simulator.
+
+Notebook options group backup separately from favorite, move and rename. The editor rail opens a Templates dialog with five large previews. The Current badge marks the original template. Cancel discards the selection and Save applies it to all current and future pages. Undo on the originating page restores the previous paper choices. Selected pens, pencil and highlighter use the chosen color on distinct parts of the icon and the underline. Lighter barrels, caps and tips distinguish the tools. The eraser has a pink tip, pale sleeve and gray underline. Lasso stays outlined. Text follows pen ink. Flutter host pixel tests check the accents, highlights, inactive outlines and underlines. The latest shading revision was verified on the host only.
+
+Rust tests reopened all five templates and checked the exported PDF drawing commands. Poppler rendered the new dots and dense grid at the expected spacing. Flutter host tests checked paper pixels at two viewport offsets and tool fill and underline pixels before and after switching tools. All 48 host tests passed, including a late page load after a template change. Rust tests also checked mixed-paper fallback, multi-page PDF output, a failed save, retry and backup restore.
+
+All 17 integration tests passed on both the Android tablet emulator and iPad Air simulator, including Cancel, Save for all five templates, second-page previews, undo, reopen, redo, a newly appended page, both orientations and handedness settings, and dense grid selection in Hebrew RTL. The final contrasting rim around the underline was checked in a dark host preview, host tests, a repeat iPad suite and an Android debug build. Physical devices and signing were not tested.
+
+The editor Share sheet offers PDF for the current page or notebook, Note for an editable archive of the entire notebook, and JPG or PNG for the current page or canvas drawing. Host tests covered the Hebrew canvas sheet, canvas crop, image placement and ink order. Rust tests checked JPEG colors and invalid input. The Android tablet emulator and iPad simulator each passed all 17 integration tests. With the native handoff mocked, the share test canceled without exporting, checked both PDF scopes, restored the shared Note into another library and decoded both image formats to check dimensions and ink color. Receiving apps and physical devices were not tested.
+
+The Pages menu inserts a blank page or duplicate after the selected sheet, sets paper for that page, clears visible content with undo, and confirms deletion while protecting the last page. Both tablet suites used all five actions, dragged a thumbnail after a long press, reopened the notebook and verified the new order and page-specific paper. The PDF test exported the entire notebook without changing the default scope. Rust tests checked duplicate failure recovery, page identity, template precedence, clear and undo, PDF ordering and restore after reordering.
 
 ## Updating the roadmap
 

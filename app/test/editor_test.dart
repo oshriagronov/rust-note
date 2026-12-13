@@ -13,6 +13,7 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -48,6 +49,207 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  testWidgets('holding a thumbnail moves the page without opening it', (
+    tester,
+  ) async {
+    final pages = [
+      for (var id = 1; id <= 3; id++)
+        PageSize(id: id, width: 768, height: 1024),
+    ];
+    final controller = EditorController(
+      page: _blankPage,
+      pages: pages,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      loadPage: (_) async => _blankPage,
+      loadSizes: () async => pages,
+      managePage:
+          ({required pageId, required action, destination, paper}) async {
+            expect(action, PageAction.move);
+            expect(pageId, 1);
+            pages.insert(destination!, pages.removeAt(0));
+            return true;
+          },
+      loadPagePreview: (_) async => const PagePreview(
+        width: 768,
+        height: 1024,
+        paper: PagePaper.blank,
+        strokes: [],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 180,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => PageBrowser(
+                controller: controller,
+                label: (en, he) => en,
+                onSelect: (_) => fail('opened instead of moving'),
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+    final drag = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pumpAndSettle();
+    for (var step = 1; step <= 12; step++) {
+      await drag.moveTo(
+        Offset.lerp(first, second + const Offset(0, 25), step / 12)!,
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pump(const Duration(milliseconds: 350));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.pageNumber, 2);
+    expect(controller.pageIdAt(0), 2);
+  });
+
+  test('late page loads preserve the notebook template and undo restores mixed paper', () async {
+    final pending = Completer<PageSnapshot>();
+    EditorUpdate papers(PagePaper first, PagePaper second) => EditorUpdate(
+      removed: Uint32List(0),
+      restored: [],
+      paper: first,
+      pagePapers: [first, second],
+      canUndo: true,
+      canRedo: false,
+      durable: true,
+    );
+    final controller = EditorController(
+      page: _blankPage,
+      pages: const [
+        PageSize(id: 1, width: 768, height: 1024),
+        PageSize(id: 2, width: 768, height: 1024),
+      ],
+      commitStroke: (_) => fail('unexpected ink'),
+      reopenPage: () async => _blankPage,
+      loadPage: (_) => pending.future,
+      setPaper: (paper) async => papers(paper, paper),
+      stepHistory: (_) async => papers(PagePaper.blank, PagePaper.lined),
+    );
+    addTearDown(controller.dispose);
+    controller.syncViewport({1, 2}, 1);
+    await controller.changePaper(PagePaper.grid);
+    pending.complete(
+      const PageSnapshot(
+        infiniteCanvas: false,
+        paper: PagePaper.lined,
+        canUndo: true,
+        canRedo: false,
+        notebookId: 'test-notebook',
+        title: 'Test notebook',
+        pageId: 2,
+        width: 768,
+        height: 1024,
+        maxStrokeSamples: 16384,
+        strokes: [],
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.artworkAt(2)?.paper, PagePaper.grid);
+    expect(controller.activatePage(2), isTrue);
+    expect(controller.paper, PagePaper.grid);
+    expect(controller.activatePage(1), isTrue);
+    await controller.editHistory(PageEdit.undo);
+    expect(controller.paper, PagePaper.blank);
+    expect(controller.artworkAt(2)?.paper, PagePaper.lined);
+  });
+
+  testWidgets(
+    'selected tool colors stay confined to their accents and underline',
+    (tester) async {
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('unexpected ink'),
+        reopenPage: () async => _blankPage,
+        erase: (_, _, _) => fail('unexpected erase'),
+        hitTestLasso: (_) => fail('unexpected lasso'),
+        transformSelection: (_, _) => fail('unexpected transform'),
+      )..selectColor(0x3364c2);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      Future<ByteData> renderIcon(String name) async {
+        final icon = tester.widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byTooltip(name),
+                matching: find.byType(CustomPaint),
+              )
+              .last,
+        );
+        final recorder = ui.PictureRecorder();
+        icon.painter!.paint(Canvas(recorder)..scale(4), icon.size);
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(96, 136);
+        final bytes = await tester.runAsync(() => image.toByteData());
+        image.dispose();
+        picture.dispose();
+        return bytes!;
+      }
+
+      int pixel(ByteData data, int x, int y) =>
+          data.getUint32((y * 96 + x) * 4);
+      for (final (tool, name, accent, light) in [
+        (WritingTool.pen, 'Pen', (62, 37), (44, 55)),
+        (WritingTool.fountain, 'Fountain pen', (50, 52), (18, 74)),
+        (WritingTool.pencil, 'Pencil', (50, 52), (20, 84)),
+        (WritingTool.highlighter, 'Highlighter', (46, 54), (65, 26)),
+        (WritingTool.eraser, 'Eraser', (25, 76), (47, 48)),
+      ]) {
+        controller.selectTool(WritingTool.lasso);
+        await tester.pumpAndSettle();
+        final before = await renderIcon(name);
+        expect(pixel(before, 48, 124), 0);
+        expect(pixel(before, accent.$1, accent.$2), 0, reason: name);
+        controller.selectTool(tool);
+        final eraser = tool == WritingTool.eraser;
+        if (!eraser) controller.selectColor(0x3364c2);
+        await tester.pumpAndSettle();
+        final after = await renderIcon(name);
+        expect(
+          pixel(after, 48, 124),
+          eraser ? 0xa9b5c5ff : 0x3364c2ff,
+          reason: name,
+        );
+        expect(
+          pixel(after, accent.$1, accent.$2),
+          eraser ? 0xf28eacff : 0x3364c2ff,
+          reason: name,
+        );
+        expect(
+          pixel(after, light.$1, light.$2) >> 24,
+          greaterThan(160),
+          reason: name,
+        );
+      }
+      final before = await renderIcon('Lasso');
+      controller.selectTool(WritingTool.lasso);
+      await tester.pumpAndSettle();
+      final after = await renderIcon('Lasso');
+      const bodyBytes = 96 * 112 * 4;
+      expect(
+        Uint8List.sublistView(after, 0, bodyBytes),
+        Uint8List.sublistView(before, 0, bodyBytes),
+      );
+      expect(pixel(after, 48, 124), isNot(0));
+    },
+  );
+
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {
@@ -619,7 +821,7 @@ void main() {
           'Add page',
           'Undo',
           'Redo',
-          'Share PDF',
+          'Share',
           'Paper template',
         ])
           label: tester

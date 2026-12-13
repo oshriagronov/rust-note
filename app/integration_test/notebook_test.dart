@@ -34,7 +34,7 @@ final _libraryLocation = find.byKey(const ValueKey('library-location'));
 final _canvas = find.byKey(writingSurfaceKey);
 final _editor = find.byType(EditorScreen);
 
-class _BackupPicker extends FileSelectorPlatform {
+class _FilePicker extends FileSelectorPlatform {
   File? selection;
 
   @override
@@ -288,7 +288,7 @@ void main() {
       library.dispose();
 
       final selector = FileSelectorPlatform.instance;
-      final picker = _BackupPicker();
+      final picker = _FilePicker();
       FileSelectorPlatform.instance = picker;
       addTearDown(() => FileSelectorPlatform.instance = selector);
       const channel = MethodChannel('org.rustnote/file_share');
@@ -430,6 +430,9 @@ void main() {
       final app = _app(scratch);
       final library = await openLibraryIn(scratch.path);
       final book = await library.create(title: 'Sketchbook');
+      final seed = await library.openNotebook(id: book.entry.id);
+      await seed.addPage();
+      seed.dispose();
       library.dispose();
       await _launch(tester, app);
       await _tap(tester, find.text('Sketchbook'));
@@ -484,13 +487,29 @@ void main() {
       expect(controller.committed.value.single.id, original.last.id);
 
       await _tap(tester, find.byTooltip('Paper template'));
-      await _tap(tester, _menuItem('Lined paper'));
-      await _waitUntil(tester, () => controller.canReopen);
-      expect(controller.paper, PagePaper.lined);
-      await _tap(tester, find.byTooltip('Paper template'));
-      await _tap(tester, _menuItem('Grid paper'));
-      await _waitUntil(tester, () => controller.canReopen);
-      expect(controller.paper, PagePaper.grid);
+      await _tap(tester, find.text('Grid'));
+      await _tap(tester, find.text('Cancel'));
+      expect(controller.paper, PagePaper.blank);
+      for (final (name, paper) in [
+        ('Dots', PagePaper.dots),
+        ('Dense grid', PagePaper.denseGrid),
+        ('Plain', PagePaper.blank),
+        ('Ruled', PagePaper.lined),
+        ('Grid', PagePaper.grid),
+      ]) {
+        await _tap(tester, find.byTooltip('Paper template'));
+        expect(find.text('Current'), findsOneWidget);
+        await tester.ensureVisible(find.text(name));
+        await _tap(tester, find.text(name));
+        expect(controller.paper, isNot(paper));
+        await _tap(tester, find.text('Save'));
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.paper, paper);
+        expect((await controller.loadPagePreview!(2)).paper, paper);
+        if (controller.artworkAt(2) case final cached?) {
+          expect(cached.paper, paper);
+        }
+      }
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(controller.paper, PagePaper.lined);
@@ -520,6 +539,8 @@ void main() {
       final snapshot = await session.loadSnapshot();
       expect(snapshot.strokes.single.id, original.last.id);
       expect(snapshot.paper, PagePaper.grid);
+      expect((await session.loadPage(pageId: 2)).paper, PagePaper.grid);
+      expect((await session.addPage()).page.paper, PagePaper.grid);
       session.dispose();
       check.dispose();
     },
@@ -1331,7 +1352,79 @@ void main() {
     check.dispose();
   });
 
-  testWidgets('browses pages and prepares both PDF share scopes', (
+  testWidgets('page menu edits one sheet and preserves order on reopen', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final created = await library.create(title: 'Page actions');
+    final session = await library.openNotebook(id: created.entry.id);
+    await session.addPage();
+    await session.setPaper(pageId: 1, paper: PagePaper.grid);
+    session.dispose();
+    library.dispose();
+    await _launch(tester, _app(scratch));
+    await _tap(tester, find.text('Page actions'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _tap(tester, find.byTooltip('Pages'));
+    Future<void> menu(String name) async {
+      await _tap(tester, find.byTooltip('Page 1 options'));
+      await _tap(tester, _menuItem(name));
+    }
+
+    Future<void> ready() async {
+      await _waitUntil(tester, () => editor.canReopen);
+      await tester.pumpAndSettle();
+      expect(editor.pageError, isNull);
+    }
+
+    await menu('Set template');
+    await _waitFor(tester, find.text('Applies only to page 1'));
+    await _tap(tester, find.text('Dots'));
+    await _tap(tester, find.text('Save'));
+    await ready();
+    expect(editor.paper, PagePaper.dots);
+    expect((await editor.loadPagePreview!(2)).paper, PagePaper.grid);
+    await menu('Duplicate');
+    await ready();
+    expect(editor.pageIdAt(1), 3);
+    expect((await editor.loadPagePreview!(3)).paper, PagePaper.dots);
+    await menu('Clear page');
+    await _tap(tester, find.text('Clear'));
+    await ready();
+    await menu('Delete');
+    await _tap(tester, find.text('Delete'));
+    await ready();
+    expect(editor.page.id, 3);
+    await menu('Add page');
+    await ready();
+    expect(editor.pageIdAt(1), 4);
+    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+    final drag = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pumpAndSettle();
+    for (var step = 1; step <= 10; step++) {
+      await drag.moveTo(Offset.lerp(first, second, step / 10)!);
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    await ready();
+    expect(editor.pageNumber, 2);
+    await _tap(tester, find.byTooltip('Close pages'));
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+    final check = await openLibraryIn(scratch.path);
+    final reopened = await check.openNotebook(id: created.entry.id);
+    expect(await reopened.pageIds(), [4, 3, 2]);
+    expect((await reopened.loadPage(pageId: 3)).paper, PagePaper.dots);
+    reopened.dispose();
+    check.dispose();
+  });
+
+  testWidgets('shares PDF scopes, an editable note and current page images', (
     tester,
   ) async {
     final scratch = await _scratch();
@@ -1384,7 +1477,7 @@ void main() {
     await _tap(tester, find.text('PDF sample'));
     await _waitFor(tester, _canvas);
     final pages = find.byTooltip('Pages');
-    final share = find.byTooltip('Share PDF');
+    final share = find.byTooltip('Share');
     expect(tester.getCenter(pages).dx, closeTo(tester.getCenter(share).dx, 1));
     expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
     await _tap(tester, pages);
@@ -1392,12 +1485,20 @@ void main() {
     await _tap(tester, find.bySemanticsLabel('Open page 2'));
     await _waitFor(tester, find.text('Page 2 of 2'));
 
+    await _tap(tester, share);
+    expect(find.text('Share “PDF sample”'), findsOneWidget);
+    expect(find.text('Link'), findsNothing);
+    expect(find.text('Gallery'), findsNothing);
+    await _tap(tester, find.text('Cancel'));
+    expect(exports, isEmpty);
+
     for (final (index, (scope, filename)) in [
-      ('Current page as PDF', 'PDF sample - Page 2.pdf'),
-      ('Entire notebook as PDF', 'PDF sample.pdf'),
+      ('Current page', 'PDF sample - Page 2.pdf'),
+      ('Entire notebook', 'PDF sample.pdf'),
     ].indexed) {
       await _tap(tester, share);
-      await _tap(tester, _menuItem(scope));
+      if (index == 0) await _tap(tester, find.text(scope));
+      await _tap(tester, find.text('Share PDF'));
       await _waitUntil(tester, () => exports.length == index + 1);
       await tester.pumpAndSettle();
       final call = exports.last;
@@ -1411,6 +1512,48 @@ void main() {
       expect(pdf, startsWith('%PDF-1.7'));
       expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
       expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
+    }
+    for (final (format, mime) in [
+      ('Note', 'application/octet-stream'),
+      ('JPG', 'image/jpeg'),
+      ('PNG', 'image/png'),
+    ]) {
+      final count = exports.length;
+      await _tap(tester, share);
+      await _tap(tester, find.widgetWithText(ChoiceChip, format));
+      await _tap(tester, find.text('Share $format'));
+      await _waitUntil(tester, () => exports.length > count, attempts: 600);
+      await tester.pumpAndSettle();
+      final call = exports.last;
+      expect(call.method, 'shareFile');
+      expect(call.arguments['mimeType'], mime);
+      final file = File(call.arguments['path'] as String);
+      if (format == 'Note') {
+        expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+        final target = await openLibraryIn((await _scratch()).path);
+        final copy = await target.restoreBackup(source: file.path);
+        final restored = await target.openNotebook(id: copy.entry.id);
+        expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
+        expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
+        restored.dispose();
+        target.dispose();
+      } else {
+        expect(
+          file.uri.pathSegments.last,
+          'PDF sample - Page 2.${format.toLowerCase()}',
+        );
+        final bytes = await file.readAsBytes();
+        expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
+        final image = await decodeImageFromList(bytes);
+        expect((image.width, image.height), (1536, 2048));
+        final pixels = (await image.toByteData())!;
+        final offset = (840 * image.width + 200) * 4;
+        expect(
+          pixels.getUint8(offset + 1),
+          greaterThan(pixels.getUint8(offset)),
+        );
+        image.dispose();
+      }
     }
     await _returnToLibrary(tester);
     await _unmount(tester);
@@ -1494,7 +1637,7 @@ void main() {
 
       await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Choose from gallery'));
+      await _tap(tester, find.text('From your photos'));
       expect(picker.sources, [ImageSource.gallery]);
       await _waitUntil(
         tester,
@@ -1636,7 +1779,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.page.id, 2);
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Take a picture'));
+      await _tap(tester, find.text('Take a photo'));
       expect(picker.sources, [ImageSource.gallery, ImageSource.camera]);
       await _waitUntil(
         tester,
@@ -1651,9 +1794,29 @@ void main() {
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('Choose from gallery'));
+      await _tap(tester, find.text('From your photos'));
       expect(picker.sources.last, ImageSource.gallery);
       expect(controller.committed.value, hasLength(101));
+
+      final originalFiles = FileSelectorPlatform.instance;
+      final files = _FilePicker();
+      FileSelectorPlatform.instance = files;
+      addTearDown(() => FileSelectorPlatform.instance = originalFiles);
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('From your files'));
+      expect(controller.committed.value, hasLength(101));
+      files.selection = photo;
+      await _tap(tester, find.byTooltip('Add photo'));
+      await _tap(tester, find.text('From your files'));
+      await _waitUntil(
+        tester,
+        () =>
+            controller.committed.value.length == 102 ||
+            controller.editError != null,
+      );
+      expect(controller.editError, isNull);
+      expect(controller.committed.value.last.media?.png, isNotEmpty);
+
       for (var number = 3; number <= 6; number++) {
         await _scrollPages(tester, 1);
         await _waitFor(tester, find.text('Page $number of 7'));
@@ -2102,7 +2265,13 @@ void main() {
       await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
       expect(tester.getSize(_canvas), const Size(800, 1200));
       expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
-      expect(find.byTooltip('תבנית נייר').hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('תבנית נייר'));
+      await tester.ensureVisible(find.text('משבצות צפופות'));
+      await _tap(tester, find.text('משבצות צפופות'));
+      await _tap(tester, find.text('שמירה'));
+      final rtlController = tester.widget<EditorScreen>(_editor).controller;
+      await _waitUntil(tester, () => rtlController.canReopen);
+      expect(rtlController.paper, PagePaper.denseGrid);
       expect(tester.takeException(), isNull);
       await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
       await _unmount(tester);
@@ -2261,8 +2430,12 @@ Future<void> _waitFor(WidgetTester tester, Finder finder) async {
   fail('Timed out waiting for $finder. Visible labels: $labels');
 }
 
-Future<void> _waitUntil(WidgetTester tester, bool Function() condition) async {
-  for (var attempt = 0; attempt < 100 && !condition(); attempt++) {
+Future<void> _waitUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int attempts = 100,
+}) async {
+  for (var attempt = 0; attempt < attempts && !condition(); attempt++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );

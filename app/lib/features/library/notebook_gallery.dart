@@ -141,34 +141,59 @@ class _NotebookTile extends StatelessWidget {
         Builder(
           builder: (menuContext) => PopupMenuButton<NotebookAction>(
             enabled: onAction != null,
+            position: PopupMenuPosition.under,
+            icon: const Icon(Icons.more_horiz_rounded),
+            color: colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: colors.outlineVariant.withValues(alpha: .5),
+              ),
+            ),
             tooltip: label('Notebook options', 'אפשרויות מחברת'),
             onSelected: (action) {
               final box = menuContext.findRenderObject() as RenderBox;
               onAction?.call(action, box.localToGlobal(Offset.zero) & box.size);
             },
             itemBuilder: (_) => [
-              PopupMenuItem(
-                value: NotebookAction.favorite,
-                child: Text(
+              for (final (action, icon, name) in [
+                (
+                  NotebookAction.favorite,
+                  book.favorite
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
                   book.favorite
                       ? label('Remove from favorites', 'הסרה מהמועדפים')
                       : label('Add to favorites', 'הוספה למועדפים'),
                 ),
-              ),
-              PopupMenuItem(
-                value: NotebookAction.move,
-                child: Text(label('Move notebook', 'העברת מחברת')),
-              ),
-              PopupMenuItem(
-                value: NotebookAction.rename,
-                child: Text(label('Rename notebook', 'שינוי שם המחברת')),
-              ),
-              PopupMenuItem(
-                value: NotebookAction.backup,
-                child: Text(
+                (
+                  NotebookAction.move,
+                  Icons.drive_file_move_outline,
+                  label('Move notebook', 'העברת מחברת'),
+                ),
+                (
+                  NotebookAction.rename,
+                  Icons.edit_outlined,
+                  label('Rename notebook', 'שינוי שם המחברת'),
+                ),
+                (
+                  NotebookAction.backup,
+                  Icons.file_download_outlined,
                   label('Export notebook backup', 'ייצוא גיבוי מחברת'),
                 ),
-              ),
+              ]) ...[
+                if (action == NotebookAction.backup) const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: action,
+                  child: Row(
+                    children: [
+                      Icon(icon, size: 21, color: colors.primary),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(name)),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),

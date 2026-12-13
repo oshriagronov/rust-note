@@ -655,3 +655,106 @@ fn canvas_requires_one_full_size_page_and_plain_notebooks_keep_their_schema() {
         Err(StoreError::InvalidManifest)
     ));
 }
+
+#[test]
+fn paper_patterns_survive_reopening_and_export_at_page_scale() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    for paper in [
+        Paper::Dots,
+        Paper::DenseGrid,
+        Paper::Lined,
+        Paper::Grid,
+        Paper::Blank,
+    ] {
+        store.change_paper(1, paper).unwrap();
+        drop(store);
+        store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.edit_state(1).unwrap().0, paper);
+        let streams = pdf_page_streams(&notebook::pdf::export(&store, None).unwrap());
+        let page = &streams[0];
+        assert_eq!(
+            page.contains("1 J [0 32] 0 d\n16 16 m 768.000 16 l S\n16 48 m"),
+            paper == Paper::Dots
+        );
+        assert_eq!(
+            page.contains("0 32 m 768.000 32 l"),
+            matches!(paper, Paper::Lined | Paper::Grid | Paper::DenseGrid)
+        );
+        assert_eq!(
+            page.contains("32 0 m 32 1024.000 l"),
+            matches!(paper, Paper::Grid | Paper::DenseGrid)
+        );
+        assert_eq!(
+            page.contains("16 0 m 16 1024.000 l"),
+            paper == Paper::DenseGrid
+        );
+        assert_eq!(
+            page.contains("0 16 m 768.000 16 l"),
+            paper == Paper::DenseGrid
+        );
+    }
+}
+
+#[test]
+fn notebook_templates_override_legacy_papers_and_follow_page_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store.add_page().unwrap();
+    store.change_paper(1, Paper::Grid).unwrap();
+    store.change_paper(2, Paper::Lined).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Grid, Paper::Lined]);
+    // Saving the active page's existing pattern still updates other pages.
+    store.set_template(2, Paper::Lined).unwrap();
+    store.add_page().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Lined; 3]);
+    store.set_template(1, Paper::Dots).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Dots; 3]);
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let streams = pdf_page_streams(&pdf);
+    assert_eq!(streams.len(), 3);
+    assert!(streams.iter().all(|page| page.contains("[0 32] 0 d")));
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.page_papers(), [Paper::Lined; 3]);
+    store.step_history(2, false).unwrap();
+    assert_eq!(
+        store.page_papers(),
+        [Paper::Grid, Paper::Lined, Paper::Blank]
+    );
+    store.step_history(1, true).unwrap();
+    store.set_template(3, Paper::DenseGrid).unwrap();
+    store.step_history(2, true).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::DenseGrid; 3]);
+}
+
+#[test]
+fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
+    store.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
+    let blocked = dir.path().join("page-0000000002-paste-00000002.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(store.insert_page(1, true).is_err());
+    assert!(
+        !dir.path()
+            .join("page-0000000002-paste-00000001.json")
+            .exists()
+    );
+    fs::remove_dir(blocked).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.notebook().manifest().pages.len(), 1);
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    assert_eq!(store.insert_page(1, true).unwrap().id, 3);
+    store.apply_template(3, Paper::Dots, true).unwrap();
+    store.move_page(3, 0).unwrap();
+    store.reopen().unwrap();
+    let pages = pdf_page_streams(&notebook::pdf::export(&store, None).unwrap());
+    assert!(pages[0].contains("[0 32] 0 d"));
+    assert!(!pages[1].contains("[0 32] 0 d"));
+    store.step_history(3, false).unwrap();
+    assert_eq!(store.page_papers(), [Paper::Blank; 2]);
+}

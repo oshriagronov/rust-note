@@ -93,6 +93,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
 
   @protected
+  PagePaper dco_decode_box_autoadd_page_paper(dynamic raw);
+
+  @protected
   RenderedMedia dco_decode_box_autoadd_rendered_media(dynamic raw);
 
   @protected
@@ -142,6 +145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibraryFolder> dco_decode_list_library_folder(dynamic raw);
+
+  @protected
+  List<PagePaper> dco_decode_list_page_paper(dynamic raw);
 
   @protected
   List<PageSize> dco_decode_list_page_size(dynamic raw);
@@ -198,16 +204,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
+  PagePaper? dco_decode_opt_box_autoadd_page_paper(dynamic raw);
+
+  @protected
   RenderedMedia? dco_decode_opt_box_autoadd_rendered_media(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw);
+
+  @protected
   Float32List? dco_decode_opt_list_prim_f_32_strict(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PageAction dco_decode_page_action(dynamic raw);
 
   @protected
   PageEdit dco_decode_page_edit(dynamic raw);
@@ -340,6 +355,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PagePaper sse_decode_box_autoadd_page_paper(SseDeserializer deserializer);
+
+  @protected
   RenderedMedia sse_decode_box_autoadd_rendered_media(
     SseDeserializer deserializer,
   );
@@ -397,6 +415,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LibraryFolder> sse_decode_list_library_folder(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<PagePaper> sse_decode_list_page_paper(SseDeserializer deserializer);
 
   @protected
   List<PageSize> sse_decode_list_page_size(SseDeserializer deserializer);
@@ -463,6 +484,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
+  PagePaper? sse_decode_opt_box_autoadd_page_paper(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RenderedMedia? sse_decode_opt_box_autoadd_rendered_media(
     SseDeserializer deserializer,
   );
@@ -471,12 +497,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  List<PagePaper>? sse_decode_opt_list_page_paper(SseDeserializer deserializer);
+
+  @protected
   Float32List? sse_decode_opt_list_prim_f_32_strict(
     SseDeserializer deserializer,
   );
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PageAction sse_decode_page_action(SseDeserializer deserializer);
 
   @protected
   PageEdit sse_decode_page_edit(SseDeserializer deserializer);
@@ -628,6 +660,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_page_paper(
+    PagePaper self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_rendered_media(
     RenderedMedia self,
     SseSerializer serializer,
@@ -696,6 +734,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_library_folder(
     List<LibraryFolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_page_paper(
+    List<PagePaper> self,
     SseSerializer serializer,
   );
 
@@ -790,6 +834,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_page_paper(
+    PagePaper? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_rendered_media(
     RenderedMedia? self,
     SseSerializer serializer,
@@ -797,6 +847,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_page_paper(
+    List<PagePaper>? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_prim_f_32_strict(
@@ -809,6 +865,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_page_action(PageAction self, SseSerializer serializer);
 
   @protected
   void sse_encode_page_edit(PageEdit self, SseSerializer serializer);

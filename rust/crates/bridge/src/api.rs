@@ -111,6 +111,8 @@ pub enum PagePaper {
     Blank,
     Lined,
     Grid,
+    Dots,
+    DenseGrid,
 }
 
 pub enum PageEdit {
@@ -176,6 +178,7 @@ pub struct SelectionTransform {
 }
 
 pub struct EditorUpdate {
+    pub page_papers: Option<Vec<PagePaper>>,
     pub removed: Vec<u32>,
     pub restored: Vec<RenderedStroke>,
     pub paper: PagePaper,
@@ -404,7 +407,45 @@ fn library_change(change: NotebookChange) -> LibraryChange {
     }
 }
 
+pub enum PageAction {
+    Add,
+    Duplicate,
+    Clear,
+    Delete,
+    Move,
+    SetTemplate,
+}
+
 impl NotebookSession {
+    pub fn manage_page(
+        &self,
+        page_id: u32,
+        action: PageAction,
+        destination: Option<u32>,
+        paper: Option<PagePaper>,
+    ) -> Result<bool> {
+        let mut store = self.lock()?;
+        Ok(match action {
+            PageAction::Add => store.insert_page(page_id, false)?.durable,
+            PageAction::Duplicate => store.insert_page(page_id, true)?.durable,
+            PageAction::Clear => store.clear_page(page_id)?,
+            PageAction::Delete => store.delete_page(page_id)?,
+            PageAction::Move => store.move_page(
+                page_id,
+                destination.ok_or(StoreError::InvalidEdit)? as usize,
+            )?,
+            PageAction::SetTemplate => {
+                store
+                    .apply_template(
+                        page_id,
+                        core_paper(paper.ok_or(StoreError::InvalidEdit)?),
+                        true,
+                    )?
+                    .durable
+            }
+        })
+    }
+
     pub fn page_ids(&self) -> Result<Vec<u32>> {
         Ok(self
             .lock()?
@@ -464,6 +505,10 @@ impl NotebookSession {
                 .map(|id| Ok(render_thumbnail(store.render_stroke(page_id, id)?)))
                 .collect::<Result<_>>()?,
         })
+    }
+
+    pub fn export_note(&self, destination: String) -> Result<()> {
+        Ok(self.lock()?.write_archive(destination.as_ref())?)
     }
 
     pub fn export_pdf(&self, page_id: Option<u32>) -> Result<Vec<u8>> {
@@ -637,12 +682,8 @@ impl NotebookSession {
 
     pub fn set_paper(&self, page_id: u32, paper: PagePaper) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
-        let paper = match paper {
-            PagePaper::Blank => Paper::Blank,
-            PagePaper::Lined => Paper::Lined,
-            PagePaper::Grid => Paper::Grid,
-        };
-        let change = store.change_paper(page_id, paper)?;
+        let paper = core_paper(paper);
+        let change = store.set_template(page_id, paper)?;
         editor_update(&store, page_id, change)
     }
 
@@ -727,6 +768,9 @@ fn inserted(store: &Store, page_id: u32, result: Commit) -> Result<EditorUpdate>
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(EditorUpdate {
+        page_papers: change
+            .template_changed
+            .then(|| store.page_papers().into_iter().map(page_paper).collect()),
         removed: change.removed,
         restored: change
             .restored
@@ -745,6 +789,8 @@ fn page_paper(paper: Paper) -> PagePaper {
         Paper::Blank => PagePaper::Blank,
         Paper::Lined => PagePaper::Lined,
         Paper::Grid => PagePaper::Grid,
+        Paper::Dots => PagePaper::Dots,
+        Paper::DenseGrid => PagePaper::DenseGrid,
     }
 }
 
@@ -896,5 +942,19 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
                     })
             })
             .collect(),
+    }
+}
+
+pub fn encode_page_jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(media::encode_page_jpeg(width, height, rgba)?)
+}
+
+fn core_paper(paper: PagePaper) -> Paper {
+    match paper {
+        PagePaper::Blank => Paper::Blank,
+        PagePaper::Lined => Paper::Lined,
+        PagePaper::Grid => Paper::Grid,
+        PagePaper::Dots => Paper::Dots,
+        PagePaper::DenseGrid => Paper::DenseGrid,
     }
 }

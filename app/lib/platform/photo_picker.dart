@@ -2,22 +2,43 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show ImagePickerPlatform;
 
-Future<Uint8List?> pickPhoto(ImageSource source) async {
+enum PhotoSource { files, gallery, camera }
+
+Future<XFile?> _choosePhoto(PhotoSource source) async {
+  if (source == PhotoSource.files) {
+    return openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'Images',
+          mimeTypes: ['image/*'],
+          uniformTypeIdentifiers: ['public.image'],
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif'],
+        ),
+      ],
+    );
+  }
   final platform = ImagePickerPlatform.instance;
-  if (source == ImageSource.gallery && platform is ImagePickerAndroid) {
+  if (source == PhotoSource.gallery && platform is ImagePickerAndroid) {
     platform.useAndroidPhotoPicker = true;
   }
-  final file = await ImagePicker().pickImage(
-    source: source,
+  return ImagePicker().pickImage(
+    source: source == PhotoSource.camera
+        ? ImageSource.camera
+        : ImageSource.gallery,
     maxWidth: 2000,
     maxHeight: 2000,
     requestFullMetadata: false,
   );
+}
+
+Future<Uint8List?> pickPhoto(PhotoSource source) async {
+  final file = await _choosePhoto(source);
   if (file == null) return null;
   if (await file.length() > 16 * 1024 * 1024) {
     throw const FormatException('Photo exceeds 16 MiB');

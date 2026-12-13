@@ -7,6 +7,8 @@ const _shareChannel = MethodChannel('org.rustnote/file_share');
 
 enum ExportFileType {
   pdf('pdf', 'application/pdf'),
+  jpg('jpg', 'image/jpeg'),
+  png('png', 'image/png'),
   backup('rustnote', 'application/octet-stream');
 
   const ExportFileType(this.extension, this.mimeType);
@@ -18,6 +20,7 @@ enum ExportFileType {
 Future<void> exportFile({
   required ExportFileType type,
   required String title,
+  bool saveBackup = false,
   required Rect origin,
   required Future<void> Function(File) write,
 }) async {
@@ -50,7 +53,7 @@ Future<void> exportFile({
   final file = File('${directory.path}/$filename.${type.extension}');
   try {
     await write(file);
-    if (Platform.isAndroid && type == ExportFileType.backup) {
+    if (Platform.isAndroid && saveBackup && type == ExportFileType.backup) {
       await _shareChannel.invokeMethod<void>('saveBackup', {'path': file.path});
       await _deleteExport(directory);
     } else {

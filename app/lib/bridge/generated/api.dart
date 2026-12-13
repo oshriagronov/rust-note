@@ -7,13 +7,23 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
     RustLib.instance.api.crateApiOpenLibrary(
       applicationSupport: applicationSupport,
     );
+
+Future<Uint8List> encodePageJpeg({
+  required int width,
+  required int height,
+  required List<int> rgba,
+}) => RustLib.instance.api.crateApiEncodePageJpeg(
+  width: width,
+  height: height,
+  rgba: rgba,
+);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookLibrary>>
 abstract class NotebookLibrary implements RustOpaqueInterface {
@@ -118,6 +128,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required bool partial,
   });
 
+  Future<void> exportNote({required String destination});
+
   Future<Uint8List> exportPdf({int? pageId});
 
   Future<bool> hasSelectionClipboard();
@@ -125,6 +137,13 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
+
+  Future<bool> managePage({
+    required int pageId,
+    required PageAction action,
+    int? destination,
+    PagePaper? paper,
+  });
 
   Future<EditorUpdate> moveSelection({
     required int pageId,
@@ -186,6 +205,7 @@ class AddedPage {
 enum AppearanceMode { system, light, dark }
 
 class EditorUpdate {
+  final List<PagePaper>? pagePapers;
   final Uint32List removed;
   final List<RenderedStroke> restored;
   final PagePaper paper;
@@ -194,6 +214,7 @@ class EditorUpdate {
   final bool durable;
 
   const EditorUpdate({
+    this.pagePapers,
     required this.removed,
     required this.restored,
     required this.paper,
@@ -204,6 +225,7 @@ class EditorUpdate {
 
   @override
   int get hashCode =>
+      pagePapers.hashCode ^
       removed.hashCode ^
       restored.hashCode ^
       paper.hashCode ^
@@ -216,6 +238,7 @@ class EditorUpdate {
       identical(this, other) ||
       other is EditorUpdate &&
           runtimeType == other.runtimeType &&
+          pagePapers == other.pagePapers &&
           removed == other.removed &&
           restored == other.restored &&
           paper == other.paper &&
@@ -375,9 +398,11 @@ class NotebookThumbnail {
 
 enum NotebookView { grid, list }
 
+enum PageAction { add, duplicate, clear, delete, move, setTemplate }
+
 enum PageEdit { undo, redo }
 
-enum PagePaper { blank, lined, grid }
+enum PagePaper { blank, lined, grid, dots, denseGrid }
 
 class PagePreview {
   final double width;
