@@ -62,6 +62,8 @@ Rust exports a locked snapshot as gzip-compressed JSON Lines. Flutter stages the
 
 ## Importing PDF and PowerPoint
 
+Android accepts single PDF and PPTX content URIs through VIEW and SEND. The iPad scene accepts file URLs on connection and while running. Each platform queues incoming files until Flutter has opened the library. The app copies one file at a time into a private temporary directory using an app-chosen path. The original name supplies the notebook title. Rust stages a fresh notebook without a leading blank page and publishes it only after all pages are ready. Opening another file pushes a separate editor so Back returns to the previous notebook.
+
 In paged notebooks the + menu opens the system document picker. Flutter stages one PNG per PDF page or PowerPoint slide in a private temporary directory. Android PdfRenderer and iPad Core Graphics rasterize PDF pages on background threads. The MIT-licensed flutter_office package parses PPTX locally. Its slide widget and loss report are internal APIs, so its version is pinned. Recheck rendering and partial-deck rejection before upgrades. Presentation fonts and complex effects may differ from PowerPoint. Imported content is static.
 
 Rust reserves fresh page IDs and writes the staged images as ordinary full-page media records. A final manifest replacement appends the batch in source order. Until then the journals are unreachable, as with page duplication. The first imported page becomes active. The original source file is unnecessary for reopening, editing, backups or export. Imports are limited to 64 MiB per source and the remaining capacity of the 256-page notebook.

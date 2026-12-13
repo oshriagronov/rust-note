@@ -1513,6 +1513,69 @@ void main() {
   });
 
   testWidgets(
+    'opening a document creates an independent notebook on launch and while editing',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final source = await library.create(title: 'Source');
+      final book = await library.openNotebook(id: source.entry.id);
+      await book.addPage();
+      final pdf = await book.exportPdf();
+      book.dispose();
+      library.dispose();
+      const channel = MethodChannel('org.rustnote/inbox');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? incoming = 'Lecture.pdf';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final name = incoming;
+        if (name == null) return null;
+        incoming = null;
+        final file = await File('${call.arguments}/source.pdf')
+            .writeAsBytes(pdf);
+        return {'name': name, 'path': file.path};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(_app(scratch));
+      await _waitUntil(
+        tester,
+        () => _editor.evaluate().isNotEmpty,
+        attempts: 800,
+      );
+      await tester.pumpAndSettle();
+      final first = tester.widget<EditorScreen>(_editor).controller;
+      expect(first.page.title, 'Lecture');
+      expect(first.pageCount, 2);
+      expect(first.committed.value, hasLength(1));
+      incoming = 'Second.PDF';
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('available'),
+        ),
+        (_) {},
+      );
+      await _waitUntil(
+        tester,
+        () => tester
+            .widgetList<EditorScreen>(_editor)
+            .any((w) => w.controller.page.title == 'Second'),
+        attempts: 800,
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Back'));
+      expect(tester.widget<EditorScreen>(_editor).controller, same(first));
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      final reopened = await openLibraryIn(scratch.path);
+      expect(
+        (await reopened.workspace()).notebooks.map((b) => b.title),
+        unorderedEquals(['Source', 'Lecture', 'Second']),
+      );
+      reopened.dispose();
+    },
+  );
+
+  testWidgets(
     'imports slides and PDF pages, annotates and restores selected pages',
     (tester) async {
       final scratch = await _scratch();

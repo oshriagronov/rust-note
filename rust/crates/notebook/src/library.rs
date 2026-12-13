@@ -246,6 +246,28 @@ impl Library {
         })
     }
 
+    /// Publish only after every source page has been imported successfully.
+    pub fn import_document(
+        &self,
+        title: &str,
+        paths: Vec<String>,
+    ) -> Result<NotebookChange, StoreError> {
+        let _lock = self.lock()?;
+        let (id, path) = self.new_notebook_path()?;
+        let temporary = Builder::new()
+            .prefix(CREATE_PREFIX)
+            .tempdir_in(&self.directory)?;
+        let manifest = Manifest::new(id, title.into());
+        let mut store = Store::create(temporary.path(), &manifest)?;
+        store.stage_pages(paths, true)?;
+        File::open(temporary.path())?.sync_all()?;
+        store.relocate(&path)?;
+        Ok(NotebookChange {
+            entry: entry_from_manifest(store.notebook().manifest()),
+            durable: sync_directory(&self.directory),
+        })
+    }
+
     pub fn open_default(&self) -> Result<Store, StoreError> {
         let _lock = self.lock()?;
         let entries = self.list_locked()?;

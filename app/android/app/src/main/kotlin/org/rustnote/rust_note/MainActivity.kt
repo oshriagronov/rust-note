@@ -8,6 +8,9 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -27,6 +30,65 @@ private const val SAVE_BACKUP_REQUEST = 3407
 class MainActivity : FlutterActivity() {
     private var pendingBackup: Pair<File, MethodChannel.Result>? = null
 
+    private val incoming = ArrayDeque<Pair<Uri, String>>()
+    private lateinit var inbox: MethodChannel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            receive(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun receive(intent: Intent) {
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return
+        if (uri.scheme != "content") return
+        val extension = when (intent.type) {
+            "application/pdf" -> "pdf"
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+            else -> return
+        }
+        incoming.addLast(uri to extension)
+        inbox.invokeMethod("available", null)
+    }
+
+    private fun takeDocument(directory: File, result: MethodChannel.Result) {
+        val (uri, ext) = incoming.removeFirstOrNull() ?: return result.success(null)
+        Thread {
+            try {
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                val file = File(directory, "source.$ext")
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val size = input.read(buffer)
+                            if (size < 0) break
+                            total += size
+                            require(total <= 64L * 1024 * 1024)
+                            output.write(buffer, 0, size)
+                        }
+                    }
+                }
+                result.success(mapOf("path" to file.path, "name" to (name ?: file.name)))
+            } catch (error: Exception) {
+                result.error("open_failed", error.message, null)
+            }
+        }.start()
+    }
+
     private var stylus: MethodChannel? = null
 
     // Flutter forwards the button mask on contact but skips standalone presses.
@@ -42,6 +104,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        inbox = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/inbox")
+        inbox.setMethodCallHandler { call, result ->
+            if (call.method == "take") takeDocument(File(call.arguments as String), result)
+            else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/document")
             .setMethodCallHandler { call, result ->
                 if (call.method != "renderPdf") {

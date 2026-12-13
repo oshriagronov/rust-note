@@ -36,6 +36,15 @@ Future<void> importDocument(
     ],
   );
   if (file == null || !context.mounted) return;
+  await renderDocument(context, file, remaining, commit);
+}
+
+Future<void> renderDocument(
+  BuildContext context,
+  XFile file,
+  int remaining,
+  Future<void> Function(List<String>) commit,
+) async {
   if (await file.length() > 64 * 1024 * 1024) {
     throw const FormatException('Document too large');
   }

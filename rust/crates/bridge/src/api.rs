@@ -356,6 +356,10 @@ impl NotebookLibrary {
         Ok(self.library.export_backup(&id, destination)?)
     }
 
+    pub fn import_document(&self, title: String, paths: Vec<String>) -> Result<LibraryChange> {
+        Ok(library_change(self.library.import_document(&title, paths)?))
+    }
+
     pub fn restore_backup(&self, source: String) -> Result<LibraryChange> {
         Ok(library_change(self.library.restore_backup(source)?))
     }

@@ -316,3 +316,29 @@ fn import_is_atomic_and_selected_archives_follow_notebook_order() {
         pdf::export_pages(&store, &selected).unwrap()
     );
 }
+
+#[test]
+fn external_document_creates_only_complete_notebooks_without_a_leading_blank() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let page = root.path().join("image.png");
+    fs::write(&page, reference_image()).unwrap();
+    let path = page.to_str().unwrap().to_owned();
+    assert!(
+        library
+            .import_document("Broken", vec![path.clone(), String::new()])
+            .is_err()
+    );
+    assert!(library.list().unwrap().is_empty());
+    let entry = library
+        .import_document("Slides", vec![path.clone(), path])
+        .unwrap()
+        .entry;
+    let store = library.open_notebook(&entry.id).unwrap();
+    let manifest = store.notebook().manifest();
+    assert_eq!(manifest.title, "Slides");
+    assert_eq!(manifest.pages.len(), 2);
+    for page in &manifest.pages {
+        assert_eq!(store.visible_strokes(page.id).unwrap().count(), 1);
+    }
+}

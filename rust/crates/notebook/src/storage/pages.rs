@@ -31,8 +31,19 @@ impl Store {
     /// Reserve IDs first so abandoned journals stay unreachable after a crash.
     /// Publish the entire batch with one manifest replacement.
     pub fn import_pages(&mut self, paths: Vec<String>) -> Result<bool, StoreError> {
+        self.stage_pages(paths, false)
+    }
+
+    pub(crate) fn stage_pages(
+        &mut self,
+        paths: Vec<String>,
+        replace_blank: bool,
+    ) -> Result<bool, StoreError> {
         let mut m = self.editable_layout()?;
-        let start = m.pages.len();
+        if replace_blank && (m.pages.len() != 1 || self.notebook.stroke_count != 0) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let start = if replace_blank { 0 } else { m.pages.len() };
         if paths.is_empty() || paths.len() > MAX_PAGES - start {
             return Err(StoreError::Size);
         }
@@ -43,6 +54,9 @@ impl Store {
             return Err(StoreError::Incomplete);
         }
         self.notebook.manifest = m.clone();
+        if replace_blank {
+            m.pages.clear();
+        }
         let mut staged = empty_notebook(m);
         staged.stroke_count = self.notebook.stroke_count;
         staged.sample_count = self.notebook.sample_count;
@@ -97,6 +111,11 @@ impl Store {
         pending.0.clear();
         self.notebook.manifest = staged.manifest;
         self.journal_bytes = total;
+        if replace_blank {
+            self.histories.clear();
+            self.notebook.page_strokes.clear();
+            self.notebook.page_pastes.clear();
+        }
         for strokes in staged.page_strokes.into_iter().skip(start) {
             let index = self.histories.len();
             self.notebook.page_strokes.push(Vec::new());

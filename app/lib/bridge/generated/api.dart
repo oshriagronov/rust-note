@@ -52,6 +52,11 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<void> exportBackup({required String id, required String destination});
 
+  Future<LibraryChange> importDocument({
+    required String title,
+    required List<String> paths,
+  });
+
   Future<List<LibraryEntry>> list();
 
   Future<bool> markOpened({required String id});
