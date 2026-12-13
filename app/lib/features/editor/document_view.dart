@@ -142,13 +142,16 @@ class DocumentView {
   DocumentView zoomAndPan(Offset from, Offset to, double factor, int index) {
     final widthFit = viewport.width / layout.size.width;
     final heightFit = viewport.height / layout.pages[index].height;
+    // Keep the center on the first/last sheet at either end of the scroll.
+    final minimum = math.min(
+      widthFit,
+      layout.pages.length > 1 ? heightFit / 1.8 : heightFit,
+    );
     final zoom = factor == 1
         ? scale
         : (scale * factor)
               .clamp(
-                layout.infiniteCanvas
-                    ? _canvasMinimum
-                    : math.min(widthFit, heightFit),
+                layout.infiniteCanvas ? _canvasMinimum : minimum,
                 layout.infiniteCanvas ? 8.0 : math.max(widthFit, heightFit) * 5,
               )
               .toDouble();

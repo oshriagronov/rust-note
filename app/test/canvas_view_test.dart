@@ -10,6 +10,33 @@ void main() {
   const landscape = Size(1200, 800);
   const portrait = Size(800, 1200);
   const anchor = Offset(630, 370);
+  test('zoomed-out notebooks keep both end sheets reachable', () {
+    const page = Size(768, 1024);
+    for (final size in [portrait, landscape]) {
+      final center = size.center(Offset.zero);
+      DocumentView overview(int count) => DocumentView.open(
+        DocumentLayout(List.filled(count, page)),
+        size,
+        0,
+      ).zoomAndPan(center, center, .01, 0);
+
+      final single = overview(1);
+      expect(single.pageAt(0).visiblePage, Offset.zero & page);
+      final first = overview(12);
+      expect(first.scale, lessThan(single.scale));
+      expect(first.visible, [0, 1]);
+      expect(first.primary, 0);
+      final last = first.zoomAndPan(
+        Offset.zero,
+        const Offset(0, -100000),
+        1,
+        0,
+      );
+      expect(last.visible, [10, 11]);
+      expect(last.primary, 11);
+    }
+  });
+
   test('canvas zoom follows the pinch and rotation preserves the focus', () {
     final view = DocumentView.open(layout, landscape, 0);
     expect(

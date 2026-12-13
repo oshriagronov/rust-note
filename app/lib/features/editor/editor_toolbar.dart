@@ -100,6 +100,7 @@ class EditorToolbar extends StatelessWidget {
           ],
           if (controller.commitImage != null)
             PopupMenuButton<PhotoSource>(
+              popUpAnimationStyle: _popupMotion(context),
               style: onPhotoSelected != null && controller.pageReady
                   ? stable
                   : null,
@@ -177,16 +178,53 @@ class EditorToolbar extends StatelessWidget {
                 child: tools,
               ),
             ],
-            if (showPresets && controller.tool.hasPresets) ...[
-              const SizedBox(height: 6),
-              _Presets(controller: controller, label: label),
-            ],
+            AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              switchInCurve: Curves.easeOutCubic,
+              layoutBuilder: (current, outgoing) => Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  for (final old in outgoing)
+                    ExcludeSemantics(child: IgnorePointer(child: old)),
+                  ?current,
+                ],
+              ),
+              transitionBuilder: _presetTransition,
+              child: showPresets && controller.tool.hasPresets
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: _Presets(controller: controller, label: label),
+                    )
+                  : null,
+            ),
           ],
         );
       },
     );
   }
 }
+
+Widget _presetTransition(Widget child, Animation<double> animation) =>
+    FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, -.08),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    );
+
+AnimationStyle _popupMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? AnimationStyle.noAnimation
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 180),
+        reverseDuration: Duration(milliseconds: 120),
+      );
 
 class EditorActions extends StatelessWidget {
   const EditorActions({
@@ -440,6 +478,7 @@ class _Presets extends StatelessWidget {
           ],
           if (laser)
             PopupMenuButton<double>(
+              popUpAnimationStyle: _popupMotion(context),
               tooltip: label('Pointer size', 'גודל המצביע'),
               initialValue: controller.width,
               onSelected: controller.selectWidth,

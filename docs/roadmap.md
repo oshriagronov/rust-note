@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-209** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, and **RN-205** through **RN-210** are complete.
 
 ## Verification policy
 
@@ -126,7 +126,7 @@ Start after the Phase 1 quality pass.
 | RN-207 | Done | Add a transient laser pointer with a red pointing dot and disappearing handwriting. | Point and draw with a visible red dot and a trail that fades after a few seconds. Verify laser marks never enter saved ink, history, backups, or PDF exports. [Test results](#rn-207-laser-pointer) |
 | RN-208 | Done | Add fountain pen and pencil immediately after the pen, with distinct nib and pencil icons and the same controls as the pen. | Verify contrasting fountain strokes and soft grainy pencil strokes across color, width and line styles, undo, redo, reopening, backup restore and PDF export. [Test results](#rn-208-fountain-pen-and-pencil) |
 | RN-209 | Done | Support page actions, per-page templates and long-press reordering. Default PDF sharing to the entire notebook. Add an editor Share sheet for PDF, Note, JPG and PNG, modernize the notebook overflow menu, add a Templates dialog that applies plain, ruled, dots, grid or dense grid to all existing and future pages, and polish the toolbar: mark the active tool with a minimal underscore and use the selected ink on tool accents and underscores. Give the selected eraser a pink tip and gray underline. Keep the lasso outlined. Keep inactive tools empty as they are now. | Select each template, verify its appearance and persistence after reopening, and check PDF export, both orientations, Hebrew RTL, and both handedness settings. Verify the active tool and underscore reflect the selected color and inactive tools remain empty. [Verification](#rn-209-paper-and-tool-selection) |
-| RN-210 | Planned | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. |
+| RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
 
 ### Continuous pages and canvas navigation
 
@@ -269,6 +269,16 @@ All 17 integration tests passed on both the Android tablet emulator and iPad Air
 The editor Share sheet offers PDF for the current page or notebook, Note for an editable archive of the entire notebook, and JPG or PNG for the current page or canvas drawing. Host tests covered the Hebrew canvas sheet, canvas crop, image placement and ink order. Rust tests checked JPEG colors and invalid input. The Android tablet emulator and iPad simulator each passed all 17 integration tests. With the native handoff mocked, the share test canceled without exporting, checked both PDF scopes, restored the shared Note into another library and decoded both image formats to check dimensions and ink color. Receiving apps and physical devices were not tested.
 
 The Pages menu inserts a blank page or duplicate after the selected sheet, sets paper for that page, clears visible content with undo, and confirms deletion while protecting the last page. Both tablet suites used all five actions, dragged a thumbnail after a long press, reopened the notebook and verified the new order and page-specific paper. The PDF test exported the entire notebook without changing the default scope. Rust tests checked duplicate failure recovery, page identity, template precedence, clear and undo, PDF ordering and restore after reordering.
+
+### RN-210 editor motion
+
+Single-finger swipes glide across continuous pages and the infinite canvas. Pinch and drag stay under direct touch control. Fit drawing animates zoom and position together. New contact interrupts motion before the editor maps input to paper. Tool presets fade and slide, and the photo and laser size popups use shorter transitions.
+
+All 50 Flutter host tests, all 18 debug integration tests on each tablet and the Android profile suite passed. Host checks interrupted a glide with a stylus and checked preset opacity and hit testing during transitions. Both tablet suites toggled Flutter’s reduced-motion setting, checked swipe travel and menu durations, verified that closing presets reject taps, centered the canvas artwork, preserved page-relative ink through pinch and pan and scrolled dense pages in both orientations. Android debug and unsigned iOS debug builds passed. Physical devices and signing were not tested.
+
+The [Phase 1 workload](#simulated-performance-baseline) measured Flutter frame build time during dense-page drawing. The Android 15 RustNoteTablet emulator recorded debug p95 of 15.7 ms over 103 frames against 21.9 ms in Phase 1. The iPad Air 11-inch (M4) simulator on iPadOS 27.0 recorded 14.8 ms over 105 frames against 14.3 ms. Earlier debug samples were 13.5 ms and 10.2 ms respectively. Android profile p95 was 2.6 ms over 102 frames against 3.2 ms in Phase 1. Host load varied during testing. These timings do not measure physical pen latency or menu animation frame rates.
+
+The fast-scrolling follow-up lets multi-page notebooks zoom out to show about 1.8 page heights. Below 100%, a quick vertical flick can travel up to four additional screen heights. On both tablet targets, one flick advanced at least three pages in a 12-page notebook and the reverse flick returned to page one. Host tests checked both ends of the document in portrait and landscape. The single-page and infinite-canvas zoom limits are unchanged.
 
 ## Updating the roadmap
 

@@ -423,6 +423,77 @@ void main() {
     },
   );
 
+  testWidgets('editor glides only when motion is enabled', (tester) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final book = await library.create(title: 'Motion');
+    final seed = await library.openNotebook(id: book.entry.id);
+    for (var i = 1; i < 12; i++) {
+      await seed.addPage();
+    }
+    seed.dispose();
+    library.dispose();
+    final reduced = ValueNotifier(false);
+    addTearDown(reduced.dispose);
+    await tester.pumpWidget(
+      ValueListenableBuilder(
+        valueListenable: reduced,
+        child: _app(scratch),
+        builder: (context, value, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: value),
+          child: child!,
+        ),
+      ),
+    );
+    await _waitFor(tester, find.text('Motion'));
+    await _tap(tester, find.text('Motion'));
+    await _waitFor(tester, _canvas);
+    final surface = tester.state<WritingCanvasState>(
+      find.byType(WritingCanvas),
+    );
+    double y() => surface.photoPlacement!.center.dy;
+    for (final disabled in [false, true]) {
+      reduced.value = disabled;
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Pen'));
+      final presets = find.byTooltip('Blue ink');
+      final switcher = tester.widget<AnimatedSwitcher>(
+        find
+            .ancestor(of: presets, matching: find.byType(AnimatedSwitcher))
+            .first,
+      );
+      expect(switcher.duration == Duration.zero, disabled);
+      await _tap(tester, find.byTooltip('Pen'));
+      expect(presets, findsNothing);
+      final start = y();
+      await tester.fling(_canvas, const Offset(0, -70), 800);
+      final released = y();
+      expect(released, greaterThan(start));
+      await tester.pumpAndSettle();
+      expect(y(), disabled ? equals(released) : greaterThan(released));
+    }
+    reduced.value = false;
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(_canvas);
+    final left = await tester.startGesture(center - const Offset(160, 0));
+    final right = await tester.startGesture(center + const Offset(160, 0));
+    await left.moveBy(const Offset(140, 0));
+    await right.moveBy(const Offset(-140, 0));
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final first = controller.pageNumber;
+    await tester.fling(_canvas, const Offset(0, -160), 3000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber >= first + 3);
+    await tester.fling(_canvas, const Offset(0, 160), 3000);
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => controller.pageNumber == 1);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets(
     'editor presets, whole-stroke history and paper survive reopening',
     (tester) async {
@@ -466,6 +537,8 @@ void main() {
       await _tap(tester, find.widgetWithText(MenuItemButton, 'Dotted'));
       expect(controller.line, StrokeLine.dotted);
       await drawAt(.65);
+      expect(find.byTooltip('Pink ink').hitTestable(), findsNothing);
+      await tester.pumpAndSettle();
       expect(find.byTooltip('Pink ink'), findsNothing);
       final original = controller.committed.value;
       expect(original, hasLength(2));
@@ -602,10 +675,18 @@ void main() {
       await tester.pump();
       await draw();
     }
+    final surface = tester.state<WritingCanvasState>(
+      find.byType(WritingCanvas),
+    );
+    final beforeFit = surface.photoPlacement!.center;
     await _tap(tester, find.byTooltip('Fit drawing'));
+    final afterFit = surface.photoPlacement!.center;
+    expect(afterFit, isNot(beforeFit));
     final bounds = controller.committed.value
         .map((mark) => mark.bounds)
         .toList();
+    final content = bounds.reduce((a, b) => a.expandToInclude(b));
+    expect((afterFit - content.center).distance, lessThan(.01));
     await _returnToLibrary(tester);
     await _tap(tester, find.text('Sketch map'));
     await _waitFor(tester, _canvas);
