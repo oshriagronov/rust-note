@@ -168,6 +168,7 @@ enum Action {
         after: Paper,
     },
     Template {
+        local: bool,
         before: Option<(u64, Paper)>,
         after: (u64, Paper),
     },
@@ -182,6 +183,7 @@ enum Command {
     Transform { ids: Vec<u32>, transform: Transform },
     Paper(Paper),
     Template { revision: u64, paper: Paper },
+    PageTemplate { revision: u64, paper: Paper },
     Undo,
     Redo,
 }
@@ -220,6 +222,7 @@ pub(crate) struct History {
     transforms: BTreeMap<u32, Transform>,
     trimmed: BTreeMap<u32, SharedPaths>,
     paper: Paper,
+    pub(crate) local: Option<(u64, Paper)>,
     pub(crate) template: Option<(u64, Paper)>,
     pub(crate) last_revision: u64,
 }
@@ -542,12 +545,17 @@ impl History {
         count: u32,
         revision: u64,
         paper: Paper,
+        local: bool,
     ) -> Result<EditChange, StoreError> {
         self.commit(
             directory,
             page,
             count,
-            Command::Template { revision, paper },
+            if local {
+                Command::PageTemplate { revision, paper }
+            } else {
+                Command::Template { revision, paper }
+            },
         )
     }
 
@@ -760,7 +768,8 @@ impl History {
                 self.redo.clear();
                 (Action::Transform(transforms), true, &mut self.undo)
             }
-            Command::Template { revision, paper } => {
+            Command::Template { revision, paper } | Command::PageTemplate { revision, paper } => {
+                let local = matches!(command, Command::PageTemplate { .. });
                 if *revision <= self.last_revision {
                     return Err(StoreError::Incomplete);
                 }
@@ -768,7 +777,8 @@ impl History {
                 self.redo.clear();
                 (
                     Action::Template {
-                        before: self.template,
+                        local,
+                        before: if local { self.local } else { self.template },
                         after: (*revision, *paper),
                     },
                     true,
@@ -827,8 +837,17 @@ impl History {
                 }
                 (&[][..], false)
             }
-            Action::Template { before, after } => {
-                self.template = if forward { Some(*after) } else { *before };
+            Action::Template {
+                before,
+                after,
+                local,
+            } => {
+                let target = if *local {
+                    &mut self.local
+                } else {
+                    &mut self.template
+                };
+                *target = if forward { Some(*after) } else { *before };
                 change.template_changed = true;
                 (&[][..], false)
             }

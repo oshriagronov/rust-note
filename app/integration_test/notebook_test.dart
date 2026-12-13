@@ -1352,6 +1352,78 @@ void main() {
     check.dispose();
   });
 
+  testWidgets('page menu edits one sheet and preserves order on reopen', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final created = await library.create(title: 'Page actions');
+    final session = await library.openNotebook(id: created.entry.id);
+    await session.addPage();
+    await session.setPaper(pageId: 1, paper: PagePaper.grid);
+    session.dispose();
+    library.dispose();
+    await _launch(tester, _app(scratch));
+    await _tap(tester, find.text('Page actions'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _tap(tester, find.byTooltip('Pages'));
+    Future<void> menu(String name) async {
+      await _tap(tester, find.byTooltip('Page 1 options'));
+      await _tap(tester, _menuItem(name));
+    }
+
+    Future<void> ready() async {
+      await _waitUntil(tester, () => editor.canReopen);
+      await tester.pumpAndSettle();
+      expect(editor.pageError, isNull);
+    }
+
+    await menu('Set template');
+    await _waitFor(tester, find.text('Applies only to page 1'));
+    await _tap(tester, find.text('Dots'));
+    await _tap(tester, find.text('Save'));
+    await ready();
+    expect(editor.paper, PagePaper.dots);
+    expect((await editor.loadPagePreview!(2)).paper, PagePaper.grid);
+    await menu('Duplicate');
+    await ready();
+    expect(editor.pageIdAt(1), 3);
+    expect((await editor.loadPagePreview!(3)).paper, PagePaper.dots);
+    await menu('Clear page');
+    await _tap(tester, find.text('Clear'));
+    await ready();
+    await menu('Delete');
+    await _tap(tester, find.text('Delete'));
+    await ready();
+    expect(editor.page.id, 3);
+    await menu('Add page');
+    await ready();
+    expect(editor.pageIdAt(1), 4);
+    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+    final drag = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pumpAndSettle();
+    for (var step = 1; step <= 10; step++) {
+      await drag.moveTo(Offset.lerp(first, second, step / 10)!);
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    await ready();
+    expect(editor.pageNumber, 2);
+    await _tap(tester, find.byTooltip('Close pages'));
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+    final check = await openLibraryIn(scratch.path);
+    final reopened = await check.openNotebook(id: created.entry.id);
+    expect(await reopened.pageIds(), [4, 3, 2]);
+    expect((await reopened.loadPage(pageId: 3)).paper, PagePaper.dots);
+    reopened.dispose();
+    check.dispose();
+  });
+
   testWidgets('shares PDF scopes, an editable note and current page images', (
     tester,
   ) async {
@@ -1425,7 +1497,7 @@ void main() {
       ('Entire notebook', 'PDF sample.pdf'),
     ].indexed) {
       await _tap(tester, share);
-      await _tap(tester, find.text(scope));
+      if (index == 0) await _tap(tester, find.text(scope));
       await _tap(tester, find.text('Share PDF'));
       await _waitUntil(tester, () => exports.length == index + 1);
       await tester.pumpAndSettle();

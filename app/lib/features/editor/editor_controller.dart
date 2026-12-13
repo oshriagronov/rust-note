@@ -45,6 +45,8 @@ class EditorController extends ChangeNotifier {
     this.setPaper,
     this.stepHistory,
     this.addPage,
+    this.managePage,
+    this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
   }) : infiniteCanvas = page.infiniteCanvas,
@@ -72,6 +74,15 @@ class EditorController extends ChangeNotifier {
   final Future<void> Function(String)? exportNote;
 
   final Future<AddedPage> Function()? addPage;
+  final Future<List<PageSize>> Function()? loadSizes;
+  final Future<bool> Function({
+    required int pageId,
+    required PageAction action,
+    int? destination,
+    PagePaper? paper,
+  })?
+  managePage;
+  int layoutRevision = 0;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
@@ -248,7 +259,9 @@ class EditorController extends ChangeNotifier {
             .firstOrNull;
         if (next == null) return;
         try {
+          final revision = layoutRevision;
           final snapshot = await load(next);
+          if (revision != layoutRevision) continue;
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
             _cachedPages[next] = _cache(snapshot);
@@ -275,6 +288,51 @@ class EditorController extends ChangeNotifier {
     if (!_disposed && page.id == id) {
       pageJump++;
       notifyListeners();
+    }
+  }
+
+  Future<void> changePages(
+    int id,
+    PageAction action, {
+    int? destination,
+    PagePaper? template,
+  }) async {
+    final command = managePage;
+    if (!canReopen || command == null || infiniteCanvas) return;
+    editing = true;
+    pageError = null;
+    notifyListeners();
+    try {
+      final durable = await command(
+        pageId: id,
+        action: action,
+        destination: destination,
+        paper: template,
+      );
+      final sizes = await loadSizes!();
+      final target = sizes.any((p) => p.id == page.id)
+          ? page.id
+          : sizes[(pageNumber - 1).clamp(0, sizes.length - 1)].id;
+      final snapshot = await loadPage!(target);
+      if (_disposed) return;
+      _pages
+        ..clear()
+        ..addAll(sizes);
+      _cachedPages.clear();
+      _failedPages.clear();
+      _papers.clear();
+      _nearby = const {};
+      _viewportTarget = target;
+      layoutRevision++;
+      paperRevision++;
+      pageJump++;
+      _usePage(_cache(snapshot));
+      pageDurabilityWarning = !durable;
+    } catch (error) {
+      pageError = error;
+    } finally {
+      editing = false;
+      if (!_disposed) notifyListeners();
     }
   }
 

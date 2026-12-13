@@ -144,6 +144,7 @@ class WritingCanvasState extends State<WritingCanvas>
   DocumentView? _document;
   DocumentView? _reported;
   int _lastJump = 0;
+  int _layoutRevision = 0;
   PaperViewport? _inkView;
   PointerDownEvent? _ink;
   _SelectionTap? _selectionTap;
@@ -902,15 +903,17 @@ class WritingCanvasState extends State<WritingCanvas>
         if (_controller.infiniteCanvas && _ink == null && previous != null) {
           previous = previous.withContent(_canvasContent);
         }
+        final revised = _layoutRevision != _controller.layoutRevision;
+        _layoutRevision = _controller.layoutRevision;
         final changedPages =
-            previous?.layout.pages.length != _controller.pageCount;
+            revised || previous?.layout.pages.length != _controller.pageCount;
         final layout = changedPages
             ? DocumentLayout(
                 List.generate(_controller.pageCount, _controller.pageSizeAt),
                 infiniteCanvas: _controller.infiniteCanvas,
               )
             : previous!.layout;
-        final reset = previous?.viewport != viewport;
+        final reset = revised || previous?.viewport != viewport;
         final jumped = _lastJump != _controller.pageJump;
         _lastJump = _controller.pageJump;
         final document = _document = reset

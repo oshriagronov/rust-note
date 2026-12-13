@@ -25,7 +25,7 @@ class ShareSheet extends StatefulWidget {
 
 class _ShareSheetState extends State<ShareSheet> {
   ExportFileType type = ExportFileType.pdf;
-  bool pageOnly = true;
+  bool pageOnly = false;
 
   @override
   Widget build(BuildContext context) {

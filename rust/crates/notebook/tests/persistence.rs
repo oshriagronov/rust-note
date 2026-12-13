@@ -729,3 +729,32 @@ fn notebook_templates_override_legacy_papers_and_follow_page_history() {
     store.reopen().unwrap();
     assert_eq!(store.page_papers(), [Paper::DenseGrid; 3]);
 }
+
+#[test]
+fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
+    store.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
+    let blocked = dir.path().join("page-0000000002-paste-00000002.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(store.insert_page(1, true).is_err());
+    assert!(
+        !dir.path()
+            .join("page-0000000002-paste-00000001.json")
+            .exists()
+    );
+    fs::remove_dir(blocked).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.notebook().manifest().pages.len(), 1);
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    assert_eq!(store.insert_page(1, true).unwrap().id, 3);
+    store.apply_template(3, Paper::Dots, true).unwrap();
+    store.move_page(3, 0).unwrap();
+    store.reopen().unwrap();
+    let pages = pdf_page_streams(&notebook::pdf::export(&store, None).unwrap());
+    assert!(pages[0].contains("[0 32] 0 d"));
+    assert!(!pages[1].contains("[0 32] 0 d"));
+    store.step_history(3, false).unwrap();
+    assert_eq!(store.page_papers(), [Paper::Blank; 2]);
+}

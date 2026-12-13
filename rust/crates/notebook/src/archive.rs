@@ -160,7 +160,7 @@ pub(crate) fn stage(
                 paste: Option<serde::de::IgnoredAny>,
             }
             let kind: RecordKind = serde_json::from_slice(&record)?;
-            let page_id = (index != 0).then_some(page);
+            let page_id = notebook.manifest.file_page(page);
             let is_paste = kind.paste.is_some();
             replay_record(&mut notebook, index, &record, is_paste)?;
             let name = if is_paste {

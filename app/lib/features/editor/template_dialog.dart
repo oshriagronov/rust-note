@@ -7,12 +7,14 @@ class TemplateDialog extends StatefulWidget {
   const TemplateDialog({
     required this.current,
     required this.canvas,
+    this.pageNumber,
     required this.label,
     super.key,
   });
 
   final PagePaper current;
   final bool canvas;
+  final int? pageNumber;
   final String Function(String, String) label;
 
   @override
@@ -82,7 +84,12 @@ class _TemplateDialogState extends State<TemplateDialog> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                widget.canvas
+                                widget.pageNumber != null
+                                    ? label(
+                                        'Applies only to page ${widget.pageNumber}',
+                                        'התבנית תחול רק על עמוד ${widget.pageNumber}',
+                                      )
+                                    : widget.canvas
                                     ? label(
                                         'Applies to the entire canvas',
                                         'התבנית תחול על כל הקנבס',

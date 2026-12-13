@@ -13,6 +13,7 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -48,6 +49,72 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  testWidgets('holding a thumbnail moves the page without opening it', (
+    tester,
+  ) async {
+    final pages = [
+      for (var id = 1; id <= 3; id++)
+        PageSize(id: id, width: 768, height: 1024),
+    ];
+    final controller = EditorController(
+      page: _blankPage,
+      pages: pages,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      loadPage: (_) async => _blankPage,
+      loadSizes: () async => pages,
+      managePage:
+          ({required pageId, required action, destination, paper}) async {
+            expect(action, PageAction.move);
+            expect(pageId, 1);
+            pages.insert(destination!, pages.removeAt(0));
+            return true;
+          },
+      loadPagePreview: (_) async => const PagePreview(
+        width: 768,
+        height: 1024,
+        paper: PagePaper.blank,
+        strokes: [],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 180,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => PageBrowser(
+                controller: controller,
+                label: (en, he) => en,
+                onSelect: (_) => fail('opened instead of moving'),
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+    final drag = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pumpAndSettle();
+    for (var step = 1; step <= 12; step++) {
+      await drag.moveTo(
+        Offset.lerp(first, second + const Offset(0, 25), step / 12)!,
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pump(const Duration(milliseconds: 350));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.pageNumber, 2);
+    expect(controller.pageIdAt(0), 2);
+  });
+
   test('late page loads preserve the notebook template and undo restores mixed paper', () async {
     final pending = Completer<PageSnapshot>();
     EditorUpdate papers(PagePaper first, PagePaper second) => EditorUpdate(

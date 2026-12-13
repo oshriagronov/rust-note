@@ -573,3 +573,58 @@ fn notebook_template_survives_a_failed_save_and_backup_restore() {
     copy.add_page().unwrap();
     assert_eq!(copy.page_papers(), [Paper::Dots; 3]);
 }
+
+#[test]
+fn reordered_pages_keep_ink_templates_and_journals_through_backup() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Pages").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    store.commit(PEN, vec![sample(10., 20., 0)]).unwrap();
+    store.add_page().unwrap();
+    store
+        .commit_on_page(2, PEN, vec![sample(80., 90., 0)])
+        .unwrap();
+    store.set_template(1, Paper::Grid).unwrap();
+    store.apply_template(2, Paper::Dots, true).unwrap();
+    store.move_page(2, 0).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Dots, Paper::Grid]);
+    assert_eq!(library.thumbnail(&original.id).unwrap().0.id, 2);
+    store.move_selection(2, vec![1], [21., 20.]).unwrap();
+    store.insert_page(2, true).unwrap();
+    store.clear_page(2).unwrap();
+    assert_eq!(store.visible_strokes(2).unwrap().count(), 0);
+    assert_eq!(store.visible_strokes(3).unwrap().count(), 1);
+    store.step_history(2, false).unwrap();
+    assert_eq!(
+        store.render_stroke(3, 1).unwrap().paths,
+        store.render_stroke(2, 1).unwrap().paths
+    );
+    store.move_page(3, 0).unwrap();
+    store
+        .commit_on_page(1, PEN, vec![sample(130., 120., 0)])
+        .unwrap();
+    store.reopen().unwrap();
+    assert_eq!(library.thumbnail(&original.id).unwrap().1.len(), 1);
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let file = support.path().join("pages.rustnote");
+    store.write_archive(&file).unwrap();
+    let restored = library.restore_backup(&file).unwrap();
+    let mut copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(notebook::pdf::export(&copy, None).unwrap(), pdf);
+    assert_eq!(copy.visible_strokes(1).unwrap().count(), 2);
+    copy.delete_page(1).unwrap();
+    assert_eq!(copy.add_page().unwrap().id, 4);
+    copy.reopen().unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Dots, Paper::Dots, Paper::Grid]);
+    copy.set_template(4, Paper::Grid).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Grid; 3]);
+    copy.step_history(4, false).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Dots, Paper::Dots, Paper::Grid]);
+    copy.delete_page(4).unwrap();
+    copy.delete_page(2).unwrap();
+    assert!(copy.delete_page(3).is_err());
+    copy.reopen().unwrap();
+    assert_eq!(copy.visible_strokes(3).unwrap().count(), 1);
+}

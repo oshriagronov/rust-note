@@ -1,0 +1,183 @@
+use super::*;
+
+// Only files for a newly reserved ID are tracked. A failed duplicate must
+// never remove source records or files already published in the manifest.
+#[derive(Default)]
+struct PendingCopy(Vec<PathBuf>);
+
+impl Drop for PendingCopy {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Store {
+    fn editable_layout(&self) -> Result<Manifest, StoreError> {
+        let mut m = self.notebook.manifest.clone();
+        if m.infinite_canvas {
+            return Err(StoreError::InvalidEdit);
+        }
+        m.format_version = FORMAT_VERSION;
+        m.layout.get_or_insert(PageLayout {
+            original: m.pages[0].id,
+            last_id: m.pages.last().unwrap().id,
+            retained_template: None,
+        });
+        Ok(m)
+    }
+
+    pub fn move_page(&mut self, id: u32, to: usize) -> Result<bool, StoreError> {
+        let from = self.index(id)?;
+        let mut m = self.editable_layout()?;
+        if to >= m.pages.len() {
+            return Err(StoreError::PageNotFound);
+        }
+        fn relocate<T>(items: &mut Vec<T>, from: usize, to: usize) {
+            let item = items.remove(from);
+            items.insert(to, item);
+        }
+        relocate(&mut m.pages, from, to);
+        let durable = write_manifest(&self.directory, &m, true)?;
+        self.notebook.manifest = m;
+        relocate(&mut self.notebook.page_strokes, from, to);
+        relocate(&mut self.notebook.page_pastes, from, to);
+        relocate(&mut self.histories, from, to);
+        Ok(durable)
+    }
+
+    pub fn clear_page(&mut self, id: u32) -> Result<bool, StoreError> {
+        let ids: Vec<_> = self.visible_strokes(id)?.map(|s| s.id).collect();
+        if ids.is_empty() {
+            return Ok(true);
+        }
+        Ok(self.delete_selection(id, ids)?.durable)
+    }
+
+    pub fn delete_page(&mut self, id: u32) -> Result<bool, StoreError> {
+        let index = self.index(id)?;
+        let mut m = self.editable_layout()?;
+        if m.pages.len() == 1 {
+            return Err(StoreError::InvalidEdit);
+        }
+        let file_page = m.file_page(id);
+        let mut files = vec![self.directory.join(edit::file_name(id))];
+        let mut bytes = 0;
+        for (page, stroke, paste) in journal_entries(&self.directory, &m)? {
+            if page == file_page {
+                let file = self.directory.join(journal_name(page, stroke, paste));
+                bytes += fs::metadata(&file)?.len();
+                files.push(file);
+            }
+        }
+        // The deleted journal may own the notebook's current paper.
+        let layout = m.layout.as_mut().unwrap();
+        if let Some(active) = self.histories[index].template
+            && layout.retained_template.is_none_or(|t| t.0 < active.0)
+        {
+            layout.retained_template = Some(active);
+        }
+        m.pages.remove(index);
+        let durable = write_manifest(&self.directory, &m, true)?;
+        self.notebook.manifest = m;
+        let strokes = self.notebook.page_strokes.remove(index);
+        self.notebook.stroke_count -= strokes.len();
+        self.notebook.sample_count -= strokes.iter().map(Stroke::point_budget).sum::<usize>();
+        self.notebook.page_pastes.remove(index);
+        self.histories.remove(index);
+        self.journal_bytes = self.journal_bytes.saturating_sub(bytes);
+        if durable {
+            for file in files {
+                let _ = fs::remove_file(file);
+            }
+        }
+        Ok(durable)
+    }
+
+    pub fn insert_page(&mut self, after: u32, duplicate: bool) -> Result<Commit, StoreError> {
+        let index = self.index(after)?;
+        let mut m = self.editable_layout()?;
+        if m.pages.len() >= MAX_PAGES {
+            return Err(StoreError::Size);
+        }
+        let id = next_page_id(&mut m)?;
+        let mut page = m.pages[index].clone();
+        page.id = id;
+        let mut pending = PendingCopy::default();
+        let mut history = History::default();
+        let mut bytes = 0;
+        let mut staged = empty_notebook(m.clone());
+        staged.stroke_count = self.notebook.stroke_count;
+        staged.sample_count = self.notebook.sample_count;
+        if duplicate {
+            // Reserve a never-reused ID before writing any records. Until the
+            // final manifest publication a partial copy is unreachable.
+            if !write_manifest(&self.directory, &m, true)? {
+                return Err(StoreError::Incomplete);
+            }
+            self.notebook.manifest = m.clone();
+            for stroke in self.visible_strokes(after)? {
+                let geometry = self.histories[index].copy_geometry(stroke.id);
+                let mut copy = stroke.clone();
+                let next = staged.next_stroke_id(index);
+                copy.id = next;
+                let record = PasteRecord {
+                    paste: vec![PastedStroke {
+                        stroke: copy,
+                        geometry,
+                    }],
+                };
+                validate_paste(&staged, index, &record)?;
+                let data = serde_json::to_vec(&record)?;
+                bytes += data.len() as u64;
+                if data.len() as u64 > MAX_STROKE_BYTES
+                    || bytes + self.journal_bytes > MAX_JOURNAL_BYTES
+                {
+                    return Err(StoreError::Size);
+                }
+                let name = paste_name(Some(id), next);
+                let durable = publish(&self.directory, &name, &data, false)?;
+                pending.0.push(self.directory.join(name));
+                if !durable {
+                    return Err(StoreError::Incomplete);
+                }
+                append_paste(&mut staged, index, record);
+                history.paste(next, &staged.page_pastes[index][&next]);
+            }
+            let paper = self.edit_state(after)?.0;
+            if paper != self.template().map_or(Paper::Blank, |t| t.1) {
+                let revision = self.next_revision()?;
+                pending.0.push(self.directory.join(edit::file_name(id)));
+                if !history
+                    .set_template(
+                        &self.directory,
+                        &page,
+                        staged.next_stroke_id(index) - 1,
+                        revision,
+                        paper,
+                        true,
+                    )?
+                    .durable
+                {
+                    return Err(StoreError::Incomplete);
+                }
+            }
+        }
+        m.pages.insert(index + 1, page);
+        let durable = write_manifest(&self.directory, &m, true)?;
+        pending.0.clear();
+        self.notebook.manifest = m;
+        self.notebook.stroke_count = staged.stroke_count;
+        self.notebook.sample_count = staged.sample_count;
+        self.notebook
+            .page_strokes
+            .insert(index + 1, staged.page_strokes.remove(index));
+        self.notebook
+            .page_pastes
+            .insert(index + 1, staged.page_pastes.remove(index));
+        self.histories.insert(index + 1, history);
+        self.journal_bytes += bytes;
+        Ok(Commit { id, durable })
+    }
+}

@@ -323,6 +323,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           exportPdf: (id) => session.exportPdf(pageId: id),
           exportNote: (path) => session.exportNote(destination: path),
           addPage: session.addPage,
+          managePage: session.managePage,
+          loadSizes: session.pageSizes,
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,
             points: points,

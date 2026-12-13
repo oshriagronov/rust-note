@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
@@ -137,6 +137,13 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<PageSnapshot> loadPage({required int pageId});
 
   Future<PageSnapshot> loadSnapshot();
+
+  Future<bool> managePage({
+    required int pageId,
+    required PageAction action,
+    int? destination,
+    PagePaper? paper,
+  });
 
   Future<EditorUpdate> moveSelection({
     required int pageId,
@@ -390,6 +397,8 @@ class NotebookThumbnail {
 }
 
 enum NotebookView { grid, list }
+
+enum PageAction { add, duplicate, clear, delete, move, setTemplate }
 
 enum PageEdit { undo, redo }
 

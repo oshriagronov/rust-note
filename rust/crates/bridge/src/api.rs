@@ -407,7 +407,45 @@ fn library_change(change: NotebookChange) -> LibraryChange {
     }
 }
 
+pub enum PageAction {
+    Add,
+    Duplicate,
+    Clear,
+    Delete,
+    Move,
+    SetTemplate,
+}
+
 impl NotebookSession {
+    pub fn manage_page(
+        &self,
+        page_id: u32,
+        action: PageAction,
+        destination: Option<u32>,
+        paper: Option<PagePaper>,
+    ) -> Result<bool> {
+        let mut store = self.lock()?;
+        Ok(match action {
+            PageAction::Add => store.insert_page(page_id, false)?.durable,
+            PageAction::Duplicate => store.insert_page(page_id, true)?.durable,
+            PageAction::Clear => store.clear_page(page_id)?,
+            PageAction::Delete => store.delete_page(page_id)?,
+            PageAction::Move => store.move_page(
+                page_id,
+                destination.ok_or(StoreError::InvalidEdit)? as usize,
+            )?,
+            PageAction::SetTemplate => {
+                store
+                    .apply_template(
+                        page_id,
+                        core_paper(paper.ok_or(StoreError::InvalidEdit)?),
+                        true,
+                    )?
+                    .durable
+            }
+        })
+    }
+
     pub fn page_ids(&self) -> Result<Vec<u32>> {
         Ok(self
             .lock()?
@@ -644,13 +682,7 @@ impl NotebookSession {
 
     pub fn set_paper(&self, page_id: u32, paper: PagePaper) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
-        let paper = match paper {
-            PagePaper::Blank => Paper::Blank,
-            PagePaper::Lined => Paper::Lined,
-            PagePaper::Grid => Paper::Grid,
-            PagePaper::Dots => Paper::Dots,
-            PagePaper::DenseGrid => Paper::DenseGrid,
-        };
+        let paper = core_paper(paper);
         let change = store.set_template(page_id, paper)?;
         editor_update(&store, page_id, change)
     }
@@ -915,4 +947,14 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
 
 pub fn encode_page_jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
     Ok(media::encode_page_jpeg(width, height, rgba)?)
+}
+
+fn core_paper(paper: PagePaper) -> Paper {
+    match paper {
+        PagePaper::Blank => Paper::Blank,
+        PagePaper::Lined => Paper::Lined,
+        PagePaper::Grid => Paper::Grid,
+        PagePaper::Dots => Paper::Dots,
+        PagePaper::DenseGrid => Paper::DenseGrid,
+    }
 }

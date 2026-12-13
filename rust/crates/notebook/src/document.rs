@@ -26,6 +26,26 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub infinite_canvas: bool,
     pub pages: Vec<Page>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<PageLayout>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageLayout {
+    pub original: u32,
+    pub last_id: u32,
+    pub retained_template: Option<(u64, crate::edit::Paper)>,
+}
+
+impl Manifest {
+    pub(crate) fn file_page(&self, id: u32) -> Option<u32> {
+        let original = self
+            .layout
+            .as_ref()
+            .map_or(self.pages[0].id, |l| l.original);
+        (id != original).then_some(id)
+    }
 }
 
 impl Default for Manifest {
@@ -42,6 +62,7 @@ impl Manifest {
             title,
             created_ms: now_ms(),
             infinite_canvas: false,
+            layout: None,
             pages: vec![Page {
                 id: 1,
                 width: 768.0,
