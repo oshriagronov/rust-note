@@ -183,6 +183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RenderedStroke> dco_decode_list_rendered_stroke(dynamic raw);
 
   @protected
+  List<ToolPresets> dco_decode_list_tool_presets(dynamic raw);
+
+  @protected
   List<WorkspaceBook> dco_decode_list_workspace_book(dynamic raw);
 
   @protected
@@ -274,6 +277,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeUpdate dco_decode_stroke_update(dynamic raw);
+
+  @protected
+  ToolPresets dco_decode_tool_presets(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -463,6 +469,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ToolPresets> sse_decode_list_tool_presets(SseDeserializer deserializer);
+
+  @protected
   List<WorkspaceBook> sse_decode_list_workspace_book(
     SseDeserializer deserializer,
   );
@@ -568,6 +577,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeUpdate sse_decode_stroke_update(SseDeserializer deserializer);
+
+  @protected
+  ToolPresets sse_decode_tool_presets(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -813,6 +825,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_tool_presets(
+    List<ToolPresets> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_workspace_book(
     List<WorkspaceBook> self,
     SseSerializer serializer,
@@ -940,6 +958,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stroke_update(StrokeUpdate self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tool_presets(ToolPresets self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

@@ -17,6 +17,7 @@ import '../../rendering/paper.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
+import 'eraser_preview.dart';
 import 'laser.dart';
 import 'selection_overlay.dart';
 import 'stroke_capture.dart';
@@ -72,7 +73,12 @@ class WritingCanvasState extends State<WritingCanvas>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointerRemoved);
     _stylus.setMethodCallHandler((call) async {
+      if (call.method == 'hoverExit') {
+        _endHover();
+        return;
+      }
       if (call.arguments != false &&
           ModalRoute.of(context)?.isCurrent == false) {
         return;
@@ -104,6 +110,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _setHold(_EraserHold? value) {
     if (_hold == value) return;
+    _eraserTip.value = null;
     _hold = value;
     final held = value != null;
     final ink = _ink;
@@ -112,6 +119,7 @@ class WritingCanvasState extends State<WritingCanvas>
       if (_drag == null && _inkTool!.usesStrokeCapture) {
         _controller.finishCapture(ink.pointer);
         _ink = null;
+        _eraserTip.value = null;
         _inkView = null;
         _inkTool = null;
       } else {
@@ -125,20 +133,45 @@ class WritingCanvasState extends State<WritingCanvas>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
     _motion.stop();
+    _eraserTip.value = null;
     if (_ink != null) _cancelInk();
     _hold = null;
     _controller.setTemporaryEraser(false);
+  }
+
+  final _eraserTip = ValueNotifier<Offset?>(null);
+
+  // Pointer removal bypasses hit testing. Android also reports hover exit
+  // just before contact, so a late exit must not clear an active stroke.
+  void _pointerRemoved(PointerEvent event) {
+    if (event is PointerRemovedEvent &&
+        event.kind == PointerDeviceKind.stylus) {
+      _endHover();
+    }
+  }
+
+  void _endHover() {
+    if (_ink == null) _eraserTip.value = null;
+  }
+
+  void _hover(PointerHoverEvent event) {
+    if (_ink != null || event.kind != PointerDeviceKind.stylus) return;
+    _eraserTip.value = _controller.tool == WritingTool.eraser
+        ? event.localPosition
+        : null;
   }
 
   late final _laser = LaserTrail(this);
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointerRemoved);
     WidgetsBinding.instance.removeObserver(this);
     _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
     _zoomBadge?.cancel();
     _motion.dispose();
+    _eraserTip.dispose();
     _laser.dispose();
     super.dispose();
   }
@@ -346,6 +379,20 @@ class WritingCanvasState extends State<WritingCanvas>
       if (transform != null && transform != _transform) {
         setState(() => _transform = transform);
       }
+    } else if (_outline.isNotEmpty && _controller.boxSelection) {
+      final start = _outline.first;
+      final end = _clampToPage(position, view.page);
+      setState(() {
+        _outline = start.dx == end.dx || start.dy == end.dy
+            ? [start]
+            : [
+                start,
+                Offset(end.dx, start.dy),
+                end,
+                Offset(start.dx, end.dy),
+                start,
+              ];
+      });
     } else if (_outline.isNotEmpty &&
         (position - _outline.last).distance * view.scale >= 2) {
       final clamped = _clampToPage(position, view.page);
@@ -572,6 +619,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _motion.stop();
     _momentum = null;
     _swipe = null;
+    if (_ink == null) _eraserTip.value = null;
     widget.onContact();
     _readButtons(event);
     if (event.kind == PointerDeviceKind.touch) {
@@ -677,6 +725,7 @@ class WritingCanvasState extends State<WritingCanvas>
       _ink = event;
       _inkView = view;
       _inkTool = tool;
+      if (tool == WritingTool.eraser) _eraserTip.value = event.localPosition;
     }
   }
 
@@ -745,6 +794,9 @@ class WritingCanvasState extends State<WritingCanvas>
           case WritingTool.laser:
             _laser.move(position);
           default:
+            if (_inkTool == WritingTool.eraser) {
+              _eraserTip.value = event.localPosition;
+            }
             _controller.move(event, position);
         }
       }
@@ -876,6 +928,7 @@ class WritingCanvasState extends State<WritingCanvas>
         _inkView == view &&
         _inkTool == _controller.tool) {
       _ink = null;
+      _eraserTip.value = null;
       _inkView = null;
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
@@ -943,6 +996,7 @@ class WritingCanvasState extends State<WritingCanvas>
   void _cancelInk() {
     final ink = _ink!;
     _ink = null;
+    _eraserTip.value = null;
     _inkView = null;
     switch (_inkTool) {
       case _ when _drag != null:
@@ -1060,6 +1114,9 @@ class WritingCanvasState extends State<WritingCanvas>
             ? previous!.withLayout(layout)
             : previous!;
         final view = document.pageAt(index);
+        if (_controller.tool != WritingTool.eraser || reset || jumped) {
+          _eraserTip.value = null;
+        }
         if (reset || jumped) {
           _lastLassoTap = null;
           _lassoMenu = null;
@@ -1105,6 +1162,7 @@ class WritingCanvasState extends State<WritingCanvas>
                 Listener(
                   key: writingSurfaceKey,
                   behavior: HitTestBehavior.opaque,
+                  onPointerHover: _hover,
                   onPointerDown: (event) => _down(event, _document!),
                   onPointerMove: (event) => _move(event, _document!),
                   onPointerUp: (event) => _end(event, _document!),
@@ -1138,6 +1196,20 @@ class WritingCanvasState extends State<WritingCanvas>
                               preview: _controller.preview,
                             ),
                             willChange: true,
+                          ),
+                        ),
+                      if (_controller.tool == WritingTool.eraser)
+                        MouseRegion(
+                          opaque: false,
+                          onExit: (_) => _endHover(),
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const ValueKey('eraser-tip'),
+                              painter: _EraserTipPainter(
+                                _eraserTip,
+                                _controller.width * document.scale,
+                              ),
+                            ),
                           ),
                         ),
                       if (_controller.tool == WritingTool.laser)
@@ -1224,6 +1296,12 @@ class WritingCanvasState extends State<WritingCanvas>
       view: document.pageAt(index),
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
       marks: cached?.ink ?? const [],
+      eraser:
+          active &&
+              (_controller.tool == WritingTool.eraser ||
+                  _controller.eraserPreview.active)
+          ? _controller.eraserPreview
+          : null,
       activeMarks: active ? _controller.committed : null,
       moving: active && selecting ? _selection : const {},
       transform: active && selecting ? _transform : identityTransform,
@@ -1237,6 +1315,7 @@ class _PageLayer extends StatelessWidget {
     required this.paper,
     required this.marks,
     this.activeMarks,
+    this.eraser,
     this.moving = const {},
     this.transform = identityTransform,
     super.key,
@@ -1245,6 +1324,7 @@ class _PageLayer extends StatelessWidget {
   final PaperViewport view;
   final PagePaper paper;
   final List<InkPath> marks;
+  final EraserPreview? eraser;
   final ValueListenable<List<InkPath>>? activeMarks;
   static final _idle = Listenable.merge(const []);
   final Set<int> moving;
@@ -1268,6 +1348,7 @@ class _PageLayer extends StatelessWidget {
                   painter: _InkPainter(
                     view,
                     marks: ink,
+                    eraser: eraser,
                     start: start,
                     end: end,
                     images: images,
@@ -1277,6 +1358,17 @@ class _PageLayer extends StatelessWidget {
                 ),
               );
 
+              // While erasing, only repaint groups touched by this sample.
+              if (eraser case final sweep?) {
+                final size = sweep.groupSize(ink.length);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (var i = 0; i < ink.length; i += size)
+                      layer(i, math.min(i + size, ink.length)),
+                  ],
+                );
+              }
               // Keep at most two ink layers. Appends usually repaint only
               // the newest marks, without changing their compositing order.
               if (activeMarks == null || ink.length < 128) {
@@ -1302,10 +1394,16 @@ class _InkPainter extends CustomPainter {
     this.start = 0,
     this.end = 0,
     this.preview,
+    this.eraser,
     this.images = const {},
     this.moving = const {},
     this.transform = identityTransform,
-  }) : super(repaint: preview);
+  }) : super(
+         repaint:
+             preview ?? eraser?.layer(start ~/ eraser.groupSize(marks.length)),
+       );
+
+  final EraserPreview? eraser;
 
   final List<InkPath> marks;
   final int start;
@@ -1322,7 +1420,16 @@ class _InkPainter extends CustomPainter {
     view.apply(canvas);
     final visible = view.visiblePage;
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
-      if (transform != identityTransform && moving.contains(stroke.id)) {
+      if (eraser?.hidden(stroke) == true) continue;
+      if (eraser?.cut(stroke) case final mask?) {
+        final bounds = visible.intersect(stroke.bounds);
+        if (bounds.isEmpty) continue;
+        // Isolate the cut so overlapping media and other strokes stay intact.
+        canvas.saveLayer(bounds, Paint());
+        stroke.draw(canvas, images);
+        canvas.drawPath(mask, Paint()..blendMode = BlendMode.clear);
+        canvas.restore();
+      } else if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();
         transform.applyTo(canvas);
         stroke.draw(canvas, images);
@@ -1365,6 +1472,7 @@ class _InkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
       !_sameMarks(oldDelegate) ||
+      oldDelegate.eraser != eraser ||
       oldDelegate.preview != preview ||
       oldDelegate.images != images ||
       oldDelegate.view != view ||
@@ -1486,4 +1594,34 @@ class _Momentum extends Curve {
   /// Signed vertical speed in pixels per second at progress [t].
   double velocityAt(double t) =>
       speed * math.exp(-decay * t) / (1 - math.exp(-decay));
+}
+
+class _EraserTipPainter extends CustomPainter {
+  _EraserTipPainter(this.tip, this.diameter) : super(repaint: tip);
+  final ValueListenable<Offset?> tip;
+  final double diameter;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = tip.value;
+    if (center == null) return;
+    final outline = Paint()..style = PaintingStyle.stroke;
+    canvas.drawCircle(
+      center,
+      diameter / 2,
+      outline
+        ..strokeWidth = 3
+        ..color = Colors.white,
+    );
+    canvas.drawCircle(
+      center,
+      diameter / 2,
+      outline
+        ..strokeWidth = 1.5
+        ..color = const Color(0xff414c5c),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EraserTipPainter old) =>
+      old.diameter != diameter || old.tip != tip;
 }

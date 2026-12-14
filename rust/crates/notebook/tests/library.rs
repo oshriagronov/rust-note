@@ -260,7 +260,7 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
 
 #[test]
 fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
-    use notebook::workspace::{Appearance, LibraryView, Preferences, SortBy};
+    use notebook::workspace::{Appearance, LibraryView, Preferences, SortBy, ToolPresets};
 
     let support = tempfile::tempdir().unwrap();
     seed_legacy(support.path());
@@ -312,11 +312,31 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         ascending: true,
         left_handed: true,
         finger_drawing: true,
+        presets: vec![ToolPresets {
+            tool: "pen".into(),
+            widths_tenths: vec![16, 32, 61],
+            colors: vec![0x292842, 0xabcdef],
+        }],
     };
     assert!(library.set_preferences(preferences.clone()).unwrap());
 
     let path = support.path().join("notebooks-v1/.workspace.json");
     let good = fs::read(path).unwrap();
+    for (widths, colors) in [
+        (vec![3, 4], vec![0]),
+        (vec![3, 4, 1281], vec![0]),
+        (vec![3, 4, 5], vec![]),
+        (vec![3, 4, 5], vec![1, 1]),
+        (vec![3, 4, 5], vec![0x1000000]),
+    ] {
+        let mut invalid = preferences.clone();
+        invalid.presets[0].widths_tenths = widths;
+        invalid.presets[0].colors = colors;
+        assert!(matches!(
+            library.set_preferences(invalid),
+            Err(StoreError::InvalidWorkspace)
+        ));
+    }
     assert!(matches!(
         library.edit_folder(&child.id, "", None),
         Err(StoreError::InvalidWorkspace)

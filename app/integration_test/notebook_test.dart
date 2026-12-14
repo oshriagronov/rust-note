@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -204,6 +205,59 @@ void main() {
     await _waitFor(tester, _canvas);
     final controller = tester.widget<EditorScreen>(_editor).controller;
     expect(controller.committed.value, hasLength(seedCount));
+    if (const bool.fromEnvironment('RN_ERASER_BENCH')) {
+      controller.selectTool(WritingTool.eraser);
+      for (final partial in [false, true]) {
+        controller.selectEraserMode(partial: partial);
+        await tester.pumpAndSettle();
+        final samples = <int>[];
+        final frames = <FrameTiming>[];
+        final callback = frames.addAll;
+        await Future<void>.delayed(const Duration(seconds: 2));
+        binding.addTimingsCallback(callback);
+        try {
+          for (var column = 0; column < 3; column++) {
+            final x = 60.0 + 88 * column;
+            final timer = Stopwatch()..start();
+            expect(
+              controller.start(
+                const PointerDownEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36),
+              ),
+              isTrue,
+            );
+            samples.add(timer.elapsedMicroseconds);
+            await tester.pump();
+            for (var i = 1; i <= 114; i++) {
+              timer.reset();
+              controller.move(
+                const PointerMoveEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36.0 + 4 * i),
+              );
+              samples.add(timer.elapsedMicroseconds);
+              await tester.pump();
+            }
+            controller.cancel(99);
+            await tester.pumpAndSettle();
+          }
+          await Future<void>.delayed(const Duration(seconds: 2));
+        } finally {
+          binding.removeTimingsCallback(callback);
+        }
+        debugPrint(
+          'RN212_ERASE ${jsonEncode({'partial': partial, 'samples': samples.length, 'input_p95_us': _p95(samples), 'max_us': samples.reduce(math.max), 'over_8ms': samples.where((t) => t > 8333).length, 'frames': frames.length, 'build_p95_us': _p95(frames.map((f) => f.buildDuration.inMicroseconds)), 'raster_p95_us': _p95(frames.map((f) => f.rasterDuration.inMicroseconds))})}',
+        );
+      }
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      return;
+    }
     final anchor = tester.getCenter(_canvas);
 
     // Flutter can deliver frame timings in one-second batches.
@@ -267,6 +321,8 @@ void main() {
     };
     debugPrint('RN102_BASELINE ${jsonEncode(baseline)}');
   });
+
+  if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -418,6 +474,26 @@ void main() {
         kind: PointerDeviceKind.stylus,
       );
       await tester.pump();
+      final laserLayer = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is LaserPainter,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      await tester.dragFrom(
+        tester.getCenter(_canvas),
+        const Offset(-65, 30),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      await tester.pump();
+      expect(
+        laserLayer,
+        paints
+          ..path()
+          ..path(),
+      );
+      await tester.pumpAndSettle();
+      expect(laserLayer, isNot(paints..path()));
       expect(editor.preview.value, isEmpty);
       expect(editor.committed.value.single.id, 1);
       expect((editor.canUndo, editor.canRedo), history);
@@ -602,6 +678,12 @@ void main() {
           Offset(rect.left + rect.width * fraction, rect.center.dy),
           kind: PointerDeviceKind.stylus,
         );
+        if (controller.tool == WritingTool.eraser) {
+          await tester.pump();
+          final first = controller.committed.value.first;
+          expect(controller.eraserPreview.hidden(first), isTrue);
+          expect(controller.committed.value, hasLength(2));
+        }
         await gesture.moveBy(const Offset(22, 12));
         await gesture.up();
         await _waitUntil(tester, () => controller.canReopen);
@@ -825,6 +907,7 @@ void main() {
     final book = await library.create(title: 'Zoom notebook');
     await library.setPreferences(
       preferences: const LocalPreferences(
+        presets: [],
         appearance: AppearanceMode.system,
         view: NotebookView.grid,
         sortBy: NotebookSort.modified,
@@ -1129,6 +1212,148 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('tool presets survive reopening and support RTL menus', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Presets');
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    for (final name in [
+      'Pen',
+      'Fountain pen',
+      'Pencil',
+      'Highlighter',
+      'Eraser',
+      'Laser pointer',
+    ]) {
+      if (name != 'Pen') await _tap(tester, find.byTooltip(name));
+      await _tap(tester, find.byTooltip(name));
+      final defaults = editor.widths;
+      for (final (i, slot) in [
+        'Fine width',
+        'Medium width',
+        'Wide width',
+      ].indexed) {
+        await _tap(tester, find.byTooltip(slot));
+        await _tap(tester, find.byTooltip(slot));
+        final track = tester.getRect(find.byType(Slider));
+        await tester.tapAt(
+          track.centerLeft + Offset(track.width * [.24, .10, .75][i], 0),
+        );
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(_canvas));
+        await tester.pumpAndSettle();
+        expect(
+          editor.width,
+          i == 1 ? lessThan(defaults[i]) : greaterThan(defaults[i]),
+        );
+      }
+      if (name == 'Eraser') {
+        final ring = find.byKey(const ValueKey('eraser-tip'));
+        Future<void> exitHover() async {
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'org.rustnote/stylus',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('hoverExit'),
+            ),
+            (_) {},
+          );
+          await tester.pump();
+        }
+
+        final hover = await tester.createGesture(
+          kind: PointerDeviceKind.stylus,
+        );
+        final center = tester.getCenter(_canvas);
+        await hover.addPointer(location: center);
+        await hover.moveTo(center + const Offset(10, 0));
+        await tester.pump();
+        expect(ring, paints..circle());
+        await exitHover();
+        expect(ring, isNot(paints..circle()));
+        await hover.removePointer();
+        final pen = await tester.startGesture(
+          tester.getCenter(_canvas),
+          kind: PointerDeviceKind.stylus,
+        );
+        await pen.moveBy(const Offset(20, 20));
+        await exitHover();
+        expect(
+          ring,
+          paints
+            ..circle()
+            ..circle(),
+        );
+        expect(editor.preview.value, isEmpty);
+        await pen.up();
+        await tester.pump();
+        expect(ring, isNot(paints..circle()));
+        await _waitUntil(tester, () => editor.canReopen);
+      }
+    }
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('More colors'));
+    await _tap(tester, find.byTooltip('Purple ink'));
+    final penWidths = editor.widths;
+    expect(editor.color, 0xa15bc5);
+    final before = editor.swatches.toList();
+    await _tap(tester, find.byTooltip('Pink ink'));
+    await _tap(tester, find.byTooltip('Pink ink'));
+    await _tap(tester, find.byTooltip('Sample from page'));
+    await tester.tapAt(tester.getCenter(_canvas));
+    await _waitUntil(tester, () => editor.color != 0xc04968);
+    final sampled = editor.color;
+    await tester.pumpAndSettle();
+    expect(editor.committed.value, isEmpty);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.widths, penWidths);
+    expect(reopened.swatches, before..[before.indexOf(0xc04968)] = sampled);
+    tester.view.physicalSize = const Size(800, 1200);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('עט'));
+    await tester.drag(find.byTooltip('כחול'), const Offset(90, 0));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byTooltip('סגול'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('מחיקת צבע'));
+    expect(reopened.swatches, isNot(contains(0xa15bc5)));
+    await _tap(tester, find.byTooltip('בינוני'));
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tapAt(tester.getCenter(_canvas));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('צבעים נוספים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
+    await _tap(tester, find.byTooltip('חזרה לצבעים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
+    await tester.enterText(find.byType(TextField), '1724CB');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('אישור צבע'));
+    expect(reopened.color, 0x1724cb);
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.text('מלבן'));
+    expect(reopened.boxSelection, isTrue);
+    await _tap(tester, find.text('חופשי'));
+    expect(reopened.boxSelection, isFalse);
+    await _unmount(tester);
+  });
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -1156,11 +1381,12 @@ void main() {
     final second = original.last.path.getBounds();
 
     await _tap(tester, find.byTooltip('Lasso'));
-    final lasso = await tester.startGesture(center + const Offset(-115, -50));
-    await lasso.moveTo(center + const Offset(-25, -50));
-    await lasso.moveTo(center + const Offset(-25, 0));
-    await lasso.moveTo(center + const Offset(-115, 0));
-    await lasso.up();
+    await _tap(tester, find.byTooltip('Lasso'));
+    await _tap(tester, find.text('Box'));
+    await tester.dragFrom(
+      center + const Offset(-25, 0),
+      const Offset(-90, -50),
+    );
     await _waitFor(tester, find.byKey(lassoSelectionKey));
     await tester.dragFrom(
       center + const Offset(-74, -22),
@@ -1482,6 +1708,12 @@ void main() {
     expect(controller.tool, WritingTool.eraser);
     expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
+    await tester.pump();
+    final cut = controller.eraserPreview.cut(ink)!;
+    expect(cut.contains(midpoint), isTrue);
+    expect(cut.getBounds().width, greaterThan(0));
+    expect(ink.path.contains(midpoint), isTrue);
+    expect(controller.preview.value, isEmpty);
     await eraser.up();
     expect(controller.tool, WritingTool.eraser);
     await hold(false);

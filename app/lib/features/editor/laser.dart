@@ -8,7 +8,16 @@ typedef _LaserMark = ({Path? path, Color color, double width});
 class LaserTrail extends ChangeNotifier {
   LaserTrail(this.vsync);
   final TickerProvider vsync;
-  final _released = <AnimationController, _LaserMark>{};
+  final _released = <_LaserMark>[];
+  late final _fade =
+      AnimationController(vsync: vsync, duration: const Duration(seconds: 3))
+        ..addListener(notifyListeners)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) {
+            _released.clear();
+            notifyListeners();
+          }
+        });
   _LaserMark? _active;
   Offset? _tip;
   int? _pageId;
@@ -22,6 +31,7 @@ class LaserTrail extends ChangeNotifier {
   }) {
     if (_pageId != pageId) clear();
     _pageId = pageId;
+    if (tail) _fade.reset();
     _active = (
       path: tail ? (Path()..moveTo(point.dx, point.dy)) : null,
       color: color,
@@ -44,32 +54,19 @@ class LaserTrail extends ChangeNotifier {
       return;
     }
     move(point);
-    final fade = AnimationController(
-      vsync: vsync,
-      duration: const Duration(seconds: 3),
-    );
-    _released[fade] = _active!;
-    _active = null;
-    _tip = null;
-    fade.addListener(notifyListeners);
-    fade.forward().whenComplete(() {
-      _released.remove(fade);
-      fade.dispose();
-      notifyListeners();
-    });
-    notifyListeners();
+    _released.add(_active!);
+    cancel();
   }
 
   void cancel() {
     _active = null;
     _tip = null;
+    if (_released.isNotEmpty && !_fade.isAnimating) _fade.forward(from: 0);
     notifyListeners();
   }
 
   void clear() {
-    for (final fade in _released.keys) {
-      fade.dispose();
-    }
+    _fade.stop();
     _released.clear();
     cancel();
   }
@@ -77,6 +74,7 @@ class LaserTrail extends ChangeNotifier {
   @override
   void dispose() {
     clear();
+    _fade.dispose();
     super.dispose();
   }
 }
@@ -98,13 +96,13 @@ class LaserPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (final entry in trail._released.entries) {
-      final opacity = 1 - const Interval(.6, 1).transform(entry.key.value);
+    for (final mark in trail._released) {
+      final opacity = 1 - const Interval(.6, 1).transform(trail._fade.value);
       canvas.drawPath(
-        entry.value.path!,
+        mark.path!,
         line
-          ..strokeWidth = entry.value.width / view.scale
-          ..color = entry.value.color.withValues(alpha: opacity),
+          ..strokeWidth = mark.width / view.scale
+          ..color = mark.color.withValues(alpha: opacity),
       );
     }
     if (trail._tip case final tip?) {

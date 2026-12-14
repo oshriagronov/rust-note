@@ -403,7 +403,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
         }
         if (!mounted) return;
         late final EditorController controller;
+        var saves = Future<void>.value();
         controller = EditorController(
+          presets: preferences.presets,
+          onPresetsChanged: (presets) {
+            saves = saves
+                .then(
+                  (_) => _savePreferences(
+                    preferences.withChanges(presets: presets),
+                  ),
+                )
+                .catchError((Object error) {
+                  if (mounted) {
+                    _message(
+                      _label(
+                        'Could not save presets',
+                        'לא ניתן לשמור את ההגדרות',
+                      ),
+                      error,
+                    );
+                  }
+                });
+          },
           page: page,
           pages: pages,
           hasSelectionClipboard: hasSelectionClipboard,
@@ -476,6 +497,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
         await Navigator.of(context).push(route);
         await route.completed;
+        await saves;
       } finally {
         editor?.dispose();
         session.dispose();

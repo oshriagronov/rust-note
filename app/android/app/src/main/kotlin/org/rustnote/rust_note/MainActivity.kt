@@ -94,8 +94,13 @@ class MainActivity : FlutterActivity() {
 
     private var stylus: MethodChannel? = null
 
-    // Flutter forwards the button mask on contact but skips standalone presses.
+    // Flutter forwards hover moves and contact button masks, but skips hover exit and standalone presses.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT &&
+            event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+        ) {
+            stylus?.invokeMethod("hoverExit", null)
+        }
         if ((event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
                 event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
             event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY
