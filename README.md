@@ -17,6 +17,10 @@ flutter run -d <device-id>
 
 Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Draw a line, rectangle, square, triangle, circle, or ellipse in one stroke with **Pen**. Hold the tip still on the screen for half a second to straighten the outline automatically. Use the same hold with **Highlighter** to straighten a line. Once the correction appears, it stays fixed even if the tip moves as you lift. Use Undo or the eraser to remove it.
 
+Tap the selected tool again to open its options. Long-press a width to adjust it, or select a width and tap **Adjust width**. Use **+** beside the colors to mix and save a color. Long-press a color to delete it. Each tool keeps its own presets across notebooks on this device.
+
+Tap **Lasso** again to switch between **Freehand** and **Box selection**. Drag diagonally to select a rectangle. Laser trails fade together three seconds after your last stroke. Choose **No Tail** for a dot that disappears on lift.
+
 Turn on **Infinite canvas** in **New notebook** to start in the middle of a 32,768 × 32,768 drawing area. Pan in any direction and pinch to zoom up to 8×. Pan limits expand as you write. Zooming out stops at 50% unless the drawing needs more room to fit. Tap **Fit drawing** to bring your marks back into view. Reopening also fits the drawing. In **Share**, PDF, JPG and PNG crop around the drawing with a small margin.
 
 In both modes, pinching pauses at **100%** and a small badge fades in and out. Android tablets with a vibration motor and touch feedback enabled also give a short pulse. On [iPad](https://developer.apple.com/documentation/corehaptics/preparing-your-app-to-play-haptics), the pause and badge provide feedback. This is the opening edge-to-edge view for pages and 1× for the canvas. Keep pinching to move past the stop.

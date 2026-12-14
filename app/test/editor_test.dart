@@ -1173,8 +1173,7 @@ void main() {
       expect(find.text('Tail'), findsNothing);
       await tap(laser);
       await tap(find.byTooltip('Blue'));
-      await tap(find.byTooltip('Pointer size'));
-      await tap(find.text('Wide width'));
+      await tap(find.byTooltip('Wide width'));
       await tap(find.widgetWithText(ChoiceChip, 'No Tail'));
       final layer = find.byWidgetPredicate(
         (w) => w is CustomPaint && w.painter is LaserPainter,
@@ -1211,6 +1210,54 @@ void main() {
       expect(controller.color, 0x2089df);
     },
   );
+
+  testWidgets('custom slots capture the chosen width and color per brush', (
+    tester,
+  ) async {
+    final saved = <StrokeInput>[];
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (input) async {
+        saved.add(input);
+        return _update(input, saved.length);
+      },
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    for (final tool in [
+      WritingTool.pen,
+      WritingTool.fountain,
+      WritingTool.pencil,
+      WritingTool.highlighter,
+    ]) {
+      controller.selectTool(tool);
+      final rgb = 0x123450 + tool.index;
+      controller.addColor(rgb);
+      controller.addColor(rgb);
+      expect(controller.swatches, hasLength(4));
+      for (var i = 0; i < 3; i++) {
+        controller.customizeWidth(i, 2.5 + i + tool.index);
+      }
+      for (var i = 0; i < 3; i++) {
+        controller.selectSlot(i);
+        await tester.drag(
+          find.byKey(writingSurfaceKey),
+          const Offset(55, 18),
+          kind: PointerDeviceKind.stylus,
+        );
+        await tester.pumpAndSettle();
+        expect(saved.last.width, 2.5 + i + tool.index);
+        expect(saved.last.rgb, rgb);
+        expect(saved.last.brush, tool.brush);
+      }
+      controller.removeColor(rgb);
+      expect(controller.color, tool.rgb);
+    }
+    expect(saved, hasLength(12));
+  });
 
   testWidgets('laser holds a dot, fades after release and never commits', (
     tester,

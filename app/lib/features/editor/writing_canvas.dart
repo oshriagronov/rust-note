@@ -346,6 +346,20 @@ class WritingCanvasState extends State<WritingCanvas>
       if (transform != null && transform != _transform) {
         setState(() => _transform = transform);
       }
+    } else if (_outline.isNotEmpty && _controller.boxSelection) {
+      final start = _outline.first;
+      final end = _clampToPage(position, view.page);
+      setState(() {
+        _outline = start.dx == end.dx || start.dy == end.dy
+            ? [start]
+            : [
+                start,
+                Offset(end.dx, start.dy),
+                end,
+                Offset(start.dx, end.dy),
+                start,
+              ];
+      });
     } else if (_outline.isNotEmpty &&
         (position - _outline.last).distance * view.scale >= 2) {
       final clamped = _clampToPage(position, view.page);

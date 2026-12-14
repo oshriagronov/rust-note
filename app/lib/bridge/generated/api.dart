@@ -373,6 +373,7 @@ class LocalPreferences {
   final bool ascending;
   final bool leftHanded;
   final bool fingerDrawing;
+  final List<ToolPresets> presets;
 
   const LocalPreferences({
     required this.appearance,
@@ -381,6 +382,7 @@ class LocalPreferences {
     required this.ascending,
     required this.leftHanded,
     required this.fingerDrawing,
+    required this.presets,
   });
 
   @override
@@ -390,7 +392,8 @@ class LocalPreferences {
       sortBy.hashCode ^
       ascending.hashCode ^
       leftHanded.hashCode ^
-      fingerDrawing.hashCode;
+      fingerDrawing.hashCode ^
+      presets.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -402,7 +405,8 @@ class LocalPreferences {
           sortBy == other.sortBy &&
           ascending == other.ascending &&
           leftHanded == other.leftHanded &&
-          fingerDrawing == other.fingerDrawing;
+          fingerDrawing == other.fingerDrawing &&
+          presets == other.presets;
 }
 
 enum NotebookSort { name, modified, created }
@@ -832,6 +836,30 @@ class StrokeUpdate {
           runtimeType == other.runtimeType &&
           stroke == other.stroke &&
           durable == other.durable;
+}
+
+class ToolPresets {
+  final String tool;
+  final Uint32List widthsTenths;
+  final Uint32List colors;
+
+  const ToolPresets({
+    required this.tool,
+    required this.widthsTenths,
+    required this.colors,
+  });
+
+  @override
+  int get hashCode => tool.hashCode ^ widthsTenths.hashCode ^ colors.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ToolPresets &&
+          runtimeType == other.runtimeType &&
+          tool == other.tool &&
+          widthsTenths == other.widthsTenths &&
+          colors == other.colors;
 }
 
 class WorkspaceBook {

@@ -86,6 +86,12 @@ pub enum NotebookSort {
     Created,
 }
 
+pub struct ToolPresets {
+    pub tool: String,
+    pub widths_tenths: Vec<u32>,
+    pub colors: Vec<u32>,
+}
+
 pub struct LocalPreferences {
     pub appearance: AppearanceMode,
     pub view: NotebookView,
@@ -93,6 +99,7 @@ pub struct LocalPreferences {
     pub ascending: bool,
     pub left_handed: bool,
     pub finger_drawing: bool,
+    pub presets: Vec<ToolPresets>,
 }
 
 pub struct NotebookThumbnail {
@@ -877,6 +884,15 @@ impl From<Preferences> for LocalPreferences {
             },
             ascending: value.ascending,
             left_handed: value.left_handed,
+            presets: value
+                .presets
+                .into_iter()
+                .map(|p| ToolPresets {
+                    tool: p.tool,
+                    widths_tenths: p.widths_tenths,
+                    colors: p.colors,
+                })
+                .collect(),
             finger_drawing: value.finger_drawing,
         }
     }
@@ -901,6 +917,15 @@ impl From<LocalPreferences> for Preferences {
             },
             ascending: value.ascending,
             left_handed: value.left_handed,
+            presets: value
+                .presets
+                .into_iter()
+                .map(|p| notebook::workspace::ToolPresets {
+                    tool: p.tool,
+                    widths_tenths: p.widths_tenths,
+                    colors: p.colors,
+                })
+                .collect(),
             finger_drawing: value.finger_drawing,
         }
     }

@@ -1,3 +1,4 @@
+import 'dart:typed_data' show Uint32List;
 import 'dart:async';
 import 'dart:collection';
 import 'dart:developer';
@@ -50,7 +51,10 @@ class EditorController extends ChangeNotifier {
     this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
-  }) : infiniteCanvas = page.infiniteCanvas,
+    List<ToolPresets> presets = const [],
+    this.onPresetsChanged,
+  }) : _presets = {for (final p in presets) p.tool: p},
+       infiniteCanvas = page.infiniteCanvas,
        _pages = [
          ...(pages ??
              [
@@ -137,6 +141,63 @@ class EditorController extends ChangeNotifier {
   final Map<WritingTool, double> _widths = {};
   final Map<WritingTool, StrokeLine> _lines = {};
   bool laserTail = true;
+  bool boxSelection = false;
+  void selectBox(bool box) {
+    boxSelection = box;
+    notifyListeners();
+  }
+
+  final ValueChanged<List<ToolPresets>>? onPresetsChanged;
+  final Map<String, ToolPresets> _presets;
+  final _slots = <WritingTool, int>{};
+  int get widthSlot => _slots[tool] ?? (tool == WritingTool.pencil ? 2 : 1);
+  List<double> get widths =>
+      _presets[tool.name]?.widthsTenths.map((w) => w / 10).toList() ??
+      switch (tool) {
+        WritingTool.eraser => [8, 16, 32],
+        WritingTool.highlighter => [10, 18, 28],
+        WritingTool.laser => [2, 3, 5],
+        _ => [1.6, 3.2, 6],
+      };
+  List<int> get swatches =>
+      _presets[tool.name]?.colors ??
+      (tool == WritingTool.laser
+          ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
+          : [tool.rgb, 0x3364c2, 0xc04968]);
+
+  void _savePresets({List<double>? sizes, List<int>? colors}) {
+    _presets[tool.name] = ToolPresets(
+      tool: tool.name,
+      widthsTenths: Uint32List.fromList(
+        (sizes ?? widths).map((w) => (w * 10).round()).toList(),
+      ),
+      colors: Uint32List.fromList(colors ?? swatches),
+    );
+    onPresetsChanged?.call(_presets.values.toList());
+  }
+
+  void customizeWidth(int index, double size) {
+    _savePresets(sizes: widths.toList()..[index] = size);
+    selectSlot(index);
+  }
+
+  void selectSlot(int index) {
+    _slots[tool] = index;
+    selectWidth(widths[index]);
+  }
+
+  void addColor(int rgb) {
+    if (!swatches.contains(rgb)) _savePresets(colors: [...swatches, rgb]);
+    selectColor(rgb);
+  }
+
+  void removeColor(int rgb) {
+    if (swatches.length <= 1) return;
+    final next = swatches.toList()..remove(rgb);
+    final selected = color;
+    _savePresets(colors: next);
+    selectColor(selected == rgb ? next.first : selected);
+  }
 
   void selectLaserTail(bool enabled) {
     laserTail = enabled;
@@ -163,9 +224,16 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  int get color => _colors[tool] ?? tool.rgb;
-  double get width => _widths[tool] ?? tool.width;
-  int get penColor => _colors[WritingTool.pen] ?? WritingTool.pen.rgb;
+  int get color => _colors[tool] ?? swatches.first;
+  double get width =>
+      _widths[tool] ??
+      (tool.hasPresets && tool != WritingTool.lasso
+          ? widths[widthSlot]
+          : tool.width);
+  int get penColor =>
+      _colors[WritingTool.pen] ??
+      _presets['pen']?.colors.first ??
+      WritingTool.pen.rgb;
 
   void selectColor(int value) {
     _colors[tool] = value;
@@ -456,10 +524,7 @@ class EditorController extends ChangeNotifier {
           .map((sample) => EraserPoint(x: sample.x, y: sample.y))
           .toList();
       unawaited(
-        _applyEdit(
-          () => erase!(points, stroke.width, stroke.partialEraser),
-          eraserPreview: stroke.preview,
-        ),
+        _applyEdit(() => erase!(points, stroke.width, stroke.partialEraser)),
       );
       return;
     }
@@ -623,13 +688,12 @@ class EditorController extends ChangeNotifier {
   }
 
   Future<EditorUpdate?> _applyEdit(
-    Future<EditorUpdate?> Function() command, {
-    InkPath? eraserPreview,
-  }) async {
+    Future<EditorUpdate?> Function() command,
+  ) async {
     if (!canReopen) return null;
     editing = true;
     editError = null;
-    preview.value = [?eraserPreview];
+    preview.value = const [];
     notifyListeners();
     try {
       final update = await command();
@@ -746,7 +810,8 @@ class EditorController extends ChangeNotifier {
   void _updatePreview() {
     preview.value = [
       for (final pending in _pending) pending.visiblePreview,
-      if (_active case final active?) active.visiblePreview,
+      if (_active case final active? when active.tool != WritingTool.eraser)
+        active.visiblePreview,
     ];
   }
 

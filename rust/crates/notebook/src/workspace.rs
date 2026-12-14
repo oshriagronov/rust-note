@@ -42,6 +42,14 @@ pub enum SortBy {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct ToolPresets {
+    pub tool: String,
+    pub widths_tenths: Vec<u32>,
+    pub colors: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Preferences {
     pub appearance: Appearance,
     pub view: LibraryView,
@@ -49,6 +57,8 @@ pub struct Preferences {
     pub ascending: bool,
     pub left_handed: bool,
     pub finger_drawing: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<ToolPresets>,
 }
 
 impl Default for Preferences {
@@ -60,6 +70,7 @@ impl Default for Preferences {
             ascending: false,
             left_handed: false,
             finger_drawing: false,
+            presets: vec![],
         }
     }
 }
@@ -144,6 +155,24 @@ impl Workspace {
     }
 
     fn validate(&self) -> Result<(), StoreError> {
+        let presets = &self.preferences.presets;
+        for (i, p) in presets.iter().enumerate() {
+            if !matches!(
+                p.tool.as_str(),
+                "pen" | "fountain" | "pencil" | "highlighter" | "eraser" | "laser"
+            ) || presets[..i].iter().any(|other| other.tool == p.tool)
+                || p.widths_tenths.len() != 3
+                || p.widths_tenths.iter().any(|w| !(3..=1280).contains(w))
+                || p.colors.is_empty()
+                || p.colors.len() > 64
+                || p.colors
+                    .iter()
+                    .enumerate()
+                    .any(|(j, c)| *c > 0xff_ffff || p.colors[..j].contains(c))
+            {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
         if self.version != WORKSPACE_VERSION {
             return Err(StoreError::InvalidWorkspace);
         }

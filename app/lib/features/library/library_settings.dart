@@ -23,12 +23,14 @@ extension PreferenceChanges on LocalPreferences {
     bool? ascending,
     bool? leftHanded,
     bool? fingerDrawing,
+    List<ToolPresets>? presets,
   }) => LocalPreferences(
     appearance: appearance ?? this.appearance,
     view: view ?? this.view,
     sortBy: sortBy ?? this.sortBy,
     ascending: ascending ?? this.ascending,
     leftHanded: leftHanded ?? this.leftHanded,
+    presets: presets ?? this.presets,
     fingerDrawing: fingerDrawing ?? this.fingerDrawing,
   );
 }

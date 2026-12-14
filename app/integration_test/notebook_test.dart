@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -418,6 +419,26 @@ void main() {
         kind: PointerDeviceKind.stylus,
       );
       await tester.pump();
+      final laserLayer = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is LaserPainter,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      await tester.dragFrom(
+        tester.getCenter(_canvas),
+        const Offset(-65, 30),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      await tester.pump();
+      expect(
+        laserLayer,
+        paints
+          ..path()
+          ..path(),
+      );
+      await tester.pumpAndSettle();
+      expect(laserLayer, isNot(paints..path()));
       expect(editor.preview.value, isEmpty);
       expect(editor.committed.value.single.id, 1);
       expect((editor.canUndo, editor.canRedo), history);
@@ -825,6 +846,7 @@ void main() {
     final book = await library.create(title: 'Zoom notebook');
     await library.setPreferences(
       preferences: const LocalPreferences(
+        presets: [],
         appearance: AppearanceMode.system,
         view: NotebookView.grid,
         sortBy: NotebookSort.modified,
@@ -1129,6 +1151,90 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('tool presets survive reopening and support RTL menus', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Presets');
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    for (final name in [
+      'Pen',
+      'Fountain pen',
+      'Pencil',
+      'Highlighter',
+      'Eraser',
+      'Laser pointer',
+    ]) {
+      if (name != 'Pen') await _tap(tester, find.byTooltip(name));
+      await _tap(tester, find.byTooltip(name));
+      final defaults = editor.widths;
+      for (final (i, slot) in [
+        'Fine width',
+        'Medium width',
+        'Wide width',
+      ].indexed) {
+        await _tap(tester, find.byTooltip(slot));
+        await _tap(tester, find.byTooltip('Adjust width'));
+        await _tap(
+          tester,
+          find.byTooltip(i == 1 ? 'Decrease width' : 'Increase width'),
+        );
+        await _tap(tester, find.text('Save'));
+        expect(editor.width, closeTo(defaults[i] + (i == 1 ? -.1 : .1), .001));
+      }
+      if (name == 'Eraser') {
+        final pen = await tester.startGesture(
+          tester.getCenter(_canvas),
+          kind: PointerDeviceKind.stylus,
+        );
+        await pen.moveBy(const Offset(20, 20));
+        expect(editor.preview.value, isEmpty);
+        await pen.up();
+        await _waitUntil(tester, () => editor.canReopen);
+      }
+    }
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('More colors'));
+    await _tap(tester, find.byTooltip('Purple ink'));
+    await _tap(tester, find.text('Add'));
+    expect(editor.color, 0xa15bc5);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.widths, [1.7, 3.1, 6.1]);
+    expect(reopened.swatches, contains(0xa15bc5));
+    tester.view.physicalSize = const Size(800, 1200);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('עט'));
+    await tester.longPress(find.byTooltip('סגול'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('מחיקת צבע'));
+    expect(reopened.swatches, isNot(contains(0xa15bc5)));
+    await _tap(tester, find.byTooltip('שינוי עובי'));
+    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('צבעים נוספים'));
+    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.text('בחירה מלבנית'));
+    expect(reopened.boxSelection, isTrue);
+    await _unmount(tester);
+  });
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -1156,11 +1262,12 @@ void main() {
     final second = original.last.path.getBounds();
 
     await _tap(tester, find.byTooltip('Lasso'));
-    final lasso = await tester.startGesture(center + const Offset(-115, -50));
-    await lasso.moveTo(center + const Offset(-25, -50));
-    await lasso.moveTo(center + const Offset(-25, 0));
-    await lasso.moveTo(center + const Offset(-115, 0));
-    await lasso.up();
+    await _tap(tester, find.byTooltip('Lasso'));
+    await _tap(tester, find.text('Box selection'));
+    await tester.dragFrom(
+      center + const Offset(-25, 0),
+      const Offset(-90, -50),
+    );
     await _waitFor(tester, find.byKey(lassoSelectionKey));
     await tester.dragFrom(
       center + const Offset(-74, -22),
@@ -1482,6 +1589,7 @@ void main() {
     expect(controller.tool, WritingTool.eraser);
     expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
+    expect(controller.preview.value, isEmpty);
     await eraser.up();
     expect(controller.tool, WritingTool.eraser);
     await hold(false);

@@ -409,11 +409,26 @@ class _Presets extends StatelessWidget {
     final laser = controller.tool == WritingTool.laser;
     final highlighter = controller.tool == WritingTool.highlighter;
     final eraser = controller.tool == WritingTool.eraser;
-    final widths = eraser
-        ? [8.0, 16.0, 32.0]
-        : highlighter
-        ? [10.0, 18.0, 28.0]
-        : [1.6, 3.2, 6.0];
+    if (controller.tool == WritingTool.lasso) {
+      return EditorPalette(
+        child: Wrap(
+          children: [
+            for (final box in [false, true])
+              ChoiceChip(
+                selected: controller.boxSelection == box,
+                avatar: Icon(box ? Icons.crop_square : Icons.gesture),
+                label: Text(
+                  box
+                      ? label('Box selection', 'בחירה מלבנית')
+                      : label('Freehand', 'בחירה חופשית'),
+                ),
+                onSelected: (_) => controller.selectBox(box),
+              ),
+          ],
+        ),
+      );
+    }
+    final widths = controller.widths;
     final names = [
       label('Fine width', 'דק'),
       label('Medium width', 'בינוני'),
@@ -442,91 +457,68 @@ class _Presets extends StatelessWidget {
       (0x956447, label('Brown ink', 'חום')),
       if (!laser) (0xf1be49, label('Yellow', 'צהוב')),
     ];
-    final custom = otherColors.where(
-      (color) =>
-          color.$1 == controller.color &&
-          !baseColors.any((preset) => preset.$1 == color.$1),
-    );
-    final swatches = [...baseColors, ...custom];
+    final labels = {
+      for (final (rgb, name) in [...baseColors, ...otherColors]) rgb: name,
+    };
+    final swatches = controller.swatches;
     return EditorPalette(
       child: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (!eraser) ...[
-            for (final (rgb, name) in swatches) _swatch(context, rgb, name),
-            MenuAnchor(
-              builder: (context, menu, _) => IconButton(
-                tooltip: label('More colors', 'צבעים נוספים'),
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-              ),
-              menuChildren: [
-                for (final (rgb, name) in otherColors)
-                  if (!baseColors.any((preset) => preset.$1 == rgb))
-                    MenuItemButton(
-                      leadingIcon: Icon(
-                        Icons.circle,
-                        color: Color(0xff000000 | rgb),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final rgb in swatches)
+                      Builder(
+                        builder: (ctx) =>
+                            _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb)),
                       ),
-                      onPressed: () => controller.selectColor(rgb),
-                      child: Text(name),
-                    ),
-              ],
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: label('More colors', 'צבעים נוספים'),
+              icon: const Icon(Icons.add_circle_outline),
+              onPressed: swatches.length >= 64
+                  ? null
+                  : () => _pickColor(context, labels),
             ),
             const _PresetDivider(),
           ],
-          if (laser)
-            PopupMenuButton<double>(
-              popUpAnimationStyle: _popupMotion(context),
-              tooltip: label('Pointer size', 'גודל המצביע'),
-              initialValue: controller.width,
-              onSelected: controller.selectWidth,
-              icon: Icon(Icons.circle, size: controller.width * 4),
+          for (final (index, width) in widths.indexed)
+            IconButton(
+              tooltip: names[index],
+              isSelected: controller.widthSlot == index,
               style: IconButton.styleFrom(
-                side: BorderSide(color: colors.primary, width: 2),
+                backgroundColor: controller.widthSlot == index
+                    ? colors.primaryContainer
+                    : null,
               ),
-              itemBuilder: (_) => [
-                for (final (i, size) in [2.0, 3.0, 5.0].indexed)
-                  PopupMenuItem(
-                    value: size,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 32,
-                          child: Icon(Icons.circle, size: size * 4),
-                        ),
-                        Text(names[i]),
-                      ],
-                    ),
-                  ),
-              ],
-            )
-          else
-            for (final (index, width) in widths.indexed)
-              IconButton(
-                tooltip: names[index],
-                isSelected: controller.width == width,
-                style: IconButton.styleFrom(
-                  backgroundColor: controller.width == width
-                      ? colors.primaryContainer
-                      : null,
-                ),
-                onPressed: () => controller.selectWidth(width),
-                icon: SizedBox.square(
-                  dimension: 24,
-                  child: Center(
-                    child: Container(
-                      width: 5.0 + index * 5,
-                      height: 5.0 + index * 5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
+              onPressed: () => controller.selectSlot(index),
+              onLongPress: () => _editWidth(context, index, names[index]),
+              icon: Icon(
+                Icons.circle,
+                size: (width * (eraser || highlighter ? 0.7 : 3))
+                    .clamp(4, 24)
+                    .toDouble(),
               ),
+            ),
+          IconButton(
+            tooltip: label('Adjust width', 'שינוי עובי'),
+            icon: const Icon(Icons.tune),
+            onPressed: () => _editWidth(
+              context,
+              controller.widthSlot,
+              names[controller.widthSlot],
+            ),
+          ),
           const _PresetDivider(),
           if (laser)
             Row(
@@ -586,11 +578,181 @@ class _Presets extends StatelessWidget {
     );
   }
 
+  String _hex(int rgb) =>
+      '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  Future<void> _editWidth(BuildContext context, int index, String name) async {
+    var value = (controller.widths[index] * 10).round();
+    final size = await showDialog<double>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text(name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    tooltip: label('Decrease width', 'הקטנת עובי'),
+                    onPressed: value <= 3 ? null : () => update(() => value--),
+                    icon: const Icon(Icons.remove),
+                  ),
+                  Text((value / 10).toStringAsFixed(1)),
+                  IconButton(
+                    tooltip: label('Increase width', 'הגדלת עובי'),
+                    onPressed: value >= 1280
+                        ? null
+                        : () => update(() => value++),
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+              Slider(
+                min: 3,
+                max: 1280,
+                value: value.toDouble(),
+                onChanged: (v) => update(() => value = v.round()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(label('Cancel', 'ביטול')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, value / 10),
+              child: Text(label('Save', 'שמירה')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (context.mounted && size != null) controller.customizeWidth(index, size);
+  }
+
+  Future<void> _pickColor(BuildContext context, Map<int, String> labels) async {
+    var rgb = controller.color;
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text(label('Add color', 'הוספת צבע')),
+          scrollable: true,
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: Color(0xff000000 | rgb),
+                  ),
+                  title: Text(_hex(rgb), textDirection: TextDirection.ltr),
+                ),
+                Wrap(
+                  children: [
+                    for (final entry in labels.entries)
+                      IconButton(
+                        tooltip: entry.value,
+                        onPressed: () => update(() => rgb = entry.key),
+                        icon: Icon(
+                          Icons.circle,
+                          color: Color(0xff000000 | entry.key),
+                        ),
+                      ),
+                  ],
+                ),
+                for (final (shift, name) in [
+                  (16, label('Red', 'אדום')),
+                  (8, label('Green', 'ירוק')),
+                  (0, label('Blue', 'כחול')),
+                ])
+                  Row(
+                    children: [
+                      Text(name),
+                      Expanded(
+                        child: Slider(
+                          min: 0,
+                          max: 255,
+                          divisions: 255,
+                          value: ((rgb >> shift) & 255).toDouble(),
+                          label: ((rgb >> shift) & 255).toString(),
+                          onChanged: (v) => update(
+                            () => rgb =
+                                (rgb & ~(255 << shift)) | (v.round() << shift),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(label('Cancel', 'ביטול')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, rgb),
+              child: Text(label('Add', 'הוספה')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (context.mounted && picked != null) controller.addColor(picked);
+  }
+
+  Future<void> _deleteMenu(BuildContext context, int rgb) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final point = box.localToGlobal(
+      Offset(0, box.size.height + 10),
+      ancestor: overlay,
+    );
+    final theme = Theme.of(context);
+    final remove = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        point & Size(box.size.width, 0),
+        Offset.zero & overlay.size,
+      ),
+      popUpAnimationStyle: _popupMotion(context),
+      color: theme.brightness == Brightness.dark
+          ? const Color(0xff20252b)
+          : theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: theme.colorScheme.outline),
+      ),
+      items: [
+        PopupMenuItem(
+          value: true,
+          child: Row(
+            children: [
+              const Icon(Icons.delete_outline),
+              const SizedBox(width: 12),
+              Text(label('Delete color', 'מחיקת צבע')),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (context.mounted && remove == true) controller.removeColor(rgb);
+  }
+
   Widget _swatch(BuildContext context, int rgb, String name) {
     final selected = controller.color == rgb;
     final colors = Theme.of(context).colorScheme;
     return IconButton(
       tooltip: name,
+      onLongPress: controller.swatches.length > 1
+          ? () => _deleteMenu(context, rgb)
+          : null,
       isSelected: selected,
       onPressed: () => controller.selectColor(rgb),
       icon: Container(
