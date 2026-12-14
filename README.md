@@ -17,7 +17,7 @@ flutter run -d <device-id>
 
 Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Draw a line, rectangle, square, triangle, circle, or ellipse in one stroke with **Pen**. Hold the tip still on the screen for half a second to straighten the outline automatically. Use the same hold with **Highlighter** to straighten a line. Once the correction appears, it stays fixed even if the tip moves as you lift. Use Undo or the eraser to remove it.
 
-Tap the selected tool again to open its options. Long-press a width to adjust it, or select a width and tap **Adjust width**. Use **+** beside the colors to mix and save a color. Long-press a color to delete it. Each tool keeps its own presets across notebooks on this device.
+Tap the selected tool again to open its options. Tap the selected width again or long-press any width to open its slider. Release to save and tap outside to dismiss. The eraser ring follows the tip and shows the sweep diameter at the current zoom. Tap **+** beside the colors or tap the selected color again. Swipe through palettes, use the color wheel to mix a color, or choose the eyedropper and tap the page. Long-press a color to delete it. Each tool keeps its own presets across notebooks on this device.
 
 Tap **Lasso** again to switch between **Freehand** and **Box selection**. Drag diagonally to select a rectangle. Laser trails fade together three seconds after your last stroke. Choose **No Tail** for a dot that disappears on lift.
 

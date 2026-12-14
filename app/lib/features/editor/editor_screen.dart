@@ -1,5 +1,8 @@
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import '../../rendering/ink_path.dart';
 
@@ -31,6 +34,27 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   final _canvas = GlobalKey<WritingCanvasState>();
+  final _surface = GlobalKey();
+  Future<int?> _sample(Offset global) async {
+    final boundary =
+        _surface.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final point = boundary.globalToLocal(global);
+    if (!(Offset.zero & boundary.size).contains(point)) return null;
+    final image = await boundary.toImage();
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      return bytes == null
+          ? null
+          : bytes.getUint32(
+                  4 * (point.dy.floor() * image.width + point.dx.floor()),
+                ) >>
+                8;
+    } finally {
+      image.dispose();
+    }
+  }
+
   bool _showPresets = false;
   bool _showPages = false;
   bool _exporting = false;
@@ -246,19 +270,22 @@ class _EditorScreenState extends State<EditorScreen> {
                     children: [
                       AbsorbPointer(
                         absorbing: _exporting || _inserting || _showPages,
-                        child: WritingCanvas(
-                          key: _canvas,
-                          controller: controller,
-                          label: label,
-                          onContact: _closePresets,
-                          onInsertText: (position) =>
-                              _enterText(position, label),
-                          accessibilityLabel: controller.infiniteCanvas
-                              ? label('Infinite canvas', 'קנבס אינסופי')
-                              : label(
-                                  'Writing canvas, page $pageNumber',
-                                  'אזור כתיבה, עמוד $pageNumber',
-                                ),
+                        child: RepaintBoundary(
+                          key: _surface,
+                          child: WritingCanvas(
+                            key: _canvas,
+                            controller: controller,
+                            label: label,
+                            onContact: _closePresets,
+                            onInsertText: (position) =>
+                                _enterText(position, label),
+                            accessibilityLabel: controller.infiniteCanvas
+                                ? label('Infinite canvas', 'קנבס אינסופי')
+                                : label(
+                                    'Writing canvas, page $pageNumber',
+                                    'אזור כתיבה, עמוד $pageNumber',
+                                  ),
+                          ),
                         ),
                       ),
                       Positioned(
@@ -272,6 +299,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         child: AbsorbPointer(
                           absorbing: _inserting,
                           child: EditorToolbar(
+                            sample: _sample,
                             controller: controller,
                             label: label,
                             showLibrary: widget.showLibrary,

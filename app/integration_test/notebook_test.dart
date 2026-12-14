@@ -1184,13 +1184,18 @@ void main() {
         'Wide width',
       ].indexed) {
         await _tap(tester, find.byTooltip(slot));
-        await _tap(tester, find.byTooltip('Adjust width'));
-        await _tap(
-          tester,
-          find.byTooltip(i == 1 ? 'Decrease width' : 'Increase width'),
+        await _tap(tester, find.byTooltip(slot));
+        final track = tester.getRect(find.byType(Slider));
+        await tester.tapAt(
+          track.centerLeft + Offset(track.width * [.24, .10, .75][i], 0),
         );
-        await _tap(tester, find.text('Save'));
-        expect(editor.width, closeTo(defaults[i] + (i == 1 ? -.1 : .1), .001));
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(_canvas));
+        await tester.pumpAndSettle();
+        expect(
+          editor.width,
+          i == 1 ? lessThan(defaults[i]) : greaterThan(defaults[i]),
+        );
       }
       if (name == 'Eraser') {
         final pen = await tester.startGesture(
@@ -1198,8 +1203,18 @@ void main() {
           kind: PointerDeviceKind.stylus,
         );
         await pen.moveBy(const Offset(20, 20));
+        await tester.pump();
+        final ring = find.byKey(const ValueKey('eraser-tip'));
+        expect(
+          ring,
+          paints
+            ..circle()
+            ..circle(),
+        );
         expect(editor.preview.value, isEmpty);
         await pen.up();
+        await tester.pump();
+        expect(ring, isNot(paints..circle()));
         await _waitUntil(tester, () => editor.canReopen);
       }
     }
@@ -1207,14 +1222,20 @@ void main() {
     await _tap(tester, find.byTooltip('Pen'));
     await _tap(tester, find.byTooltip('More colors'));
     await _tap(tester, find.byTooltip('Purple ink'));
-    await _tap(tester, find.text('Add'));
+    final penWidths = editor.widths;
     expect(editor.color, 0xa15bc5);
+    await _tap(tester, find.byTooltip('Purple ink'));
+    await _tap(tester, find.byTooltip('Sample from page'));
+    await tester.tapAt(tester.getCenter(_canvas));
+    await _waitUntil(tester, () => editor.color != 0xa15bc5);
+    await tester.pumpAndSettle();
+    expect(editor.committed.value, isEmpty);
     await _returnToLibrary(tester);
     await _restart(tester, app);
     await _tap(tester, find.text('Presets'));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
-    expect(reopened.widths, [1.7, 3.1, 6.1]);
+    expect(reopened.widths, penWidths);
     expect(reopened.swatches, contains(0xa15bc5));
     tester.view.physicalSize = const Size(800, 1200);
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
@@ -1224,9 +1245,12 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, find.text('מחיקת צבע'));
     expect(reopened.swatches, isNot(contains(0xa15bc5)));
-    await _tap(tester, find.byTooltip('שינוי עובי'));
-    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('בינוני'));
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tapAt(tester.getCenter(_canvas));
+    await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('צבעים נוספים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
     await _tap(tester, find.text('ביטול'));
     await _tap(tester, find.byTooltip('לאסו'));
     await _tap(tester, find.byTooltip('לאסו'));

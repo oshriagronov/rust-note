@@ -6,6 +6,8 @@ import 'editor_controller.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
 
+part 'preset_popover.dart';
+
 typedef EditorLabel = String Function(String english, String hebrew);
 
 // Keep the normal tint during short input and edit locks. The buttons still
@@ -27,6 +29,7 @@ class EditorToolbar extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.showLibrary,
+    required this.sample,
     required this.showPresets,
     required this.onToolTap,
     required this.onPhotoSelected,
@@ -35,6 +38,7 @@ class EditorToolbar extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
+  final Future<int?> Function(Offset) sample;
   final bool showLibrary;
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
@@ -195,7 +199,11 @@ class EditorToolbar extends StatelessWidget {
               child: showPresets && controller.tool.hasPresets
                   ? Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: _Presets(controller: controller, label: label),
+                      child: _Presets(
+                        controller: controller,
+                        label: label,
+                        sample: sample,
+                      ),
                     )
                   : null,
             ),
@@ -398,7 +406,12 @@ class EditorPalette extends StatelessWidget {
 }
 
 class _Presets extends StatelessWidget {
-  const _Presets({required this.controller, required this.label});
+  final Future<int?> Function(Offset) sample;
+  const _Presets({
+    required this.controller,
+    required this.label,
+    required this.sample,
+  });
 
   final EditorController controller;
   final EditorLabel label;
@@ -477,48 +490,53 @@ class _Presets extends StatelessWidget {
                     for (final rgb in swatches)
                       Builder(
                         builder: (ctx) =>
-                            _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb)),
+                            _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
                       ),
                   ],
                 ),
               ),
             ),
-            IconButton(
-              tooltip: label('More colors', 'צבעים נוספים'),
-              icon: const Icon(Icons.add_circle_outline),
-              onPressed: swatches.length >= 64
-                  ? null
-                  : () => _pickColor(context, labels),
+            Builder(
+              builder: (ctx) => IconButton(
+                tooltip: label('More colors', 'צבעים נוספים'),
+                icon: _disc(
+                  const Icon(Icons.add, size: 20, color: Color(0xff465162)),
+                  false,
+                  fill: const Color(0xffdedfe2),
+                ),
+                onPressed: swatches.length >= 64
+                    ? null
+                    : () => _pickColor(ctx, labels),
+              ),
             ),
             const _PresetDivider(),
           ],
           for (final (index, width) in widths.indexed)
-            IconButton(
-              tooltip: names[index],
-              isSelected: controller.widthSlot == index,
-              style: IconButton.styleFrom(
-                backgroundColor: controller.widthSlot == index
-                    ? colors.primaryContainer
-                    : null,
-              ),
-              onPressed: () => controller.selectSlot(index),
-              onLongPress: () => _editWidth(context, index, names[index]),
-              icon: Icon(
-                Icons.circle,
-                size: (width * (eraser || highlighter ? 0.7 : 3))
-                    .clamp(4, 24)
-                    .toDouble(),
-              ),
+            Builder(
+              builder: (ctx) {
+                final selected = controller.widthSlot == index;
+                void adjust() => _editWidth(ctx, index, names[index]);
+                return IconButton(
+                  tooltip: names[index],
+                  isSelected: selected,
+                  onPressed: selected
+                      ? adjust
+                      : () => controller.selectSlot(index),
+                  onLongPress: adjust,
+                  icon: _disc(
+                    Icon(
+                      Icons.circle,
+                      color: const Color(0xff465162),
+                      size: (width * (eraser || highlighter ? 0.9 : 3.5))
+                          .clamp(4, 22)
+                          .toDouble(),
+                    ),
+                    selected,
+                    fill: const Color(0xffdedfe2),
+                  ),
+                );
+              },
             ),
-          IconButton(
-            tooltip: label('Adjust width', 'שינוי עובי'),
-            icon: const Icon(Icons.tune),
-            onPressed: () => _editWidth(
-              context,
-              controller.widthSlot,
-              names[controller.widthSlot],
-            ),
-          ),
           const _PresetDivider(),
           if (laser)
             Row(
@@ -560,16 +578,30 @@ class _Presets extends StatelessWidget {
                 Icons.content_cut_rounded,
               ),
             ])
-              IconButton(
-                tooltip: title,
-                isSelected: controller.partialEraser == partial,
-                style: IconButton.styleFrom(
-                  backgroundColor: controller.partialEraser == partial
-                      ? colors.primaryContainer
-                      : null,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Tooltip(
+                  message: title,
+                  child: ChoiceChip(
+                    selected: controller.partialEraser == partial,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    side: BorderSide(
+                      color: controller.partialEraser == partial
+                          ? _blue
+                          : Colors.transparent,
+                      width: 1.5,
+                    ),
+                    avatar: Icon(icon, size: 18),
+                    label: Text(
+                      partial
+                          ? label('Partial', 'חלקי')
+                          : label('Whole', 'שלם'),
+                    ),
+                    onSelected: (_) =>
+                        controller.selectEraserMode(partial: partial),
+                  ),
                 ),
-                icon: Icon(icon),
-                onPressed: () => controller.selectEraserMode(partial: partial),
               )
           else
             _LinePicker(controller: controller, label: label),
@@ -582,58 +614,118 @@ class _Presets extends StatelessWidget {
       '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
   Future<void> _editWidth(BuildContext context, int index, String name) async {
-    var value = (controller.widths[index] * 10).round();
-    final size = await showDialog<double>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text(name),
-          content: Column(
+    final tool = controller.tool;
+    final initial = controller.widths[index];
+    var width = initial;
+    // Reserve most of the rail for everyday sizes and keep the full ink range.
+    final typical =
+        tool == WritingTool.eraser || tool == WritingTool.highlighter
+        ? 48.0
+        : 12.0;
+    double position(double w) => w <= typical
+        ? (w - .3) / (typical - .3) * .9
+        : .9 + (w - typical) / (128 - typical) * .1;
+    double size(double t) => t <= .9
+        ? 0.3 + t / .9 * (typical - .3)
+        : typical + (t - .9) * 10 * (128 - typical);
+    await _popover<void>(
+      context,
+      StatefulBuilder(
+        builder: (ctx, update) {
+          final rtl = Directionality.of(ctx) == TextDirection.rtl;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  IconButton(
-                    tooltip: label('Decrease width', 'הקטנת עובי'),
-                    onPressed: value <= 3 ? null : () => update(() => value--),
-                    icon: const Icon(Icons.remove),
-                  ),
-                  Text((value / 10).toStringAsFixed(1)),
-                  IconButton(
-                    tooltip: label('Increase width', 'הגדלת עובי'),
-                    onPressed: value >= 1280
-                        ? null
-                        : () => update(() => value++),
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
+              Text(
+                "${label('Width', 'עובי')}: ${width.toStringAsFixed(width == width.round() ? 0 : 1)}",
+                style: Theme.of(ctx).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
-              Slider(
-                min: 3,
-                max: 1280,
-                value: value.toDouble(),
-                onChanged: (v) => update(() => value = v.round()),
+              const SizedBox(height: 8),
+              CustomPaint(
+                painter: _WidthTrack(position(width), rtl),
+                child: Opacity(
+                  opacity: 0,
+                  alwaysIncludeSemantics: true,
+                  child: Slider(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
+                    value: position(width).clamp(0, 1),
+                    semanticFormatterCallback: (_) => '$name $width',
+                    onChanged: (t) =>
+                        update(() => width = (size(t) * 10).round() / 10),
+                    onChangeEnd: (_) {
+                      if (context.mounted && controller.tool == tool) {
+                        controller.customizeWidth(index, width);
+                      }
+                    },
+                  ),
+                ),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(label('Cancel', 'ביטול')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, value / 10),
-              child: Text(label('Save', 'שמירה')),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    if (context.mounted && size != null) controller.customizeWidth(index, size);
+    if (context.mounted &&
+        controller.tool == tool &&
+        width != initial &&
+        controller.widths[index] != width) {
+      controller.customizeWidth(index, width);
+    }
   }
 
   Future<void> _pickColor(BuildContext context, Map<int, String> labels) async {
+    final tool = controller.tool;
+    final action = await _popover<int>(
+      context,
+      _ColorGrid(controller, label, labels),
+    );
+    if (!context.mounted || action == null || controller.tool != tool) return;
+    if (action >= 0) {
+      controller.addColor(action);
+    } else if (action == -1) {
+      final point = await showDialog<Offset>(
+        context: context,
+        barrierColor: Colors.transparent,
+        useSafeArea: false,
+        builder: (ctx) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (e) => Navigator.pop(ctx, e.globalPosition),
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Material(
+                borderRadius: BorderRadius.circular(20),
+                child: TextButton.icon(
+                  icon: const Icon(Icons.close),
+                  label: Text(
+                    label(
+                      'Tap the page to sample a color',
+                      'הקישו על הדף לדגימת צבע',
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (point == null || !context.mounted) return;
+      final rgb = await sample(point);
+      if (context.mounted && controller.tool == tool && rgb != null) {
+        controller.addColor(rgb);
+      }
+    } else {
+      await _customColor(context);
+    }
+  }
+
+  Future<void> _customColor(BuildContext context) async {
     var rgb = controller.color;
     final picked = await showDialog<int>(
       context: context,
@@ -651,19 +743,6 @@ class _Presets extends StatelessWidget {
                     backgroundColor: Color(0xff000000 | rgb),
                   ),
                   title: Text(_hex(rgb), textDirection: TextDirection.ltr),
-                ),
-                Wrap(
-                  children: [
-                    for (final entry in labels.entries)
-                      IconButton(
-                        tooltip: entry.value,
-                        onPressed: () => update(() => rgb = entry.key),
-                        icon: Icon(
-                          Icons.circle,
-                          color: Color(0xff000000 | entry.key),
-                        ),
-                      ),
-                  ],
                 ),
                 for (final (shift, name) in [
                   (16, label('Red', 'אדום')),
@@ -745,33 +824,35 @@ class _Presets extends StatelessWidget {
     if (context.mounted && remove == true) controller.removeColor(rgb);
   }
 
-  Widget _swatch(BuildContext context, int rgb, String name) {
+  Widget _swatch(
+    BuildContext context,
+    int rgb,
+    String name,
+    Map<int, String> labels,
+  ) {
     final selected = controller.color == rgb;
-    final colors = Theme.of(context).colorScheme;
+    final fill = Color(0xff000000 | rgb);
     return IconButton(
       tooltip: name,
       onLongPress: controller.swatches.length > 1
           ? () => _deleteMenu(context, rgb)
           : null,
       isSelected: selected,
-      onPressed: () => controller.selectColor(rgb),
-      icon: Container(
-        width: 26,
-        height: 26,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? colors.primary : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Color(0xff000000 | rgb),
-          ),
-        ),
+      onPressed: selected && controller.swatches.length < 64
+          ? () => _pickColor(context, labels)
+          : () => controller.selectColor(rgb),
+      icon: _disc(
+        selected
+            ? Icon(
+                Icons.keyboard_arrow_down,
+                size: 17,
+                color: fill.computeLuminance() > .45
+                    ? Colors.black
+                    : Colors.white,
+              )
+            : const SizedBox.shrink(),
+        selected,
+        fill: fill,
       ),
     );
   }

@@ -299,11 +299,13 @@ All 19 debug integration tests passed on both the Android 15 tablet emulator and
 
 ### RN-212 editor presets and selection
 
-A second tap on the active tool opens its options. Long-press a width or use **Adjust width** to edit a slot in tenths. The RGB picker adds distinct swatches, and a long press opens **Delete color**. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on Lasso offers **Freehand** and **Box selection**.
+A second tap on the active tool opens its options. Tap a selected width again or long-press a slot to open a dotted slider with a live value in tenths. Tap the selected color or **+** to browse recent colors and four palettes, mix an RGB color or sample the page. A long press opens **Delete color**. Both eraser modes show a zoom-scaled ring at the tip without leaving a trail. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on Lasso offers **Freehand** and **Box selection**.
 
 Host checks passed for all 56 Flutter tests, static analysis, formatting, Rust Clippy and 45 Rust tests. The brush test checked all three custom widths and colors sent to the stroke queue for pen, fountain pen, pencil and highlighter. Rust rejected invalid palettes and widths without replacing the saved workspace. The disposable full-volume test was skipped.
 
 All 21 debug integration tests passed on both the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0. Tests adjusted and selected 18 width slots in landscape, added a color, restarted, verified pen presets and opened the width, color, delete and box menus in Hebrew portrait. Both eraser modes kept the preview empty. A reverse box drag selected one stroke for move, undo and reopening. Freehand mixed-element transforms still passed. Two laser paths remained together beyond the first path’s original timeout, then disappeared with unchanged history and PDF bytes. Physical styluses and signed installs were not tested.
+
+The reference menu follow-up passed 58 host tests, formatting and analysis. Host tests checked simulated stylus hover, contact and cancellation, swiping color pages and opening the custom picker. Host renders verified the popover layout. All 21 debug integration tests passed again on each simulated tablet. The checks exercised the slider on all 18 slots, the ring during movement and after lift, the eyedropper without a new stroke, persistence and Hebrew portrait menus. Hardware hover remains unverified.
 
 ### RN-213 momentum page flicking
 

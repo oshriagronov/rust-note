@@ -235,7 +235,11 @@ class EditorController extends ChangeNotifier {
       _presets['pen']?.colors.first ??
       WritingTool.pen.rgb;
 
+  final recentColors = <int>[];
   void selectColor(int value) {
+    recentColors.remove(value);
+    recentColors.insert(0, value);
+    if (recentColors.length > 6) recentColors.removeLast();
     _colors[tool] = value;
     notifyListeners();
   }

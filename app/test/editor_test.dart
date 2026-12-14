@@ -1259,6 +1259,75 @@ void main() {
     expect(saved, hasLength(12));
   });
 
+  testWidgets('eraser ring follows hover and contact without a trail', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled erasure'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final canvas = find.byKey(writingSurfaceKey);
+    final ring = find.byKey(const ValueKey('eraser-tip'));
+    final center = tester.getCenter(canvas);
+    final pen = await tester.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(30, 0));
+    await tester.pump();
+    expect(ring, paints..circle(x: tester.getSize(canvas).width / 2 + 30));
+    await pen.down(center);
+    await pen.moveBy(const Offset(-32, 0));
+    await tester.pump();
+    expect(ring, paints..circle(x: tester.getSize(canvas).width / 2 - 32));
+    expect(controller.preview.value, isEmpty);
+    await pen.cancel();
+    await tester.pump();
+    expect(ring, isNot(paints..circle()));
+    await pen.removePointer();
+  });
+
+  testWidgets('selected slots open a width rail and a paged color grid', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    Future<void> tap(String name) async {
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Pen');
+    await tap('Medium width');
+    expect(find.text('Width: 3.2'), findsOneWidget);
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(controller.width, greaterThan(4));
+    await tester.tapAt(const Offset(20, 550));
+    await tester.pumpAndSettle();
+    await tap('Ink black');
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(400, 0));
+    await tester.pumpAndSettle();
+    await tap('Purple ink');
+    expect(controller.color, 0xa15bc5);
+    await tap('More colors');
+    await tap('Custom color');
+    expect(find.byType(Slider), findsNWidgets(3));
+  });
+
   testWidgets('laser holds a dot, fades after release and never commits', (
     tester,
   ) async {

@@ -104,6 +104,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _setHold(_EraserHold? value) {
     if (_hold == value) return;
+    _eraserTip.value = null;
     _hold = value;
     final held = value != null;
     final ink = _ink;
@@ -112,6 +113,7 @@ class WritingCanvasState extends State<WritingCanvas>
       if (_drag == null && _inkTool!.usesStrokeCapture) {
         _controller.finishCapture(ink.pointer);
         _ink = null;
+        _eraserTip.value = null;
         _inkView = null;
         _inkTool = null;
       } else {
@@ -125,9 +127,19 @@ class WritingCanvasState extends State<WritingCanvas>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
     _motion.stop();
+    _eraserTip.value = null;
     if (_ink != null) _cancelInk();
     _hold = null;
     _controller.setTemporaryEraser(false);
+  }
+
+  final _eraserTip = ValueNotifier<Offset?>(null);
+
+  void _hover(PointerHoverEvent event) {
+    if (_ink != null || event.kind != PointerDeviceKind.stylus) return;
+    _eraserTip.value = _controller.tool == WritingTool.eraser
+        ? event.localPosition
+        : null;
   }
 
   late final _laser = LaserTrail(this);
@@ -139,6 +151,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _zoomPause?.cancel();
     _zoomBadge?.cancel();
     _motion.dispose();
+    _eraserTip.dispose();
     _laser.dispose();
     super.dispose();
   }
@@ -586,6 +599,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _motion.stop();
     _momentum = null;
     _swipe = null;
+    if (_ink == null) _eraserTip.value = null;
     widget.onContact();
     _readButtons(event);
     if (event.kind == PointerDeviceKind.touch) {
@@ -691,6 +705,7 @@ class WritingCanvasState extends State<WritingCanvas>
       _ink = event;
       _inkView = view;
       _inkTool = tool;
+      if (tool == WritingTool.eraser) _eraserTip.value = event.localPosition;
     }
   }
 
@@ -759,6 +774,9 @@ class WritingCanvasState extends State<WritingCanvas>
           case WritingTool.laser:
             _laser.move(position);
           default:
+            if (_inkTool == WritingTool.eraser) {
+              _eraserTip.value = event.localPosition;
+            }
             _controller.move(event, position);
         }
       }
@@ -890,6 +908,7 @@ class WritingCanvasState extends State<WritingCanvas>
         _inkView == view &&
         _inkTool == _controller.tool) {
       _ink = null;
+      _eraserTip.value = null;
       _inkView = null;
       final position = view.toPage(event.localPosition);
       switch (_inkTool) {
@@ -957,6 +976,7 @@ class WritingCanvasState extends State<WritingCanvas>
   void _cancelInk() {
     final ink = _ink!;
     _ink = null;
+    _eraserTip.value = null;
     _inkView = null;
     switch (_inkTool) {
       case _ when _drag != null:
@@ -1074,6 +1094,9 @@ class WritingCanvasState extends State<WritingCanvas>
             ? previous!.withLayout(layout)
             : previous!;
         final view = document.pageAt(index);
+        if (_controller.tool != WritingTool.eraser || reset || jumped) {
+          _eraserTip.value = null;
+        }
         if (reset || jumped) {
           _lastLassoTap = null;
           _lassoMenu = null;
@@ -1119,6 +1142,7 @@ class WritingCanvasState extends State<WritingCanvas>
                 Listener(
                   key: writingSurfaceKey,
                   behavior: HitTestBehavior.opaque,
+                  onPointerHover: _hover,
                   onPointerDown: (event) => _down(event, _document!),
                   onPointerMove: (event) => _move(event, _document!),
                   onPointerUp: (event) => _end(event, _document!),
@@ -1152,6 +1176,22 @@ class WritingCanvasState extends State<WritingCanvas>
                               preview: _controller.preview,
                             ),
                             willChange: true,
+                          ),
+                        ),
+                      if (_controller.tool == WritingTool.eraser)
+                        MouseRegion(
+                          opaque: false,
+                          onExit: (_) {
+                            if (_ink == null) _eraserTip.value = null;
+                          },
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const ValueKey('eraser-tip'),
+                              painter: _EraserTipPainter(
+                                _eraserTip,
+                                _controller.width * document.scale,
+                              ),
+                            ),
                           ),
                         ),
                       if (_controller.tool == WritingTool.laser)
@@ -1500,4 +1540,34 @@ class _Momentum extends Curve {
   /// Signed vertical speed in pixels per second at progress [t].
   double velocityAt(double t) =>
       speed * math.exp(-decay * t) / (1 - math.exp(-decay));
+}
+
+class _EraserTipPainter extends CustomPainter {
+  _EraserTipPainter(this.tip, this.diameter) : super(repaint: tip);
+  final ValueListenable<Offset?> tip;
+  final double diameter;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = tip.value;
+    if (center == null) return;
+    final outline = Paint()..style = PaintingStyle.stroke;
+    canvas.drawCircle(
+      center,
+      diameter / 2,
+      outline
+        ..strokeWidth = 3
+        ..color = Colors.white,
+    );
+    canvas.drawCircle(
+      center,
+      diameter / 2,
+      outline
+        ..strokeWidth = 1.5
+        ..color = const Color(0xff414c5c),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EraserTipPainter old) =>
+      old.diameter != diameter || old.tip != tip;
 }
