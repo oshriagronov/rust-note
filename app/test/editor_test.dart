@@ -1481,6 +1481,13 @@ void main() {
     await pen.moveTo(center + const Offset(30, 0));
     await tester.pump();
     expect(ring, paints..circle(x: tester.getSize(canvas).width / 2 + 30));
+    await pen.removePointer();
+    await tester.pump();
+    expect(ring, isNot(paints..circle()));
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(10, 0));
+    await tester.pump(const Duration(seconds: 2));
+    expect(ring, paints..circle());
     await pen.down(center);
     await pen.moveBy(const Offset(-32, 0));
     await tester.pump();

@@ -1259,13 +1259,35 @@ void main() {
         );
       }
       if (name == 'Eraser') {
+        final ring = find.byKey(const ValueKey('eraser-tip'));
+        Future<void> exitHover() async {
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'org.rustnote/stylus',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('hoverExit'),
+            ),
+            (_) {},
+          );
+          await tester.pump();
+        }
+
+        final hover = await tester.createGesture(
+          kind: PointerDeviceKind.stylus,
+        );
+        final center = tester.getCenter(_canvas);
+        await hover.addPointer(location: center);
+        await hover.moveTo(center + const Offset(10, 0));
+        await tester.pump();
+        expect(ring, paints..circle());
+        await exitHover();
+        expect(ring, isNot(paints..circle()));
+        await hover.removePointer();
         final pen = await tester.startGesture(
           tester.getCenter(_canvas),
           kind: PointerDeviceKind.stylus,
         );
         await pen.moveBy(const Offset(20, 20));
-        await tester.pump();
-        final ring = find.byKey(const ValueKey('eraser-tip'));
+        await exitHover();
         expect(
           ring,
           paints

@@ -73,7 +73,12 @@ class WritingCanvasState extends State<WritingCanvas>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointerRemoved);
     _stylus.setMethodCallHandler((call) async {
+      if (call.method == 'hoverExit') {
+        _endHover();
+        return;
+      }
       if (call.arguments != false &&
           ModalRoute.of(context)?.isCurrent == false) {
         return;
@@ -136,6 +141,19 @@ class WritingCanvasState extends State<WritingCanvas>
 
   final _eraserTip = ValueNotifier<Offset?>(null);
 
+  // Pointer removal bypasses hit testing. Android also reports hover exit
+  // just before contact, so a late exit must not clear an active stroke.
+  void _pointerRemoved(PointerEvent event) {
+    if (event is PointerRemovedEvent &&
+        event.kind == PointerDeviceKind.stylus) {
+      _endHover();
+    }
+  }
+
+  void _endHover() {
+    if (_ink == null) _eraserTip.value = null;
+  }
+
   void _hover(PointerHoverEvent event) {
     if (_ink != null || event.kind != PointerDeviceKind.stylus) return;
     _eraserTip.value = _controller.tool == WritingTool.eraser
@@ -147,6 +165,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointerRemoved);
     WidgetsBinding.instance.removeObserver(this);
     _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
@@ -1182,9 +1201,7 @@ class WritingCanvasState extends State<WritingCanvas>
                       if (_controller.tool == WritingTool.eraser)
                         MouseRegion(
                           opaque: false,
-                          onExit: (_) {
-                            if (_ink == null) _eraserTip.value = null;
-                          },
+                          onExit: (_) => _endHover(),
                           child: RepaintBoundary(
                             child: CustomPaint(
                               key: const ValueKey('eraser-tip'),

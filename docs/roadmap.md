@@ -324,6 +324,8 @@ The controller now tests nearby centerlines and appends partial masks without in
 
 All 63 host tests passed, including repaint isolation, pixel-level partial erasing, cancellation, fragment gaps and long canvas strokes. Flutter analysis and formatting passed. All 21 integration cases passed on Android 15 in debug and profile mode and on the iPad Air 11-inch (M4) simulator running iPadOS 27.0 in debug mode. The synthetic backup restored in both directions.
 
+The hover ring now clears when the stylus leaves detection range. All 63 host tests and 21 debug integration tests on each tablet passed. Host input covered removal and stationary hover. Simulated hover-exit messages on Android and iPad cleared the ring while hovering and preserved it during contact. Physical S Pen range detection remains unverified.
+
 ### RN-213 momentum page flicking
 
 On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.
