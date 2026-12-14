@@ -299,7 +299,7 @@ All 19 debug integration tests passed on both the Android 15 tablet emulator and
 
 ### RN-212 editor presets and selection
 
-A second tap on the active tool opens its options. Tap a selected width again or long-press a slot to open a dotted slider with a live value in tenths. Tap the selected color or **+** to browse recent colors and four palettes, mix an RGB color or sample the page. A long press opens **Delete color**. Both eraser modes show a zoom-scaled ring at the tip without leaving a trail. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on the dashed square Lasso icon opens **Box** and **Free** below the toolbar divider. The active mode has a blue outline. Freehand selection remains the default.
+A second tap on the active tool opens its options. Tap a selected width again or long-press a slot to open a dotted slider with a live value in tenths. Tap the selected color to edit it in place, even with all 64 slots filled. Choosing another preset’s color swaps the two slots. Only **+** adds a preset. Both actions let you browse recent colors and four palettes, mix an RGB color or sample the page. A long press opens **Delete color**. Both eraser modes show a zoom-scaled ring at the tip without leaving a trail. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on the dashed square Lasso icon opens **Box** and **Free** below the toolbar divider. The active mode has a blue outline. Freehand selection remains the default.
 
 Host checks passed for all 56 Flutter tests, static analysis, formatting, Rust Clippy and 45 Rust tests. The brush test checked all three custom widths and colors sent to the stroke queue for pen, fountain pen, pencil and highlighter. Rust rejected invalid palettes and widths without replacing the saved workspace. The disposable full-volume test was skipped.
 
@@ -314,6 +314,8 @@ The follow-up passed all 60 host Flutter tests, formatting and analysis. Tests c
 The square lasso icon and integrated mode menu passed 64 host tests and all 21 debug integration tests on each simulated tablet. A dark-mode host render checked the dashed glyphs and selection outline. Tablet tests covered switching modes in Hebrew portrait, moving a box selection and transforming freehand selections. Physical tablets were not tested.
 
 All tool options now open inside the toolbar. Each color strip shows three swatches and scrolls horizontally. All 65 host tests passed, including adding 40 colors and scrolling without moving the other controls. A host render checked the dark pen palette. All 21 debug integration tests passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, including scrolling to and deleting a saved color in Hebrew. Physical tablets were not tested.
+
+The color editing fix passed all 65 host tests, including replacing a swatch at capacity and adding a custom color with **+**. All 21 tests passed on each tablet emulator or simulator, including sampling into an existing slot and verifying the full palette after restart.
 
 #### RN-212 eraser performance
 

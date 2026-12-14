@@ -193,6 +193,18 @@ class EditorController extends ChangeNotifier {
     selectColor(rgb);
   }
 
+  void replaceColor(int original, int rgb) {
+    final next = swatches.toList();
+    final index = next.indexOf(original);
+    if (index < 0 || original == rgb) return;
+    // Swap existing colors to keep every slot and avoid duplicate swatches.
+    final other = next.indexOf(rgb);
+    if (other >= 0) next[other] = original;
+    next[index] = rgb;
+    _savePresets(colors: next);
+    selectColor(rgb);
+  }
+
   void removeColor(int rgb) {
     if (swatches.length <= 1) return;
     final next = swatches.toList()..remove(rgb);

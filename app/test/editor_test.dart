@@ -1563,6 +1563,17 @@ void main() {
     expect(find.byTooltip('Ink black').hitTestable(), findsOneWidget);
     expect(last.hitTestable(), findsNothing);
     expect(controls(), before);
+
+    for (var i = 40; i < 61; i++) {
+      controller.addColor(0x110000 + i);
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('#11003C'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Purple ink'));
+    await tester.pumpAndSettle();
+    expect(controller.swatches, hasLength(64));
+    expect(controller.swatches.last, 0xa15bc5);
   });
 
   testWidgets('selected slots open a width rail and a paged color grid', (
@@ -1590,6 +1601,7 @@ void main() {
     expect(controller.width, greaterThan(4));
     await tester.tapAt(const Offset(20, 550));
     await tester.pumpAndSettle();
+    final initial = controller.swatches.toList();
     await tap('Ink black');
     await tester.drag(find.byType(PageView), const Offset(-400, 0));
     await tester.pumpAndSettle();
@@ -1597,6 +1609,7 @@ void main() {
     await tester.pumpAndSettle();
     await tap('Purple ink');
     expect(controller.color, 0xa15bc5);
+    expect(controller.swatches, [0xa15bc5, ...initial.skip(1)]);
     await tap('More colors');
     await tap('Custom color');
     final field = find.byType(TextField);
@@ -1618,6 +1631,7 @@ void main() {
     await tester.pump();
     await tap('Use color');
     expect(controller.color, 0x1724cb);
+    expect(controller.swatches, [0xa15bc5, ...initial.skip(1), 0x1724cb]);
   });
 
   testWidgets('laser holds a dot, fades after release and never commits', (

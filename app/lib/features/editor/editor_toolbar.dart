@@ -603,7 +603,7 @@ class _Presets extends StatelessWidget {
                 ),
                 onPressed: swatches.length >= 64
                     ? null
-                    : () => _pickColor(ctx, labels),
+                    : () => _pickColor(ctx, labels, original: null),
               ),
             ),
             const _PresetDivider(),
@@ -788,7 +788,19 @@ class _Presets extends StatelessWidget {
     }
   }
 
-  Future<void> _pickColor(BuildContext context, Map<int, String> labels) async {
+  Future<void> _pickColor(
+    BuildContext context,
+    Map<int, String> labels, {
+    required int? original,
+  }) async {
+    void applyColor(int rgb) {
+      if (original == null) {
+        controller.addColor(rgb);
+      } else {
+        controller.replaceColor(original, rgb);
+      }
+    }
+
     final tool = controller.tool;
     final action = await _popover<int>(
       context,
@@ -796,7 +808,7 @@ class _Presets extends StatelessWidget {
     );
     if (!context.mounted || action == null || controller.tool != tool) return;
     if (action >= 0) {
-      controller.addColor(action);
+      applyColor(action);
     } else if (action == -1) {
       final point = await showDialog<Offset>(
         context: context,
@@ -828,7 +840,7 @@ class _Presets extends StatelessWidget {
       if (point == null || !context.mounted) return;
       final rgb = await sample(point);
       if (context.mounted && controller.tool == tool && rgb != null) {
-        controller.addColor(rgb);
+        applyColor(rgb);
       }
     }
   }
@@ -885,8 +897,8 @@ class _Presets extends StatelessWidget {
           ? () => _deleteMenu(context, rgb)
           : null,
       isSelected: selected,
-      onPressed: selected && controller.swatches.length < 64
-          ? () => _pickColor(context, labels)
+      onPressed: selected
+          ? () => _pickColor(context, labels, original: rgb)
           : () => controller.selectColor(rgb),
       icon: _disc(
         selected

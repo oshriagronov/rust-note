@@ -1307,10 +1307,13 @@ void main() {
     await _tap(tester, find.byTooltip('Purple ink'));
     final penWidths = editor.widths;
     expect(editor.color, 0xa15bc5);
-    await _tap(tester, find.byTooltip('Purple ink'));
+    final before = editor.swatches.toList();
+    await _tap(tester, find.byTooltip('Pink ink'));
+    await _tap(tester, find.byTooltip('Pink ink'));
     await _tap(tester, find.byTooltip('Sample from page'));
     await tester.tapAt(tester.getCenter(_canvas));
-    await _waitUntil(tester, () => editor.color != 0xa15bc5);
+    await _waitUntil(tester, () => editor.color != 0xc04968);
+    final sampled = editor.color;
     await tester.pumpAndSettle();
     expect(editor.committed.value, isEmpty);
     await _returnToLibrary(tester);
@@ -1319,7 +1322,7 @@ void main() {
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.widths, penWidths);
-    expect(reopened.swatches, contains(0xa15bc5));
+    expect(reopened.swatches, before..[before.indexOf(0xc04968)] = sampled);
     tester.view.physicalSize = const Size(800, 1200);
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
     await tester.pumpAndSettle();
