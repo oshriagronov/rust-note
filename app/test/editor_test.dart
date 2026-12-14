@@ -312,14 +312,46 @@ void main() {
       controller.selectTool(WritingTool.lasso);
       await tester.pumpAndSettle();
       final after = await renderIcon('Lasso');
-      const bodyBytes = 96 * 112 * 4;
-      expect(
-        Uint8List.sublistView(after, 0, bodyBytes),
-        Uint8List.sublistView(before, 0, bodyBytes),
-      );
-      expect(pixel(after, 48, 124), isNot(0));
+      expect(pixel(after, 48, 56) & 0xff, 158);
+      expect(pixel(before, 48, 56), isNot(pixel(after, 48, 56)));
+      expect(pixel(after, 10, 18), 0x60acf5ff);
     },
   );
+
+  testWidgets('lasso modes share the toolbar and switch without closing', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      hitTestLasso: (_) async => Uint32List(0),
+      transformSelection: (_, _) => fail('unexpected transform'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: EditorScreen(controller: controller),
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('Lasso'));
+      await tester.pumpAndSettle();
+    }
+    final box = find.text('Box'), free = find.text('Free');
+    expect(tester.getCenter(box).dx, lessThan(tester.getCenter(free).dx));
+    expect(
+      tester.getCenter(box).dy,
+      greaterThan(tester.getCenter(find.byTooltip('Lasso')).dy),
+    );
+    await tester.tap(box);
+    await tester.pumpAndSettle();
+    expect(controller.boxSelection, isTrue);
+    await tester.tap(free);
+    await tester.pumpAndSettle();
+    expect(controller.boxSelection, isFalse);
+  });
 
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,

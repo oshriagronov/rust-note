@@ -299,7 +299,7 @@ All 19 debug integration tests passed on both the Android 15 tablet emulator and
 
 ### RN-212 editor presets and selection
 
-A second tap on the active tool opens its options. Tap a selected width again or long-press a slot to open a dotted slider with a live value in tenths. Tap the selected color or **+** to browse recent colors and four palettes, mix an RGB color or sample the page. A long press opens **Delete color**. Both eraser modes show a zoom-scaled ring at the tip without leaving a trail. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on Lasso offers **Freehand** and **Box selection**.
+A second tap on the active tool opens its options. Tap a selected width again or long-press a slot to open a dotted slider with a live value in tenths. Tap the selected color or **+** to browse recent colors and four palettes, mix an RGB color or sample the page. A long press opens **Delete color**. Both eraser modes show a zoom-scaled ring at the tip without leaving a trail. Each palette retains at least one color. The local workspace saves each tool’s presets independently. A second tap on the dashed square Lasso icon opens **Box** and **Free** below the toolbar divider. The active mode has a blue outline. Freehand selection remains the default.
 
 Host checks passed for all 56 Flutter tests, static analysis, formatting, Rust Clippy and 45 Rust tests. The brush test checked all three custom widths and colors sent to the stroke queue for pen, fountain pen, pencil and highlighter. Rust rejected invalid palettes and widths without replacing the saved workspace. The disposable full-volume test was skipped.
 
@@ -310,6 +310,8 @@ The reference menu follow-up passed 58 host tests, formatting and analysis. Host
 The custom color picker now shares the palette popover. Drag the hue strip and saturation/brightness field or enter a six-digit RGB hex value. A checkmark confirms the swatch and the back arrow returns to the palette. Whole strokes disappear on contact and partial gaps appear as the eraser moves. Lifting commits the sweep as one edit.
 
 The follow-up passed all 60 host Flutter tests, formatting and analysis. Tests covered both color controls, invalid and pasted hex, painting before lift, cancelling a multi-stroke erase, and recovery after a failed write. A host render checked the reference color `#1724CB`. All 21 debug integration tests passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, including Hebrew picker navigation and confirmation, whole and partial removal before lift, Undo, Redo and reopening. Physical stylus latency was not measured.
+
+The square lasso icon and integrated mode menu passed 64 host tests and all 21 debug integration tests on each simulated tablet. A dark-mode host render checked the dashed glyphs and selection outline. Tablet tests covered switching modes in Hebrew portrait, moving a box selection and transforming freehand selections. Physical tablets were not tested.
 
 #### RN-212 eraser performance
 

@@ -61,7 +61,19 @@ class EditorToolbar extends StatelessWidget {
             ),
           )
         : const SizedBox.shrink();
+    final lasso = controller.tool == WritingTool.lasso;
     final tools = EditorPalette(
+      footer: lasso
+          ? AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              alignment: Alignment.topCenter,
+              child: showPresets
+                  ? _LassoOptions(controller: controller, label: label)
+                  : const SizedBox.shrink(),
+            )
+          : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -197,7 +209,7 @@ class EditorToolbar extends StatelessWidget {
                 ],
               ),
               transitionBuilder: _presetTransition,
-              child: showPresets && controller.tool.hasPresets
+              child: showPresets && !lasso && controller.tool.hasPresets
                   ? Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: _Presets(
@@ -386,7 +398,8 @@ class EditorActions extends StatelessWidget {
 }
 
 class EditorPalette extends StatelessWidget {
-  const EditorPalette({required this.child, super.key});
+  const EditorPalette({required this.child, this.footer, super.key});
+  final Widget? footer;
 
   final Widget child;
 
@@ -401,9 +414,127 @@ class EditorPalette extends StatelessWidget {
         borderRadius: BorderRadius.circular(17),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
       ),
-      child: Padding(padding: const EdgeInsets.all(2), child: child),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: footer == null
+            ? child
+            : IntrinsicWidth(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [child, footer!],
+                ),
+              ),
+      ),
     );
   }
+}
+
+class _LassoOptions extends StatelessWidget {
+  const _LassoOptions({required this.controller, required this.label});
+  final EditorController controller;
+  final EditorLabel label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final ink = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(height: 1, color: theme.colorScheme.outlineVariant),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (final box in [true, false])
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Semantics(
+                    selected: controller.boxSelection == box,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: ink,
+                        backgroundColor: dark
+                            ? const Color(0xff20242b)
+                            : theme.colorScheme.surfaceContainerHigh,
+                        minimumSize: const Size(82, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: const StadiumBorder(),
+                        side: BorderSide(
+                          width: 1.6,
+                          color: controller.boxSelection == box
+                              ? (dark
+                                    ? const Color(0xff64affb)
+                                    : const Color(0xff287bce))
+                              : Colors.transparent,
+                        ),
+                      ),
+                      icon: CustomPaint(
+                        size: const Size(24, 16),
+                        painter: _LassoShape(box, ink),
+                      ),
+                      label: Text(
+                        box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
+                      ),
+                      onPressed: () => controller.selectBox(box),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+void _dashedOutline(Canvas canvas, Path path, Paint paint, double period) {
+  for (final metric in path.computeMetrics()) {
+    final step = metric.length / (metric.length / period).round();
+    for (var d = 0.0; d < metric.length - step / 2; d += step) {
+      canvas.drawPath(metric.extractPath(d, d + step * .5), paint);
+    }
+  }
+}
+
+class _LassoShape extends CustomPainter {
+  const _LassoShape(this.box, this.color);
+  final bool box;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = Path();
+    if (box) {
+      outline.addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(1, 1, 22, 14),
+          const Radius.circular(1.5),
+        ),
+      );
+    } else {
+      outline
+        ..moveTo(2, 4)
+        ..cubicTo(6, -2, 10, 3, 16, 3)
+        ..cubicTo(24, 3, 26, 13, 18, 14)
+        ..cubicTo(10, 16, -2, 13, 2, 4)
+        ..close();
+    }
+    _dashedOutline(
+      canvas,
+      outline,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round,
+      6.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LassoShape old) => old.box != box || old.color != color;
 }
 
 class _Presets extends StatelessWidget {
@@ -423,25 +554,6 @@ class _Presets extends StatelessWidget {
     final laser = controller.tool == WritingTool.laser;
     final highlighter = controller.tool == WritingTool.highlighter;
     final eraser = controller.tool == WritingTool.eraser;
-    if (controller.tool == WritingTool.lasso) {
-      return EditorPalette(
-        child: Wrap(
-          children: [
-            for (final box in [false, true])
-              ChoiceChip(
-                selected: controller.boxSelection == box,
-                avatar: Icon(box ? Icons.crop_square : Icons.gesture),
-                label: Text(
-                  box
-                      ? label('Box selection', 'בחירה מלבנית')
-                      : label('Freehand', 'בחירה חופשית'),
-                ),
-                onSelected: (_) => controller.selectBox(box),
-              ),
-          ],
-        ),
-      );
-    }
     final widths = controller.widths;
     final names = [
       label('Fine width', 'דק'),
@@ -1022,16 +1134,13 @@ class _ToolPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final fill = fillColor == null ? null : (Paint()..color = fillColor!);
-    if (fill != null) {
+    if (fill != null && tool != WritingTool.lasso) {
       final thickness = switch (tool) {
         WritingTool.fountain => 1.5,
         WritingTool.highlighter => 4.0,
         _ => 2.5,
       };
-      final original =
-          tool == WritingTool.lasso ||
-          tool == WritingTool.text ||
-          tool == WritingTool.laser;
+      final original = tool == WritingTool.text || tool == WritingTool.laser;
       final center = original ? 31.25 : 31.0;
       final underline = RRect.fromLTRBR(
         1,
@@ -1161,16 +1270,29 @@ class _ToolPainter extends CustomPainter {
         _shade(canvas, marker, line);
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
-        final rope = Path()
-          ..moveTo(10, 29)
-          ..cubicTo(-5, 22, 8, 6, 26, 4)
-          ..cubicTo(47, 1, 53, 19, 33, 28)
-          ..quadraticBezierTo(25, 32, 18, 31)
-          ..moveTo(11, 35)
-          ..cubicTo(3, 45, 18, 49, 28, 41)
-          ..quadraticBezierTo(36, 35, 43, 39);
-        canvas.drawPath(rope, line);
-        canvas.drawCircle(const Offset(14, 31), 4.5, line);
+        const square = Rect.fromLTWH(5, 5, 38, 38);
+        const blue = Color(0xff60acf5);
+        canvas.drawRect(
+          square,
+          Paint()..color = blue.withValues(alpha: fill == null ? 0.12 : .62),
+        );
+        _dashedOutline(canvas, Path()..addRect(square), line, 9.5);
+        for (final corner in [
+          square.topLeft,
+          square.topRight,
+          square.bottomLeft,
+          square.bottomRight,
+        ]) {
+          final handle = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: corner, width: 8, height: 8),
+            const Radius.circular(1.5),
+          );
+          canvas.drawRRect(
+            handle,
+            Paint()..color = fill == null ? color : blue,
+          );
+          canvas.drawRRect(handle, line);
+        }
       case WritingTool.eraser:
         final eraser = Path()
           ..moveTo(3, 29)

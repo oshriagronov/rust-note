@@ -1342,8 +1342,10 @@ void main() {
     expect(reopened.color, 0x1724cb);
     await _tap(tester, find.byTooltip('לאסו'));
     await _tap(tester, find.byTooltip('לאסו'));
-    await _tap(tester, find.text('בחירה מלבנית'));
+    await _tap(tester, find.text('מלבן'));
     expect(reopened.boxSelection, isTrue);
+    await _tap(tester, find.text('חופשי'));
+    expect(reopened.boxSelection, isFalse);
     await _unmount(tester);
   });
 
@@ -1375,7 +1377,7 @@ void main() {
 
     await _tap(tester, find.byTooltip('Lasso'));
     await _tap(tester, find.byTooltip('Lasso'));
-    await _tap(tester, find.text('Box selection'));
+    await _tap(tester, find.text('Box'));
     await tester.dragFrom(
       center + const Offset(-25, 0),
       const Offset(-90, -50),
