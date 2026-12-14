@@ -1324,6 +1324,8 @@ void main() {
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('עט'));
+    await tester.drag(find.byTooltip('כחול'), const Offset(90, 0));
+    await tester.pumpAndSettle();
     await tester.longPress(find.byTooltip('סגול'));
     await tester.pumpAndSettle();
     await _tap(tester, find.text('מחיקת צבע'));

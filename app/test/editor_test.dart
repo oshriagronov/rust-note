@@ -1531,6 +1531,40 @@ void main() {
     await pen.removePointer();
   });
 
+  testWidgets('color presets scroll independently of pinned tools', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.tap(find.byTooltip('Pen'));
+    await tester.pumpAndSettle();
+    List<Rect> controls() => [
+      for (final title in ['Pen', 'More colors', 'Medium width', 'Line style'])
+        tester.getRect(find.byTooltip(title)),
+    ];
+    final before = controls();
+    for (var i = 0; i < 40; i++) {
+      controller.addColor(0x110000 + i);
+    }
+    await tester.pumpAndSettle();
+    expect(controls(), before);
+    final last = find.byTooltip('#110027');
+    expect(last.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Ink black').hitTestable(), findsNothing);
+    await tester.drag(last, const Offset(2200, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Ink black').hitTestable(), findsOneWidget);
+    expect(last.hitTestable(), findsNothing);
+    expect(controls(), before);
+  });
+
   testWidgets('selected slots open a width rail and a paged color grid', (
     tester,
   ) async {

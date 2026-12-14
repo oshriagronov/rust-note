@@ -313,6 +313,8 @@ The follow-up passed all 60 host Flutter tests, formatting and analysis. Tests c
 
 The square lasso icon and integrated mode menu passed 64 host tests and all 21 debug integration tests on each simulated tablet. A dark-mode host render checked the dashed glyphs and selection outline. Tablet tests covered switching modes in Hebrew portrait, moving a box selection and transforming freehand selections. Physical tablets were not tested.
 
+All tool options now open inside the toolbar. Each color strip shows three swatches and scrolls horizontally. All 65 host tests passed, including adding 40 colors and scrolling without moving the other controls. A host render checked the dark pen palette. All 21 debug integration tests passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, including scrolling to and deleting a saved color in Hebrew. Physical tablets were not tested.
+
 #### RN-212 eraser performance
 
 Android 15 ARM64 tablet emulator (RustNoteRN201Tablet), Flutter 3.50.2 profile mode, 1200 × 800 test view at device pixel ratio 1. The [eraser benchmark](../CONTRIBUTING.md#required-emulator-and-simulator-checks) used 200 strokes with 64 samples each and 345 controller events per mode. The baseline used the preview from `2979cee` with the same benchmark added. Both runs cancelled the sweeps before committing to keep the fixture identical.

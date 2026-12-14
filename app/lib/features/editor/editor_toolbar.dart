@@ -61,21 +61,41 @@ class EditorToolbar extends StatelessWidget {
             ),
           )
         : const SizedBox.shrink();
-    final lasso = controller.tool == WritingTool.lasso;
     final tools = EditorPalette(
-      footer: lasso
-          ? AnimatedSize(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              alignment: Alignment.topCenter,
-              child: showPresets
-                  ? _LassoOptions(controller: controller, label: label)
-                  : const SizedBox.shrink(),
-            )
-          : null,
+      footer: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        switchInCurve: Curves.easeOutCubic,
+        layoutBuilder: (current, outgoing) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            for (final old in outgoing)
+              ExcludeSemantics(child: IgnorePointer(child: old)),
+            ?current,
+          ],
+        ),
+        transitionBuilder: _presetTransition,
+        child: showPresets && controller.tool.hasPresets
+            ? Column(
+                key: ValueKey(controller.tool),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Divider(height: 1, color: colors.outlineVariant),
+                  if (controller.tool == WritingTool.lasso)
+                    _LassoOptions(controller: controller, label: label)
+                  else
+                    _Presets(
+                      controller: controller,
+                      label: label,
+                      sample: sample,
+                    ),
+                ],
+              )
+            : null,
+      ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           for (final (tool, name) in [
             (WritingTool.pen, label('Pen', 'עט')),
@@ -195,31 +215,6 @@ class EditorToolbar extends StatelessWidget {
                 child: tools,
               ),
             ],
-            AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              switchInCurve: Curves.easeOutCubic,
-              layoutBuilder: (current, outgoing) => Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  for (final old in outgoing)
-                    ExcludeSemantics(child: IgnorePointer(child: old)),
-                  ?current,
-                ],
-              ),
-              transitionBuilder: _presetTransition,
-              child: showPresets && !lasso && controller.tool.hasPresets
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: _Presets(
-                        controller: controller,
-                        label: label,
-                        sample: sample,
-                      ),
-                    )
-                  : null,
-            ),
           ],
         );
       },
@@ -228,15 +223,10 @@ class EditorToolbar extends StatelessWidget {
 }
 
 Widget _presetTransition(Widget child, Animation<double> animation) =>
-    FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween(
-          begin: const Offset(0, -.08),
-          end: Offset.zero,
-        ).animate(animation),
-        child: child,
-      ),
+    SizeTransition(
+      sizeFactor: animation,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(opacity: animation, child: child),
     );
 
 AnimationStyle _popupMotion(BuildContext context) =>
@@ -418,8 +408,10 @@ class EditorPalette extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         child: footer == null
             ? child
-            : IntrinsicWidth(
+            : SizedBox(
+                width: 464,
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [child, footer!],
                 ),
@@ -439,53 +431,47 @@ class _LassoOptions extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final ink = theme.colorScheme.onSurfaceVariant;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Divider(height: 1, color: theme.colorScheme.outlineVariant),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (final box in [true, false])
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Semantics(
-                    selected: controller.boxSelection == box,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: ink,
-                        backgroundColor: dark
-                            ? const Color(0xff20242b)
-                            : theme.colorScheme.surfaceContainerHigh,
-                        minimumSize: const Size(82, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        shape: const StadiumBorder(),
-                        side: BorderSide(
-                          width: 1.6,
-                          color: controller.boxSelection == box
-                              ? (dark
-                                    ? const Color(0xff64affb)
-                                    : const Color(0xff287bce))
-                              : Colors.transparent,
-                        ),
-                      ),
-                      icon: CustomPaint(
-                        size: const Size(24, 16),
-                        painter: _LassoShape(box, ink),
-                      ),
-                      label: Text(
-                        box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
-                      ),
-                      onPressed: () => controller.selectBox(box),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final box in [true, false])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Semantics(
+                selected: controller.boxSelection == box,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: ink,
+                    backgroundColor: dark
+                        ? const Color(0xff20242b)
+                        : theme.colorScheme.surfaceContainerHigh,
+                    minimumSize: const Size(82, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: const StadiumBorder(),
+                    side: BorderSide(
+                      width: 1.6,
+                      color: controller.boxSelection == box
+                          ? (dark
+                                ? const Color(0xff64affb)
+                                : const Color(0xff287bce))
+                          : Colors.transparent,
                     ),
                   ),
+                  icon: CustomPaint(
+                    size: const Size(24, 16),
+                    painter: _LassoShape(box, ink),
+                  ),
+                  label: Text(
+                    box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
+                  ),
+                  onPressed: () => controller.selectBox(box),
                 ),
-            ],
-          ),
-        ),
-      ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -587,35 +573,33 @@ class _Presets extends StatelessWidget {
       for (final (rgb, name) in [...baseColors, ...otherColors]) rgb: name,
     };
     final swatches = controller.swatches;
-    return EditorPalette(
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final discFill = dark ? const Color(0xff2b2b2e) : const Color(0xffdedfe2);
+    final discInk = dark ? const Color(0xffdedfe2) : const Color(0xff465162);
+    return SizedBox(
+      height: 54,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (!eraser) ...[
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 240),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final rgb in swatches)
-                      Builder(
-                        builder: (ctx) =>
-                            _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
-                      ),
-                  ],
-                ),
-              ),
+            _SwatchStrip(
+              selected: swatches.indexOf(controller.color),
+              children: [
+                for (final rgb in swatches)
+                  Builder(
+                    key: ValueKey(rgb),
+                    builder: (ctx) =>
+                        _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
+                  ),
+              ],
             ),
             Builder(
               builder: (ctx) => IconButton(
                 tooltip: label('More colors', 'צבעים נוספים'),
                 icon: _disc(
-                  const Icon(Icons.add, size: 20, color: Color(0xff465162)),
+                  Icon(Icons.add, size: 20, color: discInk),
                   false,
-                  fill: const Color(0xffdedfe2),
+                  fill: discFill,
                 ),
                 onPressed: swatches.length >= 64
                     ? null
@@ -639,44 +623,55 @@ class _Presets extends StatelessWidget {
                   icon: _disc(
                     Icon(
                       Icons.circle,
-                      color: const Color(0xff465162),
+                      color: discInk,
                       size: (width * (eraser || highlighter ? 0.9 : 3.5))
                           .clamp(4, 22)
                           .toDouble(),
                     ),
                     selected,
-                    fill: const Color(0xffdedfe2),
+                    fill: discFill,
                   ),
                 );
               },
             ),
           const _PresetDivider(),
           if (laser)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final tail in [true, false])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      showCheckmark: false,
-                      shape: const StadiumBorder(),
-                      avatar: tail
-                          ? const Icon(Icons.gesture, size: 18)
-                          : const Icon(Icons.circle, size: 14),
-                      label: Text(
-                        tail
-                            ? label('Tail', 'שובל')
-                            : label('No Tail', 'ללא שובל'),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final tail in [true, false])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          padding: EdgeInsets.zero,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                          ),
+                          label: Text(
+                            tail
+                                ? label('Tail', 'שובל')
+                                : label('No Tail', 'ללא שובל'),
+                          ),
+                          selected: controller.laserTail == tail,
+                          selectedColor: colors.surfaceContainerHigh,
+                          backgroundColor: colors.surfaceContainerHigh,
+                          side: BorderSide(
+                            color: controller.laserTail == tail
+                                ? _blue
+                                : Colors.transparent,
+                            width: 1.5,
+                          ),
+                          onSelected: (_) => controller.selectLaserTail(tail),
+                        ),
                       ),
-                      selected: controller.laserTail == tail,
-                      side: controller.laserTail == tail
-                          ? BorderSide(color: colors.primary, width: 2)
-                          : BorderSide.none,
-                      onSelected: (_) => controller.selectLaserTail(tail),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             )
           else if (eraser)
             for (final (partial, title, icon) in [
@@ -697,6 +692,8 @@ class _Presets extends StatelessWidget {
                   message: title,
                   child: ChoiceChip(
                     selected: controller.partialEraser == partial,
+                    selectedColor: colors.surfaceContainerHigh,
+                    backgroundColor: colors.surfaceContainerHigh,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
                     side: BorderSide(
@@ -908,14 +905,79 @@ class _Presets extends StatelessWidget {
   }
 }
 
+class _SwatchStrip extends StatefulWidget {
+  const _SwatchStrip({required this.selected, required this.children});
+  final int selected;
+  final List<Widget> children;
+
+  @override
+  State<_SwatchStrip> createState() => _SwatchStripState();
+}
+
+class _SwatchStripState extends State<_SwatchStrip> {
+  static const _slot = 48.0;
+  static const _visible = 3;
+  late final _scroll = ScrollController(
+    keepScrollOffset: false,
+    initialScrollOffset:
+        (widget.selected - _visible + 1).clamp(0, widget.children.length) *
+        _slot,
+  );
+
+  @override
+  void didUpdateWidget(_SwatchStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected == widget.selected &&
+        old.children.length == widget.children.length) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || widget.selected < 0) return;
+      final left = widget.selected * _slot;
+      final target = _scroll.offset.clamp(left - (_visible - 1) * _slot, left);
+      if (target == _scroll.offset) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(target);
+      } else {
+        _scroll.animateTo(
+          target,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _visible * _slot,
+    child: SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final child in widget.children)
+            SizedBox(width: _slot, child: child),
+        ],
+      ),
+    ),
+  );
+}
+
 class _PresetDivider extends StatelessWidget {
   const _PresetDivider();
 
   @override
   Widget build(BuildContext context) => Container(
     width: 1,
-    height: 28,
-    margin: const EdgeInsets.symmetric(horizontal: 4),
+    height: 54,
+    margin: const EdgeInsets.symmetric(horizontal: 6),
     color: Theme.of(context).colorScheme.outlineVariant,
   );
 }
@@ -942,6 +1004,7 @@ class _LinePicker extends StatelessWidget {
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           style: TextButton.styleFrom(
             backgroundColor: colors.surfaceContainerHigh,
+            shape: const StadiumBorder(),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
