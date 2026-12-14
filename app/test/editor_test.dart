@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/eraser_preview.dart';
 import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/share_sheet.dart';
 import 'package:rust_note/features/editor/page_browser.dart';
@@ -1259,6 +1261,122 @@ void main() {
     expect(saved, hasLength(12));
   });
 
+  test('eraser respects breaks, fast crossings and long canvas strokes', () {
+    final eraser = EraserPreview();
+    addTearDown(eraser.dispose);
+    final fragmented = InkPath(id: 1, rgb: 0, opacity: 1)
+      ..add(const Offset(20, 100), 2)
+      ..add(const Offset(50, 100), 2)
+      ..startSegment()
+      ..add(const Offset(150, 100), 2)
+      ..add(const Offset(180, 100), 2);
+    final long = InkPath(id: 2, rgb: 0, opacity: 1)
+      ..add(const Offset(0, 100), 1)
+      ..add(const Offset(30000, 100), 1);
+    final marks = [fragmented, long];
+    eraser.extend(marks, const Offset(100, 20), 8, false);
+    eraser.extend(marks, const Offset(100, 180), 8, false);
+    expect(eraser.hidden(fragmented), isFalse);
+    expect(eraser.hidden(long), isTrue);
+    eraser.extend(marks, const Offset(0, 20), 8, false);
+    expect(eraser.hidden(fragmented), isTrue);
+    eraser.clear();
+    eraser.extend(marks, const Offset(30, 100), 8, true);
+    eraser.extend(marks, const Offset(30, 50), 8, true);
+    eraser.extend(marks, const Offset(160, 50), 8, true);
+    eraser.extend(marks, const Offset(160, 100), 8, true);
+    final mask = eraser.cut(fragmented)!;
+    expect(mask.contains(const Offset(30, 100)), isTrue);
+    expect(mask.contains(const Offset(160, 100)), isTrue);
+    expect(mask.contains(const Offset(100, 50)), isFalse);
+  });
+
+  testWidgets('dense erasing repaints only touched groups', (tester) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final marks = List.generate(200, (i) => _CountedMark(i + 1));
+    final target = InkPath(id: 1, rgb: 0, opacity: 1)
+      ..add(const Offset(200, 200), 2);
+    controller.committed.value = [target, ...marks.skip(1)];
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    controller.start(
+      const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(200, 180),
+    );
+    await tester.pumpAndSettle();
+    final before = marks.last.draws;
+    final adjacent = marks[1].draws;
+    controller.move(
+      const PointerMoveEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(200, 210),
+    );
+    await tester.pump();
+    expect(controller.eraserPreview.hidden(target), isTrue);
+    expect(marks[1].draws, greaterThan(adjacent));
+    expect(marks.last.draws, before);
+    controller.cancel(1);
+  });
+
+  testWidgets(
+    'partial mask clears only the swept ink pixels until cancellation',
+    (tester) async {
+      final controller =
+          EditorController(
+              page: _blankPage,
+              commitStroke: (_) => fail('ink'),
+              reopenPage: () async => _blankPage,
+              erase: (_, _, _) async => fail('cancelled'),
+            )
+            ..selectTool(WritingTool.eraser)
+            ..selectEraserMode(partial: true);
+      addTearDown(controller.dispose);
+      controller.committed.value = [
+        InkPath(id: 1, rgb: 0x112233, opacity: 1)
+          ..add(const Offset(280, 288), 6)
+          ..add(const Offset(480, 288), 6),
+      ];
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: key,
+            child: EditorScreen(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<int> center() async {
+        final surface =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = surface.toImageSync();
+        final bytes = await tester.runAsync(() => image.toByteData());
+        image.dispose();
+        int pixel(int x) => bytes!.getUint32((300 * 800 + x) * 4);
+        expect(pixel(360), 0x112233ff);
+        return pixel(400);
+      }
+
+      expect(await center(), 0x112233ff);
+      controller.start(
+        const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+        const Offset(384, 288),
+      );
+      await tester.pump();
+      expect(await center(), 0xfffefaff);
+      controller.cancel(1);
+      await tester.pump();
+      expect(await center(), 0x112233ff);
+    },
+  );
+
   testWidgets('whole erase stops painting touched ink before lift', (
     tester,
   ) async {
@@ -1324,24 +1442,21 @@ void main() {
     const down = PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus);
     const hit = Offset(170, 100);
     controller.start(down, hit);
-    expect(
-      controller.eraserPreview.remaining(mark)!.getBounds().isEmpty,
-      isTrue,
-    );
+    expect(controller.eraserPreview.hidden(mark), isTrue);
     controller.cancel(1);
-    expect(controller.eraserPreview.remaining(mark), isNull);
+    expect(controller.eraserPreview.hidden(mark), isFalse);
     expect(calls, 0);
     controller.selectEraserMode(partial: true);
     controller.start(down, hit);
-    final preview = controller.eraserPreview.remaining(mark)!;
-    expect(preview.contains(hit), isFalse);
-    expect(preview.contains(const Offset(110, 100)), isTrue);
+    final preview = controller.eraserPreview.cut(mark)!;
+    expect(preview.contains(hit), isTrue);
+    expect(preview.contains(const Offset(110, 100)), isFalse);
     controller.finishCapture(1);
     expect(calls, 1);
-    expect(controller.eraserPreview.remaining(mark), same(preview));
+    expect(controller.eraserPreview.cut(mark), same(preview));
     result.completeError(StateError('failed'));
     await tester.pump();
-    expect(controller.eraserPreview.remaining(mark), isNull);
+    expect(controller.eraserPreview.cut(mark), isNull);
     expect(controller.committed.value.single.path.contains(hit), isTrue);
   });
 

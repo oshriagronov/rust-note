@@ -1279,7 +1279,12 @@ class WritingCanvasState extends State<WritingCanvas>
       view: document.pageAt(index),
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
       marks: cached?.ink ?? const [],
-      eraser: active ? _controller.eraserPreview : null,
+      eraser:
+          active &&
+              (_controller.tool == WritingTool.eraser ||
+                  _controller.eraserPreview.active)
+          ? _controller.eraserPreview
+          : null,
       activeMarks: active ? _controller.committed : null,
       moving: active && selecting ? _selection : const {},
       transform: active && selecting ? _transform : identityTransform,
@@ -1336,6 +1341,17 @@ class _PageLayer extends StatelessWidget {
                 ),
               );
 
+              // While erasing, only repaint groups touched by this sample.
+              if (eraser case final sweep?) {
+                final size = sweep.groupSize(ink.length);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (var i = 0; i < ink.length; i += size)
+                      layer(i, math.min(i + size, ink.length)),
+                  ],
+                );
+              }
               // Keep at most two ink layers. Appends usually repaint only
               // the newest marks, without changing their compositing order.
               if (activeMarks == null || ink.length < 128) {
@@ -1365,7 +1381,10 @@ class _InkPainter extends CustomPainter {
     this.images = const {},
     this.moving = const {},
     this.transform = identityTransform,
-  }) : super(repaint: preview ?? eraser);
+  }) : super(
+         repaint:
+             preview ?? eraser?.layer(start ~/ eraser.groupSize(marks.length)),
+       );
 
   final EraserPreview? eraser;
 
@@ -1384,12 +1403,14 @@ class _InkPainter extends CustomPainter {
     view.apply(canvas);
     final visible = view.visiblePage;
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
-      final remaining = eraser?.remaining(stroke);
-      if (remaining != null) {
-        if (!visible.overlaps(remaining.getBounds())) continue;
-        canvas.save();
-        canvas.clipPath(remaining);
+      if (eraser?.hidden(stroke) == true) continue;
+      if (eraser?.cut(stroke) case final mask?) {
+        final bounds = visible.intersect(stroke.bounds);
+        if (bounds.isEmpty) continue;
+        // Isolate the cut so overlapping media and other strokes stay intact.
+        canvas.saveLayer(bounds, Paint());
         stroke.draw(canvas, images);
+        canvas.drawPath(mask, Paint()..blendMode = BlendMode.clear);
         canvas.restore();
       } else if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();

@@ -130,6 +130,8 @@ test -n "$ipad_fixture" && RN_ANDROID_PROFILE=1 RN204_FIXTURE="$ipad_fixture" ./
 
 The dense-page test prints one `RN102_BASELINE` JSON record. It records the p95 of 180 Rust bridge commits after 20 warmup strokes, Flutter's reported p95 build and raster times during 24 simulated strokes on the 200-stroke page, and the process resident memory after drawing. The test uses a 1200 × 800 Flutter view at device pixel ratio 1. Use the same build mode and host conditions for comparisons. Treat the integration runner's near-zero raster readings as uninformative. The optional hardware checks cover physical pen latency, pressure, and palm rejection.
 
+To compare RN-212 eraser previews, run `RN_ERASER_BENCH=1 RN_ANDROID_PROFILE=1 ./scripts/test-android-device.sh <emulator-serial>`. Each `RN212_ERASE` line measures three 115-event sweeps on the same 200-stroke fixture. The input timer covers controller processing, excluding rendering and disk writes. Each sweep is cancelled to keep the fixture identical. The 8.33 ms count is a reference for 120 Hz, not a dropped-frame count. Check frame build times separately and use hardware for end-to-end latency.
+
 To measure RN-211 opening time, run the optional benchmark separately from the integration suite. Compare the median of three `RN211_OPEN` readings per format on the same device and build mode. The benchmark simulates incoming files with the library already open and measures through editor mount.
 
 ```sh

@@ -205,6 +205,59 @@ void main() {
     await _waitFor(tester, _canvas);
     final controller = tester.widget<EditorScreen>(_editor).controller;
     expect(controller.committed.value, hasLength(seedCount));
+    if (const bool.fromEnvironment('RN_ERASER_BENCH')) {
+      controller.selectTool(WritingTool.eraser);
+      for (final partial in [false, true]) {
+        controller.selectEraserMode(partial: partial);
+        await tester.pumpAndSettle();
+        final samples = <int>[];
+        final frames = <FrameTiming>[];
+        final callback = frames.addAll;
+        await Future<void>.delayed(const Duration(seconds: 2));
+        binding.addTimingsCallback(callback);
+        try {
+          for (var column = 0; column < 3; column++) {
+            final x = 60.0 + 88 * column;
+            final timer = Stopwatch()..start();
+            expect(
+              controller.start(
+                const PointerDownEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36),
+              ),
+              isTrue,
+            );
+            samples.add(timer.elapsedMicroseconds);
+            await tester.pump();
+            for (var i = 1; i <= 114; i++) {
+              timer.reset();
+              controller.move(
+                const PointerMoveEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36.0 + 4 * i),
+              );
+              samples.add(timer.elapsedMicroseconds);
+              await tester.pump();
+            }
+            controller.cancel(99);
+            await tester.pumpAndSettle();
+          }
+          await Future<void>.delayed(const Duration(seconds: 2));
+        } finally {
+          binding.removeTimingsCallback(callback);
+        }
+        debugPrint(
+          'RN212_ERASE ${jsonEncode({'partial': partial, 'samples': samples.length, 'input_p95_us': _p95(samples), 'max_us': samples.reduce(math.max), 'over_8ms': samples.where((t) => t > 8333).length, 'frames': frames.length, 'build_p95_us': _p95(frames.map((f) => f.buildDuration.inMicroseconds)), 'raster_p95_us': _p95(frames.map((f) => f.rasterDuration.inMicroseconds))})}',
+        );
+      }
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      return;
+    }
     final anchor = tester.getCenter(_canvas);
 
     // Flutter can deliver frame timings in one-second batches.
@@ -268,6 +321,8 @@ void main() {
     };
     debugPrint('RN102_BASELINE ${jsonEncode(baseline)}');
   });
+
+  if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -626,10 +681,7 @@ void main() {
         if (controller.tool == WritingTool.eraser) {
           await tester.pump();
           final first = controller.committed.value.first;
-          expect(
-            controller.eraserPreview.remaining(first)?.getBounds().isEmpty,
-            isTrue,
-          );
+          expect(controller.eraserPreview.hidden(first), isTrue);
           expect(controller.committed.value, hasLength(2));
         }
         await gesture.moveBy(const Offset(22, 12));
@@ -1628,8 +1680,8 @@ void main() {
     expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
     await tester.pump();
-    final cut = controller.eraserPreview.remaining(ink)!;
-    expect(cut.contains(midpoint), isFalse);
+    final cut = controller.eraserPreview.cut(ink)!;
+    expect(cut.contains(midpoint), isTrue);
     expect(cut.getBounds().width, greaterThan(0));
     expect(ink.path.contains(midpoint), isTrue);
     expect(controller.preview.value, isEmpty);

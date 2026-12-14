@@ -311,6 +311,19 @@ The custom color picker now shares the palette popover. Drag the hue strip and s
 
 The follow-up passed all 60 host Flutter tests, formatting and analysis. Tests covered both color controls, invalid and pasted hex, painting before lift, cancelling a multi-stroke erase, and recovery after a failed write. A host render checked the reference color `#1724CB`. All 21 debug integration tests passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, including Hebrew picker navigation and confirmation, whole and partial removal before lift, Undo, Redo and reopening. Physical stylus latency was not measured.
 
+#### RN-212 eraser performance
+
+Android 15 ARM64 tablet emulator (RustNoteRN201Tablet), Flutter 3.50.2 profile mode, 1200 × 800 test view at device pixel ratio 1. The [eraser benchmark](../CONTRIBUTING.md#required-emulator-and-simulator-checks) used 200 strokes with 64 samples each and 345 controller events per mode. The baseline used the preview from `2979cee` with the same benchmark added. Both runs cancelled the sweeps before committing to keep the fixture identical.
+
+| Mode | Input p95 before → after | Max input before → after | Samples above 8.33 ms before → after | Frame build p95 before → after |
+| --- | --- | --- | --- | --- |
+| Whole | 7.141 → 0.461 ms | 10.906 → 1.277 ms | 3 → 0 | 1.097 → 0.868 ms |
+| Partial | 9.324 → 0.711 ms | 16.058 → 1.604 ms | 57 → 0 | 0.856 → 1.067 ms |
+
+The controller now tests nearby centerlines and appends partial masks without intersecting or subtracting complex Flutter paths. It retains 12 bytes of packed geometry per rendered sample in addition to the paint path. Only touched groups repaint during movement. Frame build p95 increased slightly in partial mode. The integration runner reported 1 µs raster times, which are uninformative. This measures controller work separately from rendering and saving. Physical frame pacing, pen latency and refresh rates remain unverified.
+
+All 63 host tests passed, including repaint isolation, pixel-level partial erasing, cancellation, fragment gaps and long canvas strokes. Flutter analysis and formatting passed. All 21 integration cases passed on Android 15 in debug and profile mode and on the iPad Air 11-inch (M4) simulator running iPadOS 27.0 in debug mode. The synthetic backup restored in both directions.
+
 ### RN-213 momentum page flicking
 
 On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.
