@@ -301,7 +301,7 @@ All 19 debug integration tests passed on both the Android 15 tablet emulator and
 
 On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.
 
-## Phase 3 · Library and page management
+## Phase 3 · Notebook editing and management
 
 Start after the Phase 2 editor work. RN-214 and RN-215 keep their original IDs.
 
