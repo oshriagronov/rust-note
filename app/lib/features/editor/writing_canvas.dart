@@ -17,6 +17,7 @@ import '../../rendering/paper.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
+import 'eraser_preview.dart';
 import 'laser.dart';
 import 'selection_overlay.dart';
 import 'stroke_capture.dart';
@@ -1278,6 +1279,7 @@ class WritingCanvasState extends State<WritingCanvas>
       view: document.pageAt(index),
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
       marks: cached?.ink ?? const [],
+      eraser: active ? _controller.eraserPreview : null,
       activeMarks: active ? _controller.committed : null,
       moving: active && selecting ? _selection : const {},
       transform: active && selecting ? _transform : identityTransform,
@@ -1291,6 +1293,7 @@ class _PageLayer extends StatelessWidget {
     required this.paper,
     required this.marks,
     this.activeMarks,
+    this.eraser,
     this.moving = const {},
     this.transform = identityTransform,
     super.key,
@@ -1299,6 +1302,7 @@ class _PageLayer extends StatelessWidget {
   final PaperViewport view;
   final PagePaper paper;
   final List<InkPath> marks;
+  final EraserPreview? eraser;
   final ValueListenable<List<InkPath>>? activeMarks;
   static final _idle = Listenable.merge(const []);
   final Set<int> moving;
@@ -1322,6 +1326,7 @@ class _PageLayer extends StatelessWidget {
                   painter: _InkPainter(
                     view,
                     marks: ink,
+                    eraser: eraser,
                     start: start,
                     end: end,
                     images: images,
@@ -1356,10 +1361,13 @@ class _InkPainter extends CustomPainter {
     this.start = 0,
     this.end = 0,
     this.preview,
+    this.eraser,
     this.images = const {},
     this.moving = const {},
     this.transform = identityTransform,
-  }) : super(repaint: preview);
+  }) : super(repaint: preview ?? eraser);
+
+  final EraserPreview? eraser;
 
   final List<InkPath> marks;
   final int start;
@@ -1376,7 +1384,14 @@ class _InkPainter extends CustomPainter {
     view.apply(canvas);
     final visible = view.visiblePage;
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
-      if (transform != identityTransform && moving.contains(stroke.id)) {
+      final remaining = eraser?.remaining(stroke);
+      if (remaining != null) {
+        if (!visible.overlaps(remaining.getBounds())) continue;
+        canvas.save();
+        canvas.clipPath(remaining);
+        stroke.draw(canvas, images);
+        canvas.restore();
+      } else if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();
         transform.applyTo(canvas);
         stroke.draw(canvas, images);
@@ -1419,6 +1434,7 @@ class _InkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
       !_sameMarks(oldDelegate) ||
+      oldDelegate.eraser != eraser ||
       oldDelegate.preview != preview ||
       oldDelegate.images != images ||
       oldDelegate.view != view ||

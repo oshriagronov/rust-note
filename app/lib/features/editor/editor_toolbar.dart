@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -720,70 +721,7 @@ class _Presets extends StatelessWidget {
       if (context.mounted && controller.tool == tool && rgb != null) {
         controller.addColor(rgb);
       }
-    } else {
-      await _customColor(context);
     }
-  }
-
-  Future<void> _customColor(BuildContext context) async {
-    var rgb = controller.color;
-    final picked = await showDialog<int>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text(label('Add color', 'הוספת צבע')),
-          scrollable: true,
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: Color(0xff000000 | rgb),
-                  ),
-                  title: Text(_hex(rgb), textDirection: TextDirection.ltr),
-                ),
-                for (final (shift, name) in [
-                  (16, label('Red', 'אדום')),
-                  (8, label('Green', 'ירוק')),
-                  (0, label('Blue', 'כחול')),
-                ])
-                  Row(
-                    children: [
-                      Text(name),
-                      Expanded(
-                        child: Slider(
-                          min: 0,
-                          max: 255,
-                          divisions: 255,
-                          value: ((rgb >> shift) & 255).toDouble(),
-                          label: ((rgb >> shift) & 255).toString(),
-                          onChanged: (v) => update(
-                            () => rgb =
-                                (rgb & ~(255 << shift)) | (v.round() << shift),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(label('Cancel', 'ביטול')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, rgb),
-              child: Text(label('Add', 'הוספה')),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (context.mounted && picked != null) controller.addColor(picked);
   }
 
   Future<void> _deleteMenu(BuildContext context, int rgb) async {

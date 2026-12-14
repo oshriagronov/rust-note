@@ -623,6 +623,15 @@ void main() {
           Offset(rect.left + rect.width * fraction, rect.center.dy),
           kind: PointerDeviceKind.stylus,
         );
+        if (controller.tool == WritingTool.eraser) {
+          await tester.pump();
+          final first = controller.committed.value.first;
+          expect(
+            controller.eraserPreview.remaining(first)?.getBounds().isEmpty,
+            isTrue,
+          );
+          expect(controller.committed.value, hasLength(2));
+        }
         await gesture.moveBy(const Offset(22, 12));
         await gesture.up();
         await _waitUntil(tester, () => controller.canReopen);
@@ -1251,7 +1260,12 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('צבעים נוספים'));
     await _tap(tester, find.byTooltip('צבע מותאם אישית'));
-    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('חזרה לצבעים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
+    await tester.enterText(find.byType(TextField), '1724CB');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('אישור צבע'));
+    expect(reopened.color, 0x1724cb);
     await _tap(tester, find.byTooltip('לאסו'));
     await _tap(tester, find.byTooltip('לאסו'));
     await _tap(tester, find.text('בחירה מלבנית'));
@@ -1613,6 +1627,11 @@ void main() {
     expect(controller.tool, WritingTool.eraser);
     expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
+    await tester.pump();
+    final cut = controller.eraserPreview.remaining(ink)!;
+    expect(cut.contains(midpoint), isFalse);
+    expect(cut.getBounds().width, greaterThan(0));
+    expect(ink.path.contains(midpoint), isTrue);
     expect(controller.preview.value, isEmpty);
     await eraser.up();
     expect(controller.tool, WritingTool.eraser);

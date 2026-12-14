@@ -307,6 +307,10 @@ All 21 debug integration tests passed on both the Android 15 tablet emulator and
 
 The reference menu follow-up passed 58 host tests, formatting and analysis. Host tests checked simulated stylus hover, contact and cancellation, swiping color pages and opening the custom picker. Host renders verified the popover layout. All 21 debug integration tests passed again on each simulated tablet. The checks exercised the slider on all 18 slots, the ring during movement and after lift, the eyedropper without a new stroke, persistence and Hebrew portrait menus. Hardware hover remains unverified.
 
+The custom color picker now shares the palette popover. Drag the hue strip and saturation/brightness field or enter a six-digit RGB hex value. A checkmark confirms the swatch and the back arrow returns to the palette. Whole strokes disappear on contact and partial gaps appear as the eraser moves. Lifting commits the sweep as one edit.
+
+The follow-up passed all 60 host Flutter tests, formatting and analysis. Tests covered both color controls, invalid and pasted hex, painting before lift, cancelling a multi-stroke erase, and recovery after a failed write. A host render checked the reference color `#1724CB`. All 21 debug integration tests passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27.0, including Hebrew picker navigation and confirmation, whole and partial removal before lift, Undo, Redo and reopening. Physical stylus latency was not measured.
+
 ### RN-213 momentum page flicking
 
 On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.

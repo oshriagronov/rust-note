@@ -1259,6 +1259,92 @@ void main() {
     expect(saved, hasLength(12));
   });
 
+  testWidgets('whole erase stops painting touched ink before lift', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final first = _CountedMark(1);
+    final other = _CountedMark(2);
+    other.path.reset();
+    other.startSegment();
+    other.add(const Offset(200, 100), 2);
+    controller.committed.value = [first, other];
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    final before = first.draws;
+    final neighbor = other.draws;
+    expect(before, greaterThan(0));
+    controller.start(
+      const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(100, 100),
+    );
+    await tester.pump();
+    expect(first.draws, before);
+    expect(other.draws, greaterThan(neighbor));
+    controller.move(
+      const PointerMoveEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(250, 100),
+    );
+    final after = other.draws;
+    await tester.pump();
+    expect(other.draws, after);
+    controller.cancel(1);
+    await tester.pump();
+    expect(first.draws, greaterThan(before));
+    expect(other.draws, greaterThan(after));
+  });
+
+  testWidgets('live erase rolls back on cancel and a failed write', (
+    tester,
+  ) async {
+    final result = Completer<EditorUpdate>();
+    var calls = 0;
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) {
+        calls++;
+        return result.future;
+      },
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final mark = InkPath(rgb: 0, opacity: 1, id: 1)
+      ..add(const Offset(100, 100), 2)
+      ..add(const Offset(300, 100), 2);
+    controller.committed.value = [mark];
+    const down = PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus);
+    const hit = Offset(170, 100);
+    controller.start(down, hit);
+    expect(
+      controller.eraserPreview.remaining(mark)!.getBounds().isEmpty,
+      isTrue,
+    );
+    controller.cancel(1);
+    expect(controller.eraserPreview.remaining(mark), isNull);
+    expect(calls, 0);
+    controller.selectEraserMode(partial: true);
+    controller.start(down, hit);
+    final preview = controller.eraserPreview.remaining(mark)!;
+    expect(preview.contains(hit), isFalse);
+    expect(preview.contains(const Offset(110, 100)), isTrue);
+    controller.finishCapture(1);
+    expect(calls, 1);
+    expect(controller.eraserPreview.remaining(mark), same(preview));
+    result.completeError(StateError('failed'));
+    await tester.pump();
+    expect(controller.eraserPreview.remaining(mark), isNull);
+    expect(controller.committed.value.single.path.contains(hit), isTrue);
+  });
+
   testWidgets('eraser ring follows hover and contact without a trail', (
     tester,
   ) async {
@@ -1325,7 +1411,25 @@ void main() {
     expect(controller.color, 0xa15bc5);
     await tap('More colors');
     await tap('Custom color');
-    expect(find.byType(Slider), findsNWidgets(3));
+    final field = find.byType(TextField);
+    final hue = find.bySemanticsLabel('Hue');
+    final square = find.bySemanticsLabel('Saturation and brightness');
+    await tester.tap(hue);
+    await tester.tap(square);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isNot('A15BC5'));
+    await tester.enterText(field, '12zz');
+    await tester.pump();
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(field, '#1724CB');
+    await tester.pump();
+    await tap('Use color');
+    expect(controller.color, 0x1724cb);
   });
 
   testWidgets('laser holds a dot, fades after release and never commits', (

@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import 'eraser_preview.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
 
@@ -113,6 +114,7 @@ class EditorController extends ChangeNotifier {
   bool _loadingNearby = false;
   int? _viewportTarget;
   int pageJump = 0;
+  final eraserPreview = EraserPreview();
   final ValueNotifier<List<InkPath>> committed;
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
@@ -471,10 +473,24 @@ class EditorController extends ChangeNotifier {
       line: line,
       partialEraser: partialEraser,
     );
-    _updatePreview();
+    if (tool == WritingTool.eraser) {
+      _extendEraser(_active!);
+    } else {
+      _updatePreview();
+    }
     // In a burst the controls are already locked by the pending save.
     if (updateControls) notifyListeners();
     return true;
+  }
+
+  void _extendEraser(StrokeCapture stroke) {
+    final point = stroke.finish().samples.last;
+    eraserPreview.extend(
+      committed.value,
+      Offset(point.x, point.y),
+      stroke.width,
+      stroke.partialEraser,
+    );
   }
 
   Timer? _hold;
@@ -490,9 +506,11 @@ class EditorController extends ChangeNotifier {
     // Once corrected, even lift-off drift must leave the fitted geometry intact.
     if (stroke.correction != null) return;
     final added = stroke.add(event, pagePosition);
-    if (stroke.tool != WritingTool.eraser &&
-        commitShape != null &&
-        _moved(event)) {
+    if (stroke.tool == WritingTool.eraser) {
+      if (added) _extendEraser(stroke);
+      return;
+    }
+    if (commitShape != null && _moved(event)) {
       _anchor = event.localPosition;
       _hold?.cancel();
       if (added) {
@@ -521,6 +539,7 @@ class EditorController extends ChangeNotifier {
     if (stroke == null || pointer != stroke.pointer) return;
     _hold?.cancel();
     if (stroke.tool == WritingTool.eraser) {
+      _extendEraser(stroke);
       _active = null;
       final points = stroke
           .finish()
@@ -540,6 +559,7 @@ class EditorController extends ChangeNotifier {
 
   void cancel(int pointer) {
     if (_active?.pointer != pointer) return;
+    eraserPreview.clear();
     _hold?.cancel();
     _active = null;
     _updatePreview();
@@ -710,6 +730,7 @@ class EditorController extends ChangeNotifier {
     } finally {
       editing = false;
       if (!_disposed) {
+        eraserPreview.clear();
         _updatePreview();
         notifyListeners();
       }
@@ -823,6 +844,7 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _hold?.cancel();
     _disposed = true;
+    eraserPreview.dispose();
     committed.dispose();
     preview.dispose();
     super.dispose();
