@@ -4,7 +4,11 @@
 
 Choose one feature from the [roadmap](docs/roadmap.md). Before starting, pull the latest changes into `main` and check local and remote branches for an existing branch for that feature. Continue on the existing branch if one exists; otherwise, create a branch from the updated `main` named exactly after the roadmap ID, such as `RN-103`, and push it immediately so others can see the work is underway. Use a different branch for each feature.
 
-When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. Before merging, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass and the user approves the feature as done.
+Commit and push feature work as it progresses. Use quick host checks as needed, such as formatting, static analysis, or a focused unit or widget test. For documentation-only changes, use `git diff --check`.
+
+Once development is finished and the feature is ready to merge, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run the applicable roadmap acceptance checks and regressions for affected features already on `main`. Reserve full test suites, benchmarks, device builds, and Android emulator and iPad simulator runs for this pre-merge stage.
+
+When acceptance checks pass, commit the roadmap completion update with any final feature changes and push the feature branch. Merge into `main` and push `main` only after verification passes and the user approves the feature as done.
 
 Bump the app version in `app/pubspec.yaml` only when app changes are merged into `main` or committed directly to `main`. Choose the major, minor, or patch increment according to the changes, and increment the build number after `+` for each bump. Include the bump in the merge or direct commit, not in feature-branch commits. Documentation-only, Markdown-only, and other changes that do not affect the app do not need a version bump.
 
@@ -28,7 +32,7 @@ flutter pub get --enforce-lockfile
 
 ## Checks and builds
 
-Run the Rust commands from the repository root and the Flutter commands from `app/`.
+Choose the commands relevant to the change and its stage in the [feature workflow](#feature-workflow). Run the Rust commands from the repository root and the Flutter commands from `app/`.
 
 ```sh
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -106,7 +110,7 @@ rm -rf "$ipa_install_dir"
 
 ### Required emulator and simulator checks
 
-Boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
+For pre-merge app acceptance, boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
 
 ```sh
 adb devices -l
