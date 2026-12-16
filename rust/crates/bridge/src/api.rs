@@ -527,6 +527,14 @@ impl NotebookSession {
         })
     }
 
+    pub fn move_pages(&self, page_ids: Vec<u32>, destination: u32) -> Result<bool> {
+        Ok(self.lock()?.move_pages(&page_ids, destination as usize)?)
+    }
+
+    pub fn delete_pages(&self, page_ids: Vec<u32>) -> Result<bool> {
+        Ok(self.lock()?.delete_pages(&page_ids)?)
+    }
+
     pub fn page_ids(&self) -> Result<Vec<u32>> {
         Ok(self
             .lock()?

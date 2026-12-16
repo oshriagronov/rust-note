@@ -10,7 +10,7 @@ import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
 
-class PageBrowser extends StatelessWidget {
+class PageBrowser extends StatefulWidget {
   const PageBrowser({
     required this.controller,
     required this.label,
@@ -24,50 +24,35 @@ class PageBrowser extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final VoidCallback onClose;
 
-  Future<void> _action(
-    BuildContext context,
-    int id,
-    int number,
-    PageAction action,
-  ) async {
-    PagePaper? template;
-    if (action == PageAction.setTemplate) {
-      late final PagePreview preview;
-      try {
-        preview = await controller.loadPagePreview!(id);
-      } catch (_) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                label('Preview unavailable', 'התצוגה המקדימה לא זמינה'),
-              ),
-            ),
-          );
-        }
-        return;
-      }
-      if (!context.mounted) return;
-      template = await showDialog<PagePaper>(
-        context: context,
-        builder: (_) => TemplateDialog(
-          current: preview.paper,
-          canvas: false,
-          pageNumber: number,
-          label: label,
-        ),
-      );
-      if (template == null) return;
-    } else if (action == PageAction.delete || action == PageAction.clear) {
-      final delete = action == PageAction.delete;
-      final confirmed = await showDialog<bool>(
+  @override
+  State<PageBrowser> createState() => _PageBrowserState();
+}
+
+class _PageBrowserState extends State<PageBrowser> {
+  EditorController get controller => widget.controller;
+  EditorLabel get label => widget.label;
+
+  bool _selecting = false;
+  final _selected = <int>{};
+
+  void _toggleSelection(int id) => setState(() {
+    _selecting = true;
+    if (!_selected.add(id)) _selected.remove(id);
+  });
+
+  void _endSelection() => setState(() {
+    _selecting = false;
+    _selected.clear();
+  });
+
+  Future<bool> _confirmRemoval({
+    required String title,
+    required bool delete,
+  }) async =>
+      await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(
-            delete
-                ? label('Delete page $number?', 'למחוק את עמוד $number?')
-                : label('Clear page $number?', 'לנקות את עמוד $number?'),
-          ),
+          title: Text(title),
           content: Text(
             delete
                 ? label('This cannot be undone.', 'לא ניתן לבטל את המחיקה.')
@@ -89,11 +74,137 @@ class PageBrowser extends StatelessWidget {
             ),
           ],
         ),
+      ) ??
+      false;
+
+  Future<int?> _chooseDestination(Set<int> ids, String title) {
+    final remaining = [
+      for (var index = 0; index < controller.pageCount; index++)
+        if (!ids.contains(controller.pageIdAt(index))) index + 1,
+    ];
+    int? destination;
+    return showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 360,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: remaining.length + 1,
+              itemBuilder: (context, index) => ListTile(
+                title: Text(
+                  index == remaining.length
+                      ? label('At end', 'בסוף')
+                      : label(
+                          'Before page ${remaining[index]}',
+                          'לפני עמוד ${remaining[index]}',
+                        ),
+                ),
+                selected: destination == index,
+                trailing: destination == index ? const Icon(Icons.check) : null,
+                onTap: () => refresh(() => destination = index),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(label('Cancel', 'ביטול')),
+            ),
+            FilledButton(
+              onPressed: destination == null
+                  ? null
+                  : () => Navigator.pop(ctx, destination),
+              child: Text(label('Move', 'העברה')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _moveSelected() async {
+    final ids = Set<int>.of(_selected);
+    final destination = await _chooseDestination(
+      ids,
+      label('Move ${ids.length} pages', 'העברת ${ids.length} עמודים'),
+    );
+    if (!mounted || destination == null) return;
+    final changed = await controller.changeSelectedPages(
+      ids.toList(),
+      destination: destination,
+    );
+    if (mounted && changed) _endSelection();
+  }
+
+  Future<void> _deleteSelected() async {
+    final ids = _selected.toList();
+    final confirmed = await _confirmRemoval(
+      title: label(
+        'Delete ${ids.length} pages?',
+        'למחוק ${ids.length} עמודים?',
+      ),
+      delete: true,
+    );
+    if (!mounted || !confirmed) return;
+    final changed = await controller.changeSelectedPages(ids);
+    if (mounted && changed) _endSelection();
+  }
+
+  Future<void> _action(int id, int number, PageAction action) async {
+    PagePaper? template;
+    int? destination;
+    if (action == PageAction.setTemplate) {
+      late final PagePreview preview;
+      try {
+        preview = await controller.loadPagePreview!(id);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                label('Preview unavailable', 'התצוגה המקדימה לא זמינה'),
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      template = await showDialog<PagePaper>(
+        context: context,
+        builder: (_) => TemplateDialog(
+          current: preview.paper,
+          canvas: false,
+          pageNumber: number,
+          label: label,
+        ),
       );
-      if (confirmed != true) return;
+      if (template == null) return;
+    } else if (action == PageAction.move) {
+      destination = await _chooseDestination({
+        id,
+      }, label('Move page $number', 'העברת עמוד $number'));
+      if (destination == null) return;
+    } else if (action == PageAction.delete || action == PageAction.clear) {
+      final delete = action == PageAction.delete;
+      final confirmed = await _confirmRemoval(
+        title: delete
+            ? label('Delete page $number?', 'למחוק את עמוד $number?')
+            : label('Clear page $number?', 'לנקות את עמוד $number?'),
+        delete: delete,
+      );
+      if (!confirmed) return;
     }
-    if (context.mounted) {
-      await controller.changePages(id, action, template: template);
+    if (mounted) {
+      await controller.changePages(
+        id,
+        action,
+        template: template,
+        destination: destination,
+      );
     }
   }
 
@@ -109,7 +220,7 @@ class PageBrowser extends StatelessWidget {
         position: PopupMenuPosition.under,
         color: colors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        onSelected: (action) => _action(context, id, number, action),
+        onSelected: (action) => _action(id, number, action),
         itemBuilder: (_) => [
           for (final (action, name, icon) in [
             (
@@ -121,6 +232,11 @@ class PageBrowser extends StatelessWidget {
               PageAction.duplicate,
               label('Duplicate', 'שכפול'),
               Icons.copy_outlined,
+            ),
+            (
+              PageAction.move,
+              label('Move page', 'העברת עמוד'),
+              Icons.drive_file_move_outlined,
             ),
             (
               PageAction.setTemplate,
@@ -141,7 +257,9 @@ class PageBrowser extends StatelessWidget {
             if (action == PageAction.delete) const PopupMenuDivider(),
             PopupMenuItem(
               value: action,
-              enabled: action != PageAction.delete || controller.pageCount > 1,
+              enabled:
+                  (action != PageAction.delete && action != PageAction.move) ||
+                  controller.pageCount > 1,
               child: Row(
                 children: [
                   Icon(
@@ -174,93 +292,132 @@ class PageBrowser extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final ready = controller.canReopen;
+    final count = _selected.length;
+    final canSelect =
+        controller.movePages != null && controller.deletePages != null;
+    final canChangeSelection =
+        ready && count > 0 && count < controller.pageCount;
     return Material(
-      color: colors.surfaceContainer,
-      elevation: 5,
+      color: theme.colorScheme.surfaceContainer,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label('Pages', 'עמודים'),
-                    style: theme.textTheme.titleLarge,
-                  ),
-                ),
-                IconButton(
-                  tooltip: label('Close pages', 'סגירת עמודים'),
-                  icon: const Icon(Icons.close),
-                  onPressed: onClose,
-                ),
-              ],
+          ListTile(
+            leading: IconButton(
+              tooltip: _selecting
+                  ? label('Cancel selection', 'ביטול בחירה')
+                  : label('Close pages', 'סגירת עמודים'),
+              icon: const Icon(Icons.close),
+              onPressed: ready
+                  ? (_selecting ? _endSelection : widget.onClose)
+                  : null,
             ),
+            title: Text(
+              _selecting
+                  ? label('$count selected', 'נבחרו $count')
+                  : label('Pages', 'עמודים'),
+              style: theme.textTheme.titleLarge,
+            ),
+            trailing: !_selecting && canSelect
+                ? IconButton(
+                    tooltip: label('Select pages', 'בחירת עמודים'),
+                    icon: const Icon(Icons.checklist),
+                    onPressed: ready
+                        ? () => setState(() => _selecting = true)
+                        : null,
+                  )
+                : null,
           ),
+          if (_selecting)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                overflowSpacing: 4,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: canChangeSelection ? _moveSelected : null,
+                    icon: const Icon(Icons.drive_file_move_outlined),
+                    label: Text(label('Move', 'העברה')),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: canChangeSelection ? _deleteSelected : null,
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(label('Delete', 'מחיקה')),
+                  ),
+                ],
+              ),
+            ),
           const Divider(height: 1),
           Expanded(
-            child: Scrollbar(
-              child: ReorderableListView.builder(
-                buildDefaultDragHandles: false,
-                onReorderItem: (from, to) {
-                  if (from != to && controller.canReopen) {
-                    controller.changePages(
-                      controller.pageIdAt(from),
-                      PageAction.move,
-                      destination: to,
-                    );
-                  }
-                },
-                padding: const EdgeInsets.all(16),
-                itemCount: controller.pageCount,
-                itemBuilder: (context, index) {
-                  final id = controller.pageIdAt(index);
-                  final number = index + 1;
-                  final current = controller.pageNumber == number;
-                  return Padding(
-                    key: ValueKey(id),
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Stack(
+            child: LayoutBuilder(
+              builder: (context, bounds) => Scrollbar(
+                child: GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: (bounds.maxWidth / 240).floor().clamp(1, 6),
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: .76,
+                  ),
+                  itemCount: controller.pageCount,
+                  itemBuilder: (context, index) {
+                    final id = controller.pageIdAt(index);
+                    final number = index + 1;
+                    final current = controller.pageNumber == number;
+                    final selected = _selected.contains(id);
+                    return Stack(
+                      fit: StackFit.expand,
                       children: [
-                        ReorderableDelayedDragStartListener(
-                          index: index,
-                          enabled:
-                              controller.managePage != null &&
-                              controller.canReopen,
-                          child: PageTile(
-                            key: ValueKey((
-                              id,
-                              current ? controller.committed.value : null,
-                              controller.paperRevision,
-                              current ? controller.paper : null,
-                            )),
-                            load: () => controller.loadPagePreview!(id),
-                            number: number,
-                            name: label(
+                        PageTile(
+                          key: ValueKey((
+                            id,
+                            current ? controller.committed.value : null,
+                            controller.paperRevision,
+                            current ? controller.paper : null,
+                          )),
+                          selectable: _selecting,
+                          load: () => controller.loadPagePreview!(id),
+                          number: number,
+                          name: switch ((_selecting, selected)) {
+                            (false, _) => label(
                               'Open page $number',
                               'פתיחת עמוד $number',
                             ),
-                            unavailable: label(
-                              'Preview unavailable',
-                              'התצוגה המקדימה לא זמינה',
+                            (true, false) => label(
+                              'Select page $number',
+                              'בחירת עמוד $number',
                             ),
-                            current: current,
-                            onTap: controller.canReopen
-                                ? () => onSelect(number)
-                                : null,
+                            (true, true) => label(
+                              'Deselect page $number',
+                              'ביטול בחירת עמוד $number',
+                            ),
+                          },
+                          unavailable: label(
+                            'Preview unavailable',
+                            'התצוגה המקדימה לא זמינה',
                           ),
+                          current: _selecting ? selected : current,
+                          onTap: ready
+                              ? () => _selecting
+                                    ? _toggleSelection(id)
+                                    : widget.onSelect(number)
+                              : null,
+                          onLongPress: ready && canSelect && !_selecting
+                              ? () => _toggleSelection(id)
+                              : null,
                         ),
-                        if (controller.managePage != null)
+                        if (!_selecting && controller.managePage != null)
                           PositionedDirectional(
                             top: 10,
                             end: 10,
                             child: _menu(context, id, number),
                           ),
                       ],
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -279,6 +436,7 @@ class PageTile extends StatefulWidget {
     required this.unavailable,
     required this.current,
     required this.onTap,
+    this.onLongPress,
     super.key,
   });
 
@@ -289,6 +447,7 @@ class PageTile extends StatefulWidget {
   final String unavailable;
   final bool current;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   State<PageTile> createState() => _PageTileState();
@@ -307,6 +466,7 @@ class _PageTileState extends State<PageTile> {
       button: true,
       child: InkWell(
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(4),

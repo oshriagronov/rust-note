@@ -454,6 +454,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           sharePdf: (ids) => session.sharePdf(ids: ids),
           addPage: session.addPage,
           managePage: session.managePage,
+          movePages: (ids, destination) =>
+              session.movePages(pageIds: ids, destination: destination),
+          deletePages: (ids) => session.deletePages(pageIds: ids),
           loadSizes: session.pageSizes,
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,

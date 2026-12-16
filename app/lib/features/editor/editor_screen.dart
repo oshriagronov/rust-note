@@ -323,7 +323,7 @@ class _EditorScreenState extends State<EditorScreen> {
           canPop:
               controller.canReopen && !_exporting && !_inserting && !_showPages,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _showPages && !_exporting) _togglePages();
+            if (!didPop && _showPages && controller.canReopen) _togglePages();
           },
           child: Scaffold(
             resizeToAvoidBottomInset: false,
@@ -333,15 +333,10 @@ class _EditorScreenState extends State<EditorScreen> {
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {
-                  final panelWidth = _showPages
-                      ? (bounds.maxWidth * .55).clamp(0.0, 264.0)
-                      : 0.0;
                   final railOnLeft = controller.leftHanded;
-                  final narrow = bounds.maxWidth - panelWidth < 600;
+                  final narrow = bounds.maxWidth < 600;
                   final railSharesLeadingSide = railOnLeft != he;
                   final symmetricInset = !narrow && railSharesLeadingSide;
-                  final panelOnLeft = he ? panelWidth : 0.0;
-                  final panelOnRight = he ? 0.0 : panelWidth;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -370,19 +365,15 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                         ),
                       ),
-                      if (!_focus)
+                      if (!_focus && !_showPages)
                         Positioned(
                           top: 10,
-                          left:
-                              panelOnLeft +
-                              (symmetricInset || narrow && railOnLeft
-                                  ? 62
-                                  : 10),
-                          right:
-                              panelOnRight +
-                              (symmetricInset || narrow && !railOnLeft
-                                  ? 62
-                                  : 10),
+                          left: symmetricInset || narrow && railOnLeft
+                              ? 62
+                              : 10,
+                          right: symmetricInset || narrow && !railOnLeft
+                              ? 62
+                              : 10,
                           child: AbsorbPointer(
                             absorbing: _inserting,
                             child: EditorToolbar(
@@ -392,19 +383,18 @@ class _EditorScreenState extends State<EditorScreen> {
                               showLibrary: widget.showLibrary,
                               showPresets: _showPresets,
                               onToolTap: _tapTool,
-                              onPhotoSelected:
-                                  _showPages || _exporting || _inserting
+                              onPhotoSelected: _exporting || _inserting
                                   ? null
                                   : (source) => _addPhoto(source, label),
                             ),
                           ),
                         ),
-                      if (!_focus)
+                      if (!_focus && !_showPages)
                         Positioned(
                           top: 10,
                           bottom: 10,
-                          left: railOnLeft ? panelOnLeft + 10 : null,
-                          right: railOnLeft ? null : panelOnRight + 10,
+                          left: railOnLeft ? 10 : null,
+                          right: railOnLeft ? null : 10,
                           child: SingleChildScrollView(
                             primary: false,
                             child: EditorActions(
@@ -434,25 +424,22 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                         ),
                       if (_showPages)
-                        PositionedDirectional(
-                          top: 0,
-                          bottom: 0,
-                          end: 0,
-                          width: panelWidth,
-                          child: PageBrowser(
-                            controller: controller,
-                            label: label,
-                            onClose: _togglePages,
-                            onSelect: (number) {
-                              if (_exporting) return;
-                              _togglePages();
-                              controller.goToPage(number);
-                            },
+                        Positioned.fill(
+                          child: BlockSemantics(
+                            child: PageBrowser(
+                              controller: controller,
+                              label: label,
+                              onClose: _togglePages,
+                              onSelect: (number) {
+                                _togglePages();
+                                controller.goToPage(number);
+                              },
+                            ),
                           ),
                         ),
                       Positioned(
-                        left: he ? panelWidth + 10 : 10,
-                        right: he ? 10 : panelWidth + 10,
+                        left: 10,
+                        right: 10,
                         bottom: 10,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -464,30 +451,31 @@ class _EditorScreenState extends State<EditorScreen> {
                                     ? CrossAxisAlignment.start
                                     : CrossAxisAlignment.end),
                           children: [
-                            IgnorePointer(
-                              child: EditorPalette(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                            if (!_showPages)
+                              IgnorePointer(
+                                child: EditorPalette(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    child: Text(switch (controller.tool) {
+                                      WritingTool.text => label(
+                                        'Tap the page to add text',
+                                        'יש להקיש על הדף להוספת טקסט',
+                                      ),
+                                      _ when controller.infiniteCanvas => label(
+                                        'Infinite canvas',
+                                        'קנבס אינסופי',
+                                      ),
+                                      _ => label(
+                                        'Page $pageNumber of $pageCount',
+                                        'עמוד $pageNumber מתוך $pageCount',
+                                      ),
+                                    }),
                                   ),
-                                  child: Text(switch (controller.tool) {
-                                    WritingTool.text => label(
-                                      'Tap the page to add text',
-                                      'יש להקיש על הדף להוספת טקסט',
-                                    ),
-                                    _ when controller.infiniteCanvas => label(
-                                      'Infinite canvas',
-                                      'קנבס אינסופי',
-                                    ),
-                                    _ => label(
-                                      'Page $pageNumber of $pageCount',
-                                      'עמוד $pageNumber מתוך $pageCount',
-                                    ),
-                                  }),
                                 ),
                               ),
-                            ),
                             if (storageError != null ||
                                 controller.durabilityWarning ||
                                 controller.pageDurabilityWarning)

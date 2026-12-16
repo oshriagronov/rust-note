@@ -162,7 +162,7 @@ void main() {
     expect(result?.numbers, [1, 3]);
   });
 
-  testWidgets('holding a thumbnail moves the page without opening it', (
+  testWidgets('holding a thumbnail selects the page without opening it', (
     tester,
   ) async {
     final pages = [
@@ -176,13 +176,13 @@ void main() {
       reopenPage: () async => _blankPage,
       loadPage: (_) async => _blankPage,
       loadSizes: () async => pages,
-      managePage:
-          ({required pageId, required action, destination, paper}) async {
-            expect(action, PageAction.move);
-            expect(pageId, 1);
-            pages.insert(destination!, pages.removeAt(0));
-            return true;
-          },
+      movePages: (ids, destination) async {
+        expect(ids, [1]);
+        expect(destination, 1);
+        pages.insert(destination, pages.removeAt(0));
+        return true;
+      },
+      deletePages: (_) => fail('unexpected deletion'),
       loadPagePreview: (_) async => const PagePreview(
         width: 768,
         height: 1024,
@@ -194,35 +194,27 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SizedBox(
-            width: 180,
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (_, _) => PageBrowser(
-                controller: controller,
-                label: (en, he) => en,
-                onSelect: (_) => fail('opened instead of moving'),
-                onClose: () {},
-              ),
+          body: ListenableBuilder(
+            listenable: controller,
+            builder: (_, _) => PageBrowser(
+              controller: controller,
+              label: (en, he) => en,
+              onSelect: (_) => fail('opened instead of selecting'),
+              onClose: () {},
             ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
-    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
-    final drag = await tester.startGesture(first);
-    await tester.pump(const Duration(milliseconds: 650));
+    await tester.longPress(find.bySemanticsLabel('Open page 1'));
     await tester.pumpAndSettle();
-    for (var step = 1; step <= 12; step++) {
-      await drag.moveTo(
-        Offset.lerp(first, second + const Offset(0, 25), step / 12)!,
-      );
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await tester.pump(const Duration(milliseconds: 350));
-    await drag.up();
+    expect(find.bySemanticsLabel('Deselect page 1'), findsOneWidget);
+    await tester.tap(find.text('Move'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Before page 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Move'));
     await tester.pumpAndSettle();
     expect(controller.pageNumber, 2);
     expect(controller.pageIdAt(0), 2);

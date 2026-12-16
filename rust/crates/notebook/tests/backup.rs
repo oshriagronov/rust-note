@@ -628,3 +628,67 @@ fn reordered_pages_keep_ink_templates_and_journals_through_backup() {
     copy.reopen().unwrap();
     assert_eq!(copy.visible_strokes(3).unwrap().count(), 1);
 }
+
+#[test]
+fn batch_page_edits_preserve_document_order_content_and_latest_template() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Page grid").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    for id in 1..=6 {
+        if id > 1 {
+            assert_eq!(store.add_page().unwrap().id, id);
+        }
+        store
+            .commit_on_page(id, PEN, vec![sample(f64::from(id) * 10., 30., 0)])
+            .unwrap();
+    }
+    store.set_template(1, Paper::Grid).unwrap();
+    store.set_template(4, Paper::Dots).unwrap();
+    store.move_selection(5, vec![1], [15., 0.]).unwrap();
+
+    fn ids(store: &notebook::storage::Store) -> Vec<u32> {
+        store
+            .notebook()
+            .manifest()
+            .pages
+            .iter()
+            .map(|p| p.id)
+            .collect()
+    }
+
+    assert!(store.move_pages(&[2, 8], 0).is_err());
+    assert!(store.move_pages(&[2, 5], 5).is_err());
+    assert!(store.delete_pages(&[2, 2]).is_err());
+    assert!(store.delete_pages(&[2, 8]).is_err());
+    assert!(store.delete_pages(&[1, 2, 3, 4, 5, 6]).is_err());
+    assert_eq!(ids(&store), [1, 2, 3, 4, 5, 6]);
+
+    assert!(store.move_pages(&[5, 2], 1).unwrap());
+    assert_eq!(ids(&store), [1, 2, 5, 3, 4, 6]);
+    assert!(store.delete_pages(&[4, 1]).unwrap());
+    assert_eq!(ids(&store), [2, 5, 3, 6]);
+    assert_eq!(store.page_papers(), [Paper::Dots; 4]);
+    assert!(store.visible_strokes(1).is_err());
+    assert!(store.visible_strokes(4).is_err());
+    assert_eq!(store.stroke_offset(5, 1).unwrap(), [15., 0.]);
+
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(ids(&store), [2, 5, 3, 6]);
+    assert_eq!(notebook::pdf::export(&store, None).unwrap(), pdf);
+
+    let path = support.path().join("batch.rustnote");
+    store.write_archive(&path).unwrap();
+    let restored = library.restore_backup(&path).unwrap();
+    let mut copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(ids(&copy), [2, 5, 3, 6]);
+    assert_eq!(notebook::pdf::export(&copy, None).unwrap(), pdf);
+    for id in ids(&copy) {
+        let stroke = copy.visible_strokes(id).unwrap().next().unwrap();
+        assert_eq!(stroke.samples[0].x, f64::from(id) * 10.);
+    }
+    copy.step_history(5, false).unwrap();
+    assert_eq!(copy.stroke_offset(5, 1).unwrap(), [0., 0.]);
+    assert_eq!(copy.add_page().unwrap().id, 7);
+}
