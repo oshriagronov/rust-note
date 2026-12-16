@@ -95,6 +95,15 @@ pub struct Page {
 #[serde(rename_all = "snake_case")]
 pub enum Background {
     Blank,
+    Tint(u32),
+}
+impl Background {
+    pub fn rgb(self) -> Option<u32> {
+        match self {
+            Self::Blank => None,
+            Self::Tint(rgb) => Some(rgb),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

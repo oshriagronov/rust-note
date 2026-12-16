@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import 'editor_settings.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
     Localizations.localeOf(context).languageCode == 'he' ? hebrew : english;
@@ -17,6 +18,7 @@ String sortLabel(BuildContext context, NotebookSort sort) => switch (sort) {
 
 extension PreferenceChanges on LocalPreferences {
   LocalPreferences withChanges({
+    EditorDefaults? editor,
     AppearanceMode? appearance,
     NotebookView? view,
     NotebookSort? sortBy,
@@ -25,6 +27,7 @@ extension PreferenceChanges on LocalPreferences {
     bool? fingerDrawing,
     List<ToolPresets>? presets,
   }) => LocalPreferences(
+    editor: editor ?? this.editor,
     appearance: appearance ?? this.appearance,
     view: view ?? this.view,
     sortBy: sortBy ?? this.sortBy,
@@ -108,6 +111,48 @@ class _LibrarySettingsState extends State<LibrarySettings> {
   late var _preferences = widget.initial;
   var _subject = _Subject.appearance;
   bool _busy = false;
+  EditorSection? _section;
+  bool _saving = false;
+  late var _saved = widget.initial;
+
+  // Coalesce rapid edits without letting an older write finish last.
+  Future<void> _change(LocalPreferences next) async {
+    setState(() => _preferences = next);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      while (mounted && !identical(_saved, _preferences)) {
+        final snapshot = _preferences;
+        await widget.save(snapshot);
+        _saved = snapshot;
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final retry = _preferences;
+      final failedAt = _saved;
+      setState(() => _preferences = _saved);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            label('Could not save settings', 'לא ניתן לשמור את ההגדרות'),
+          ),
+          action: SnackBarAction(
+            label: label('Retry', 'ניסיון חוזר'),
+            onPressed: () {
+              if (mounted &&
+                  identical(_saved, _preferences) &&
+                  identical(_saved, failedAt)) {
+                _change(retry);
+              }
+            },
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<List<LibraryEntry>>? _deleted;
 
   String label(String en, String he) => libraryLabel(context, en, he);
@@ -194,7 +239,10 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     };
     final narrow = MediaQuery.sizeOf(context).width < 640;
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && !_saving && _section == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _section != null) setState(() => _section = null);
+      },
       child: Theme(
         data: ThemeData(colorScheme: colors),
         child: Scaffold(
@@ -206,7 +254,15 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                   padding: const EdgeInsetsDirectional.fromSTEB(8, 10, 20, 10),
                   child: Row(
                     children: [
-                      const BackButton(),
+                      BackButton(
+                        onPressed: () {
+                          if (_section != null) {
+                            setState(() => _section = null);
+                          } else if (!_busy && !_saving) {
+                            Navigator.pop(context);
+                          }
+                        },
+                      ),
                       Expanded(
                         child: Text(
                           label('Settings', 'הגדרות'),
@@ -215,21 +271,6 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      FilledButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _run(
-                                () async {
-                                  await widget.save(_preferences);
-                                  if (mounted) Navigator.pop(this.context);
-                                },
-                                label(
-                                  'Could not save settings',
-                                  'לא ניתן לשמור את ההגדרות',
-                                ),
-                              ),
-                        child: Text(label('Save settings', 'שמירת הגדרות')),
                       ),
                     ],
                   ),
@@ -271,20 +312,30 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 760),
                             child: ListView(
-                              key: ValueKey(_subject),
+                              key: ValueKey((_subject, _section)),
                               padding: EdgeInsets.symmetric(
                                 horizontal: narrow ? 12 : 28,
                                 vertical: 28,
                               ),
                               children: [
-                                Text(
-                                  subjects[_subject]!.$2,
-                                  style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -.5,
+                                if (_section != null)
+                                  Text(
+                                    _section!.nameFor(label),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    subjects[_subject]!.$2,
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -.5,
+                                    ),
                                   ),
-                                ),
                                 const SizedBox(height: 24),
                                 ...switch (_subject) {
                                   _Subject.appearance => _appearance(),
@@ -318,6 +369,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     final selected = subject == _subject;
     void select() => setState(() {
       _subject = subject;
+      _section = null;
       if (subject == _Subject.deleted) {
         _deleted = widget.library.recentlyDeleted();
       }
@@ -385,11 +437,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
               child: InkWell(
                 onTap: _busy
                     ? null
-                    : () => setState(
-                        () => _preferences = _preferences.withChanges(
-                          appearance: mode,
-                        ),
-                      ),
+                    : () => _change(_preferences.withChanges(appearance: mode)),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Column(
@@ -482,42 +530,43 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     ]),
   ];
 
-  List<Widget> _editor() => [
-    _group(label('Defaults', 'ברירות מחדל'), [
-      _option(label('Writing hand', 'יד כותבת'), _preferences.leftHanded, {
-        false: label('Right', 'ימין'),
-        true: label('Left', 'שמאל'),
-      }, (value) => _preferences.withChanges(leftHanded: value)),
-    ]),
-    _group(label('Gestures', 'מחוות'), [
-      SwitchListTile(
-        title: Text(label('Draw with finger', 'כתיבה באצבע')),
-        subtitle: Text(
-          label(
-            'When off, drag with one finger to move around the page.',
-            'כשהאפשרות כבויה, גרירה באצבע אחת מזיזה את הדף.',
-          ),
+  List<Widget> _editor() {
+    final defaults = _preferences.editor ?? defaultEditor;
+    if (_section case final section?) {
+      return [
+        EditorSettings(
+          section: section,
+          defaults: defaults,
+          preferences: _preferences,
+          onChanged: (value) =>
+              _change(_preferences.withChanges(editor: value)),
+          onHand: (value) =>
+              _change(_preferences.withChanges(leftHanded: value)),
+          onFinger: (value) =>
+              _change(_preferences.withChanges(fingerDrawing: value)),
         ),
-        value: _preferences.fingerDrawing,
-        onChanged: _busy
-            ? null
-            : (value) => setState(
-                () => _preferences = _preferences.withChanges(
-                  fingerDrawing: value,
-                ),
-              ),
-      ),
-      ListTile(
-        title: Text(label('Zoom and pan', 'שינוי גודל ותנועה')),
-        subtitle: Text(
-          label(
-            'Pinch to zoom or drag with two fingers to move the page.',
-            'צביטה לשינוי גודל התצוגה או גרירה בשתי אצבעות להזזת הדף.',
-          ),
-        ),
-      ),
-    ]),
-  ];
+      ];
+    }
+    Widget link(EditorSection section, {String? value}) => ListTile(
+      title: Text(section.nameFor(label)),
+      subtitle: value == null
+          ? null
+          : Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => setState(() => _section = section),
+    );
+    return [
+      _group(label('Document defaults', 'ברירות מחדל למסמכים'), [
+        link(EditorSection.template, value: paperName(defaults.paper, label)),
+        link(EditorSection.title, value: defaults.noteTitle(context)),
+      ]),
+      _group(label('More options', 'אפשרויות נוספות'), [
+        link(EditorSection.typing),
+        link(EditorSection.handwriting),
+        link(EditorSection.gestures),
+      ]),
+    ];
+  }
 
   List<Widget> _about() => [
     _group('Rust Note', [
@@ -631,7 +680,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         onChanged: _busy
             ? null
             : (value) {
-                if (value != null) setState(() => _preferences = update(value));
+                if (value != null) _change(update(value));
               },
       ),
     ),

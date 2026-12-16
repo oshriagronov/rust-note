@@ -62,13 +62,20 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                 crop.width,
                 crop.height,
                 store.edit_state(page.id)?.0,
+                page.background.rgb(),
             )?;
             writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
             (width, height)
         } else {
             let (width, height) = (page.width, page.height);
             writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
-            write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
+            write_paper(
+                &mut content,
+                width,
+                height,
+                store.edit_state(page.id)?.0,
+                page.background.rgb(),
+            )?;
             (width, height)
         };
         let mut resources = BTreeSet::new();
@@ -76,14 +83,19 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
         let mut has_text = false;
         for stroke in store.visible_strokes(page.id)? {
             match &stroke.media {
-                Some(Media::Text { bounds, text, size }) => {
+                Some(Media::Text {
+                    bounds,
+                    text,
+                    size,
+                    format,
+                }) => {
                     let transform = store.stroke_transform(page.id, stroke.id)?;
                     font.write_text(
                         &mut content,
                         transform,
                         *bounds,
                         text,
-                        *size,
+                        (*size, *format),
                         stroke.style.rgb,
                     )?;
                     has_text = true;
@@ -204,11 +216,28 @@ fn canvas_crop(store: &Store, page: &crate::document::Page) -> Result<Bounds, St
     })
 }
 
-fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) -> io::Result<()> {
-    writeln!(
-        content,
-        "1 .996078 .980392 rg 0 0 {width:.3} {height:.3} re f"
-    )?;
+fn write_paper(
+    content: &mut impl Write,
+    width: f64,
+    height: f64,
+    paper: Paper,
+    rgb: Option<u32>,
+) -> io::Result<()> {
+    if let Some(rgb) = rgb {
+        let [_, r, g, b] = rgb.to_be_bytes();
+        writeln!(
+            content,
+            "{:.6} {:.6} {:.6} rg 0 0 {width:.3} {height:.3} re f",
+            f64::from(r) / 255.,
+            f64::from(g) / 255.,
+            f64::from(b) / 255.
+        )?;
+    } else {
+        writeln!(
+            content,
+            "1 .996078 .980392 rg 0 0 {width:.3} {height:.3} re f"
+        )?;
+    }
     if paper == Paper::Blank {
         return Ok(());
     }
@@ -514,7 +543,7 @@ impl PdfFont {
         transform: Transform,
         bounds: Bounds,
         text: &str,
-        size: f64,
+        (size, format): (f64, media::TextFormat),
         rgb: u32,
     ) -> Result<(), StoreError> {
         begin_media(out, transform, bounds)?;
@@ -526,7 +555,18 @@ impl PdfFont {
             f64::from(green) / 255.0,
             f64::from(blue) / 255.0
         )?;
-        for line in media::layout_text(text, size, bounds.width).lines {
+        let slant = if format.italic { "0.18" } else { "0" };
+        for line in media::layout_text(text, size, bounds.width, format).lines {
+            if format.underline {
+                writeln!(
+                    out,
+                    "ET {:.6} {:.6} {:.6} {:.6} re f BT /T {size:.6} Tf",
+                    line.left,
+                    line.baseline + size * 0.1,
+                    line.width,
+                    size * 0.05
+                )?;
+            }
             for glyph in line.glyphs {
                 let next = self.cids.len() + 1;
                 let cid = match self.cids.entry((glyph.id.0, glyph.source.to_owned())) {
@@ -538,9 +578,17 @@ impl PdfFont {
                 // The page coordinate space points down, but font coordinates point up.
                 writeln!(
                     out,
-                    "1 0 0 -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
+                    "1 0 {slant} -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
                     glyph.x, glyph.y
                 )?;
+                if format.bold {
+                    writeln!(
+                        out,
+                        "1 0 {slant} -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
+                        glyph.x + size * 0.035,
+                        glyph.y
+                    )?;
+                }
             }
         }
         out.write_all(b"ET Q\n")?;

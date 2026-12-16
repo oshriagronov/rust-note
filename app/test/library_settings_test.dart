@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -6,78 +8,142 @@ import 'package:rust_note/features/library/library_settings.dart';
 class _Library extends Fake implements NotebookLibrary {}
 
 void main() {
-  testWidgets(
-    'Back discards a preview and a failed save keeps the whole draft',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(800, 1200);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('settings autosave rolls back on failure and supports retry', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final attempts = <LocalPreferences>[];
-      final settings = LibrarySettings(
-        initial: const LocalPreferences(
-          appearance: AppearanceMode.light,
-          view: NotebookView.grid,
-          sortBy: NotebookSort.name,
-          ascending: true,
-          leftHanded: false,
-          fingerDrawing: false,
-          presets: [],
-        ),
-        library: _Library(),
-        onChanged: (_) => fail('Unexpected workspace change'),
-        warnDurability: () => fail('Unexpected durability warning'),
-        save: (draft) async {
-          attempts.add(draft);
-          if (attempts.length == 1) throw StateError('Storage unavailable');
-        },
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => settings),
-                ),
-                child: const Text('Open'),
+    final attempts = <LocalPreferences>[];
+    final settings = LibrarySettings(
+      initial: const LocalPreferences(
+        appearance: AppearanceMode.light,
+        view: NotebookView.grid,
+        sortBy: NotebookSort.name,
+        ascending: true,
+        leftHanded: false,
+        fingerDrawing: false,
+        presets: [],
+      ),
+      library: _Library(),
+      onChanged: (_) => fail('Unexpected workspace change'),
+      warnDurability: () => fail('Unexpected durability warning'),
+      save: (draft) async {
+        attempts.add(draft);
+        if (attempts.length == 1) throw StateError('Storage unavailable');
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => settings),
               ),
+              child: const Text('Open'),
             ),
           ),
         ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    Brightness preview() =>
+        Theme.of(tester.element(find.text('Theme'))).brightness;
+
+    await tap('Open');
+    await tap('Dark');
+    expect(preview(), Brightness.light);
+    expect(find.textContaining('Could not save settings'), findsOneWidget);
+    await tap('Retry');
+    expect(preview(), Brightness.dark);
+    expect(find.text('Save settings'), findsNothing);
+    await tap('Note editor');
+    expect(find.text('Document defaults'), findsOneWidget);
+    expect(find.text('Writing hand'), findsNothing);
+    await tap('Gestures');
+    await tester.ensureVisible(find.text('Draw with fingers'));
+    await tester.pumpAndSettle();
+    await tap('Draw with fingers');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(attempts, hasLength(3));
+    expect(attempts.last.fingerDrawing, isTrue);
+    expect(attempts.last.appearance, AppearanceMode.dark);
+  });
+
+  testWidgets(
+    'Hebrew title and template changes coalesce during a slow write',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(768, 1024);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final pending = Completer<void>();
+      final writes = <LocalPreferences>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('he'),
+          supportedLocales: const [Locale('he')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: LibrarySettings(
+            initial: const LocalPreferences(
+              appearance: AppearanceMode.dark,
+              view: NotebookView.list,
+              sortBy: NotebookSort.created,
+              ascending: true,
+              leftHanded: true,
+              fingerDrawing: false,
+              presets: [],
+            ),
+            library: _Library(),
+            onChanged: (_) => fail('Workspace changed'),
+            warnDurability: () => fail('Storage warning'),
+            save: (p) async {
+              writes.add(p);
+              if (writes.length == 1) await pending.future;
+            },
+          ),
+        ),
       );
-      Future<void> tap(String label) async {
-        await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
         await tester.pumpAndSettle();
       }
 
-      Brightness preview() =>
-          Theme.of(tester.element(find.text('Theme'))).brightness;
-
-      await tap('Open');
-      await tap('Dark');
-      expect(preview(), Brightness.dark);
-      await tester.pageBack();
+      await tap(find.text('עורך המחברות'));
+      await tap(find.text('תבנית'));
+      await tap(find.text('נקודות'));
+      await tap(find.byTooltip('#fff7c9'));
+      await tap(find.byType(BackButton));
+      await tap(find.text('כותרת המחברת'));
+      await tester.enterText(find.byType(TextField), 'יומן');
       await tester.pumpAndSettle();
-      expect(attempts, isEmpty);
-      await tap('Open');
-      expect(preview(), Brightness.light);
-      await tap('Dark');
-      await tap('Note editor');
-      await tap('Draw with finger');
-      await tap('About');
-      await tap('Save settings');
-      expect(find.textContaining('Could not save settings'), findsOneWidget);
-      await tap('Appearance');
-      expect(preview(), Brightness.dark);
-      await tap('Save settings');
-      expect(find.text('Open'), findsOneWidget);
-      expect(attempts, hasLength(2));
-      expect(attempts.last, attempts.first);
-      expect(attempts.last.fingerDrawing, isTrue);
-      expect(attempts.last.appearance, AppearanceMode.dark);
+      expect(find.textContaining('יומן'), findsWidgets);
+      expect(writes, hasLength(1));
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(2));
+      expect(writes.last.editor!.paper, PagePaper.dots.index);
+      expect(writes.last.editor!.paperRgb, 0xfff7c9);
+      expect(writes.last.editor!.title, 'יומן');
+      expect(writes.last.leftHanded, isTrue);
+      await tap(find.byType(BackButton));
+      await tap(find.text('הקלדה'));
+      await tap(find.byTooltip('נטוי'));
+      expect(writes.last.editor!.italic, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 }

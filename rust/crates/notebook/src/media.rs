@@ -46,6 +46,37 @@ impl Bounds {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextFormat {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+}
+impl Default for TextFormat {
+    fn default() -> Self {
+        Self {
+            bold: false,
+            italic: false,
+            underline: false,
+            spacing: 10,
+        }
+    }
+}
+impl TextFormat {
+    fn plain(&self) -> bool {
+        *self == Self::default()
+    }
+    fn validate(self) -> Result<(), InkError> {
+        if matches!(self.spacing, 10 | 12 | 15 | 20) {
+            Ok(())
+        } else {
+            Err(InkError::MediaBounds)
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Media {
@@ -53,6 +84,8 @@ pub enum Media {
         bounds: Bounds,
         text: String,
         size: f64,
+        #[serde(default, skip_serializing_if = "TextFormat::plain")]
+        format: TextFormat,
     },
     Image {
         bounds: Bounds,
@@ -73,7 +106,9 @@ impl Media {
         [x, y]: [f64; 2],
         text: String,
         size: f64,
+        format: TextFormat,
     ) -> Result<Self, InkError> {
+        format.validate()?;
         let text = text
             .replace("\r\n", "\n")
             .replace('\r', "\n")
@@ -86,10 +121,15 @@ impl Media {
             .width
             .min((page.width - x).max((size * 6.0).min(320.0)))
             .min(420.0);
-        let measured = layout_text(&text, size, width);
+        let measured = layout_text(&text, size, width, format);
         let width = width.min(measured.width.ceil() + 2.0);
         let bounds = place(page, [x, y], width, measured.height)?;
-        Ok(Self::Text { bounds, text, size })
+        Ok(Self::Text {
+            bounds,
+            text,
+            size,
+            format,
+        })
     }
 
     pub(crate) fn image(page: &Page, [x, y]: [f64; 2], bytes: Vec<u8>) -> Result<Self, InkError> {
@@ -193,9 +233,12 @@ impl Media {
             return Err(InkError::MediaBounds);
         }
         match self {
-            Self::Text { text, size, .. } => {
+            Self::Text {
+                text, size, format, ..
+            } => {
+                format.validate()?;
                 validate_text(text, *size)?;
-                let layout = layout_text(text, *size, bounds.width);
+                let layout = layout_text(text, *size, bounds.width, *format);
                 if layout.height > bounds.height + 1e-6 || layout.width > bounds.width + 1e-6 {
                     return Err(InkError::MediaBounds);
                 }
@@ -250,6 +293,9 @@ pub(crate) struct Glyph<'a> {
 }
 
 pub(crate) struct TextLine<'a> {
+    pub left: f64,
+    pub baseline: f64,
+    pub width: f64,
     pub glyphs: Vec<Glyph<'a>>,
 }
 
@@ -259,10 +305,11 @@ pub(crate) struct TextLayout<'a> {
     pub height: f64,
 }
 
-pub(crate) fn layout_text(text: &str, size: f64, width: f64) -> TextLayout<'_> {
+pub(crate) fn layout_text(text: &str, size: f64, width: f64, format: TextFormat) -> TextLayout<'_> {
     let scale = size / f64::from(FACE.units_per_em());
     let ascent = f64::from(FACE.ascender()) * scale;
-    let line_height = (f64::from(FACE.height()) * scale).max(size * 1.2);
+    let line_height =
+        (f64::from(FACE.height()) * scale).max(size * 1.2) * f64::from(format.spacing) / 10.;
     let mut lines = Vec::new();
     let mut widest = 0.0_f64;
     for paragraph in text.split('\n') {
@@ -372,7 +419,12 @@ fn push_line<'a>(
         glyph.y += baseline;
     }
     *widest = widest.max(measured);
-    lines.push(TextLine { glyphs });
+    lines.push(TextLine {
+        glyphs,
+        left,
+        baseline,
+        width: measured,
+    });
 }
 
 fn shape_line(text: &str, base: Level, scale: f64) -> (Vec<Glyph<'_>>, f64) {
@@ -437,19 +489,33 @@ mod image_bytes {
 
 /// Path commands in local text-box units. The opcodes are move, line, quadratic,
 /// cubic, and close, followed by the corresponding coordinate pairs.
-pub fn text_outline(text: &str, size: f64, width: f64) -> Vec<f32> {
+pub fn text_outline(text: &str, size: f64, width: f64, format: TextFormat) -> Vec<f32> {
     let scale = (size / f64::from(FACE.units_per_em())) as f32;
     let mut outline = TextOutline {
         commands: Vec::new(),
         x: 0.0,
         y: 0.0,
         scale,
+        slant: if format.italic { 0.18 } else { 0. },
     };
-    for line in layout_text(text, size, width).lines {
+    for line in layout_text(text, size, width, format).lines {
+        if format.underline {
+            let left = line.left as f32;
+            let right = (line.left + line.width) as f32;
+            let top = (line.baseline + size * 0.1) as f32;
+            let bottom = top + size as f32 * 0.05;
+            outline.commands.extend([
+                0., left, top, 1., right, top, 1., right, bottom, 1., left, bottom, 4.,
+            ]);
+        }
         for glyph in line.glyphs {
             outline.x = glyph.x as f32;
             outline.y = glyph.y as f32;
             FACE.outline_glyph(glyph.id, &mut outline);
+            if format.bold {
+                outline.x += size as f32 * 0.035;
+                FACE.outline_glyph(glyph.id, &mut outline);
+            }
         }
     }
     outline.commands
@@ -460,14 +526,17 @@ struct TextOutline {
     x: f32,
     y: f32,
     scale: f32,
+    slant: f32,
 }
 
 impl TextOutline {
     fn command(&mut self, opcode: f32, points: &[[f32; 2]]) {
         self.commands.push(opcode);
         for &[x, y] in points {
-            self.commands
-                .extend([self.x + x * self.scale, self.y - y * self.scale]);
+            self.commands.extend([
+                self.x + (x + y * self.slant) * self.scale,
+                self.y - y * self.scale,
+            ]);
         }
     }
 }

@@ -16,6 +16,7 @@ import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
 import 'library_dialogs.dart';
 import 'library_settings.dart';
+import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 
@@ -141,7 +142,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _newNotebook() async {
     final folder = _folder;
-    final edit = await notebookTitleDialog(context);
+    final edit = await notebookTitleDialog(
+      context,
+      suggestedTitle: (_preferences?.editor ?? defaultEditor).noteTitle(
+        context,
+      ),
+    );
     if (edit == null || !mounted) return;
     final title = edit.name;
     await _change((library) async {
@@ -408,7 +414,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (!mounted) return;
         late final EditorController controller;
         var saves = Future<void>.value();
+        final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
+          editorDefaults: defaults,
           presets: preferences.presets,
           onPresetsChanged: (presets) {
             saves = saves
@@ -476,6 +484,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           commitShape: (input) =>
               session.commitShape(pageId: controller.page.id, input: input),
           commitText: (position, text, size, rgb) => session.commitText(
+            format: FontFormat(
+              bold: defaults.bold,
+              italic: defaults.italic,
+              underline: defaults.underline,
+              spacing: defaults.spacing,
+            ),
             pageId: controller.page.id,
             position: position,
             text: text,

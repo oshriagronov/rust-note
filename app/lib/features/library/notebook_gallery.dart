@@ -322,7 +322,8 @@ class _Preview extends StatelessWidget {
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            if (preview == null || preview.strokes.isEmpty) {
+            if (preview == null ||
+                preview.strokes.isEmpty && preview.paperRgb == null) {
               return const SizedBox.expand();
             }
             final marks = preview.strokes.map(InkPath.committed).toList();
@@ -351,6 +352,10 @@ class _ThumbnailInk extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (preview.paperRgb case final rgb?) {
+      canvas.drawColor(Color(0xff000000 | rgb), BlendMode.srcOver);
+    }
+    if (strokes.isEmpty) return;
     final area = infiniteCanvas
         ? strokes
               .map((mark) => mark.bounds)

@@ -2634,7 +2634,7 @@ void main() {
     await _tap(tester, find.byTooltip('Recover'));
     await _waitFor(tester, find.text('No recently deleted notebooks'));
     expect(find.byType(SnackBar), findsNothing);
-    await _tap(tester, find.text('Save settings'));
+    await _tap(tester, find.byType(BackButton));
     await _waitFor(tester, find.byTooltip('Notebook options'));
     await remove();
     await _tap(tester, find.text('Settings'));
@@ -2846,9 +2846,30 @@ void main() {
       await _selectSetting(tester, 'Library view', 'List');
       await _selectSetting(tester, 'Sort by', 'Date created');
       await _tap(tester, find.text('Note editor'));
+      expect(find.text('Save settings'), findsNothing);
+      await _tap(tester, find.text('Template'));
+      await _tap(tester, find.text('Ruled'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Note title'));
+      await tester.enterText(find.byType(TextField), 'Journal');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await _selectSetting(tester, 'Include date', 'None');
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Typing'));
+      await _tap(tester, find.byTooltip('Bold'));
+      await _tap(tester, find.byTooltip('Increase size'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Handwriting & drawing'));
       await _selectSetting(tester, 'Writing hand', 'Left');
-      await _tap(tester, find.text('Draw with finger'));
-      await _tap(tester, find.text('Save settings'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Gestures'));
+      await _tap(tester, find.text('2 finger double tap'));
+      await tester.ensureVisible(find.text('Draw with fingers'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Draw with fingers'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.byType(BackButton));
       await _waitFor(tester, find.byTooltip('Switch to grid view'));
 
       await _restart(tester, app);
@@ -2863,6 +2884,21 @@ void main() {
       expect(restored.preferences.ascending, isTrue);
       expect(restored.preferences.sortBy.name, 'created');
       expect(restored.preferences.fingerDrawing, isTrue);
+      final defaults = restored.preferences.editor!;
+      expect(defaults.historyGesture, 1);
+      expect(defaults.bold, isTrue);
+      expect(defaults.fontSize, 15);
+      expect(defaults.title, 'Journal');
+      await _tap(tester, _enabledNewNotebook());
+      expect(find.text('Journal'), findsOneWidget);
+      await _tap(tester, find.text('Create'));
+      await _waitFor(tester, find.text('Journal'));
+      final created = (await check.workspace()).notebooks.singleWhere(
+        (book) => book.title == 'Journal',
+      );
+      final session = await check.openNotebook(id: created.id);
+      expect((await session.loadSnapshot()).paper, PagePaper.lined);
+      session.dispose();
       expect(
         restored.folders.singleWhere((folder) => folder.name == 'School').color,
         0x7155a6,

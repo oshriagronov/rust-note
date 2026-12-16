@@ -14,7 +14,7 @@ import 'eraser_preview.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
 
-typedef PageArtwork = ({PagePaper paper, List<InkPath> ink});
+typedef PageArtwork = ({int? paperRgb, PagePaper paper, List<InkPath> ink});
 typedef _CachedPage = ({
   PageDetails details,
   PageArtwork artwork,
@@ -22,7 +22,13 @@ typedef _CachedPage = ({
   bool canRedo,
 });
 
-typedef PageDetails = ({String title, int id, Size size, int maxStrokeSamples});
+typedef PageDetails = ({
+  String title,
+  int id,
+  Size size,
+  int maxStrokeSamples,
+  int? paperRgb,
+});
 
 class EditorController extends ChangeNotifier {
   EditorController({
@@ -52,6 +58,7 @@ class EditorController extends ChangeNotifier {
     this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
+    this.editorDefaults,
     List<ToolPresets> presets = const [],
     this.onPresetsChanged,
   }) : _presets = {for (final p in presets) p.tool: p},
@@ -269,6 +276,7 @@ class EditorController extends ChangeNotifier {
   bool editing = false;
   Object? editError;
   final bool fingerDrawing;
+  final EditorDefaults? editorDefaults;
   bool pageDurabilityWarning = false;
   bool saving = false;
   bool reopening = false;
@@ -294,7 +302,11 @@ class EditorController extends ChangeNotifier {
   PageArtwork? artworkAt(int id) {
     final artwork = _cachedPages[id]?.artwork;
     if (artwork == null) return null;
-    return (paper: _papers[id] ?? artwork.paper, ink: artwork.ink);
+    return (
+      paperRgb: artwork.paperRgb,
+      paper: _papers[id] ?? artwork.paper,
+      ink: artwork.ink,
+    );
   }
 
   void syncViewport(Set<int> nearby, int primary) {
@@ -446,7 +458,9 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  WritingTool previousTool = WritingTool.pen;
   void selectTool(WritingTool value) {
+    if (value != _selectedTool) previousTool = _selectedTool;
     if (value != WritingTool.eraser) _lastNonEraser = value;
     _selectedTool = value;
     notifyListeners();
@@ -522,7 +536,9 @@ class EditorController extends ChangeNotifier {
       if (added) _extendEraser(stroke);
       return;
     }
-    if (commitShape != null && _moved(event)) {
+    if ((editorDefaults?.shapeHold ?? true) &&
+        commitShape != null &&
+        _moved(event)) {
       _anchor = event.localPosition;
       _hold?.cancel();
       if (added) {
@@ -676,7 +692,7 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        penColor,
+        editorDefaults?.fontRgb ?? penColor,
       ),
     );
     return editError == null;
@@ -808,7 +824,7 @@ class EditorController extends ChangeNotifier {
 
   _CachedPage _currentPage() => (
     details: page,
-    artwork: (paper: paper, ink: committed.value),
+    artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
     canUndo: canUndo,
     canRedo: canRedo,
   );
@@ -816,6 +832,7 @@ class EditorController extends ChangeNotifier {
   static _CachedPage _cache(PageSnapshot page) => (
     details: _pageDetails(page),
     artwork: (
+      paperRgb: page.paperRgb,
       paper: page.paper,
       ink: page.strokes.map(InkPath.committed).toList(),
     ),
@@ -838,6 +855,7 @@ class EditorController extends ChangeNotifier {
   }
 
   static PageDetails _pageDetails(PageSnapshot page) => (
+    paperRgb: page.paperRgb,
     title: page.title,
     id: page.pageId,
     size: Size(page.width, page.height),

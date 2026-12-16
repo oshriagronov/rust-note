@@ -55,6 +55,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  bool _focus = false;
   bool _showPresets = false;
   bool _showPages = false;
   bool _exporting = false;
@@ -87,6 +88,7 @@ class _EditorScreenState extends State<EditorScreen> {
         context: context,
         barrierDismissible: false,
         builder: (_) => _TextEntry(
+          initialSize: controller.editorDefaults?.fontSize.toDouble() ?? 24,
           label: label,
           insert: (text, size) => controller.insertText(position, text, size),
         ),
@@ -171,6 +173,7 @@ class _EditorScreenState extends State<EditorScreen> {
           : await controller.loadPage!(id);
       final bytes = await renderPageImage(
         size: controller.pageSizeAt(number - 1),
+        paperRgb: snapshot?.paperRgb ?? controller.page.paperRgb,
         paper: snapshot?.paper ?? controller.paper,
         marks:
             snapshot?.strokes.map(InkPath.committed).toList() ??
@@ -277,6 +280,8 @@ class _EditorScreenState extends State<EditorScreen> {
                             controller: controller,
                             label: label,
                             onContact: _closePresets,
+                            onFocus: () => setState(() => _focus = !_focus),
+                            onOptions: () => _tapTool(controller.tool),
                             onInsertText: (position) =>
                                 _enterText(position, label),
                             accessibilityLabel: controller.infiniteCanvas
@@ -288,50 +293,69 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                         ),
                       ),
-                      Positioned(
-                        top: 10,
-                        left:
-                            panelOnLeft +
-                            (symmetricInset || narrow && railOnLeft ? 62 : 10),
-                        right:
-                            panelOnRight +
-                            (symmetricInset || narrow && !railOnLeft ? 62 : 10),
-                        child: AbsorbPointer(
-                          absorbing: _inserting,
-                          child: EditorToolbar(
-                            sample: _sample,
-                            controller: controller,
-                            label: label,
-                            showLibrary: widget.showLibrary,
-                            showPresets: _showPresets,
-                            onToolTap: _tapTool,
-                            onPhotoSelected:
-                                _showPages || _exporting || _inserting
-                                ? null
-                                : (source) => _addPhoto(source, label),
+                      if (!_focus)
+                        Positioned(
+                          top: 10,
+                          left:
+                              panelOnLeft +
+                              (symmetricInset || narrow && railOnLeft
+                                  ? 62
+                                  : 10),
+                          right:
+                              panelOnRight +
+                              (symmetricInset || narrow && !railOnLeft
+                                  ? 62
+                                  : 10),
+                          child: AbsorbPointer(
+                            absorbing: _inserting,
+                            child: EditorToolbar(
+                              sample: _sample,
+                              controller: controller,
+                              label: label,
+                              showLibrary: widget.showLibrary,
+                              showPresets: _showPresets,
+                              onToolTap: _tapTool,
+                              onPhotoSelected:
+                                  _showPages || _exporting || _inserting
+                                  ? null
+                                  : (source) => _addPhoto(source, label),
+                            ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        top: 10,
-                        bottom: 10,
-                        left: railOnLeft ? panelOnLeft + 10 : null,
-                        right: railOnLeft ? null : panelOnRight + 10,
-                        child: SingleChildScrollView(
-                          primary: false,
-                          child: EditorActions(
-                            controller: controller,
-                            label: label,
-                            showPages: _showPages,
-                            onFitCanvas: () =>
-                                _canvas.currentState?.fitCanvas(),
-                            onTogglePages: _togglePages,
-                            exporting: _exporting,
-                            inserting: _inserting,
-                            onExport: (rect) => _export(rect, label),
+                      if (!_focus)
+                        Positioned(
+                          top: 10,
+                          bottom: 10,
+                          left: railOnLeft ? panelOnLeft + 10 : null,
+                          right: railOnLeft ? null : panelOnRight + 10,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: EditorActions(
+                              controller: controller,
+                              label: label,
+                              showPages: _showPages,
+                              onFitCanvas: () =>
+                                  _canvas.currentState?.fitCanvas(),
+                              onTogglePages: _togglePages,
+                              exporting: _exporting,
+                              inserting: _inserting,
+                              onExport: (rect) => _export(rect, label),
+                            ),
                           ),
                         ),
-                      ),
+                      if (_focus)
+                        PositionedDirectional(
+                          top: 10,
+                          end: 10,
+                          child: IconButton.filledTonal(
+                            tooltip: label(
+                              'Exit focus mode',
+                              'יציאה ממצב ריכוז',
+                            ),
+                            onPressed: () => setState(() => _focus = false),
+                            icon: const Icon(Icons.fullscreen_exit),
+                          ),
+                        ),
                       if (_showPages)
                         PositionedDirectional(
                           top: 0,
@@ -476,7 +500,12 @@ class _StorageMessage extends StatelessWidget {
 }
 
 class _TextEntry extends StatefulWidget {
-  const _TextEntry({required this.label, required this.insert});
+  const _TextEntry({
+    required this.label,
+    required this.insert,
+    required this.initialSize,
+  });
+  final double initialSize;
 
   final EditorLabel label;
   final Future<bool> Function(String, double) insert;
@@ -487,7 +516,7 @@ class _TextEntry extends StatefulWidget {
 
 class _TextEntryState extends State<_TextEntry> {
   final _text = TextEditingController();
-  double _size = 24;
+  late double _size = widget.initialSize;
   bool _busy = false;
   bool _failed = false;
 
@@ -562,6 +591,8 @@ class _TextEntryState extends State<_TextEntry> {
                     : (size) => setState(() => _size = size!),
                 items: [
                   for (final (size, title) in [
+                    if (!const [16.0, 24.0, 36.0].contains(widget.initialSize))
+                      (widget.initialSize, '${widget.initialSize.toInt()} pt'),
                     (16.0, label('Small', 'קטן')),
                     (24.0, label('Medium', 'בינוני')),
                     (36.0, label('Large', 'גדול')),

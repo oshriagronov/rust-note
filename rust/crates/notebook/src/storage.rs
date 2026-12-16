@@ -267,8 +267,20 @@ impl Store {
         size: f64,
         rgb: u32,
     ) -> Result<Commit, StoreError> {
+        self.commit_formatted_text(page_id, position, text, size, rgb, Default::default())
+    }
+
+    pub fn commit_formatted_text(
+        &mut self,
+        page_id: u32,
+        position: [f64; 2],
+        text: String,
+        size: f64,
+        rgb: u32,
+        format: crate::media::TextFormat,
+    ) -> Result<Commit, StoreError> {
         let page = &self.notebook.manifest.pages[self.index(page_id)?];
-        let media = crate::media::Media::text(page, position, text, size)?;
+        let media = crate::media::Media::text(page, position, text, size, format)?;
         self.commit_media(page_id, media, rgb)
     }
 
@@ -750,6 +762,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
         }
         || manifest.pages.iter().any(|page| {
             page.id == 0
+                || page.background.rgb().is_some_and(|c| c > 0xffffff)
                 || !(1.0..=MAX_PAGE_DIMENSION).contains(&page.width)
                 || !(1.0..=MAX_PAGE_DIMENSION).contains(&page.height)
         })

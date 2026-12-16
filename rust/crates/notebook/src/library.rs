@@ -492,9 +492,40 @@ impl Library {
             manifest.pages[0].width = crate::document::MAX_PAGE_DIMENSION;
             manifest.pages[0].height = crate::document::MAX_PAGE_DIMENSION;
         }
+        let mut workspace = self.live_workspace()?;
+        if let Some(d) = &workspace.preferences.editor
+            && !infinite_canvas
+        {
+            use crate::edit::Paper;
+            let page = &mut manifest.pages[0];
+            (page.width, page.height) = match d.page_size {
+                1 => (768., 994.),
+                2 => (768., 1086.),
+                _ => (768., 1024.),
+            };
+            if d.landscape {
+                std::mem::swap(&mut page.width, &mut page.height);
+            }
+            if d.paper_rgb != 0xfffefa {
+                page.background = crate::document::Background::Tint(d.paper_rgb);
+            }
+            if d.paper != 0 {
+                let paper = [
+                    Paper::Blank,
+                    Paper::Lined,
+                    Paper::Grid,
+                    Paper::Dots,
+                    Paper::DenseGrid,
+                ][d.paper as usize];
+                manifest.layout = Some(crate::document::PageLayout {
+                    original: 1,
+                    last_id: 1,
+                    retained_template: Some((1, paper)),
+                });
+            }
+        }
         let mut store = Store::create(temporary.path(), &manifest)?;
         let organization_durable = if let Some(folder_id) = folder_id {
-            let mut workspace = self.live_workspace()?;
             workspace.check_folder(Some(folder_id))?;
             // Publish membership first. Without an active directory an interrupted
             // creation is invisible and its unused metadata can be pruned on retry.

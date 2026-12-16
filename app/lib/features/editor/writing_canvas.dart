@@ -10,6 +10,7 @@ import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import 'history_gestures.dart';
 import '../../platform/zoom_haptics.dart';
 import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
@@ -50,6 +51,8 @@ class WritingCanvas extends StatefulWidget {
     required this.label,
     required this.accessibilityLabel,
     required this.onContact,
+    this.onFocus,
+    this.onOptions,
     required this.onInsertText,
     super.key,
   });
@@ -58,6 +61,7 @@ class WritingCanvas extends StatefulWidget {
   final EditorLabel label;
   final String accessibilityLabel;
   final VoidCallback onContact;
+  final VoidCallback? onFocus, onOptions;
   final ValueChanged<Offset> onInsertText;
 
   @override
@@ -68,6 +72,26 @@ class WritingCanvasState extends State<WritingCanvas>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const _stylus = MethodChannel('org.rustnote/stylus');
   _EraserHold? _hold;
+  final _gestures = HistoryGestures();
+  bool _pressed = false;
+
+  void _shortcut(CanvasShortcut? action) {
+    if (!_controller.canReopen || _ink != null) return;
+    switch (action) {
+      case CanvasShortcut.undo:
+        if (_controller.canUndo) {
+          unawaited(_controller.editHistory(PageEdit.undo));
+        }
+      case CanvasShortcut.redo:
+        if (_controller.canRedo) {
+          unawaited(_controller.editHistory(PageEdit.redo));
+        }
+      case CanvasShortcut.focus:
+        widget.onFocus?.call();
+      case null:
+        return;
+    }
+  }
 
   @override
   void initState() {
@@ -89,7 +113,13 @@ class WritingCanvasState extends State<WritingCanvas>
         case 'squeeze':
           _setHold(call.arguments == true ? _EraserHold.squeeze : null);
         case 'toggleEraser':
-          if (_ink == null) _controller.toggleEraser();
+          if (_controller.editorDefaults?.stylusAction == 0 ||
+              _controller.editorDefaults == null) {
+            if (_ink == null) _controller.toggleEraser();
+          } else {
+            _setHold(_EraserHold.squeeze);
+            _setHold(null);
+          }
       }
     });
   }
@@ -109,6 +139,22 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _setHold(_EraserHold? value) {
+    final action = _controller.editorDefaults?.stylusAction ?? 0;
+    if (action != 0) {
+      final first = !_pressed && value != null;
+      _pressed = value != null;
+      if (first && _ink == null) {
+        switch (action) {
+          case 1:
+            _controller.selectTool(_controller.previousTool);
+          case 2:
+            _shortcut(CanvasShortcut.undo);
+          case 3:
+            widget.onOptions?.call();
+        }
+      }
+      return;
+    }
     if (_hold == value) return;
     _eraserTip.value = null;
     _hold = value;
@@ -136,6 +182,8 @@ class WritingCanvasState extends State<WritingCanvas>
     _eraserTip.value = null;
     if (_ink != null) _cancelInk();
     _hold = null;
+    _pressed = false;
+    _gestures.cancel();
     _controller.setTemporaryEraser(false);
   }
 
@@ -627,6 +675,8 @@ class WritingCanvasState extends State<WritingCanvas>
         _swipe = VelocityTracker.withKind(event.kind)
           ..addPosition(event.timeStamp, event.localPosition);
       }
+      _gestures.down(event, first: _fingers.isEmpty);
+      if (_ink?.kind == PointerDeviceKind.stylus) _gestures.cancel();
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
         _selectionTap = null;
@@ -635,6 +685,7 @@ class WritingCanvasState extends State<WritingCanvas>
       }
       if (_navigating) return;
     } else if (event.kind == PointerDeviceKind.stylus) {
+      _gestures.cancel();
       _selectionTap = null;
       if (_ink?.kind == PointerDeviceKind.touch) {
         _cancelInk();
@@ -759,6 +810,11 @@ class WritingCanvasState extends State<WritingCanvas>
       : _controller.artworkAt(_controller.pageIdAt(index))?.ink ?? const [];
 
   void _move(PointerMoveEvent event, DocumentView document) {
+    if (event.kind == PointerDeviceKind.touch) {
+      final mode = _controller.editorDefaults?.historyGesture ?? 3;
+      _gestures.move(event, mode);
+      if (mode == 2 && _fingers.length >= 3) return;
+    }
     _readButtons(event);
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
       if ((event.localPosition - tap.down.localPosition).distance >
@@ -883,6 +939,16 @@ class WritingCanvasState extends State<WritingCanvas>
     final swipe = _swipe;
     _swipe = null;
     _finishPointer(event, document);
+    if (event.kind == PointerDeviceKind.touch &&
+        _controller.editorDefaults != null) {
+      _shortcut(
+        _gestures.end(
+          event,
+          _controller.editorDefaults!,
+          last: _fingers.isEmpty,
+        ),
+      );
+    }
     if (swipe != null &&
         event is PointerUpEvent &&
         event.kind == PointerDeviceKind.touch &&
@@ -941,7 +1007,12 @@ class WritingCanvasState extends State<WritingCanvas>
         case WritingTool.laser:
           _laser.finish(position);
         case WritingTool.text:
-          widget.onInsertText(position);
+          widget.onInsertText(
+            _controller.editorDefaults?.tapAnywhere == false &&
+                    !_controller.infiniteCanvas
+                ? Offset(32, position.dy)
+                : position,
+          );
         default:
           _controller.end(event, position);
       }
@@ -1294,6 +1365,7 @@ class WritingCanvasState extends State<WritingCanvas>
     return _PageLayer(
       key: ValueKey(id),
       view: document.pageAt(index),
+      paperRgb: active ? _controller.page.paperRgb : cached?.paperRgb,
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
       marks: cached?.ink ?? const [],
       eraser:
@@ -1313,6 +1385,7 @@ class _PageLayer extends StatelessWidget {
   const _PageLayer({
     required this.view,
     required this.paper,
+    this.paperRgb,
     required this.marks,
     this.activeMarks,
     this.eraser,
@@ -1323,6 +1396,7 @@ class _PageLayer extends StatelessWidget {
 
   final PaperViewport view;
   final PagePaper paper;
+  final int? paperRgb;
   final List<InkPath> marks;
   final EraserPreview? eraser;
   final ValueListenable<List<InkPath>>? activeMarks;
@@ -1334,7 +1408,9 @@ class _PageLayer extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      RepaintBoundary(child: CustomPaint(painter: _PaperPainter(paper, view))),
+      RepaintBoundary(
+        child: CustomPaint(painter: _PaperPainter(paper, view, paperRgb)),
+      ),
       ListenableBuilder(
         listenable: activeMarks ?? _idle,
         builder: (context, _) {
@@ -1548,9 +1624,10 @@ class _SelectionDrag {
 }
 
 class _PaperPainter extends CustomPainter {
-  _PaperPainter(this.paper, this.view);
+  _PaperPainter(this.paper, this.view, this.paperRgb);
 
   final PagePaper paper;
+  final int? paperRgb;
   final PaperViewport view;
 
   @override
@@ -1558,13 +1635,15 @@ class _PaperPainter extends CustomPainter {
     canvas.save();
     view.apply(canvas);
     final visible = view.visiblePage;
-    paintPaper(canvas, visible, paper);
+    paintPaper(canvas, visible, paper, rgb: paperRgb);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PaperPainter oldDelegate) =>
-      oldDelegate.paper != paper || oldDelegate.view != view;
+      oldDelegate.paperRgb != paperRgb ||
+      oldDelegate.paper != paper ||
+      oldDelegate.view != view;
 }
 
 /// Screen distance a vertical page flick travels for a release [speed] in

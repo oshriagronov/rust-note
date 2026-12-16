@@ -2,8 +2,11 @@ import 'dart:ui';
 
 import '../bridge/generated/api.dart';
 
-void paintPaper(Canvas canvas, Rect visible, PagePaper paper) {
-  canvas.drawRect(visible, Paint()..color = const Color(0xfffffefa));
+void paintPaper(Canvas canvas, Rect visible, PagePaper paper, {int? rgb}) {
+  canvas.drawRect(
+    visible,
+    Paint()..color = Color(0xff000000 | (rgb ?? 0xfffefa)),
+  );
   final line = Paint()
     ..color = const Color(0xffd8dde9)
     ..strokeWidth = 0.9;

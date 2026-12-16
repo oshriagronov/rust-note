@@ -50,7 +50,32 @@ pub struct ToolPresets {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct EditorDefaults {
+    pub title: String,
+    pub date_position: u8,
+    pub time_position: u8,
+    pub paper: u8,
+    pub page_size: u8,
+    pub landscape: bool,
+    pub paper_rgb: u32,
+    pub font_size: u8,
+    pub font_rgb: u32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+    pub shape_hold: bool,
+    pub history_gesture: u8,
+    pub focus_tap: bool,
+    pub stylus_action: u8,
+    pub tap_anywhere: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Preferences {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorDefaults>,
     pub appearance: Appearance,
     pub view: LibraryView,
     pub sort_by: SortBy,
@@ -64,6 +89,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            editor: None,
             appearance: Appearance::System,
             view: LibraryView::Grid,
             sort_by: SortBy::Modified,
@@ -155,6 +181,22 @@ impl Workspace {
     }
 
     fn validate(&self) -> Result<(), StoreError> {
+        if let Some(d) = &self.preferences.editor
+            && (d.title.chars().count() > 160
+                || d.title.chars().any(char::is_control)
+                || d.date_position > 2
+                || d.time_position > 2
+                || d.paper > 4
+                || d.page_size > 2
+                || d.paper_rgb > 0xffffff
+                || d.font_rgb > 0xffffff
+                || !(8..=72).contains(&d.font_size)
+                || !matches!(d.spacing, 10 | 12 | 15 | 20)
+                || d.history_gesture > 3
+                || d.stylus_action > 4)
+        {
+            return Err(StoreError::InvalidWorkspace);
+        }
         let presets = &self.preferences.presets;
         for (i, p) in presets.iter().enumerate() {
             if !matches!(
