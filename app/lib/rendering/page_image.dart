@@ -28,6 +28,7 @@ Rect _drawingBounds(Size size, List<InkPath> marks) {
 Future<Uint8List> renderPageImage({
   required Size size,
   required PagePaper paper,
+  int? paperRgb,
   required List<InkPath> marks,
   required bool infiniteCanvas,
   required bool jpeg,
@@ -42,7 +43,7 @@ Future<Uint8List> renderPageImage({
   final canvas = Canvas(recorder)
     ..scale(width / bounds.width, height / bounds.height)
     ..translate(-bounds.left, -bounds.top);
-  paintPaper(canvas, bounds, paper);
+  paintPaper(canvas, bounds, paper, rgb: paperRgb);
   for (final mark in marks) {
     if (mark.png case final png?) {
       final image = await decodeImageFromList(png);

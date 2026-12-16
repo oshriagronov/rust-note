@@ -24,6 +24,8 @@ A notebook manifest can contain multiple pages.
 }
 ```
 
+New paged notebooks can use the existing page dimensions in either orientation. Standard is 768 × 1024, Letter is 768 × 994 and A4 is 768 × 1086 in portrait. The default background stays `"blank"`. A custom background uses `{"tint": 16775113}` with a 24-bit RGB value. A non-plain default pattern initializes the existing retained template at revision 1 without creating an undo entry. New pages inherit the paper.
+
 New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest, page edit journals, and the last stroke record on each page.
 
 Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in display order. Without a layout record, IDs must increase. New pages inherit the preceding page's dimensions and background and receive a fresh ID. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The manifest background remains `blank`. The page edit journals supply the effective paper template for the notebook.
@@ -80,6 +82,8 @@ Text and image records use the same journal file names and IDs as ink. They carr
 }
 ```
 
+The optional text `format` contains boolean `bold`, `italic`, `underline` and integer `spacing` in tenths (10, 12, 15 or 20). Missing format uses plain text at the original line height. Older strict readers need an update for formatted text and tinted page backgrounds in notebooks and backups.
+
 Text stores Unicode in logical order, including line breaks. It is limited to 1,024 Unicode scalars and 4,096 UTF-8 bytes. Font sizes range from 8 to 72 page units. Rust uses the bundled DejaVu Sans face and the paragraph's first strong character to shape and wrap a text box. It derives visual glyphs for the editor and PDF from the saved text and width.
 
 Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is standard padded Base64 of a normalized PNG. The photo importer accepts PNG or JPEG up to 16 MiB and 20 million source pixels, applies orientation, and reduces the longest edge to at most 800 pixels. PNG transparency is retained. The saved copy is self-contained and remains available after the source file moves or disappears.
@@ -121,7 +125,8 @@ Version 1 and version 2 notebooks without edit files open with their original st
 ## Library layout and upgrade
 
 - `notebooks-v1/.library.lock` serializes library operations and the upgrade from the original layout. Each notebook has a writer lock for ink and manifest updates.
-- Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe.
+- Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe. Recently deleted lists retained directories with valid matching manifests. Recovery validates the notebook and its journals under the writer lock before renaming it back to its original ID. Both recovery and permanent removal reject a collision with an active notebook.
+- Confirmed permanent removal renames the retained directory to `.deleted-purging-<notebook-id>` and syncs the library before removing files. Library opening retries cleanup of interrupted removals. Retained notebooks have no automatic expiry.
 - The library validates the legacy document and holds its writer lock while moving it from `notebook-v1/` to `notebooks-v1/first-notebook/`. The move preserves the existing manifest and strokes. The library syncs both parent directories. An interrupted first launch can complete creation of a document that contains only staging files. A missing manifest with committed strokes or a conflicting destination reports an error and leaves the original files in place.
 - A version 1 manifest has a single `page` field and no `created_ms`. It can be opened and written to in place. Rust estimates its creation date from the original manifest's filesystem creation time, falling back to the modification time where needed. Adding a page or renaming the notebook validates the old journal and atomically replaces the manifest with version 2. The original first-page stroke files keep their names and bytes.
 
@@ -129,9 +134,14 @@ Version 1 and version 2 notebooks without edit files open with their original st
 
 The optional `notebooks-v1/.workspace.json` uses its own schema version 1. It stores folders keyed by UUID, notebook organization keyed by notebook ID, and global preferences. A folder has a name, optional parent ID and optional packed RGB marker. Notebook organization stores an optional folder ID, a favorite flag and an optional most recent open time. A notebook without an organization entry is Unfiled. The preferences cover system, light or dark appearance, grid or list view, name, date created or last modified sorting, sort direction, writing hand and finger drawing. The optional preference `presets` lists customized tools. Each entry names a unique `tool` (pen, fountain, pencil, highlighter, eraser or laser), three `widths_tenths` integers from 3 through 1280, and 1–64 distinct packed RGB integers in `colors`. The eraser ignores color. Missing entries use built-in presets. Older builds with strict workspace readers cannot open a workspace containing this new field. Notebook and backup formats are unchanged.
 
+The optional `editor` preference holds the title (up to 160 Unicode scalars), date and time positions (none, prefix, suffix), paper (plain, ruled, grid, dots, dense grid), size (standard, Letter, A4), landscape flag, RGB paper and font colors, font size and style, line spacing, text placement, shape correction, history gesture (tap, double tap, swipe, none), focus tap and stylus action (eraser, previous tool, undo, options, none). The indexed choices start at zero in the order listed. Older strict workspace readers require an update once this field is written.
+
+The optional booleans `smart_highlighter` and `canvas_haptics` default to true. A missing `straight_lines` inherits `shape_hold` to preserve the earlier combined switch. `content_matches_theme`, `keep_device_awake`, `hide_status_bar` and `hide_navigation_bar` default to false.
+
+
 Missing workspace data defaults to grid view, last modified descending, system appearance, right-handed tools and stylus drawing.
 
-The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes unused entries.
+The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes entries with neither an active nor a retained notebook. This preserves folder, favorite and recent metadata across recovery when available. A notebook whose metadata was already pruned by an older build returns to Unfiled.
 
 ## Durability and limits
 

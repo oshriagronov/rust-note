@@ -86,13 +86,50 @@ pub enum NotebookSort {
     Created,
 }
 
+pub struct FontFormat {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+}
+
 pub struct ToolPresets {
     pub tool: String,
     pub widths_tenths: Vec<u32>,
     pub colors: Vec<u32>,
 }
 
+pub struct EditorDefaults {
+    pub title: String,
+    pub date_position: u8,
+    pub time_position: u8,
+    pub paper: u8,
+    pub page_size: u8,
+    pub landscape: bool,
+    pub paper_rgb: u32,
+    pub font_size: u8,
+    pub font_rgb: u32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+    pub shape_hold: bool,
+    pub straight_lines: Option<bool>,
+    pub smart_highlighter: bool,
+    pub canvas_haptics: bool,
+    pub content_matches_theme: bool,
+    pub keep_device_awake: bool,
+    pub hide_status_bar: bool,
+    pub hide_navigation_bar: bool,
+
+    pub history_gesture: u8,
+    pub focus_tap: bool,
+    pub stylus_action: u8,
+    pub tap_anywhere: bool,
+}
+
 pub struct LocalPreferences {
+    pub editor: Option<EditorDefaults>,
     pub appearance: AppearanceMode,
     pub view: NotebookView,
     pub sort_by: NotebookSort,
@@ -103,12 +140,14 @@ pub struct LocalPreferences {
 }
 
 pub struct NotebookThumbnail {
+    pub paper_rgb: Option<u32>,
     pub width: f64,
     pub height: f64,
     pub strokes: Vec<RenderedStroke>,
 }
 
 pub struct PagePreview {
+    pub paper_rgb: Option<u32>,
     pub width: f64,
     pub height: f64,
     pub paper: PagePaper,
@@ -208,6 +247,7 @@ pub struct PageSize {
 }
 
 pub struct PageSnapshot {
+    pub paper_rgb: Option<u32>,
     pub infinite_canvas: bool,
     pub notebook_id: String,
     pub title: String,
@@ -323,6 +363,7 @@ impl NotebookLibrary {
         let (page, strokes) = self.library.thumbnail(&id)?;
         let strokes = strokes.into_iter().map(render_thumbnail).collect();
         Ok(NotebookThumbnail {
+            paper_rgb: page.background.rgb(),
             width: page.width,
             height: page.height,
             strokes,
@@ -408,6 +449,23 @@ impl NotebookLibrary {
     pub fn delete(&self, id: String) -> Result<bool> {
         Ok(self.library.delete(&id)?)
     }
+    pub fn recently_deleted(&self) -> Result<Vec<LibraryEntry>> {
+        Ok(self
+            .library
+            .recently_deleted()?
+            .into_iter()
+            .map(library_entry)
+            .collect())
+    }
+
+    pub fn recover_deleted(&self, id: String) -> Result<bool> {
+        Ok(self.library.recover_deleted(&id)?)
+    }
+
+    pub fn purge_deleted(&self, id: String) -> Result<bool> {
+        Ok(self.library.purge_deleted(&id)?)
+    }
+
     fn session(&self, store: Store) -> NotebookSession {
         NotebookSession {
             store: Mutex::new(store),
@@ -519,6 +577,7 @@ impl NotebookSession {
             .collect();
         let stride = strokes.len().div_ceil(64).max(1);
         Ok(PagePreview {
+            paper_rgb: page.background.rgb(),
             width: page.width,
             height: page.height,
             paper: page_paper(store.edit_state(page_id)?.0),
@@ -596,6 +655,7 @@ impl NotebookSession {
 
     pub fn commit_text(
         &self,
+        format: Option<FontFormat>,
         page_id: u32,
         position: EraserPoint,
         text: String,
@@ -603,7 +663,22 @@ impl NotebookSession {
         rgb: u32,
     ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
-        let result = store.commit_text(page_id, [position.x, position.y], text, size, rgb)?;
+        let format = format
+            .map(|f| media::TextFormat {
+                bold: f.bold,
+                italic: f.italic,
+                underline: f.underline,
+                spacing: f.spacing,
+            })
+            .unwrap_or_default();
+        let result = store.commit_formatted_text(
+            page_id,
+            [position.x, position.y],
+            text,
+            size,
+            rgb,
+            format,
+        )?;
         inserted(&store, page_id, result)
     }
 
@@ -840,6 +915,7 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
     let strokes = store.visible_strokes(page_id)?;
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(PageSnapshot {
+        paper_rgb: page.background.rgb(),
         infinite_canvas: manifest.infinite_canvas,
         notebook_id: manifest.notebook_id.clone(),
         title: manifest.title.clone(),
@@ -868,6 +944,34 @@ fn library_folder(folder: Folder) -> LibraryFolder {
 impl From<Preferences> for LocalPreferences {
     fn from(value: Preferences) -> Self {
         Self {
+            editor: value.editor.map(|d| EditorDefaults {
+                title: d.title,
+                date_position: d.date_position,
+                time_position: d.time_position,
+                paper: d.paper,
+                page_size: d.page_size,
+                landscape: d.landscape,
+                paper_rgb: d.paper_rgb,
+                font_size: d.font_size,
+                font_rgb: d.font_rgb,
+                bold: d.bold,
+                italic: d.italic,
+                underline: d.underline,
+                spacing: d.spacing,
+                shape_hold: d.shape_hold,
+                straight_lines: d.straight_lines,
+                smart_highlighter: d.smart_highlighter,
+                canvas_haptics: d.canvas_haptics,
+                content_matches_theme: d.content_matches_theme,
+                keep_device_awake: d.keep_device_awake,
+                hide_status_bar: d.hide_status_bar,
+                hide_navigation_bar: d.hide_navigation_bar,
+
+                history_gesture: d.history_gesture,
+                focus_tap: d.focus_tap,
+                stylus_action: d.stylus_action,
+                tap_anywhere: d.tap_anywhere,
+            }),
             appearance: match value.appearance {
                 Appearance::System => AppearanceMode::System,
                 Appearance::Light => AppearanceMode::Light,
@@ -901,6 +1005,34 @@ impl From<Preferences> for LocalPreferences {
 impl From<LocalPreferences> for Preferences {
     fn from(value: LocalPreferences) -> Self {
         Self {
+            editor: value.editor.map(|d| notebook::workspace::EditorDefaults {
+                title: d.title,
+                date_position: d.date_position,
+                time_position: d.time_position,
+                paper: d.paper,
+                page_size: d.page_size,
+                landscape: d.landscape,
+                paper_rgb: d.paper_rgb,
+                font_size: d.font_size,
+                font_rgb: d.font_rgb,
+                bold: d.bold,
+                italic: d.italic,
+                underline: d.underline,
+                spacing: d.spacing,
+                shape_hold: d.shape_hold,
+                straight_lines: d.straight_lines,
+                smart_highlighter: d.smart_highlighter,
+                canvas_haptics: d.canvas_haptics,
+                content_matches_theme: d.content_matches_theme,
+                keep_device_awake: d.keep_device_awake,
+                hide_status_bar: d.hide_status_bar,
+                hide_navigation_bar: d.hide_navigation_bar,
+
+                history_gesture: d.history_gesture,
+                focus_tap: d.focus_tap,
+                stylus_action: d.stylus_action,
+                tap_anywhere: d.tap_anywhere,
+            }),
             appearance: match value.appearance {
                 AppearanceMode::System => Appearance::System,
                 AppearanceMode::Light => Appearance::Light,
@@ -959,8 +1091,10 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
         media: stroke.media.map(|(media, transform)| {
             let bounds = media.bounds();
             let (label, outline, png) = match media {
-                Media::Text { text, size, .. } => {
-                    let outline = media::text_outline(&text, size, bounds.width);
+                Media::Text {
+                    text, size, format, ..
+                } => {
+                    let outline = media::text_outline(&text, size, bounds.width, format);
                     (Some(text), Some(outline), None)
                 }
                 Media::Image { png, .. } => (None, None, Some(png)),

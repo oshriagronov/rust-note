@@ -67,6 +67,12 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<NotebookSession> openNotebook({required String id});
 
+  Future<bool> purgeDeleted({required String id});
+
+  Future<List<LibraryEntry>> recentlyDeleted();
+
+  Future<bool> recoverDeleted({required String id});
+
   Future<LibraryChange> rename({required String id, required String title});
 
   Future<LibraryChange> restoreBackup({required String source});
@@ -103,6 +109,7 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<StrokeUpdate> commitStroke({required StrokeInput input});
 
   Future<EditorUpdate> commitText({
+    FontFormat? format,
     required int pageId,
     required EraserPoint position,
     required String text,
@@ -215,6 +222,121 @@ class AddedPage {
 
 enum AppearanceMode { system, light, dark }
 
+class EditorDefaults {
+  final String title;
+  final int datePosition;
+  final int timePosition;
+  final int paper;
+  final int pageSize;
+  final bool landscape;
+  final int paperRgb;
+  final int fontSize;
+  final int fontRgb;
+  final bool bold;
+  final bool italic;
+  final bool underline;
+  final int spacing;
+  final bool shapeHold;
+  final bool? straightLines;
+  final bool smartHighlighter;
+  final bool canvasHaptics;
+  final bool contentMatchesTheme;
+  final bool keepDeviceAwake;
+  final bool hideStatusBar;
+  final bool hideNavigationBar;
+  final int historyGesture;
+  final bool focusTap;
+  final int stylusAction;
+  final bool tapAnywhere;
+
+  const EditorDefaults({
+    required this.title,
+    required this.datePosition,
+    required this.timePosition,
+    required this.paper,
+    required this.pageSize,
+    required this.landscape,
+    required this.paperRgb,
+    required this.fontSize,
+    required this.fontRgb,
+    required this.bold,
+    required this.italic,
+    required this.underline,
+    required this.spacing,
+    required this.shapeHold,
+    this.straightLines,
+    required this.smartHighlighter,
+    required this.canvasHaptics,
+    required this.contentMatchesTheme,
+    required this.keepDeviceAwake,
+    required this.hideStatusBar,
+    required this.hideNavigationBar,
+    required this.historyGesture,
+    required this.focusTap,
+    required this.stylusAction,
+    required this.tapAnywhere,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      datePosition.hashCode ^
+      timePosition.hashCode ^
+      paper.hashCode ^
+      pageSize.hashCode ^
+      landscape.hashCode ^
+      paperRgb.hashCode ^
+      fontSize.hashCode ^
+      fontRgb.hashCode ^
+      bold.hashCode ^
+      italic.hashCode ^
+      underline.hashCode ^
+      spacing.hashCode ^
+      shapeHold.hashCode ^
+      straightLines.hashCode ^
+      smartHighlighter.hashCode ^
+      canvasHaptics.hashCode ^
+      contentMatchesTheme.hashCode ^
+      keepDeviceAwake.hashCode ^
+      hideStatusBar.hashCode ^
+      hideNavigationBar.hashCode ^
+      historyGesture.hashCode ^
+      focusTap.hashCode ^
+      stylusAction.hashCode ^
+      tapAnywhere.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditorDefaults &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          datePosition == other.datePosition &&
+          timePosition == other.timePosition &&
+          paper == other.paper &&
+          pageSize == other.pageSize &&
+          landscape == other.landscape &&
+          paperRgb == other.paperRgb &&
+          fontSize == other.fontSize &&
+          fontRgb == other.fontRgb &&
+          bold == other.bold &&
+          italic == other.italic &&
+          underline == other.underline &&
+          spacing == other.spacing &&
+          shapeHold == other.shapeHold &&
+          straightLines == other.straightLines &&
+          smartHighlighter == other.smartHighlighter &&
+          canvasHaptics == other.canvasHaptics &&
+          contentMatchesTheme == other.contentMatchesTheme &&
+          keepDeviceAwake == other.keepDeviceAwake &&
+          hideStatusBar == other.hideStatusBar &&
+          hideNavigationBar == other.hideNavigationBar &&
+          historyGesture == other.historyGesture &&
+          focusTap == other.focusTap &&
+          stylusAction == other.stylusAction &&
+          tapAnywhere == other.tapAnywhere;
+}
+
 class EditorUpdate {
   final List<PagePaper>? pagePapers;
   final Uint32List removed;
@@ -274,6 +396,34 @@ class EraserPoint {
           runtimeType == other.runtimeType &&
           x == other.x &&
           y == other.y;
+}
+
+class FontFormat {
+  final bool bold;
+  final bool italic;
+  final bool underline;
+  final int spacing;
+
+  const FontFormat({
+    required this.bold,
+    required this.italic,
+    required this.underline,
+    required this.spacing,
+  });
+
+  @override
+  int get hashCode =>
+      bold.hashCode ^ italic.hashCode ^ underline.hashCode ^ spacing.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FontFormat &&
+          runtimeType == other.runtimeType &&
+          bold == other.bold &&
+          italic == other.italic &&
+          underline == other.underline &&
+          spacing == other.spacing;
 }
 
 class ImportedDocument {
@@ -367,6 +517,7 @@ class LibraryFolder {
 }
 
 class LocalPreferences {
+  final EditorDefaults? editor;
   final AppearanceMode appearance;
   final NotebookView view;
   final NotebookSort sortBy;
@@ -376,6 +527,7 @@ class LocalPreferences {
   final List<ToolPresets> presets;
 
   const LocalPreferences({
+    this.editor,
     required this.appearance,
     required this.view,
     required this.sortBy,
@@ -387,6 +539,7 @@ class LocalPreferences {
 
   @override
   int get hashCode =>
+      editor.hashCode ^
       appearance.hashCode ^
       view.hashCode ^
       sortBy.hashCode ^
@@ -400,6 +553,7 @@ class LocalPreferences {
       identical(this, other) ||
       other is LocalPreferences &&
           runtimeType == other.runtimeType &&
+          editor == other.editor &&
           appearance == other.appearance &&
           view == other.view &&
           sortBy == other.sortBy &&
@@ -412,24 +566,28 @@ class LocalPreferences {
 enum NotebookSort { name, modified, created }
 
 class NotebookThumbnail {
+  final int? paperRgb;
   final double width;
   final double height;
   final List<RenderedStroke> strokes;
 
   const NotebookThumbnail({
+    this.paperRgb,
     required this.width,
     required this.height,
     required this.strokes,
   });
 
   @override
-  int get hashCode => width.hashCode ^ height.hashCode ^ strokes.hashCode;
+  int get hashCode =>
+      paperRgb.hashCode ^ width.hashCode ^ height.hashCode ^ strokes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is NotebookThumbnail &&
           runtimeType == other.runtimeType &&
+          paperRgb == other.paperRgb &&
           width == other.width &&
           height == other.height &&
           strokes == other.strokes;
@@ -444,12 +602,14 @@ enum PageEdit { undo, redo }
 enum PagePaper { blank, lined, grid, dots, denseGrid }
 
 class PagePreview {
+  final int? paperRgb;
   final double width;
   final double height;
   final PagePaper paper;
   final List<RenderedStroke> strokes;
 
   const PagePreview({
+    this.paperRgb,
     required this.width,
     required this.height,
     required this.paper,
@@ -458,13 +618,18 @@ class PagePreview {
 
   @override
   int get hashCode =>
-      width.hashCode ^ height.hashCode ^ paper.hashCode ^ strokes.hashCode;
+      paperRgb.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      paper.hashCode ^
+      strokes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PagePreview &&
           runtimeType == other.runtimeType &&
+          paperRgb == other.paperRgb &&
           width == other.width &&
           height == other.height &&
           paper == other.paper &&
@@ -492,6 +657,7 @@ class PageSize {
 }
 
 class PageSnapshot {
+  final int? paperRgb;
   final bool infiniteCanvas;
   final String notebookId;
   final String title;
@@ -505,6 +671,7 @@ class PageSnapshot {
   final List<RenderedStroke> strokes;
 
   const PageSnapshot({
+    this.paperRgb,
     required this.infiniteCanvas,
     required this.notebookId,
     required this.title,
@@ -520,6 +687,7 @@ class PageSnapshot {
 
   @override
   int get hashCode =>
+      paperRgb.hashCode ^
       infiniteCanvas.hashCode ^
       notebookId.hashCode ^
       title.hashCode ^
@@ -537,6 +705,7 @@ class PageSnapshot {
       identical(this, other) ||
       other is PageSnapshot &&
           runtimeType == other.runtimeType &&
+          paperRgb == other.paperRgb &&
           infiniteCanvas == other.infiniteCanvas &&
           notebookId == other.notebookId &&
           title == other.title &&

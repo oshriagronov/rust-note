@@ -13,8 +13,10 @@ import '../../rendering/ink_path.dart';
 import 'eraser_preview.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
+import 'text_line_snap.dart';
+import '../../platform/zoom_haptics.dart';
 
-typedef PageArtwork = ({PagePaper paper, List<InkPath> ink});
+typedef PageArtwork = ({int? paperRgb, PagePaper paper, List<InkPath> ink});
 typedef _CachedPage = ({
   PageDetails details,
   PageArtwork artwork,
@@ -22,7 +24,13 @@ typedef _CachedPage = ({
   bool canRedo,
 });
 
-typedef PageDetails = ({String title, int id, Size size, int maxStrokeSamples});
+typedef PageDetails = ({
+  String title,
+  int id,
+  Size size,
+  int maxStrokeSamples,
+  int? paperRgb,
+});
 
 class EditorController extends ChangeNotifier {
   EditorController({
@@ -52,6 +60,7 @@ class EditorController extends ChangeNotifier {
     this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
+    this.editorDefaults,
     List<ToolPresets> presets = const [],
     this.onPresetsChanged,
   }) : _presets = {for (final p in presets) p.tool: p},
@@ -269,6 +278,7 @@ class EditorController extends ChangeNotifier {
   bool editing = false;
   Object? editError;
   final bool fingerDrawing;
+  final EditorDefaults? editorDefaults;
   bool pageDurabilityWarning = false;
   bool saving = false;
   bool reopening = false;
@@ -294,7 +304,11 @@ class EditorController extends ChangeNotifier {
   PageArtwork? artworkAt(int id) {
     final artwork = _cachedPages[id]?.artwork;
     if (artwork == null) return null;
-    return (paper: _papers[id] ?? artwork.paper, ink: artwork.ink);
+    return (
+      paperRgb: artwork.paperRgb,
+      paper: _papers[id] ?? artwork.paper,
+      ink: artwork.ink,
+    );
   }
 
   void syncViewport(Set<int> nearby, int primary) {
@@ -446,7 +460,9 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  WritingTool previousTool = WritingTool.pen;
   void selectTool(WritingTool value) {
+    if (value != _selectedTool) previousTool = _selectedTool;
     if (value != WritingTool.eraser) _lastNonEraser = value;
     _selectedTool = value;
     notifyListeners();
@@ -485,6 +501,7 @@ class EditorController extends ChangeNotifier {
       line: line,
       partialEraser: partialEraser,
     );
+    _scheduleHold(_active!, pagePosition);
     if (tool == WritingTool.eraser) {
       _extendEraser(_active!);
     } else {
@@ -522,21 +539,78 @@ class EditorController extends ChangeNotifier {
       if (added) _extendEraser(stroke);
       return;
     }
-    if (commitShape != null && _moved(event)) {
+    if (_moved(event)) {
       _anchor = event.localPosition;
+      _recognitionRequest++;
       _hold?.cancel();
-      if (added) {
-        _hold = Timer(const Duration(milliseconds: 500), () {
-          final shape = recognizeShape(stroke.finish(), _scale);
-          if (shape == null) return;
-          stroke.correction = shape;
-          stroke.correctedPreview = shapePreview(shape);
-          _updatePreview();
-        });
-      }
+      if (added) _scheduleHold(stroke, pagePosition);
     }
     _updatePreview();
   }
+
+  void _scheduleHold(StrokeCapture stroke, Offset position) {
+    if (commitShape == null ||
+        !stroke.tool.usesStrokeCapture ||
+        stroke.tool == WritingTool.eraser) {
+      return;
+    }
+    final defaults = editorDefaults;
+    final lines = defaults?.straightLines ?? defaults?.shapeHold ?? true;
+    final shapes = defaults?.shapeHold ?? true;
+    final smart =
+        stroke.tool == WritingTool.highlighter &&
+        defaults?.smartHighlighter == true;
+    if (!lines && !shapes && !smart) return;
+    _hold?.cancel();
+    _hold = Timer(const Duration(milliseconds: 500), () async {
+      final input = stroke.finish();
+      final capture = ++_recognitionRequest;
+      ShapeInput? shape;
+      final start = input.samples.first;
+      if (smart &&
+          (position - Offset(start.x, start.y)).distance * _scale < 12) {
+        final artwork = committed.value
+            .where(
+              (item) =>
+                  item.png != null &&
+                  item.bounds.topLeft.distance < 1 &&
+                  (item.bounds.width - page.size.width).abs() < 1 &&
+                  (item.bounds.height - page.size.height).abs() < 1 &&
+                  item.bounds.contains(position),
+            )
+            .firstOrNull;
+        if (artwork != null) {
+          try {
+            final band = await snapDocumentLine(artwork, position);
+            if (band != null) {
+              shape = ShapeInput(
+                kind: ShapeKind.line,
+                start: EraserPoint(x: band.left, y: band.center.dy),
+                end: EraserPoint(x: band.right, y: band.center.dy),
+                width: band.height.clamp(1.0, 128.0),
+                brush: input.brush,
+                opacity: input.opacity,
+                rgb: input.rgb,
+              );
+            }
+          } catch (_) {
+            // Unavailable image data leaves the original freehand stroke intact.
+          }
+        }
+      }
+      if (_disposed || _active != stroke || capture != _recognitionRequest) {
+        return;
+      }
+      shape ??= recognizeShape(input, _scale, lines: lines, shapes: shapes);
+      if (shape == null) return;
+      stroke.correction = shape;
+      stroke.correctedPreview = shapePreview(shape);
+      _updatePreview();
+      if (defaults?.canvasHaptics == true) unawaited(vibrateZoomStop());
+    });
+  }
+
+  int _recognitionRequest = 0;
 
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
@@ -676,7 +750,7 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        penColor,
+        editorDefaults?.fontRgb ?? penColor,
       ),
     );
     return editError == null;
@@ -808,7 +882,7 @@ class EditorController extends ChangeNotifier {
 
   _CachedPage _currentPage() => (
     details: page,
-    artwork: (paper: paper, ink: committed.value),
+    artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
     canUndo: canUndo,
     canRedo: canRedo,
   );
@@ -816,6 +890,7 @@ class EditorController extends ChangeNotifier {
   static _CachedPage _cache(PageSnapshot page) => (
     details: _pageDetails(page),
     artwork: (
+      paperRgb: page.paperRgb,
       paper: page.paper,
       ink: page.strokes.map(InkPath.committed).toList(),
     ),
@@ -838,6 +913,7 @@ class EditorController extends ChangeNotifier {
   }
 
   static PageDetails _pageDetails(PageSnapshot page) => (
+    paperRgb: page.paperRgb,
     title: page.title,
     id: page.pageId,
     size: Size(page.width, page.height),

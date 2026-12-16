@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1249563320;
+  int get rustContentHash => -1443853742;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -151,6 +151,20 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
+  Future<bool> crateApiNotebookLibraryPurgeDeleted({
+    required NotebookLibrary that,
+    required String id,
+  });
+
+  Future<List<LibraryEntry>> crateApiNotebookLibraryRecentlyDeleted({
+    required NotebookLibrary that,
+  });
+
+  Future<bool> crateApiNotebookLibraryRecoverDeleted({
+    required NotebookLibrary that,
+    required String id,
+  });
+
   Future<LibraryChange> crateApiNotebookLibraryRename({
     required NotebookLibrary that,
     required String id,
@@ -212,6 +226,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<EditorUpdate> crateApiNotebookSessionCommitText({
     required NotebookSession that,
+    FontFormat? format,
     required int pageId,
     required EraserPoint position,
     required String text,
@@ -896,6 +911,118 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiNotebookLibraryPurgeDeleted({
+    required NotebookLibrary that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookLibrary(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookLibraryPurgeDeletedConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookLibraryPurgeDeletedConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookLibrary_purge_deleted",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<List<LibraryEntry>> crateApiNotebookLibraryRecentlyDeleted({
+    required NotebookLibrary that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookLibrary(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_library_entry,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookLibraryRecentlyDeletedConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookLibraryRecentlyDeletedConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookLibrary_recently_deleted",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<bool> crateApiNotebookLibraryRecoverDeleted({
+    required NotebookLibrary that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookLibrary(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNotebookLibraryRecoverDeletedConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotebookLibraryRecoverDeletedConstMeta =>
+      const TaskConstMeta(
+        debugName: "NotebookLibrary_recover_deleted",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<LibraryChange> crateApiNotebookLibraryRename({
     required NotebookLibrary that,
     required String id,
@@ -914,7 +1041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 17,
             port: port_,
           );
         },
@@ -952,7 +1079,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 18,
             port: port_,
           );
         },
@@ -992,7 +1119,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 19,
             port: port_,
           );
         },
@@ -1030,7 +1157,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 20,
             port: port_,
           );
         },
@@ -1068,7 +1195,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1104,7 +1231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1140,7 +1267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1182,7 +1309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1222,7 +1349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1262,7 +1389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1300,7 +1427,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1324,6 +1451,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<EditorUpdate> crateApiNotebookSessionCommitText({
     required NotebookSession that,
+    FontFormat? format,
     required int pageId,
     required EraserPoint position,
     required String text,
@@ -1338,6 +1466,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_opt_box_autoadd_font_format(format, serializer);
           sse_encode_u_32(pageId, serializer);
           sse_encode_box_autoadd_eraser_point(position, serializer);
           sse_encode_String(text, serializer);
@@ -1346,7 +1475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1355,7 +1484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookSessionCommitTextConstMeta,
-        argValues: [that, pageId, position, text, size, rgb],
+        argValues: [that, format, pageId, position, text, size, rgb],
         apiImpl: this,
       ),
     );
@@ -1364,7 +1493,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotebookSessionCommitTextConstMeta =>
       const TaskConstMeta(
         debugName: "NotebookSession_commit_text",
-        argNames: ["that", "pageId", "position", "text", "size", "rgb"],
+        argNames: [
+          "that",
+          "format",
+          "pageId",
+          "position",
+          "text",
+          "size",
+          "rgb",
+        ],
       );
 
   @override
@@ -1388,7 +1525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1428,7 +1565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1468,7 +1605,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1512,7 +1649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1550,7 +1687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1588,7 +1725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1624,7 +1761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1662,7 +1799,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1700,7 +1837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1736,7 +1873,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1780,7 +1917,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1824,7 +1961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1860,7 +1997,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1896,7 +2033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1936,7 +2073,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1974,7 +2111,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2010,7 +2147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2048,7 +2185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2088,7 +2225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2128,7 +2265,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2168,7 +2305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2206,7 +2343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2248,7 +2385,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2285,7 +2422,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2317,7 +2454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2445,6 +2582,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
+  EditorDefaults dco_decode_box_autoadd_editor_defaults(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_editor_defaults(raw);
+  }
+
+  @protected
   EditorUpdate dco_decode_box_autoadd_editor_update(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_editor_update(raw);
@@ -2460,6 +2609,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double dco_decode_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
+  }
+
+  @protected
+  FontFormat dco_decode_box_autoadd_font_format(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_font_format(raw);
   }
 
   @protected
@@ -2505,6 +2660,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditorDefaults dco_decode_editor_defaults(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    return EditorDefaults(
+      title: dco_decode_String(arr[0]),
+      datePosition: dco_decode_u_8(arr[1]),
+      timePosition: dco_decode_u_8(arr[2]),
+      paper: dco_decode_u_8(arr[3]),
+      pageSize: dco_decode_u_8(arr[4]),
+      landscape: dco_decode_bool(arr[5]),
+      paperRgb: dco_decode_u_32(arr[6]),
+      fontSize: dco_decode_u_8(arr[7]),
+      fontRgb: dco_decode_u_32(arr[8]),
+      bold: dco_decode_bool(arr[9]),
+      italic: dco_decode_bool(arr[10]),
+      underline: dco_decode_bool(arr[11]),
+      spacing: dco_decode_u_8(arr[12]),
+      shapeHold: dco_decode_bool(arr[13]),
+      straightLines: dco_decode_opt_box_autoadd_bool(arr[14]),
+      smartHighlighter: dco_decode_bool(arr[15]),
+      canvasHaptics: dco_decode_bool(arr[16]),
+      contentMatchesTheme: dco_decode_bool(arr[17]),
+      keepDeviceAwake: dco_decode_bool(arr[18]),
+      hideStatusBar: dco_decode_bool(arr[19]),
+      hideNavigationBar: dco_decode_bool(arr[20]),
+      historyGesture: dco_decode_u_8(arr[21]),
+      focusTap: dco_decode_bool(arr[22]),
+      stylusAction: dco_decode_u_8(arr[23]),
+      tapAnywhere: dco_decode_bool(arr[24]),
+    );
+  }
+
+  @protected
   EditorUpdate dco_decode_editor_update(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2540,6 +2730,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double dco_decode_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
+  }
+
+  @protected
+  FontFormat dco_decode_font_format(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return FontFormat(
+      bold: dco_decode_bool(arr[0]),
+      italic: dco_decode_bool(arr[1]),
+      underline: dco_decode_bool(arr[2]),
+      spacing: dco_decode_u_8(arr[3]),
+    );
   }
 
   @protected
@@ -2708,16 +2912,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LocalPreferences dco_decode_local_preferences(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return LocalPreferences(
-      appearance: dco_decode_appearance_mode(arr[0]),
-      view: dco_decode_notebook_view(arr[1]),
-      sortBy: dco_decode_notebook_sort(arr[2]),
-      ascending: dco_decode_bool(arr[3]),
-      leftHanded: dco_decode_bool(arr[4]),
-      fingerDrawing: dco_decode_bool(arr[5]),
-      presets: dco_decode_list_tool_presets(arr[6]),
+      editor: dco_decode_opt_box_autoadd_editor_defaults(arr[0]),
+      appearance: dco_decode_appearance_mode(arr[1]),
+      view: dco_decode_notebook_view(arr[2]),
+      sortBy: dco_decode_notebook_sort(arr[3]),
+      ascending: dco_decode_bool(arr[4]),
+      leftHanded: dco_decode_bool(arr[5]),
+      fingerDrawing: dco_decode_bool(arr[6]),
+      presets: dco_decode_list_tool_presets(arr[7]),
     );
   }
 
@@ -2731,12 +2936,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NotebookThumbnail dco_decode_notebook_thumbnail(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return NotebookThumbnail(
-      width: dco_decode_f_64(arr[0]),
-      height: dco_decode_f_64(arr[1]),
-      strokes: dco_decode_list_rendered_stroke(arr[2]),
+      paperRgb: dco_decode_opt_box_autoadd_u_32(arr[0]),
+      width: dco_decode_f_64(arr[1]),
+      height: dco_decode_f_64(arr[2]),
+      strokes: dco_decode_list_rendered_stroke(arr[3]),
     );
   }
 
@@ -2750,6 +2956,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
+  EditorDefaults? dco_decode_opt_box_autoadd_editor_defaults(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_editor_defaults(raw);
   }
 
   @protected
@@ -2768,6 +2986,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
+  }
+
+  @protected
+  FontFormat? dco_decode_opt_box_autoadd_font_format(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_font_format(raw);
   }
 
   @protected
@@ -2828,13 +3052,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PagePreview dco_decode_page_preview(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return PagePreview(
-      width: dco_decode_f_64(arr[0]),
-      height: dco_decode_f_64(arr[1]),
-      paper: dco_decode_page_paper(arr[2]),
-      strokes: dco_decode_list_rendered_stroke(arr[3]),
+      paperRgb: dco_decode_opt_box_autoadd_u_32(arr[0]),
+      width: dco_decode_f_64(arr[1]),
+      height: dco_decode_f_64(arr[2]),
+      paper: dco_decode_page_paper(arr[3]),
+      strokes: dco_decode_list_rendered_stroke(arr[4]),
     );
   }
 
@@ -2855,20 +3080,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PageSnapshot dco_decode_page_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return PageSnapshot(
-      infiniteCanvas: dco_decode_bool(arr[0]),
-      notebookId: dco_decode_String(arr[1]),
-      title: dco_decode_String(arr[2]),
-      pageId: dco_decode_u_32(arr[3]),
-      width: dco_decode_f_64(arr[4]),
-      height: dco_decode_f_64(arr[5]),
-      maxStrokeSamples: dco_decode_u_32(arr[6]),
-      paper: dco_decode_page_paper(arr[7]),
-      canUndo: dco_decode_bool(arr[8]),
-      canRedo: dco_decode_bool(arr[9]),
-      strokes: dco_decode_list_rendered_stroke(arr[10]),
+      paperRgb: dco_decode_opt_box_autoadd_u_32(arr[0]),
+      infiniteCanvas: dco_decode_bool(arr[1]),
+      notebookId: dco_decode_String(arr[2]),
+      title: dco_decode_String(arr[3]),
+      pageId: dco_decode_u_32(arr[4]),
+      width: dco_decode_f_64(arr[5]),
+      height: dco_decode_f_64(arr[6]),
+      maxStrokeSamples: dco_decode_u_32(arr[7]),
+      paper: dco_decode_page_paper(arr[8]),
+      canUndo: dco_decode_bool(arr[9]),
+      canRedo: dco_decode_bool(arr[10]),
+      strokes: dco_decode_list_rendered_stroke(arr[11]),
     );
   }
 
@@ -3186,6 +3412,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
+  EditorDefaults sse_decode_box_autoadd_editor_defaults(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_editor_defaults(deserializer));
+  }
+
+  @protected
   EditorUpdate sse_decode_box_autoadd_editor_update(
     SseDeserializer deserializer,
   ) {
@@ -3205,6 +3445,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_f_64(deserializer));
+  }
+
+  @protected
+  FontFormat sse_decode_box_autoadd_font_format(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_font_format(deserializer));
   }
 
   @protected
@@ -3258,6 +3504,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditorDefaults sse_decode_editor_defaults(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_title = sse_decode_String(deserializer);
+    var var_datePosition = sse_decode_u_8(deserializer);
+    var var_timePosition = sse_decode_u_8(deserializer);
+    var var_paper = sse_decode_u_8(deserializer);
+    var var_pageSize = sse_decode_u_8(deserializer);
+    var var_landscape = sse_decode_bool(deserializer);
+    var var_paperRgb = sse_decode_u_32(deserializer);
+    var var_fontSize = sse_decode_u_8(deserializer);
+    var var_fontRgb = sse_decode_u_32(deserializer);
+    var var_bold = sse_decode_bool(deserializer);
+    var var_italic = sse_decode_bool(deserializer);
+    var var_underline = sse_decode_bool(deserializer);
+    var var_spacing = sse_decode_u_8(deserializer);
+    var var_shapeHold = sse_decode_bool(deserializer);
+    var var_straightLines = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_smartHighlighter = sse_decode_bool(deserializer);
+    var var_canvasHaptics = sse_decode_bool(deserializer);
+    var var_contentMatchesTheme = sse_decode_bool(deserializer);
+    var var_keepDeviceAwake = sse_decode_bool(deserializer);
+    var var_hideStatusBar = sse_decode_bool(deserializer);
+    var var_hideNavigationBar = sse_decode_bool(deserializer);
+    var var_historyGesture = sse_decode_u_8(deserializer);
+    var var_focusTap = sse_decode_bool(deserializer);
+    var var_stylusAction = sse_decode_u_8(deserializer);
+    var var_tapAnywhere = sse_decode_bool(deserializer);
+    return EditorDefaults(
+      title: var_title,
+      datePosition: var_datePosition,
+      timePosition: var_timePosition,
+      paper: var_paper,
+      pageSize: var_pageSize,
+      landscape: var_landscape,
+      paperRgb: var_paperRgb,
+      fontSize: var_fontSize,
+      fontRgb: var_fontRgb,
+      bold: var_bold,
+      italic: var_italic,
+      underline: var_underline,
+      spacing: var_spacing,
+      shapeHold: var_shapeHold,
+      straightLines: var_straightLines,
+      smartHighlighter: var_smartHighlighter,
+      canvasHaptics: var_canvasHaptics,
+      contentMatchesTheme: var_contentMatchesTheme,
+      keepDeviceAwake: var_keepDeviceAwake,
+      hideStatusBar: var_hideStatusBar,
+      hideNavigationBar: var_hideNavigationBar,
+      historyGesture: var_historyGesture,
+      focusTap: var_focusTap,
+      stylusAction: var_stylusAction,
+      tapAnywhere: var_tapAnywhere,
+    );
+  }
+
+  @protected
   EditorUpdate sse_decode_editor_update(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_pagePapers = sse_decode_opt_list_page_paper(deserializer);
@@ -3296,6 +3599,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double sse_decode_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getFloat64();
+  }
+
+  @protected
+  FontFormat sse_decode_font_format(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bold = sse_decode_bool(deserializer);
+    var var_italic = sse_decode_bool(deserializer);
+    var var_underline = sse_decode_bool(deserializer);
+    var var_spacing = sse_decode_u_8(deserializer);
+    return FontFormat(
+      bold: var_bold,
+      italic: var_italic,
+      underline: var_underline,
+      spacing: var_spacing,
+    );
   }
 
   @protected
@@ -3538,6 +3856,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   LocalPreferences sse_decode_local_preferences(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_editor = sse_decode_opt_box_autoadd_editor_defaults(deserializer);
     var var_appearance = sse_decode_appearance_mode(deserializer);
     var var_view = sse_decode_notebook_view(deserializer);
     var var_sortBy = sse_decode_notebook_sort(deserializer);
@@ -3546,6 +3865,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fingerDrawing = sse_decode_bool(deserializer);
     var var_presets = sse_decode_list_tool_presets(deserializer);
     return LocalPreferences(
+      editor: var_editor,
       appearance: var_appearance,
       view: var_view,
       sortBy: var_sortBy,
@@ -3568,10 +3888,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_paperRgb = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_height = sse_decode_f_64(deserializer);
     var var_strokes = sse_decode_list_rendered_stroke(deserializer);
     return NotebookThumbnail(
+      paperRgb: var_paperRgb,
       width: var_width,
       height: var_height,
       strokes: var_strokes,
@@ -3591,6 +3913,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  EditorDefaults? sse_decode_opt_box_autoadd_editor_defaults(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_editor_defaults(deserializer));
     } else {
       return null;
     }
@@ -3628,6 +3974,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_f_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  FontFormat? sse_decode_opt_box_autoadd_font_format(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_font_format(deserializer));
     } else {
       return null;
     }
@@ -3731,11 +4090,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   PagePreview sse_decode_page_preview(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_paperRgb = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_height = sse_decode_f_64(deserializer);
     var var_paper = sse_decode_page_paper(deserializer);
     var var_strokes = sse_decode_list_rendered_stroke(deserializer);
     return PagePreview(
+      paperRgb: var_paperRgb,
       width: var_width,
       height: var_height,
       paper: var_paper,
@@ -3755,6 +4116,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   PageSnapshot sse_decode_page_snapshot(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_paperRgb = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_infiniteCanvas = sse_decode_bool(deserializer);
     var var_notebookId = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
@@ -3767,6 +4129,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_canRedo = sse_decode_bool(deserializer);
     var var_strokes = sse_decode_list_rendered_stroke(deserializer);
     return PageSnapshot(
+      paperRgb: var_paperRgb,
       infiniteCanvas: var_infiniteCanvas,
       notebookId: var_notebookId,
       title: var_title,
@@ -4125,6 +4488,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_editor_defaults(
+    EditorDefaults self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_editor_defaults(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_editor_update(
     EditorUpdate self,
     SseSerializer serializer,
@@ -4146,6 +4524,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_font_format(
+    FontFormat self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_font_format(self, serializer);
   }
 
   @protected
@@ -4209,6 +4596,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_editor_defaults(
+    EditorDefaults self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.title, serializer);
+    sse_encode_u_8(self.datePosition, serializer);
+    sse_encode_u_8(self.timePosition, serializer);
+    sse_encode_u_8(self.paper, serializer);
+    sse_encode_u_8(self.pageSize, serializer);
+    sse_encode_bool(self.landscape, serializer);
+    sse_encode_u_32(self.paperRgb, serializer);
+    sse_encode_u_8(self.fontSize, serializer);
+    sse_encode_u_32(self.fontRgb, serializer);
+    sse_encode_bool(self.bold, serializer);
+    sse_encode_bool(self.italic, serializer);
+    sse_encode_bool(self.underline, serializer);
+    sse_encode_u_8(self.spacing, serializer);
+    sse_encode_bool(self.shapeHold, serializer);
+    sse_encode_opt_box_autoadd_bool(self.straightLines, serializer);
+    sse_encode_bool(self.smartHighlighter, serializer);
+    sse_encode_bool(self.canvasHaptics, serializer);
+    sse_encode_bool(self.contentMatchesTheme, serializer);
+    sse_encode_bool(self.keepDeviceAwake, serializer);
+    sse_encode_bool(self.hideStatusBar, serializer);
+    sse_encode_bool(self.hideNavigationBar, serializer);
+    sse_encode_u_8(self.historyGesture, serializer);
+    sse_encode_bool(self.focusTap, serializer);
+    sse_encode_u_8(self.stylusAction, serializer);
+    sse_encode_bool(self.tapAnywhere, serializer);
+  }
+
+  @protected
   void sse_encode_editor_update(EditorUpdate self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_list_page_paper(self.pagePapers, serializer);
@@ -4237,6 +4657,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat64(self);
+  }
+
+  @protected
+  void sse_encode_font_format(FontFormat self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.bold, serializer);
+    sse_encode_bool(self.italic, serializer);
+    sse_encode_bool(self.underline, serializer);
+    sse_encode_u_8(self.spacing, serializer);
   }
 
   @protected
@@ -4477,6 +4906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_editor_defaults(self.editor, serializer);
     sse_encode_appearance_mode(self.appearance, serializer);
     sse_encode_notebook_view(self.view, serializer);
     sse_encode_notebook_sort(self.sortBy, serializer);
@@ -4498,6 +4928,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_u_32(self.paperRgb, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_f_64(self.height, serializer);
     sse_encode_list_rendered_stroke(self.strokes, serializer);
@@ -4516,6 +4947,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_editor_defaults(
+    EditorDefaults? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_editor_defaults(self, serializer);
     }
   }
 
@@ -4552,6 +5006,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_f_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_font_format(
+    FontFormat? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_font_format(self, serializer);
     }
   }
 
@@ -4651,6 +5118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_page_preview(PagePreview self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_u_32(self.paperRgb, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_f_64(self.height, serializer);
     sse_encode_page_paper(self.paper, serializer);
@@ -4668,6 +5136,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_page_snapshot(PageSnapshot self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_u_32(self.paperRgb, serializer);
     sse_encode_bool(self.infiniteCanvas, serializer);
     sse_encode_String(self.notebookId, serializer);
     sse_encode_String(self.title, serializer);
@@ -4945,6 +5414,15 @@ class NotebookLibraryImpl extends RustOpaque implements NotebookLibrary {
       .api
       .crateApiNotebookLibraryOpenNotebook(that: this, id: id);
 
+  Future<bool> purgeDeleted({required String id}) => RustLib.instance.api
+      .crateApiNotebookLibraryPurgeDeleted(that: this, id: id);
+
+  Future<List<LibraryEntry>> recentlyDeleted() =>
+      RustLib.instance.api.crateApiNotebookLibraryRecentlyDeleted(that: this);
+
+  Future<bool> recoverDeleted({required String id}) => RustLib.instance.api
+      .crateApiNotebookLibraryRecoverDeleted(that: this, id: id);
+
   Future<LibraryChange> rename({required String id, required String title}) =>
       RustLib.instance.api.crateApiNotebookLibraryRename(
         that: this,
@@ -5034,6 +5512,7 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
       .crateApiNotebookSessionCommitStroke(that: this, input: input);
 
   Future<EditorUpdate> commitText({
+    FontFormat? format,
     required int pageId,
     required EraserPoint position,
     required String text,
@@ -5041,6 +5520,7 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
     required int rgb,
   }) => RustLib.instance.api.crateApiNotebookSessionCommitText(
     that: this,
+    format: format,
     pageId: pageId,
     position: position,
     text: text,

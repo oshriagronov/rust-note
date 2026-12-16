@@ -81,6 +81,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
+  EditorDefaults dco_decode_box_autoadd_editor_defaults(dynamic raw);
+
+  @protected
   EditorUpdate dco_decode_box_autoadd_editor_update(dynamic raw);
 
   @protected
@@ -88,6 +94,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  FontFormat dco_decode_box_autoadd_font_format(dynamic raw);
 
   @protected
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
@@ -111,6 +120,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  EditorDefaults dco_decode_editor_defaults(dynamic raw);
+
+  @protected
   EditorUpdate dco_decode_editor_update(dynamic raw);
 
   @protected
@@ -121,6 +133,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  FontFormat dco_decode_font_format(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -204,6 +219,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  EditorDefaults? dco_decode_opt_box_autoadd_editor_defaults(dynamic raw);
+
+  @protected
   EditorUpdate? dco_decode_opt_box_autoadd_editor_update(dynamic raw);
 
   @protected
@@ -211,6 +232,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  FontFormat? dco_decode_opt_box_autoadd_font_format(dynamic raw);
 
   @protected
   PagePaper? dco_decode_opt_box_autoadd_page_paper(dynamic raw);
@@ -351,6 +375,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  EditorDefaults sse_decode_box_autoadd_editor_defaults(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EditorUpdate sse_decode_box_autoadd_editor_update(
     SseDeserializer deserializer,
   );
@@ -360,6 +392,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FontFormat sse_decode_box_autoadd_font_format(SseDeserializer deserializer);
 
   @protected
   LocalPreferences sse_decode_box_autoadd_local_preferences(
@@ -389,6 +424,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  EditorDefaults sse_decode_editor_defaults(SseDeserializer deserializer);
+
+  @protected
   EditorUpdate sse_decode_editor_update(SseDeserializer deserializer);
 
   @protected
@@ -399,6 +437,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FontFormat sse_decode_font_format(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -492,6 +533,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  EditorDefaults? sse_decode_opt_box_autoadd_editor_defaults(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EditorUpdate? sse_decode_opt_box_autoadd_editor_update(
     SseDeserializer deserializer,
   );
@@ -503,6 +552,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FontFormat? sse_decode_opt_box_autoadd_font_format(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PagePaper? sse_decode_opt_box_autoadd_page_paper(
@@ -663,6 +717,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_editor_defaults(
+    EditorDefaults self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_editor_update(
     EditorUpdate self,
     SseSerializer serializer,
@@ -676,6 +739,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_font_format(
+    FontFormat self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_local_preferences(
@@ -717,6 +786,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_editor_defaults(
+    EditorDefaults self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_editor_update(EditorUpdate self, SseSerializer serializer);
 
   @protected
@@ -727,6 +802,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_font_format(FontFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -858,6 +936,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_editor_defaults(
+    EditorDefaults? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_editor_update(
     EditorUpdate? self,
     SseSerializer serializer,
@@ -871,6 +958,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_font_format(
+    FontFormat? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_page_paper(

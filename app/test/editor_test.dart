@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/library/editor_settings.dart';
 import 'package:rust_note/features/editor/eraser_preview.dart';
 import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/share_sheet.dart';
@@ -52,6 +53,47 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  testWidgets('note view applies and releases system preferences', (
+    tester,
+  ) async {
+    const channel = MethodChannel('org.rustnote/note_view');
+    final calls = <Map<Object?, Object?>>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'configure');
+      calls.add(call.arguments as Map<Object?, Object?>);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) async => throw StateError('Unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      editorDefaults: defaultEditor.copyWith(
+        contentMatchesTheme: true,
+        keepDeviceAwake: true,
+        hideStatusBar: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: EditorScreen(controller: controller),
+      ),
+    );
+    expect(
+      find.ancestor(
+        of: find.byKey(writingSurfaceKey),
+        matching: find.byType(ColorFiltered),
+      ),
+      findsOneWidget,
+    );
+    expect(calls.single, {'awake': true, 'status': true, 'navigation': false});
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
+  });
+
   testWidgets('page range survives format switches and blocks empty exports', (
     tester,
   ) async {
@@ -856,12 +898,17 @@ void main() {
   );
 
   testWidgets(
-    'highlighter locks only lines and ignores displaced lift coordinates',
+    'highlighter locks only lines with shape detection off and ignores lift drift',
     (tester) async {
       final shapes = <ShapeInput>[];
       final controller =
           EditorController(
               page: _blankPage,
+              editorDefaults: defaultEditor.copyWith(
+                shapeHold: false,
+                straightLines: true,
+                canvasHaptics: false,
+              ),
               reopenPage: () async => _blankPage,
               commitShape: (shape) async {
                 shapes.add(shape);

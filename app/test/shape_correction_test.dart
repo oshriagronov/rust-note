@@ -4,21 +4,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/shape_correction.dart';
 
-ShapeInput? fit(List<Offset> path, {bool highlighter = false}) =>
-    recognizeShape(
-      StrokeInput(
-        width: 4,
-        rgb: 0,
-        opacity: 1,
-        brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
-        line: StrokeLine.fixed,
-        samples: [
-          for (final p in path)
-            PointerSample(x: p.dx, y: p.dy, pressure: 1, timeMs: 0),
-        ],
-      ),
-      1,
-    );
+ShapeInput? fit(
+  List<Offset> path, {
+  bool highlighter = false,
+  bool lines = true,
+  bool shapes = true,
+}) => recognizeShape(
+  StrokeInput(
+    width: 4,
+    rgb: 0,
+    opacity: 1,
+    brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
+    line: StrokeLine.fixed,
+    samples: [
+      for (final p in path)
+        PointerSample(x: p.dx, y: p.dy, pressure: 1, timeMs: 0),
+    ],
+  ),
+  1,
+  lines: lines,
+  shapes: shapes,
+);
 
 void main() {
   const line = [Offset(0, 15), Offset(30, 20), Offset(60, 2), Offset(110, 15)];
@@ -74,9 +80,19 @@ void main() {
       }
     });
   }
-  test('highlighter straightens rough lines only', () {
-    expect(fit(line, highlighter: true)?.kind, ShapeKind.line);
-    expect(fit(rectangle, highlighter: true), isNull);
+  test('line and shape detection can be controlled independently', () {
+    for (final highlighter in [false, true]) {
+      expect(
+        fit(line, highlighter: highlighter, shapes: false)?.kind,
+        ShapeKind.line,
+      );
+      expect(
+        fit(rectangle, highlighter: highlighter, lines: false)?.kind,
+        ShapeKind.rectangle,
+      );
+      expect(fit(line, highlighter: highlighter, lines: false), isNull);
+      expect(fit(rectangle, highlighter: highlighter, shapes: false), isNull);
+    }
   });
   test('handwriting, open arcs and retraced loops stay freehand', () {
     for (final path in [

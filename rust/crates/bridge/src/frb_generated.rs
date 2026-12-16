@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1249563320;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1443853742;
 
 // Section: executor
 
@@ -766,6 +766,164 @@ fn wire__crate__api__NotebookLibrary_open_notebook_impl(
         },
     )
 }
+fn wire__crate__api__NotebookLibrary_purge_deleted_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookLibrary_purge_deleted",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookLibrary>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::NotebookLibrary::purge_deleted(&*api_that_guard, api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__NotebookLibrary_recently_deleted_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookLibrary_recently_deleted",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookLibrary>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::NotebookLibrary::recently_deleted(&*api_that_guard)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__NotebookLibrary_recover_deleted_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookLibrary_recover_deleted",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookLibrary>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::NotebookLibrary::recover_deleted(&*api_that_guard, api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__NotebookLibrary_rename_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1398,6 +1556,7 @@ fn wire__crate__api__NotebookSession_commit_text_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
             >>::sse_decode(&mut deserializer);
+            let api_format = <Option<crate::api::FontFormat>>::sse_decode(&mut deserializer);
             let api_page_id = <u32>::sse_decode(&mut deserializer);
             let api_position = <crate::api::EraserPoint>::sse_decode(&mut deserializer);
             let api_text = <String>::sse_decode(&mut deserializer);
@@ -1423,6 +1582,7 @@ fn wire__crate__api__NotebookSession_commit_text_impl(
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::api::NotebookSession::commit_text(
                             &*api_that_guard,
+                            api_format,
                             api_page_id,
                             api_position,
                             api_text,
@@ -2886,6 +3046,64 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::api::EditorDefaults {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_datePosition = <u8>::sse_decode(deserializer);
+        let mut var_timePosition = <u8>::sse_decode(deserializer);
+        let mut var_paper = <u8>::sse_decode(deserializer);
+        let mut var_pageSize = <u8>::sse_decode(deserializer);
+        let mut var_landscape = <bool>::sse_decode(deserializer);
+        let mut var_paperRgb = <u32>::sse_decode(deserializer);
+        let mut var_fontSize = <u8>::sse_decode(deserializer);
+        let mut var_fontRgb = <u32>::sse_decode(deserializer);
+        let mut var_bold = <bool>::sse_decode(deserializer);
+        let mut var_italic = <bool>::sse_decode(deserializer);
+        let mut var_underline = <bool>::sse_decode(deserializer);
+        let mut var_spacing = <u8>::sse_decode(deserializer);
+        let mut var_shapeHold = <bool>::sse_decode(deserializer);
+        let mut var_straightLines = <Option<bool>>::sse_decode(deserializer);
+        let mut var_smartHighlighter = <bool>::sse_decode(deserializer);
+        let mut var_canvasHaptics = <bool>::sse_decode(deserializer);
+        let mut var_contentMatchesTheme = <bool>::sse_decode(deserializer);
+        let mut var_keepDeviceAwake = <bool>::sse_decode(deserializer);
+        let mut var_hideStatusBar = <bool>::sse_decode(deserializer);
+        let mut var_hideNavigationBar = <bool>::sse_decode(deserializer);
+        let mut var_historyGesture = <u8>::sse_decode(deserializer);
+        let mut var_focusTap = <bool>::sse_decode(deserializer);
+        let mut var_stylusAction = <u8>::sse_decode(deserializer);
+        let mut var_tapAnywhere = <bool>::sse_decode(deserializer);
+        return crate::api::EditorDefaults {
+            title: var_title,
+            date_position: var_datePosition,
+            time_position: var_timePosition,
+            paper: var_paper,
+            page_size: var_pageSize,
+            landscape: var_landscape,
+            paper_rgb: var_paperRgb,
+            font_size: var_fontSize,
+            font_rgb: var_fontRgb,
+            bold: var_bold,
+            italic: var_italic,
+            underline: var_underline,
+            spacing: var_spacing,
+            shape_hold: var_shapeHold,
+            straight_lines: var_straightLines,
+            smart_highlighter: var_smartHighlighter,
+            canvas_haptics: var_canvasHaptics,
+            content_matches_theme: var_contentMatchesTheme,
+            keep_device_awake: var_keepDeviceAwake,
+            hide_status_bar: var_hideStatusBar,
+            hide_navigation_bar: var_hideNavigationBar,
+            history_gesture: var_historyGesture,
+            focus_tap: var_focusTap,
+            stylus_action: var_stylusAction,
+            tap_anywhere: var_tapAnywhere,
+        };
+    }
+}
+
 impl SseDecode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2928,6 +3146,22 @@ impl SseDecode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
+impl SseDecode for crate::api::FontFormat {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_bold = <bool>::sse_decode(deserializer);
+        let mut var_italic = <bool>::sse_decode(deserializer);
+        let mut var_underline = <bool>::sse_decode(deserializer);
+        let mut var_spacing = <u8>::sse_decode(deserializer);
+        return crate::api::FontFormat {
+            bold: var_bold,
+            italic: var_italic,
+            underline: var_underline,
+            spacing: var_spacing,
+        };
     }
 }
 
@@ -3177,6 +3411,7 @@ impl SseDecode for Vec<crate::api::WorkspaceBook> {
 impl SseDecode for crate::api::LocalPreferences {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_editor = <Option<crate::api::EditorDefaults>>::sse_decode(deserializer);
         let mut var_appearance = <crate::api::AppearanceMode>::sse_decode(deserializer);
         let mut var_view = <crate::api::NotebookView>::sse_decode(deserializer);
         let mut var_sortBy = <crate::api::NotebookSort>::sse_decode(deserializer);
@@ -3185,6 +3420,7 @@ impl SseDecode for crate::api::LocalPreferences {
         let mut var_fingerDrawing = <bool>::sse_decode(deserializer);
         let mut var_presets = <Vec<crate::api::ToolPresets>>::sse_decode(deserializer);
         return crate::api::LocalPreferences {
+            editor: var_editor,
             appearance: var_appearance,
             view: var_view,
             sort_by: var_sortBy,
@@ -3212,10 +3448,12 @@ impl SseDecode for crate::api::NotebookSort {
 impl SseDecode for crate::api::NotebookThumbnail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_paperRgb = <Option<u32>>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_height = <f64>::sse_decode(deserializer);
         let mut var_strokes = <Vec<crate::api::RenderedStroke>>::sse_decode(deserializer);
         return crate::api::NotebookThumbnail {
+            paper_rgb: var_paperRgb,
             width: var_width,
             height: var_height,
             strokes: var_strokes,
@@ -3240,6 +3478,28 @@ impl SseDecode for Option<String> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::EditorDefaults> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::EditorDefaults>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -3273,6 +3533,17 @@ impl SseDecode for Option<f64> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<f64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::FontFormat> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::FontFormat>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -3391,11 +3662,13 @@ impl SseDecode for crate::api::PagePaper {
 impl SseDecode for crate::api::PagePreview {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_paperRgb = <Option<u32>>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
         let mut var_height = <f64>::sse_decode(deserializer);
         let mut var_paper = <crate::api::PagePaper>::sse_decode(deserializer);
         let mut var_strokes = <Vec<crate::api::RenderedStroke>>::sse_decode(deserializer);
         return crate::api::PagePreview {
+            paper_rgb: var_paperRgb,
             width: var_width,
             height: var_height,
             paper: var_paper,
@@ -3421,6 +3694,7 @@ impl SseDecode for crate::api::PageSize {
 impl SseDecode for crate::api::PageSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_paperRgb = <Option<u32>>::sse_decode(deserializer);
         let mut var_infiniteCanvas = <bool>::sse_decode(deserializer);
         let mut var_notebookId = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
@@ -3433,6 +3707,7 @@ impl SseDecode for crate::api::PageSnapshot {
         let mut var_canRedo = <bool>::sse_decode(deserializer);
         let mut var_strokes = <Vec<crate::api::RenderedStroke>>::sse_decode(deserializer);
         return crate::api::PageSnapshot {
+            paper_rgb: var_paperRgb,
             infinite_canvas: var_infiniteCanvas,
             notebook_id: var_notebookId,
             title: var_title,
@@ -3754,95 +4029,110 @@ fn pde_ffi_dispatcher_primary_impl(
         13 => {
             wire__crate__api__NotebookLibrary_open_notebook_impl(port, ptr, rust_vec_len, data_len)
         }
-        14 => wire__crate__api__NotebookLibrary_rename_impl(port, ptr, rust_vec_len, data_len),
-        15 => {
+        14 => {
+            wire__crate__api__NotebookLibrary_purge_deleted_impl(port, ptr, rust_vec_len, data_len)
+        }
+        15 => wire__crate__api__NotebookLibrary_recently_deleted_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        16 => wire__crate__api__NotebookLibrary_recover_deleted_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        17 => wire__crate__api__NotebookLibrary_rename_impl(port, ptr, rust_vec_len, data_len),
+        18 => {
             wire__crate__api__NotebookLibrary_restore_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        16 => {
+        19 => {
             wire__crate__api__NotebookLibrary_set_favorite_impl(port, ptr, rust_vec_len, data_len)
         }
-        17 => wire__crate__api__NotebookLibrary_set_preferences_impl(
+        20 => wire__crate__api__NotebookLibrary_set_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__NotebookLibrary_thumbnail_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__NotebookLibrary_workspace_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__NotebookSession_add_page_impl(port, ptr, rust_vec_len, data_len),
-        21 => {
+        21 => wire__crate__api__NotebookLibrary_thumbnail_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__NotebookLibrary_workspace_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__NotebookSession_add_page_impl(port, ptr, rust_vec_len, data_len),
+        24 => {
             wire__crate__api__NotebookSession_commit_image_impl(port, ptr, rust_vec_len, data_len)
         }
-        22 => wire__crate__api__NotebookSession_commit_page_stroke_impl(
+        25 => wire__crate__api__NotebookSession_commit_page_stroke_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => {
+        26 => {
             wire__crate__api__NotebookSession_commit_shape_impl(port, ptr, rust_vec_len, data_len)
         }
-        24 => {
+        27 => {
             wire__crate__api__NotebookSession_commit_stroke_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => wire__crate__api__NotebookSession_commit_text_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
+        28 => wire__crate__api__NotebookSession_commit_text_impl(port, ptr, rust_vec_len, data_len),
+        29 => {
             wire__crate__api__NotebookSession_copy_selection_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__NotebookSession_delete_selection_impl(
+        30 => wire__crate__api__NotebookSession_delete_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => {
+        31 => {
             wire__crate__api__NotebookSession_edit_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        29 => wire__crate__api__NotebookSession_erase_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__NotebookSession_export_note_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__NotebookSession_has_selection_clipboard_impl(
+        32 => wire__crate__api__NotebookSession_erase_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__NotebookSession_export_note_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__NotebookSession_has_selection_clipboard_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => {
+        36 => {
             wire__crate__api__NotebookSession_import_pages_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
-        35 => {
+        37 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
+        38 => {
             wire__crate__api__NotebookSession_load_snapshot_impl(port, ptr, rust_vec_len, data_len)
         }
-        36 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
-        37 => {
+        39 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
             wire__crate__api__NotebookSession_move_selection_impl(port, ptr, rust_vec_len, data_len)
         }
-        38 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__NotebookSession_paste_selection_impl(
+        41 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__NotebookSession_paste_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => {
+        44 => {
             wire__crate__api__NotebookSession_preview_page_impl(port, ptr, rust_vec_len, data_len)
         }
-        42 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__NotebookSession_share_note_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__NotebookSession_share_pdf_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__NotebookSession_transform_selection_impl(
+        45 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__NotebookSession_share_note_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__NotebookSession_share_pdf_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__NotebookSession_transform_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3925,6 +4215,45 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::AppearanceMode> for crate::ap
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.title.into_into_dart().into_dart(),
+            self.date_position.into_into_dart().into_dart(),
+            self.time_position.into_into_dart().into_dart(),
+            self.paper.into_into_dart().into_dart(),
+            self.page_size.into_into_dart().into_dart(),
+            self.landscape.into_into_dart().into_dart(),
+            self.paper_rgb.into_into_dart().into_dart(),
+            self.font_size.into_into_dart().into_dart(),
+            self.font_rgb.into_into_dart().into_dart(),
+            self.bold.into_into_dart().into_dart(),
+            self.italic.into_into_dart().into_dart(),
+            self.underline.into_into_dart().into_dart(),
+            self.spacing.into_into_dart().into_dart(),
+            self.shape_hold.into_into_dart().into_dart(),
+            self.straight_lines.into_into_dart().into_dart(),
+            self.smart_highlighter.into_into_dart().into_dart(),
+            self.canvas_haptics.into_into_dart().into_dart(),
+            self.content_matches_theme.into_into_dart().into_dart(),
+            self.keep_device_awake.into_into_dart().into_dart(),
+            self.hide_status_bar.into_into_dart().into_dart(),
+            self.hide_navigation_bar.into_into_dart().into_dart(),
+            self.history_gesture.into_into_dart().into_dart(),
+            self.focus_tap.into_into_dart().into_dart(),
+            self.stylus_action.into_into_dart().into_dart(),
+            self.tap_anywhere.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::EditorDefaults {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::EditorDefaults> for crate::api::EditorDefaults {
+    fn into_into_dart(self) -> crate::api::EditorDefaults {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::EditorUpdate {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3958,6 +4287,24 @@ impl flutter_rust_bridge::IntoDart for crate::api::EraserPoint {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::EraserPoint {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::EraserPoint> for crate::api::EraserPoint {
     fn into_into_dart(self) -> crate::api::EraserPoint {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::FontFormat {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.bold.into_into_dart().into_dart(),
+            self.italic.into_into_dart().into_dart(),
+            self.underline.into_into_dart().into_dart(),
+            self.spacing.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FontFormat {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::FontFormat> for crate::api::FontFormat {
+    fn into_into_dart(self) -> crate::api::FontFormat {
         self
     }
 }
@@ -4052,6 +4399,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::LibraryFolder> for crate::api
 impl flutter_rust_bridge::IntoDart for crate::api::LocalPreferences {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.editor.into_into_dart().into_dart(),
             self.appearance.into_into_dart().into_dart(),
             self.view.into_into_dart().into_dart(),
             self.sort_by.into_into_dart().into_dart(),
@@ -4092,6 +4440,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::NotebookSort> for crate::api:
 impl flutter_rust_bridge::IntoDart for crate::api::NotebookThumbnail {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.paper_rgb.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.strokes.into_into_dart().into_dart(),
@@ -4182,6 +4531,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::PagePaper> for crate::api::Pa
 impl flutter_rust_bridge::IntoDart for crate::api::PagePreview {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.paper_rgb.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.paper.into_into_dart().into_dart(),
@@ -4217,6 +4567,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::PageSize> for crate::api::Pag
 impl flutter_rust_bridge::IntoDart for crate::api::PageSnapshot {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.paper_rgb.into_into_dart().into_dart(),
             self.infinite_canvas.into_into_dart().into_dart(),
             self.notebook_id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
@@ -4576,6 +4927,37 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::api::EditorDefaults {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.title, serializer);
+        <u8>::sse_encode(self.date_position, serializer);
+        <u8>::sse_encode(self.time_position, serializer);
+        <u8>::sse_encode(self.paper, serializer);
+        <u8>::sse_encode(self.page_size, serializer);
+        <bool>::sse_encode(self.landscape, serializer);
+        <u32>::sse_encode(self.paper_rgb, serializer);
+        <u8>::sse_encode(self.font_size, serializer);
+        <u32>::sse_encode(self.font_rgb, serializer);
+        <bool>::sse_encode(self.bold, serializer);
+        <bool>::sse_encode(self.italic, serializer);
+        <bool>::sse_encode(self.underline, serializer);
+        <u8>::sse_encode(self.spacing, serializer);
+        <bool>::sse_encode(self.shape_hold, serializer);
+        <Option<bool>>::sse_encode(self.straight_lines, serializer);
+        <bool>::sse_encode(self.smart_highlighter, serializer);
+        <bool>::sse_encode(self.canvas_haptics, serializer);
+        <bool>::sse_encode(self.content_matches_theme, serializer);
+        <bool>::sse_encode(self.keep_device_awake, serializer);
+        <bool>::sse_encode(self.hide_status_bar, serializer);
+        <bool>::sse_encode(self.hide_navigation_bar, serializer);
+        <u8>::sse_encode(self.history_gesture, serializer);
+        <bool>::sse_encode(self.focus_tap, serializer);
+        <u8>::sse_encode(self.stylus_action, serializer);
+        <bool>::sse_encode(self.tap_anywhere, serializer);
+    }
+}
+
 impl SseEncode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4608,6 +4990,16 @@ impl SseEncode for f64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::FontFormat {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.bold, serializer);
+        <bool>::sse_encode(self.italic, serializer);
+        <bool>::sse_encode(self.underline, serializer);
+        <u8>::sse_encode(self.spacing, serializer);
     }
 }
 
@@ -4814,6 +5206,7 @@ impl SseEncode for Vec<crate::api::WorkspaceBook> {
 impl SseEncode for crate::api::LocalPreferences {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::EditorDefaults>>::sse_encode(self.editor, serializer);
         <crate::api::AppearanceMode>::sse_encode(self.appearance, serializer);
         <crate::api::NotebookView>::sse_encode(self.view, serializer);
         <crate::api::NotebookSort>::sse_encode(self.sort_by, serializer);
@@ -4844,6 +5237,7 @@ impl SseEncode for crate::api::NotebookSort {
 impl SseEncode for crate::api::NotebookThumbnail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<u32>>::sse_encode(self.paper_rgb, serializer);
         <f64>::sse_encode(self.width, serializer);
         <f64>::sse_encode(self.height, serializer);
         <Vec<crate::api::RenderedStroke>>::sse_encode(self.strokes, serializer);
@@ -4876,6 +5270,26 @@ impl SseEncode for Option<String> {
     }
 }
 
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::EditorDefaults> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::EditorDefaults>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::EditorUpdate> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4902,6 +5316,16 @@ impl SseEncode for Option<f64> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <f64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::FontFormat> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::FontFormat>::sse_encode(value, serializer);
         }
     }
 }
@@ -5024,6 +5448,7 @@ impl SseEncode for crate::api::PagePaper {
 impl SseEncode for crate::api::PagePreview {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<u32>>::sse_encode(self.paper_rgb, serializer);
         <f64>::sse_encode(self.width, serializer);
         <f64>::sse_encode(self.height, serializer);
         <crate::api::PagePaper>::sse_encode(self.paper, serializer);
@@ -5043,6 +5468,7 @@ impl SseEncode for crate::api::PageSize {
 impl SseEncode for crate::api::PageSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<u32>>::sse_encode(self.paper_rgb, serializer);
         <bool>::sse_encode(self.infinite_canvas, serializer);
         <String>::sse_encode(self.notebook_id, serializer);
         <String>::sse_encode(self.title, serializer);

@@ -1,6 +1,20 @@
 import Flutter
 import UIKit
 
+@objc(RustNoteViewController)
+class RustNoteViewController: FlutterViewController {
+  var hideNoteStatusBar = false
+  var hideNoteHomeIndicator = false
+
+  override var prefersStatusBarHidden: Bool {
+    hideNoteStatusBar || super.prefersStatusBarHidden
+  }
+
+  override var prefersHomeIndicatorAutoHidden: Bool {
+    hideNoteHomeIndicator || super.prefersHomeIndicatorAutoHidden
+  }
+}
+
 class SceneDelegate: FlutterSceneDelegate, UIPencilInteractionDelegate {
   private var stylus: FlutterMethodChannel?
 
@@ -13,6 +27,21 @@ class SceneDelegate: FlutterSceneDelegate, UIPencilInteractionDelegate {
       .compactMap({ $0.rootViewController as? FlutterViewController }).first else { return }
     stylus = FlutterMethodChannel(
       name: "org.rustnote/stylus", binaryMessenger: controller.binaryMessenger)
+    let noteView = FlutterMethodChannel(name: "org.rustnote/note_view", binaryMessenger: controller.binaryMessenger)
+    noteView.setMethodCallHandler { [weak controller] call, result in
+      guard call.method == "configure", let flags = call.arguments as? [String: Bool] else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      UIApplication.shared.isIdleTimerDisabled = flags["awake"] == true
+      if let noteController = controller as? RustNoteViewController {
+        noteController.hideNoteStatusBar = flags["status"] == true
+        noteController.hideNoteHomeIndicator = flags["navigation"] == true
+        noteController.setNeedsStatusBarAppearanceUpdate()
+        noteController.setNeedsUpdateOfHomeIndicatorAutoHidden()
+      }
+      result(nil)
+    }
     inbox = FlutterMethodChannel(name: "org.rustnote/inbox", binaryMessenger: controller.binaryMessenger)
     inbox?.setMethodCallHandler { [weak self] call, result in
       guard call.method == "take", let directory = call.arguments as? String else {

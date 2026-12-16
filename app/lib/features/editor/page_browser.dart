@@ -433,7 +433,7 @@ class _ThumbnailPainter extends CustomPainter {
     canvas.scale(scale.width / page.width);
     final bounds = Rect.fromLTWH(0, 0, page.width, page.height);
     canvas.clipRect(bounds);
-    paintPaper(canvas, bounds, page.paper);
+    paintPaper(canvas, bounds, page.paper, rgb: page.paperRgb);
     for (final stroke in ink) {
       stroke.draw(canvas, images);
     }

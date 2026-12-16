@@ -306,6 +306,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
     assert!(library.set_favorite("first-notebook", true).unwrap());
     assert!(library.mark_opened("first-notebook").unwrap());
     let preferences = Preferences {
+        editor: None,
         appearance: Appearance::Dark,
         view: LibraryView::List,
         sort_by: SortBy::Created,
@@ -374,4 +375,156 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
             .iter()
             .any(|book| book.entry.id == "first-notebook" && book.organization.folder_id.is_none())
     );
+}
+
+#[test]
+fn deleted_ink_and_organization_survive_workspace_writes_until_purged() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let id = "first-notebook";
+    library.set_favorite(id, true).unwrap();
+    library.delete(id).unwrap();
+    library.set_preferences(Default::default()).unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert_eq!(library.recently_deleted().unwrap()[0].id, id);
+    assert!(library.recover_deleted("../first-notebook").is_err());
+    library.recover_deleted(id).unwrap();
+    assert!(
+        library.workspace().unwrap().notebooks[0]
+            .organization
+            .favorite
+    );
+    assert_eq!(
+        library
+            .open_notebook(id)
+            .unwrap()
+            .notebook()
+            .strokes()
+            .len(),
+        1
+    );
+    assert!(library.purge_deleted(id).is_err());
+    library.delete(id).unwrap();
+    library.purge_deleted(id).unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(library.recently_deleted().unwrap().is_empty());
+    assert!(
+        !support
+            .path()
+            .join("notebooks-v1/.deleted-first-notebook")
+            .exists()
+    );
+}
+
+#[test]
+fn interrupted_purge_finishes_without_removing_recoverable_notebooks() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let book = library.create("Keep").unwrap().entry;
+    library.delete(&book.id).unwrap();
+    let staged = support
+        .path()
+        .join("notebooks-v1/.deleted-purging-first-notebook");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("leftover"), b"unfinished").unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert!(!staged.exists());
+    assert_eq!(library.recently_deleted().unwrap(), vec![book]);
+}
+
+#[test]
+fn recovery_never_overwrites_a_collision_or_publishes_a_broken_journal() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let id = "first-notebook";
+    library.delete(id).unwrap();
+    let root = support.path().join("notebooks-v1");
+    let active = root.join(id);
+    fs::create_dir(&active).unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(library.purge_deleted(id).is_err());
+    fs::remove_dir(&active).unwrap();
+    let stroke = root.join(".deleted-first-notebook/stroke-00000001.json");
+    fs::write(&stroke, b"{").unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(!active.exists());
+    assert_eq!(fs::read(stroke).unwrap(), b"{");
+    assert_eq!(library.recently_deleted().unwrap().len(), 1);
+}
+
+#[test]
+fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
+    use notebook::{edit::Paper, media::TextFormat, pdf, workspace::EditorDefaults};
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Existing").unwrap().entry;
+    let mut preferences = library.workspace().unwrap().preferences;
+    preferences.editor = Some(EditorDefaults {
+        title: "Notes".into(),
+        date_position: 1,
+        time_position: 2,
+        paper: 2,
+        page_size: 2,
+        landscape: true,
+        paper_rgb: 0xfff7c9,
+        font_size: 18,
+        font_rgb: 0x205fb8,
+        bold: true,
+        italic: true,
+        underline: true,
+        spacing: 15,
+        shape_hold: false,
+        straight_lines: None,
+        smart_highlighter: true,
+        canvas_haptics: true,
+        content_matches_theme: false,
+        keep_device_awake: false,
+        hide_status_bar: false,
+        hide_navigation_bar: false,
+
+        history_gesture: 1,
+        focus_tap: true,
+        stylus_action: 0,
+        tap_anywhere: true,
+    });
+    library.set_preferences(preferences.clone()).unwrap();
+    let mut invalid = preferences.clone();
+    invalid.editor.as_mut().unwrap().paper = 255;
+    assert!(library.set_preferences(invalid).is_err());
+    let library = Library::open(support.path()).unwrap();
+    assert_eq!(library.workspace().unwrap().preferences, preferences);
+    let old = library.open_notebook(&original.id).unwrap();
+    assert_eq!(old.edit_state(1).unwrap().0, Paper::Blank);
+    assert_eq!(old.notebook().manifest().pages[0].width, 768.);
+    let book = library.create("New").unwrap().entry;
+    let mut store = library.open_notebook(&book.id).unwrap();
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, false, false));
+    store.add_page().unwrap();
+    assert_eq!(store.page_papers(), [Paper::Grid, Paper::Grid]);
+    let format = TextFormat {
+        bold: true,
+        italic: true,
+        underline: true,
+        spacing: 15,
+    };
+    store
+        .commit_formatted_text(1, [100., 100.], "Hello\nשלום".into(), 18., 0x205fb8, format)
+        .unwrap();
+    let pdf = pdf::export(&store, None).unwrap();
+    drop(store);
+    let backup = support.path().join("note.rustnote");
+    library.export_backup(&book.id, &backup).unwrap();
+    let copy = library.restore_backup(backup).unwrap();
+    let reopened = library.open_notebook(&copy.entry.id).unwrap();
+    for page in &reopened.notebook().manifest().pages {
+        assert_eq!((page.width, page.height), (1086., 768.));
+        assert_eq!(page.background.rgb(), Some(0xfff7c9));
+    }
+    assert_eq!(pdf::export(&reopened, None).unwrap(), pdf);
+    let canvas = library.create_with_layout("Canvas", None, true).unwrap();
+    let canvas = library.open_notebook(&canvas.entry.id).unwrap();
+    assert!(canvas.notebook().manifest().infinite_canvas);
+    assert_eq!(canvas.edit_state(1).unwrap().0, Paper::Blank);
 }

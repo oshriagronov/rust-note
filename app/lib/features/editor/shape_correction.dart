@@ -7,7 +7,12 @@ import 'stroke_capture.dart';
 
 // Recognition is a preview decision. Rust validates and renders the resulting
 // element just like every other shape in the notebook.
-ShapeInput? recognizeShape(StrokeInput ink, double scale) {
+ShapeInput? recognizeShape(
+  StrokeInput ink,
+  double scale, {
+  bool lines = true,
+  bool shapes = true,
+}) {
   // Ignore tip jitter in the fit so a stationary hold cannot inflate the
   // measured perimeter. The original samples stay intact for freehand ink.
   final points = <Offset>[];
@@ -52,10 +57,10 @@ ShapeInput? recognizeShape(StrokeInput ink, double scale) {
       error += (q - p).distance * (u * u + u * v + v * v) / 3;
     }
     if (error <= length * span * span * .085 * .085) {
-      return shape(ShapeKind.line, first, points.last);
+      return lines ? shape(ShapeKind.line, first, points.last) : null;
     }
   }
-  if (ink.brush == InkBrush.highlighter) return null;
+  if (!shapes) return null;
   if (short * scale < 24 || span > short * .62 || points.length < 4) {
     return null;
   }

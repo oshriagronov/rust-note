@@ -9,7 +9,7 @@ import '../../rendering/ink_path.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum NotebookAction { favorite, move, rename, backup }
+enum NotebookAction { favorite, move, rename, backup, delete }
 
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
@@ -181,13 +181,24 @@ class _NotebookTile extends StatelessWidget {
                   Icons.file_download_outlined,
                   label('Export notebook backup', 'ייצוא גיבוי מחברת'),
                 ),
+                (
+                  NotebookAction.delete,
+                  Icons.delete_outline,
+                  label('Delete notebook', 'מחיקת מחברת'),
+                ),
               ]) ...[
                 if (action == NotebookAction.backup) const PopupMenuDivider(),
                 PopupMenuItem(
                   value: action,
                   child: Row(
                     children: [
-                      Icon(icon, size: 21, color: colors.primary),
+                      Icon(
+                        icon,
+                        size: 21,
+                        color: action == NotebookAction.delete
+                            ? colors.error
+                            : colors.primary,
+                      ),
                       const SizedBox(width: 12),
                       Flexible(child: Text(name)),
                     ],
@@ -311,7 +322,8 @@ class _Preview extends StatelessWidget {
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            if (preview == null || preview.strokes.isEmpty) {
+            if (preview == null ||
+                preview.strokes.isEmpty && preview.paperRgb == null) {
               return const SizedBox.expand();
             }
             final marks = preview.strokes.map(InkPath.committed).toList();
@@ -340,6 +352,10 @@ class _ThumbnailInk extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (preview.paperRgb case final rgb?) {
+      canvas.drawColor(Color(0xff000000 | rgb), BlendMode.srcOver);
+    }
+    if (strokes.isEmpty) return;
     final area = infiniteCanvas
         ? strokes
               .map((mark) => mark.bounds)
