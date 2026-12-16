@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
 import 'editor_settings.dart';
@@ -612,6 +614,32 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     ];
   }
 
+  static const _repositoryUrl = 'https://github.com/oshriagronov/rust-note';
+
+  Future<void> _openRepository() async {
+    try {
+      if (await launchUrl(
+        Uri.parse(_repositoryUrl),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } on PlatformException {
+      // Keep the address visible if the system cannot open a browser.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          label(
+            'Could not open the GitHub repository.',
+            'לא ניתן לפתוח את מאגר הקוד ב-GitHub.',
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _about() => [
     _group('Rust Note', [
       ListTile(
@@ -627,6 +655,16 @@ class _LibrarySettingsState extends State<LibrarySettings> {
             'המחברות נשמרות במכשיר הזה. מומלץ לייצא גיבויים כדי לשמור עותק נוסף.',
           ),
         ),
+      ),
+      ListTile(
+        title: Text(label('GitHub repository', 'מאגר הקוד ב-GitHub')),
+        subtitle: const Text(
+          'github.com/oshriagronov/rust-note',
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.start,
+        ),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: _openRepository,
       ),
       Builder(
         builder: (context) => ListTile(

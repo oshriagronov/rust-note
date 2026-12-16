@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -8,6 +9,58 @@ import 'package:rust_note/features/library/library_settings.dart';
 class _Library extends Fake implements NotebookLibrary {}
 
 void main() {
+  testWidgets('About opens the project repository and handles launch failure', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var launched = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'launch');
+      expect(
+        call.arguments['url'],
+        'https://github.com/oshriagronov/rust-note',
+      );
+      expect(call.arguments['useSafariVC'], isFalse);
+      return launched;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibrarySettings(
+          initial: const LocalPreferences(
+            appearance: AppearanceMode.system,
+            view: NotebookView.grid,
+            sortBy: NotebookSort.name,
+            ascending: true,
+            leftHanded: false,
+            fingerDrawing: false,
+            presets: [],
+          ),
+          library: _Library(),
+          onChanged: (_) => fail('Unexpected workspace change'),
+          warnDurability: () => fail('Unexpected durability warning'),
+          save: (_) async => fail('Unexpected preference change'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    expect(find.text('github.com/oshriagronov/rust-note'), findsOneWidget);
+    launched = true;
+    await tester.tap(find.text('GitHub repository'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    launched = false;
+    await tester.tap(find.text('GitHub repository'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open the GitHub repository.'), findsOneWidget);
+  });
+
   testWidgets('settings autosave rolls back on failure and supports retry', (
     tester,
   ) async {

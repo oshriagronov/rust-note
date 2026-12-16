@@ -2630,6 +2630,7 @@ void main() {
     await _tap(tester, find.text('Light'));
     await _tap(tester, find.text('About'));
     expect(find.text('Open-source licenses'), findsOneWidget);
+    expect(find.text('GitHub repository').hitTestable(), findsOneWidget);
     await _tap(tester, find.text('Recently deleted'));
     await _tap(tester, find.byTooltip('Recover'));
     await _waitFor(tester, find.text('No recently deleted notebooks'));
