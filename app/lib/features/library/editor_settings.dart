@@ -113,16 +113,15 @@ class EditorSettings extends StatelessWidget {
     super.key,
     required this.section,
     required this.defaults,
-    required this.preferences,
+    required this.fingerDrawing,
     required this.onChanged,
-    required this.onHand,
     required this.onFinger,
   });
   final EditorSection section;
   final EditorDefaults defaults;
-  final LocalPreferences preferences;
+  final bool fingerDrawing;
   final ValueChanged<EditorDefaults> onChanged;
-  final ValueChanged<bool> onHand, onFinger;
+  final ValueChanged<bool> onFinger;
 
   @override
   Widget build(BuildContext context) {
@@ -524,23 +523,15 @@ class EditorSettings extends StatelessWidget {
           ],
         );
       case EditorSection.handwriting:
-        return group(l('Handwriting & drawing', 'כתב יד וציור'), [
-          picker(
-            l('Writing hand', 'יד כותבת'),
-            preferences.leftHanded ? 1 : 0,
-            [l('Right', 'ימין'), l('Left', 'שמאל')],
-            (v) => onHand(v == 1),
+        return toggle(
+          l('Hold to draw shapes', 'החזקה לזיהוי צורות'),
+          d.shapeHold,
+          (v) => onChanged(d.copyWith(shapeHold: v)),
+          l(
+            'Pause at the end of a stroke to straighten lines and refine shapes.',
+            'השהיה בסוף הקו מיישרת קווים ומתקנת צורות.',
           ),
-          toggle(
-            l('Hold to draw shapes', 'החזקה לזיהוי צורות'),
-            d.shapeHold,
-            (v) => onChanged(d.copyWith(shapeHold: v)),
-            l(
-              'Pause at the end of a stroke to straighten lines and refine shapes.',
-              'השהיה בסוף הקו מיישרת קווים ומתקנת צורות.',
-            ),
-          ),
-        ]);
+        );
       case EditorSection.gestures:
         final actions = [
           l('Switch to eraser', 'מעבר למחק'),
@@ -615,7 +606,7 @@ class EditorSettings extends StatelessWidget {
             group(l('Stylus', 'עט'), [
               toggle(
                 l('Draw with fingers', 'ציור באצבעות'),
-                preferences.fingerDrawing,
+                fingerDrawing,
                 onFinger,
               ),
             ]),

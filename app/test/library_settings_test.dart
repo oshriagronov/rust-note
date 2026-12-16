@@ -67,7 +67,11 @@ void main() {
     expect(find.text('Save settings'), findsNothing);
     await tap('Note editor');
     expect(find.text('Document defaults'), findsOneWidget);
+    await tap('Handwriting & drawing');
     expect(find.text('Writing hand'), findsNothing);
+    expect(find.text('Hold to draw shapes'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tap('Gestures');
     await tester.ensureVisible(find.text('Draw with fingers'));
     await tester.pumpAndSettle();
@@ -138,6 +142,11 @@ void main() {
       expect(writes.last.editor!.paper, PagePaper.dots.index);
       expect(writes.last.editor!.paperRgb, 0xfff7c9);
       expect(writes.last.editor!.title, 'יומן');
+      expect(writes.last.leftHanded, isTrue);
+      await tap(find.byType(BackButton));
+      await tap(find.text('כתב יד וציור'));
+      expect(find.text('יד כותבת'), findsNothing);
+      await tap(find.text('החזקה לזיהוי צורות'));
       expect(writes.last.leftHanded, isTrue);
       await tap(find.byType(BackButton));
       await tap(find.text('הקלדה'));

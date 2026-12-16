@@ -23,7 +23,6 @@ extension PreferenceChanges on LocalPreferences {
     NotebookView? view,
     NotebookSort? sortBy,
     bool? ascending,
-    bool? leftHanded,
     bool? fingerDrawing,
     List<ToolPresets>? presets,
   }) => LocalPreferences(
@@ -32,7 +31,7 @@ extension PreferenceChanges on LocalPreferences {
     view: view ?? this.view,
     sortBy: sortBy ?? this.sortBy,
     ascending: ascending ?? this.ascending,
-    leftHanded: leftHanded ?? this.leftHanded,
+    leftHanded: leftHanded,
     presets: presets ?? this.presets,
     fingerDrawing: fingerDrawing ?? this.fingerDrawing,
   );
@@ -537,11 +536,9 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         EditorSettings(
           section: section,
           defaults: defaults,
-          preferences: _preferences,
+          fingerDrawing: _preferences.fingerDrawing,
           onChanged: (value) =>
               _change(_preferences.withChanges(editor: value)),
-          onHand: (value) =>
-              _change(_preferences.withChanges(leftHanded: value)),
           onFinger: (value) =>
               _change(_preferences.withChanges(fingerDrawing: value)),
         ),

@@ -2861,7 +2861,8 @@ void main() {
       await _tap(tester, find.byTooltip('Increase size'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Handwriting & drawing'));
-      await _selectSetting(tester, 'Writing hand', 'Left');
+      expect(find.text('Writing hand'), findsNothing);
+      await _tap(tester, find.text('Hold to draw shapes'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Gestures'));
       await _tap(tester, find.text('2 finger double tap'));
@@ -2886,6 +2887,7 @@ void main() {
       expect(restored.preferences.fingerDrawing, isTrue);
       final defaults = restored.preferences.editor!;
       expect(defaults.historyGesture, 1);
+      expect(defaults.shapeHold, isFalse);
       expect(defaults.bold, isTrue);
       expect(defaults.fontSize, 15);
       expect(defaults.title, 'Journal');
@@ -2920,7 +2922,7 @@ void main() {
       await _waitFor(tester, find.text('Page 1 of 2'));
       expect(
         tester.widget<EditorScreen>(_editor).controller.leftHanded,
-        isTrue,
+        isFalse,
       );
       expect(
         tester.widget<EditorScreen>(_editor).controller.fingerDrawing,
@@ -2928,7 +2930,7 @@ void main() {
       );
       expect(
         tester.getCenter(find.byTooltip('Add page')).dx,
-        lessThan(rightToolbarX),
+        equals(rightToolbarX),
       );
       expect(find.byTooltip('Eraser').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Paper template').hitTestable(), findsOneWidget);
