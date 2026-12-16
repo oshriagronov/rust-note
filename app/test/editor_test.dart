@@ -213,6 +213,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 650));
       await drag.moveTo(target + const Offset(25, 0));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      final neighbor = find.byWidgetPredicate(
+        (widget) => widget is PageTile && widget.name == 'Open page 2',
+      );
+      final movingNeighbor = tester.getCenter(neighbor);
+      expect(movingNeighbor.dx, inExclusiveRange(start.dx, target.dx));
+      expect(controller.pageIdAt(0), 1);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(neighbor), start);
       await drag.up();
       await tester.pumpAndSettle();
       expect(controller.pageNumber, 2);

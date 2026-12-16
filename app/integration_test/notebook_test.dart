@@ -23,6 +23,7 @@ import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -1858,8 +1859,25 @@ void main() {
     Offset center(int number) => tester.getCenter(tile(number));
     Finder selected(int number) =>
         find.bySemanticsLabel('Deselect page $number');
+    final feedback = find.byKey(const ValueKey('page-drag-feedback'));
 
-    Future<void> dragPage(Finder source, Offset destination) async {
+    void expectFeedback(List<int> numbers) {
+      final thumbnails = find.descendant(
+        of: feedback,
+        matching: find.byType(PageTile),
+      );
+      expect(
+        tester.widgetList<PageTile>(thumbnails).map((tile) => tile.number),
+        unorderedEquals(numbers),
+      );
+    }
+
+    Future<void> dragPage(
+      Finder source,
+      Offset destination, {
+      VoidCallback? whileDragging,
+      Offset? cancelAt,
+    }) async {
       final start = tester.getCenter(source);
       final drag = await tester.startGesture(start);
       await tester.pump(const Duration(milliseconds: 650));
@@ -1867,8 +1885,17 @@ void main() {
         await drag.moveTo(Offset.lerp(start, destination, step / 12)!);
         await tester.pump(const Duration(milliseconds: 16));
       }
+      if (whileDragging != null) {
+        await tester.pumpAndSettle();
+        whileDragging();
+      }
+      if (cancelAt != null) {
+        await drag.moveTo(cancelAt);
+        await tester.pumpAndSettle();
+      }
       await drag.up();
       await tester.pumpAndSettle();
+      expect(feedback, findsNothing);
     }
 
     Future<void> tapTile(Finder finder) async {
@@ -1907,7 +1934,18 @@ void main() {
     expect(center(1).dy, center(4).dy);
     expect(tester.getSize(dialogSurface).width, lessThanOrEqualTo(1040));
 
-    await dragPage(tile(2), center(3) + const Offset(25, 0));
+    final secondPosition = center(2);
+    final thirdPosition = center(3);
+    await dragPage(
+      tile(2),
+      thirdPosition + const Offset(25, 0),
+      whileDragging: () {
+        expectFeedback([2]);
+        expect(tester.getCenter(feedback).dx, greaterThan(secondPosition.dx));
+        expect(center(3).dx, closeTo(secondPosition.dx, 1));
+        expect(pageIds(), [1, 2, 3, 4, 5, 6]);
+      },
+    );
     await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(1) == 3);
     expect(pageIds(), [1, 3, 2, 4, 5, 6]);
 
@@ -1916,14 +1954,35 @@ void main() {
     await _tap(tester, select(4));
     await _tap(tester, select(3));
     expect(find.text('Move'), findsNothing);
-    await dragPage(selected(4), Offset(tester.getRect(dialog).center.dx, 8));
-    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
-    expect(selected(3), findsOneWidget);
-    expect(selected(4), findsOneWidget);
+    final firstPosition = tester.getCenter(select(1));
+    final positions = [
+      for (var number = 1; number <= 4; number++)
+        tester.getCenter(number < 3 ? select(number) : selected(number)),
+    ];
+    final groupDestination = firstPosition - const Offset(25, 0);
+    void expectGroupPreview() {
+      expectFeedback([3, 4]);
+      expect(tester.getCenter(selected(3)).dx, closeTo(positions[0].dx, 1));
+      expect(tester.getCenter(selected(4)).dx, closeTo(positions[1].dx, 1));
+      expect(tester.getCenter(select(1)).dx, closeTo(positions[2].dx, 1));
+      expect(tester.getCenter(select(2)).dx, closeTo(positions[3].dx, 1));
+      expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    }
 
     await dragPage(
       selected(4),
-      tester.getCenter(select(1)) - const Offset(25, 0),
+      groupDestination,
+      whileDragging: expectGroupPreview,
+      cancelAt: Offset(tester.getRect(dialog).center.dx, 8),
+    );
+    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    expect(tester.getCenter(selected(3)).dx, closeTo(positions[2].dx, 1));
+    expect(tester.getCenter(selected(4)).dx, closeTo(positions[3].dx, 1));
+
+    await dragPage(
+      selected(4),
+      groupDestination,
+      whileDragging: expectGroupPreview,
     );
     await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(0) == 2);
     expect(pageIds(), [2, 4, 1, 3, 5, 6]);

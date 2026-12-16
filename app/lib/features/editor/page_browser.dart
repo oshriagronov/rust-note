@@ -29,19 +29,47 @@ class PageBrowser extends StatefulWidget {
 }
 
 class _PageBrowserState extends State<PageBrowser> {
-  static const _tileGap = 12.0;
-
   EditorController get controller => widget.controller;
   EditorLabel get label => widget.label;
 
   bool _selecting = false;
   final _selected = <int>{};
-  final _tileKeys = <int, GlobalKey>{};
+  final _previews = <(int, int, Object?, PagePaper?), Future<PagePreview>>{};
+  List<int> _dragged = const [];
+  List<int> _original = const [];
   int? _dragSource;
-  Set<int> _dragged = const {};
+  int? _destination;
+  bool _savingMove = false;
+  Offset _dragAnchor = Offset.zero;
   Offset? _dragPosition;
-  ({int id, bool before})? _drop;
   EdgeDraggingAutoScroller? _autoScroller;
+  late _PageGridLayout _layout;
+
+  List<int> get _pageOrder =>
+      List.generate(controller.pageCount, controller.pageIdAt);
+
+  List<int> get _displayOrder {
+    final destination = _destination;
+    if (_original.isEmpty) return _pageOrder;
+    if (destination == null) return _original;
+    return _original.where((id) => !_dragged.contains(id)).toList()
+      ..insertAll(destination, _dragged);
+  }
+
+  (int, int, Object?, PagePaper?) _previewKey(int id) => (
+    id,
+    controller.paperRevision,
+    id == controller.page.id ? controller.committed.value : null,
+    id == controller.page.id ? controller.paper : null,
+  );
+
+  Future<PagePreview> _loadPreview(int id) {
+    final key = _previewKey(id);
+    final preview = _previews.remove(key) ?? controller.loadPagePreview!(id);
+    _previews[key] = preview;
+    if (_previews.length > 24) _previews.remove(_previews.keys.first);
+    return preview;
+  }
 
   @override
   void dispose() {
@@ -49,8 +77,8 @@ class _PageBrowserState extends State<PageBrowser> {
     super.dispose();
   }
 
-  void _startDrag(int id) {
-    final scrollable = Scrollable.of(_tileKeys[id]!.currentContext!);
+  void _startDrag(BuildContext tileContext, int id) {
+    final scrollable = Scrollable.of(tileContext);
     _autoScroller = EdgeDraggingAutoScroller(
       scrollable,
       velocityScalar: 12,
@@ -60,73 +88,82 @@ class _PageBrowserState extends State<PageBrowser> {
       },
     );
     setState(() {
+      _original = _pageOrder;
       _dragSource = id;
-      _dragged = _selecting ? Set.of(_selected) : {id};
+      _dragged = _selecting
+          ? _original.where(_selected.contains).toList()
+          : [id];
     });
+  }
+
+  int _destinationAt(Offset position) {
+    final scrollable = _autoScroller!.scrollable;
+    final viewport = scrollable.context.findRenderObject()! as RenderBox;
+    final local = viewport.globalToLocal(position);
+    final boundary = _layout.boundaryAt(
+      local + Offset(0, scrollable.position.pixels),
+    );
+    return _displayOrder
+        .take(boundary)
+        .where((id) => !_dragged.contains(id))
+        .length;
   }
 
   void _trackDrag(Offset position) {
     if (_dragSource == null) return;
     _dragPosition = position;
-    _updateDrop(position);
+    final destination = _destinationAt(position);
+    if (destination != _destination) setState(() => _destination = destination);
     _autoScroller?.startAutoScrollIfNecessary(
       Rect.fromCenter(center: position, width: 1, height: 72),
     );
   }
 
-  ({int id, bool before})? _slotAt(Offset position) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    for (final entry in _tileKeys.entries) {
-      if (_dragged.contains(entry.key)) continue;
-      final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize || !box.attached) continue;
-      final local = box.globalToLocal(position);
-      if ((Offset.zero & box.size).inflate(_tileGap / 2).contains(local)) {
-        return (id: entry.key, before: (local.dx < box.size.width / 2) != rtl);
-      }
-    }
-    return null;
-  }
-
-  void _updateDrop(Offset position) {
-    final slot = _slotAt(position);
-    if (slot != _drop) setState(() => _drop = slot);
-  }
-
   void _leaveGrid() {
     _dragPosition = null;
     _autoScroller?.stopAutoScroll();
-    if (_drop != null) setState(() => _drop = null);
+    if (!_savingMove && _destination != null) {
+      setState(() => _destination = null);
+    }
+  }
+
+  void _resetPreview() {
+    _original = const [];
+    _dragged = const [];
+    _destination = null;
   }
 
   void _finishDrag() {
-    _leaveGrid();
+    _dragPosition = null;
+    _autoScroller?.stopAutoScroll();
     _autoScroller = null;
     setState(() {
       _dragSource = null;
-      _dragged = const {};
+      if (!_savingMove) _resetPreview();
     });
   }
 
   Future<void> _acceptDrop(Offset position) async {
-    final slot = _slotAt(position);
-    if (slot == null || _dragged.isEmpty) return;
-    final selected = <int>[];
-    final remaining = <int>[];
-    for (var index = 0; index < controller.pageCount; index++) {
-      final id = controller.pageIdAt(index);
-      (_dragged.contains(id) ? selected : remaining).add(id);
-    }
-    final destination = remaining.indexOf(slot.id) + (slot.before ? 0 : 1);
-    final unchanged = Iterable<int>.generate(selected.length).every(
-      (index) => controller.pageIdAt(destination + index) == selected[index],
-    );
+    if (_dragSource == null || _destination == null) return;
+    final destination = _destinationAt(position);
+    final unchanged = Iterable<int>.generate(_dragged.length)
+        .every((index) => _original[destination + index] == _dragged[index]);
     if (unchanged) return;
+    _destination = destination;
+    _savingMove = true;
     final changed = await controller.changeSelectedPages(
-      selected,
+      _dragged,
       destination: destination,
     );
-    if (mounted && changed && _selecting) _endSelection();
+    if (!mounted) return;
+    setState(() {
+      _savingMove = false;
+      _resetPreview();
+      if (changed) {
+        _selecting = false;
+        _selected.clear();
+      }
+    });
   }
 
   void _toggleSelection(int id) => setState(() {
@@ -369,21 +406,66 @@ class _PageBrowserState extends State<PageBrowser> {
     );
   }
 
-  Widget _tile(BuildContext context, int index, bool ready) {
-    final id = controller.pageIdAt(index);
-    final number = index + 1;
-    final current = controller.pageNumber == number;
+  Widget _dragFeedback(int id, Map<int, int> numbers, Size size) {
+    final ids = [id, ..._dragged.where((other) => other != id).take(2)];
+    final colors = Theme.of(context).colorScheme;
+    return Transform.translate(
+      key: const ValueKey('page-drag-feedback'),
+      offset: -_dragAnchor,
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox.fromSize(
+          size: size,
+          child: Stack(
+            clipBehavior: Clip.none,
+            fit: StackFit.expand,
+            children: [
+              for (var layer = ids.length - 1; layer >= 0; layer--)
+                Transform.translate(
+                  offset: Offset(layer * 8.0, layer * 6.0),
+                  child: PageTile(
+                    selectable: _selecting,
+                    load: () => _loadPreview(ids[layer]),
+                    number: numbers[ids[layer]]!,
+                    name: '',
+                    unavailable: label(
+                      'Preview unavailable',
+                      'התצוגה המקדימה לא זמינה',
+                    ),
+                    current: _selecting || id == controller.page.id,
+                    onTap: null,
+                  ),
+                ),
+              if (_dragged.length > 1)
+                PositionedDirectional(
+                  top: 8,
+                  end: 8,
+                  child: Badge(
+                    backgroundColor: colors.primary,
+                    label: Text('${_dragged.length}'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(
+    BuildContext context,
+    int id,
+    Map<int, int> numbers,
+    bool ready,
+  ) {
+    final number = numbers[id]!;
+    final current = controller.page.id == id;
     final selected = _selected.contains(id);
     Widget thumbnail = PageTile(
-      key: ValueKey((
-        id,
-        current ? controller.committed.value : null,
-        controller.paperRevision,
-        current ? controller.paper : null,
-      )),
+      key: ValueKey(_previewKey(id)),
       selectable: _selecting,
       keepAlive: _dragSource == id,
-      load: () => controller.loadPagePreview!(id),
+      load: () => _loadPreview(id),
       number: number,
       name: switch ((_selecting, selected)) {
         (false, _) => label('Open page $number', 'פתיחת עמוד $number'),
@@ -399,11 +481,14 @@ class _PageBrowserState extends State<PageBrowser> {
           ? () => _selecting ? _toggleSelection(id) : widget.onSelect(number)
           : null,
     );
-    final colors = Theme.of(context).colorScheme;
     if (controller.movePages != null) {
+      final size = _layout.tileSize;
       thumbnail = LongPressDraggable<int>(
         data: id,
-        dragAnchorStrategy: pointerDragAnchorStrategy,
+        dragAnchorStrategy: (draggable, context, position) {
+          _dragAnchor = childDragAnchorStrategy(draggable, context, position);
+          return Offset.zero;
+        },
         maxSimultaneousDrags:
             ready &&
                 controller.pageCount > 1 &&
@@ -411,73 +496,76 @@ class _PageBrowserState extends State<PageBrowser> {
                     selected && _selected.length < controller.pageCount)
             ? 1
             : 0,
-        onDragStarted: () => _startDrag(id),
+        onDragStarted: () => _startDrag(context, id),
         onDragEnd: (_) => _finishDrag(),
-        feedback: Transform.translate(
-          offset: const Offset(12, 12),
-          child: Material(
-            elevation: 4,
-            color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(
-                _selecting
-                    ? label(
-                        '${_selected.length} selected',
-                        'נבחרו ${_selected.length}',
-                      )
-                    : label('Page $number', 'עמוד $number'),
-                style: TextStyle(color: colors.onPrimaryContainer),
-              ),
-            ),
-          ),
-        ),
+        feedback: Builder(builder: (_) => _dragFeedback(id, numbers, size)),
         child: Opacity(
-          opacity: _dragged.contains(id) ? .45 : 1,
+          opacity: _dragSource != null && _dragged.contains(id) ? .22 : 1,
           child: thumbnail,
         ),
       );
     }
-    final slot = _drop;
     return Stack(
-      key: _tileKeys.putIfAbsent(id, GlobalKey.new),
       fit: StackFit.expand,
       children: [
         thumbnail,
-        if (!_selecting && controller.managePage != null)
+        if (!_selecting && controller.managePage != null && _dragSource == null)
           PositionedDirectional(
             top: 10,
             end: 10,
-            child: IgnorePointer(
-              ignoring: !ready,
-              child: _menu(context, id, number),
-            ),
-          ),
-        if (slot != null && slot.id == id)
-          PositionedDirectional(
-            start: slot.before ? 0 : null,
-            end: slot.before ? null : 0,
-            top: 4,
-            bottom: 4,
-            child: IgnorePointer(
-              child: Container(
-                width: 4,
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
+            child: _menu(context, id, number),
           ),
       ],
+    );
+  }
+
+  Widget _grid(BoxConstraints bounds, bool ready) {
+    final layout = _layout = _PageGridLayout(
+      width: bounds.maxWidth,
+      height: bounds.maxHeight,
+      rtl: Directionality.of(context) == TextDirection.rtl,
+    );
+    final order = _displayOrder;
+    final sourceOrder = _original.isEmpty ? order : _original;
+    final numbers = {
+      for (final (index, id) in sourceOrder.indexed) id: index + 1,
+    };
+    final indices = {for (final (index, id) in order.indexed) id: index};
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (_) => controller.canReopen,
+      onMove: (details) => _trackDrag(details.offset),
+      onLeave: (_) => _leaveGrid(),
+      onAcceptWithDetails: (details) => _acceptDrop(details.offset),
+      builder: (context, _, _) => Scrollbar(
+        child: GridView.builder(
+          padding: const EdgeInsets.all(_PageGridLayout.padding),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: layout.columns,
+            crossAxisSpacing: _PageGridLayout.gap,
+            mainAxisSpacing: _PageGridLayout.gap,
+            mainAxisExtent: layout.tileSize.height,
+          ),
+          itemCount: order.length,
+          findChildIndexCallback: (key) =>
+              indices[(key as ValueKey<int>).value],
+          itemBuilder: (context, index) {
+            final id = order[index];
+            return _MovingPageTile(
+              key: ValueKey(id),
+              position: layout.positionAt(index),
+              size: layout.tileSize,
+              child: _tile(context, id, numbers, ready),
+            );
+          },
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ready = controller.canReopen && _dragSource == null;
+    final ready = controller.canReopen && _dragSource == null && !_savingMove;
     final count = _selected.length;
     final canSelect = controller.deletePages != null;
     final canDelete = ready && count > 0 && count < controller.pageCount;
@@ -525,34 +613,7 @@ class _PageBrowserState extends State<PageBrowser> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, bounds) => DragTarget<int>(
-                onWillAcceptWithDetails: (_) => controller.canReopen,
-                onMove: (details) => _trackDrag(details.offset),
-                onLeave: (_) => _leaveGrid(),
-                onAcceptWithDetails: (details) => _acceptDrop(details.offset),
-                builder: (context, _, _) => Scrollbar(
-                  child: GridView.builder(
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: (bounds.maxWidth / 224).floor().clamp(
-                        1,
-                        6,
-                      ),
-                      crossAxisSpacing: _tileGap,
-                      mainAxisSpacing: _tileGap,
-                      mainAxisExtent: (bounds.maxHeight * .5).clamp(
-                        165.0,
-                        314.0,
-                      ),
-                    ),
-                    itemCount: controller.pageCount,
-                    itemBuilder: (context, index) =>
-                        _tile(context, index, ready),
-                  ),
-                ),
-              ),
-            ),
+            child: LayoutBuilder(builder: (_, bounds) => _grid(bounds, ready)),
           ),
           if (controller.pageError != null || controller.pageDurabilityWarning)
             ListTile(
@@ -569,6 +630,107 @@ class _PageBrowserState extends State<PageBrowser> {
       ),
     );
   }
+}
+
+class _PageGridLayout {
+  _PageGridLayout({
+    required this.width,
+    required double height,
+    required this.rtl,
+  }) : columns = (width / 224).floor().clamp(1, 6),
+       tileHeight = (height * .5).clamp(165.0, 314.0);
+
+  static const padding = 16.0;
+  static const gap = 12.0;
+
+  final double width;
+  final bool rtl;
+  final int columns;
+  final double tileHeight;
+
+  double get _tileWidth =>
+      (width - padding * 2 - gap * (columns - 1)) / columns;
+  double get _columnStride => _tileWidth + gap;
+  double get _rowStride => tileHeight + gap;
+  Size get tileSize => Size(_tileWidth, tileHeight);
+
+  Offset positionAt(int index) {
+    final column = index % columns;
+    return Offset(
+      (rtl ? columns - 1 - column : column) * _columnStride,
+      (index ~/ columns) * _rowStride,
+    );
+  }
+
+  int boundaryAt(Offset position) {
+    final x = (rtl ? width - position.dx : position.dx) - padding;
+    final column = ((x + gap / 2) / _columnStride).floor().clamp(
+      0,
+      columns - 1,
+    );
+    final row = ((position.dy - padding + gap / 2) / _rowStride).floor();
+    if (row < 0) return 0;
+    final after = x - column * _columnStride >= _tileWidth / 2;
+    return row * columns + column + (after ? 1 : 0);
+  }
+}
+
+class _MovingPageTile extends StatefulWidget {
+  const _MovingPageTile({
+    required super.key,
+    required this.position,
+    required this.size,
+    required this.child,
+  });
+
+  final Offset position;
+  final Size size;
+  final Widget child;
+
+  @override
+  State<_MovingPageTile> createState() => _MovingPageTileState();
+}
+
+class _MovingPageTileState extends State<_MovingPageTile>
+    with SingleTickerProviderStateMixin {
+  late final _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1,
+  );
+  Offset _from = Offset.zero;
+
+  Offset get _shift =>
+      _from * (1 - Curves.easeOutCubic.transform(_animation.value));
+
+  @override
+  void didUpdateWidget(_MovingPageTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.size != widget.size ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _animation.value = 1;
+      return;
+    }
+    final delta = oldWidget.position - widget.position;
+    if (delta == Offset.zero) return;
+    // The sliver has moved the child to its new slot. Keep its painted
+    // position continuous, including when another move interrupts the animation.
+    _from = _shift + delta;
+    _animation.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _animation,
+    child: widget.child,
+    builder: (_, child) => Transform.translate(offset: _shift, child: child),
+  );
 }
 
 class PageTile extends StatefulWidget {
