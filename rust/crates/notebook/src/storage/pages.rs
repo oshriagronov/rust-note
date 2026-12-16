@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 // Only files for a newly reserved ID are tracked. A failed duplicate must
@@ -130,22 +132,44 @@ impl Store {
         Ok(durable)
     }
 
+    fn selected_page_indices(&self, ids: &[u32]) -> Result<BTreeSet<usize>, StoreError> {
+        let selected = ids
+            .iter()
+            .map(|&id| self.index(id))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        if selected.is_empty() || selected.len() != ids.len() {
+            return Err(StoreError::InvalidEdit);
+        }
+        Ok(selected)
+    }
+
     pub fn move_page(&mut self, id: u32, to: usize) -> Result<bool, StoreError> {
-        let from = self.index(id)?;
+        self.move_pages(&[id], to)
+    }
+
+    /// Insert the selection in document order at an index in the remaining pages.
+    pub fn move_pages(&mut self, ids: &[u32], to: usize) -> Result<bool, StoreError> {
+        let selected = self.selected_page_indices(ids)?;
         let mut m = self.editable_layout()?;
-        if to >= m.pages.len() {
+        let mut order: Vec<_> = (0..m.pages.len())
+            .filter(|index| !selected.contains(index))
+            .collect();
+        if to > order.len() {
             return Err(StoreError::PageNotFound);
         }
-        fn relocate<T>(items: &mut Vec<T>, from: usize, to: usize) {
-            let item = items.remove(from);
-            items.insert(to, item);
+        order.splice(to..to, selected);
+
+        fn reorder<T>(items: &mut Vec<T>, order: &[usize]) {
+            let mut previous: Vec<_> = items.drain(..).map(Some).collect();
+            items.extend(order.iter().map(|&index| previous[index].take().unwrap()));
         }
-        relocate(&mut m.pages, from, to);
+
+        reorder(&mut m.pages, &order);
         let durable = write_manifest(&self.directory, &m, true)?;
         self.notebook.manifest = m;
-        relocate(&mut self.notebook.page_strokes, from, to);
-        relocate(&mut self.notebook.page_pastes, from, to);
-        relocate(&mut self.histories, from, to);
+        reorder(&mut self.notebook.page_strokes, &order);
+        reorder(&mut self.notebook.page_pastes, &order);
+        reorder(&mut self.histories, &order);
         Ok(durable)
     }
 
@@ -158,36 +182,47 @@ impl Store {
     }
 
     pub fn delete_page(&mut self, id: u32) -> Result<bool, StoreError> {
-        let index = self.index(id)?;
+        self.delete_pages(&[id])
+    }
+
+    pub fn delete_pages(&mut self, ids: &[u32]) -> Result<bool, StoreError> {
+        let selected = self.selected_page_indices(ids)?;
         let mut m = self.editable_layout()?;
-        if m.pages.len() == 1 {
+        if selected.len() == m.pages.len() {
             return Err(StoreError::InvalidEdit);
         }
-        let file_page = m.file_page(id);
-        let mut files = vec![self.directory.join(edit::file_name(id))];
+        let file_pages: BTreeSet<_> = ids.iter().map(|&id| m.file_page(id)).collect();
+        let mut files: Vec<_> = ids
+            .iter()
+            .map(|&id| self.directory.join(edit::file_name(id)))
+            .collect();
         let mut bytes = 0;
         for (page, stroke, paste) in journal_entries(&self.directory, &m)? {
-            if page == file_page {
+            if file_pages.contains(&page) {
                 let file = self.directory.join(journal_name(page, stroke, paste));
                 bytes += fs::metadata(&file)?.len();
                 files.push(file);
             }
         }
-        // The deleted journal may own the notebook's current paper.
+        // A removed journal may own the notebook's current paper.
         let layout = m.layout.as_mut().unwrap();
-        if let Some(active) = self.histories[index].template
-            && layout.retained_template.is_none_or(|t| t.0 < active.0)
-        {
-            layout.retained_template = Some(active);
+        for &index in selected.iter().rev() {
+            if let Some(active) = self.histories[index].template
+                && layout.retained_template.is_none_or(|t| t.0 < active.0)
+            {
+                layout.retained_template = Some(active);
+            }
+            m.pages.remove(index);
         }
-        m.pages.remove(index);
         let durable = write_manifest(&self.directory, &m, true)?;
         self.notebook.manifest = m;
-        let strokes = self.notebook.page_strokes.remove(index);
-        self.notebook.stroke_count -= strokes.len();
-        self.notebook.sample_count -= strokes.iter().map(Stroke::point_budget).sum::<usize>();
-        self.notebook.page_pastes.remove(index);
-        self.histories.remove(index);
+        for index in selected.into_iter().rev() {
+            let strokes = self.notebook.page_strokes.remove(index);
+            self.notebook.stroke_count -= strokes.len();
+            self.notebook.sample_count -= strokes.iter().map(Stroke::point_budget).sum::<usize>();
+            self.notebook.page_pastes.remove(index);
+            self.histories.remove(index);
+        }
         self.journal_bytes = self.journal_bytes.saturating_sub(bytes);
         if durable {
             for file in files {

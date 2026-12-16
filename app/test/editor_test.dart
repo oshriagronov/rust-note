@@ -162,71 +162,90 @@ void main() {
     expect(result?.numbers, [1, 3]);
   });
 
-  testWidgets('holding a thumbnail moves the page without opening it', (
-    tester,
-  ) async {
-    final pages = [
-      for (var id = 1; id <= 3; id++)
-        PageSize(id: id, width: 768, height: 1024),
-    ];
-    final controller = EditorController(
-      page: _blankPage,
-      pages: pages,
-      commitStroke: (_) => fail('unexpected stroke'),
-      reopenPage: () async => _blankPage,
-      loadPage: (_) async => _blankPage,
-      loadSizes: () async => pages,
-      managePage:
-          ({required pageId, required action, destination, paper}) async {
-            expect(action, PageAction.move);
-            expect(pageId, 1);
-            pages.insert(destination!, pages.removeAt(0));
-            return true;
-          },
-      loadPagePreview: (_) async => const PagePreview(
-        width: 768,
-        height: 1024,
-        paper: PagePaper.blank,
-        strokes: [],
-      ),
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 180,
-            child: ListenableBuilder(
+  testWidgets(
+    'holding and dragging a thumbnail reorders it without opening it',
+    (tester) async {
+      final pages = [
+        for (var id = 1; id <= 15; id++)
+          PageSize(id: id, width: 768, height: 1024),
+      ];
+      final controller = EditorController(
+        page: _blankPage,
+        pages: pages,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        loadPage: (_) async => _blankPage,
+        loadSizes: () async => pages,
+        movePages: (ids, destination) async {
+          expect(ids, [1]);
+          final from = pages.indexWhere((page) => page.id == 1);
+          pages.insert(destination, pages.removeAt(from));
+          return true;
+        },
+        deletePages: (_) => fail('unexpected deletion'),
+        loadPagePreview: (_) async => const PagePreview(
+          width: 768,
+          height: 1024,
+          paper: PagePaper.blank,
+          strokes: [],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
               listenable: controller,
               builder: (_, _) => PageBrowser(
                 controller: controller,
                 label: (en, he) => en,
-                onSelect: (_) => fail('opened instead of moving'),
+                onSelect: (_) => fail('opened instead of selecting'),
                 onClose: () {},
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
-    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
-    final drag = await tester.startGesture(first);
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    for (var step = 1; step <= 12; step++) {
-      await drag.moveTo(
-        Offset.lerp(first, second + const Offset(0, 25), step / 12)!,
       );
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await tester.pump(const Duration(milliseconds: 350));
-    await drag.up();
-    await tester.pumpAndSettle();
-    expect(controller.pageNumber, 2);
-    expect(controller.pageIdAt(0), 2);
-  });
+      await tester.pumpAndSettle();
+      final start = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+      final target = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+      final drag = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 650));
+      await drag.moveTo(target + const Offset(25, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      final neighbor = find.byWidgetPredicate(
+        (widget) => widget is PageTile && widget.name == 'Open page 2',
+      );
+      final movingNeighbor = tester.getCenter(neighbor);
+      expect(movingNeighbor.dx, inExclusiveRange(start.dx, target.dx));
+      expect(controller.pageIdAt(0), 1);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(neighbor), start);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(controller.pageNumber, 2);
+      expect(controller.pageIdAt(0), 2);
+
+      final grid = find.byType(GridView);
+      final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+      final acrossRows = await tester.startGesture(target);
+      await tester.pump(const Duration(milliseconds: 650));
+      await acrossRows.moveTo(
+        Offset(target.dx, tester.getBottomLeft(grid).dy - 8),
+      );
+      for (var frame = 0; frame < 80; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(scrollable.position.extentAfter, 0);
+      final last = tester.getCenter(find.bySemanticsLabel('Open page 15'));
+      await acrossRows.moveTo(last + const Offset(25, 0));
+      await tester.pump();
+      await acrossRows.up();
+      await tester.pumpAndSettle();
+      expect(controller.pageNumber, 15);
+    },
+  );
 
   test('late page loads preserve the notebook template and undo restores mixed paper', () async {
     final pending = Completer<PageSnapshot>();

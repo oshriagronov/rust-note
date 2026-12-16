@@ -23,6 +23,7 @@ import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
@@ -1799,17 +1800,9 @@ void main() {
     await menu('Add page');
     await ready();
     expect(editor.pageIdAt(1), 4);
-    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
-    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
-    final drag = await tester.startGesture(first);
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    for (var step = 1; step <= 10; step++) {
-      await drag.moveTo(Offset.lerp(first, second, step / 10)!);
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await drag.up();
-    await tester.pumpAndSettle();
+    await menu('Move page');
+    await _tap(tester, find.text('Before page 3'));
+    await _tap(tester, find.text('Move'));
     await ready();
     expect(editor.pageNumber, 2);
     await _tap(tester, find.byTooltip('Close pages'));
@@ -1819,6 +1812,244 @@ void main() {
     final reopened = await check.openNotebook(id: created.entry.id);
     expect(await reopened.pageIds(), [4, 3, 2]);
     expect((await reopened.loadPage(pageId: 3)).paper, PagePaper.dots);
+    reopened.dispose();
+    check.dispose();
+  });
+
+  testWidgets('page grid moves and deletes selections across layouts', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final created = await library.create(title: 'Page grid');
+    final session = await library.openNotebook(id: created.entry.id);
+    final pdfByPage = <int, List<int>>{};
+    for (var id = 1; id <= 6; id++) {
+      if (id > 1) await session.addPage();
+      await session.commitPageStroke(
+        pageId: id,
+        input: StrokeInput(
+          width: 5,
+          rgb: 0x102030 + id,
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: [
+            PointerSample(x: 100, y: id * 50, pressure: 1, timeMs: 0),
+            PointerSample(x: 200, y: id * 50, pressure: 1, timeMs: 10),
+          ],
+        ),
+      );
+      pdfByPage[id] = await session.exportPdf(pageId: id);
+    }
+    session.dispose();
+    library.dispose();
+
+    await _launch(tester, _app(scratch));
+    await _tap(tester, find.text('Page grid'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    List<int> pageIds() => List.generate(editor.pageCount, editor.pageIdAt);
+    Finder tile(int number) => find.bySemanticsLabel('Open page $number');
+    Finder select(int number) => find.bySemanticsLabel('Select page $number');
+    Offset center(int number) => tester.getCenter(tile(number));
+    Finder selected(int number) =>
+        find.bySemanticsLabel('Deselect page $number');
+    final feedback = find.byKey(const ValueKey('page-drag-feedback'));
+
+    void expectFeedback(List<int> numbers) {
+      final thumbnails = find.descendant(
+        of: feedback,
+        matching: find.byType(PageTile),
+      );
+      expect(
+        tester.widgetList<PageTile>(thumbnails).map((tile) => tile.number),
+        unorderedEquals(numbers),
+      );
+    }
+
+    Future<void> dragPage(
+      Finder source,
+      Offset destination, {
+      VoidCallback? whileDragging,
+      Offset? cancelAt,
+    }) async {
+      final start = tester.getCenter(source);
+      final drag = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 650));
+      for (var step = 1; step <= 12; step++) {
+        await drag.moveTo(Offset.lerp(start, destination, step / 12)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      if (whileDragging != null) {
+        await tester.pumpAndSettle();
+        whileDragging();
+      }
+      if (cancelAt != null) {
+        await drag.moveTo(cancelAt);
+        await tester.pumpAndSettle();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(feedback, findsNothing);
+    }
+
+    Future<void> tapTile(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await _tap(tester, finder);
+    }
+
+    final pagesButton = find.byTooltip('Pages');
+    final templateButton = find.byTooltip('Paper template');
+    expect(
+      tester.getCenter(templateButton).dy,
+      lessThan(tester.getCenter(pagesButton).dy),
+    );
+    await _tap(tester, templateButton);
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    final dialogSurface = find
+        .descendant(of: dialog, matching: find.byType(Material))
+        .first;
+    final templateBounds = tester.getRect(dialogSurface);
+    await _tap(tester, find.byType(CloseButton));
+
+    await _tap(tester, pagesButton);
+    expect(dialog, findsOneWidget);
+    final pageBounds = tester.getRect(dialogSurface);
+    expect(pageBounds.center.dx, closeTo(templateBounds.center.dx, 1));
+    expect(pageBounds.center.dy, closeTo(templateBounds.center.dy, 1));
+    expect(pageBounds.left, greaterThanOrEqualTo(20));
+    expect(pageBounds.width, lessThan(800));
+    expect(pageBounds.height, lessThan(1200));
+    expect(center(1).dy, center(3).dy);
+    expect(center(4).dy, greaterThan(center(1).dy));
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpAndSettle();
+    expect(center(1).dy, center(4).dy);
+    expect(tester.getSize(dialogSurface).width, lessThanOrEqualTo(1040));
+
+    final secondPosition = center(2);
+    final thirdPosition = center(3);
+    await dragPage(
+      tile(2),
+      thirdPosition + const Offset(25, 0),
+      whileDragging: () {
+        expectFeedback([2]);
+        expect(tester.getCenter(feedback).dx, greaterThan(secondPosition.dx));
+        expect(center(3).dx, closeTo(secondPosition.dx, 1));
+        expect(pageIds(), [1, 2, 3, 4, 5, 6]);
+      },
+    );
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(1) == 3);
+    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+
+    await _tap(tester, find.byTooltip('Select pages'));
+    // Select out of order to verify that dragging follows document order.
+    await _tap(tester, select(4));
+    await _tap(tester, select(3));
+    expect(find.text('Move'), findsNothing);
+    final firstPosition = tester.getCenter(select(1));
+    final positions = [
+      for (var number = 1; number <= 4; number++)
+        tester.getCenter(number < 3 ? select(number) : selected(number)),
+    ];
+    final groupDestination = firstPosition - const Offset(25, 0);
+    void expectGroupPreview() {
+      expectFeedback([3, 4]);
+      expect(tester.getCenter(selected(3)).dx, closeTo(positions[0].dx, 1));
+      expect(tester.getCenter(selected(4)).dx, closeTo(positions[1].dx, 1));
+      expect(tester.getCenter(select(1)).dx, closeTo(positions[2].dx, 1));
+      expect(tester.getCenter(select(2)).dx, closeTo(positions[3].dx, 1));
+      expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    }
+
+    await dragPage(
+      selected(4),
+      groupDestination,
+      whileDragging: expectGroupPreview,
+      cancelAt: Offset(tester.getRect(dialog).center.dx, 8),
+    );
+    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    expect(tester.getCenter(selected(3)).dx, closeTo(positions[2].dx, 1));
+    expect(tester.getCenter(selected(4)).dx, closeTo(positions[3].dx, 1));
+
+    await dragPage(
+      selected(4),
+      groupDestination,
+      whileDragging: expectGroupPreview,
+    );
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(0) == 2);
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    expect(editor.page.id, 1);
+
+    expect(find.byTooltip('Cancel selection'), findsNothing);
+    await _tap(tester, find.byTooltip('Select pages'));
+    for (var number = 1; number <= 6; number++) {
+      await tapTile(select(number));
+    }
+    final deleteButton = find.ancestor(
+      of: find.text('Delete'),
+      matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+    );
+    expect(tester.widget<OutlinedButton>(deleteButton).onPressed, isNull);
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    for (final number in [6, 5, 3, 1]) {
+      await tapTile(selected(number));
+    }
+    await _tap(tester, find.text('Delete'));
+    await _waitFor(tester, find.text('Delete 2 pages?'));
+    await _tap(tester, find.text('Cancel'));
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    await _tap(tester, find.text('Delete'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    await _waitUntil(tester, () => editor.canReopen && editor.pageCount == 4);
+    expect(pageIds(), [2, 1, 5, 6]);
+    await _tap(tester, find.byTooltip('Close pages'));
+
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    tester.view.physicalSize = const Size(800, 1200);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('עמודים'));
+    final first = find.bySemanticsLabel('פתיחת עמוד 1');
+    final second = find.bySemanticsLabel('פתיחת עמוד 2');
+    final third = find.bySemanticsLabel('פתיחת עמוד 3');
+    expect(Directionality.of(tester.element(first)), TextDirection.rtl);
+    expect(
+      tester.getCenter(first).dx,
+      greaterThan(tester.getCenter(second).dx),
+    );
+    await dragPage(third, tester.getCenter(second) + const Offset(25, 0));
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(1) == 5);
+    const remaining = [2, 5, 1, 6];
+    expect(pageIds(), remaining);
+    await _tap(tester, second);
+    await _waitUntil(tester, () => editor.canReopen && editor.page.id == 5);
+    await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
+    await _unmount(tester);
+
+    final check = await openLibraryIn(scratch.path);
+    final reopened = await check.openNotebook(id: created.entry.id);
+    expect(await reopened.pageIds(), remaining);
+    for (final id in remaining) {
+      expect(await reopened.exportPdf(pageId: id), pdfByPage[id]);
+    }
+    final backup = File('${scratch.path}/grid.rustnote');
+    await reopened.exportNote(destination: backup.path);
+    final lines = const LineSplitter()
+        .convert(utf8.decode(gzip.decode(await backup.readAsBytes())))
+        .map(jsonDecode)
+        .toList();
+    final pages = lines.first['manifest']['pages'] as List<dynamic>;
+    expect(pages.map((page) => page['id']), remaining);
+    expect(lines.skip(1).map((stroke) => stroke['style']['rgb']), [
+      for (final id in remaining) 0x102030 + id,
+    ]);
     reopened.dispose();
     check.dispose();
   });

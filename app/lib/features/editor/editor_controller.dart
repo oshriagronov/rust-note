@@ -57,6 +57,8 @@ class EditorController extends ChangeNotifier {
     this.stepHistory,
     this.addPage,
     this.managePage,
+    this.movePages,
+    this.deletePages,
     this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
@@ -98,6 +100,8 @@ class EditorController extends ChangeNotifier {
     PagePaper? paper,
   })?
   managePage;
+  final Future<bool> Function(List<int>, int)? movePages;
+  final Future<bool> Function(List<int>)? deletePages;
   int layoutRevision = 0;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
@@ -400,23 +404,39 @@ class EditorController extends ChangeNotifier {
     PagePaper? template,
   }) async {
     final command = managePage;
-    if (!canReopen || command == null || infiniteCanvas) return;
-    editing = true;
-    pageError = null;
-    notifyListeners();
-    try {
-      final durable = await command(
+    if (command == null) return;
+    await _updatePageLayout(
+      () => command(
         pageId: id,
         action: action,
         destination: destination,
         paper: template,
-      );
+      ),
+    );
+  }
+
+  Future<bool> changeSelectedPages(List<int> ids, {int? destination}) async {
+    final move = movePages;
+    final delete = deletePages;
+    if (ids.isEmpty || move == null || delete == null) return false;
+    return _updatePageLayout(
+      () => destination == null ? delete(ids) : move(ids, destination),
+    );
+  }
+
+  Future<bool> _updatePageLayout(Future<bool> Function() command) async {
+    if (!canReopen || infiniteCanvas) return false;
+    editing = true;
+    pageError = null;
+    notifyListeners();
+    try {
+      final durable = await command();
       final sizes = await loadSizes!();
       final target = sizes.any((p) => p.id == page.id)
           ? page.id
           : sizes[(pageNumber - 1).clamp(0, sizes.length - 1)].id;
       final snapshot = await loadPage!(target);
-      if (_disposed) return;
+      if (_disposed) return false;
       _pages
         ..clear()
         ..addAll(sizes);
@@ -430,8 +450,10 @@ class EditorController extends ChangeNotifier {
       pageJump++;
       _usePage(_cache(snapshot));
       pageDurabilityWarning = !durable;
+      return true;
     } catch (error) {
       pageError = error;
+      return false;
     } finally {
       editing = false;
       if (!_disposed) notifyListeners();

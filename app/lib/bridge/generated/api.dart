@@ -123,6 +123,8 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required bool cut,
   });
 
+  Future<bool> deletePages({required List<int> pageIds});
+
   Future<EditorUpdate> deleteSelection({
     required int pageId,
     required List<int> ids,
@@ -157,6 +159,11 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required PageAction action,
     int? destination,
     PagePaper? paper,
+  });
+
+  Future<bool> movePages({
+    required List<int> pageIds,
+    required int destination,
   });
 
   Future<EditorUpdate> moveSelection({

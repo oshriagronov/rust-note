@@ -129,7 +129,6 @@ class _EditorScreenState extends State<EditorScreen> {
 
   bool _focus = false;
   bool _showPresets = false;
-  bool _showPages = false;
   bool _exporting = false;
   bool _inserting = false;
 
@@ -147,10 +146,37 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_showPresets) setState(() => _showPresets = false);
   }
 
-  void _togglePages() => setState(() {
-    _showPages = !_showPages;
-    _showPresets = false;
-  });
+  Future<void> _openPages(EditorLabel label) async {
+    if (!controller.canReopen || _exporting || _inserting) return;
+    _closePresets();
+    final number = await showDialog<int>(
+      context: context,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: FractionallySizedBox(
+          heightFactor: .78,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => PopScope(
+                canPop: controller.canReopen,
+                child: PageBrowser(
+                  controller: controller,
+                  label: label,
+                  onClose: () => Navigator.pop(context),
+                  onSelect: (number) => Navigator.pop(context, number),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && number != null) await controller.goToPage(number);
+  }
 
   Future<void> _enterText(Offset position, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;
@@ -171,7 +197,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
-    if (_inserting || _exporting || _showPages || !controller.canReopen) return;
+    if (_inserting || _exporting || !controller.canReopen) return;
     final placement = _canvas.currentState?.photoPlacement;
     if (placement == null || !controller.activatePage(placement.pageId)) return;
     setState(() {
@@ -320,11 +346,7 @@ class _EditorScreenState extends State<EditorScreen> {
         final pageCount = controller.pageCount;
         final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
-          canPop:
-              controller.canReopen && !_exporting && !_inserting && !_showPages,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _showPages && !_exporting) _togglePages();
-          },
+          canPop: controller.canReopen && !_exporting && !_inserting,
           child: Scaffold(
             resizeToAvoidBottomInset: false,
             backgroundColor: dark
@@ -333,20 +355,15 @@ class _EditorScreenState extends State<EditorScreen> {
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {
-                  final panelWidth = _showPages
-                      ? (bounds.maxWidth * .55).clamp(0.0, 264.0)
-                      : 0.0;
                   final railOnLeft = controller.leftHanded;
-                  final narrow = bounds.maxWidth - panelWidth < 600;
+                  final narrow = bounds.maxWidth < 600;
                   final railSharesLeadingSide = railOnLeft != he;
                   final symmetricInset = !narrow && railSharesLeadingSide;
-                  final panelOnLeft = he ? panelWidth : 0.0;
-                  final panelOnRight = he ? 0.0 : panelWidth;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       AbsorbPointer(
-                        absorbing: _exporting || _inserting || _showPages,
+                        absorbing: _exporting || _inserting,
                         child: _contentTheme(
                           matchContent,
                           RepaintBoundary(
@@ -373,16 +390,12 @@ class _EditorScreenState extends State<EditorScreen> {
                       if (!_focus)
                         Positioned(
                           top: 10,
-                          left:
-                              panelOnLeft +
-                              (symmetricInset || narrow && railOnLeft
-                                  ? 62
-                                  : 10),
-                          right:
-                              panelOnRight +
-                              (symmetricInset || narrow && !railOnLeft
-                                  ? 62
-                                  : 10),
+                          left: symmetricInset || narrow && railOnLeft
+                              ? 62
+                              : 10,
+                          right: symmetricInset || narrow && !railOnLeft
+                              ? 62
+                              : 10,
                           child: AbsorbPointer(
                             absorbing: _inserting,
                             child: EditorToolbar(
@@ -392,8 +405,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               showLibrary: widget.showLibrary,
                               showPresets: _showPresets,
                               onToolTap: _tapTool,
-                              onPhotoSelected:
-                                  _showPages || _exporting || _inserting
+                              onPhotoSelected: _exporting || _inserting
                                   ? null
                                   : (source) => _addPhoto(source, label),
                             ),
@@ -403,17 +415,16 @@ class _EditorScreenState extends State<EditorScreen> {
                         Positioned(
                           top: 10,
                           bottom: 10,
-                          left: railOnLeft ? panelOnLeft + 10 : null,
-                          right: railOnLeft ? null : panelOnRight + 10,
+                          left: railOnLeft ? 10 : null,
+                          right: railOnLeft ? null : 10,
                           child: SingleChildScrollView(
                             primary: false,
                             child: EditorActions(
                               controller: controller,
                               label: label,
-                              showPages: _showPages,
                               onFitCanvas: () =>
                                   _canvas.currentState?.fitCanvas(),
-                              onTogglePages: _togglePages,
+                              onOpenPages: () => _openPages(label),
                               exporting: _exporting,
                               inserting: _inserting,
                               onExport: (rect) => _export(rect, label),
@@ -433,26 +444,9 @@ class _EditorScreenState extends State<EditorScreen> {
                             icon: const Icon(Icons.fullscreen_exit),
                           ),
                         ),
-                      if (_showPages)
-                        PositionedDirectional(
-                          top: 0,
-                          bottom: 0,
-                          end: 0,
-                          width: panelWidth,
-                          child: PageBrowser(
-                            controller: controller,
-                            label: label,
-                            onClose: _togglePages,
-                            onSelect: (number) {
-                              if (_exporting) return;
-                              _togglePages();
-                              controller.goToPage(number);
-                            },
-                          ),
-                        ),
                       Positioned(
-                        left: he ? panelWidth + 10 : 10,
-                        right: he ? 10 : panelWidth + 10,
+                        left: 10,
+                        right: 10,
                         bottom: 10,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
