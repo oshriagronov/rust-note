@@ -44,6 +44,13 @@ const defaultEditor = EditorDefaults(
   underline: false,
   spacing: 10,
   shapeHold: true,
+  smartHighlighter: true,
+  canvasHaptics: true,
+  contentMatchesTheme: false,
+  keepDeviceAwake: false,
+  hideStatusBar: false,
+  hideNavigationBar: false,
+
   historyGesture: 0,
   focusTap: true,
   stylusAction: 0,
@@ -66,6 +73,14 @@ extension EditorChanges on EditorDefaults {
     bool? underline,
     int? spacing,
     bool? shapeHold,
+    bool? straightLines,
+    bool? smartHighlighter,
+    bool? canvasHaptics,
+    bool? contentMatchesTheme,
+    bool? keepDeviceAwake,
+    bool? hideStatusBar,
+    bool? hideNavigationBar,
+
     int? historyGesture,
     bool? focusTap,
     int? stylusAction,
@@ -85,6 +100,14 @@ extension EditorChanges on EditorDefaults {
     underline: underline ?? this.underline,
     spacing: spacing ?? this.spacing,
     shapeHold: shapeHold ?? this.shapeHold,
+    straightLines: straightLines ?? this.straightLines,
+    smartHighlighter: smartHighlighter ?? this.smartHighlighter,
+    canvasHaptics: canvasHaptics ?? this.canvasHaptics,
+    contentMatchesTheme: contentMatchesTheme ?? this.contentMatchesTheme,
+    keepDeviceAwake: keepDeviceAwake ?? this.keepDeviceAwake,
+    hideStatusBar: hideStatusBar ?? this.hideStatusBar,
+    hideNavigationBar: hideNavigationBar ?? this.hideNavigationBar,
+
     historyGesture: historyGesture ?? this.historyGesture,
     focusTap: focusTap ?? this.focusTap,
     stylusAction: stylusAction ?? this.stylusAction,
@@ -523,14 +546,53 @@ class EditorSettings extends StatelessWidget {
           ],
         );
       case EditorSection.handwriting:
-        return toggle(
-          l('Hold to draw shapes', 'החזקה לזיהוי צורות'),
-          d.shapeHold,
-          (v) => onChanged(d.copyWith(shapeHold: v)),
-          l(
-            'Pause at the end of a stroke to straighten lines and refine shapes.',
-            'השהיה בסוף הקו מיישרת קווים ומתקנת צורות.',
-          ),
+        return Column(
+          children: [
+            toggle(
+              l('Straight lines', 'קווים ישרים'),
+              d.straightLines ?? d.shapeHold,
+              (v) => onChanged(d.copyWith(straightLines: v)),
+              l(
+                'Hold at the end of a stroke to straighten it.',
+                'החזיקו בסוף משיכת הקו כדי ליישר אותו.',
+              ),
+            ),
+            const Divider(height: 1),
+            toggle(
+              l('Shape detection', 'זיהוי צורות'),
+              d.shapeHold,
+              (v) => onChanged(
+                d.copyWith(
+                  shapeHold: v,
+                  straightLines: d.straightLines ?? d.shapeHold,
+                ),
+              ),
+              l(
+                'Hold after drawing a shape to refine its outline.',
+                'החזיקו בסוף ציור צורה כדי לדייק את קווי המתאר שלה.',
+              ),
+            ),
+            const Divider(height: 1),
+            toggle(
+              l('Smart highlighter', 'מדגיש חכם'),
+              d.smartHighlighter,
+              (v) => onChanged(d.copyWith(smartHighlighter: v)),
+              l(
+                'Hold the highlighter over a text line on an imported page to snap to it.',
+                'החזיקו את המדגיש מעל שורת טקסט בדף מיובא כדי להיצמד אליה.',
+              ),
+            ),
+            const Divider(height: 1),
+            toggle(
+              l('Canvas haptics', 'רטט באזור הכתיבה'),
+              d.canvasHaptics,
+              (v) => onChanged(d.copyWith(canvasHaptics: v)),
+              l(
+                'Feel feedback when a line, shape, or highlight snaps into place, or when zoom reaches 100%.',
+                'משוב בעת יישור קו או צורה, הצמדת הדגשה או הגעה לתצוגה של 100%.',
+              ),
+            ),
+          ],
         );
       case EditorSection.gestures:
         final actions = [

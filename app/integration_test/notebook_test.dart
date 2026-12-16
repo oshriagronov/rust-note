@@ -2862,7 +2862,7 @@ void main() {
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Handwriting & drawing'));
       expect(find.text('Writing hand'), findsNothing);
-      await _tap(tester, find.text('Hold to draw shapes'));
+      await _tap(tester, find.text('Shape detection'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Gestures'));
       await _tap(tester, find.text('2 finger double tap'));

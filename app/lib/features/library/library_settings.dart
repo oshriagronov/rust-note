@@ -489,45 +489,92 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     ],
   );
 
-  List<Widget> _appearance() => [
-    _group(label('Theme', 'ערכת נושא'), [
-      Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            _themeChoice(
-              AppearanceMode.system,
-              label('System', 'לפי המערכת'),
-              Icons.brightness_auto_outlined,
+  Widget _appearanceSwitch(
+    String en,
+    String he,
+    bool value,
+    EditorDefaults Function(EditorDefaults, bool) update,
+  ) => SwitchListTile(
+    title: Text(label(en, he)),
+    value: value,
+    onChanged: _busy
+        ? null
+        : (enabled) => _change(
+            _preferences.withChanges(
+              editor: update(_preferences.editor ?? defaultEditor, enabled),
             ),
-            _themeChoice(
-              AppearanceMode.light,
-              label('Light', 'בהיר'),
-              Icons.light_mode_outlined,
-            ),
-            _themeChoice(
-              AppearanceMode.dark,
-              label('Dark', 'כהה'),
-              Icons.dark_mode_outlined,
-            ),
-          ],
+          ),
+  );
+
+  List<Widget> _appearance() {
+    final d = _preferences.editor ?? defaultEditor;
+    return [
+      _group(label('Theme', 'ערכת נושא'), [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              _themeChoice(
+                AppearanceMode.system,
+                label('System', 'לפי המערכת'),
+                Icons.brightness_auto_outlined,
+              ),
+              _themeChoice(
+                AppearanceMode.light,
+                label('Light', 'בהיר'),
+                Icons.light_mode_outlined,
+              ),
+              _themeChoice(
+                AppearanceMode.dark,
+                label('Dark', 'כהה'),
+                Icons.dark_mode_outlined,
+              ),
+            ],
+          ),
         ),
-      ),
-    ]),
-    _group(label('Library', 'ספרייה'), [
-      _option(label('Library view', 'תצוגת ספרייה'), _preferences.view, {
-        NotebookView.grid: label('Grid', 'רשת'),
-        NotebookView.list: label('List', 'רשימה'),
-      }, (value) => _preferences.withChanges(view: value)),
-      _option(label('Sort by', 'מיון לפי'), _preferences.sortBy, {
-        for (final sort in NotebookSort.values) sort: sortLabel(context, sort),
-      }, (value) => _preferences.withChanges(sortBy: value)),
-      _option(label('Sort order', 'סדר מיון'), _preferences.ascending, {
-        true: label('Ascending', 'עולה'),
-        false: label('Descending', 'יורד'),
-      }, (value) => _preferences.withChanges(ascending: value)),
-    ]),
-  ];
+      ]),
+      _group(label('Note view', 'תצוגת המחברת'), [
+        _appearanceSwitch(
+          'Content matches theme',
+          'תוכן בהתאם לערכת הנושא',
+          d.contentMatchesTheme,
+          (d, v) => d.copyWith(contentMatchesTheme: v),
+        ),
+        _appearanceSwitch(
+          'Keep device awake',
+          'השארת המכשיר ער',
+          d.keepDeviceAwake,
+          (d, v) => d.copyWith(keepDeviceAwake: v),
+        ),
+        _appearanceSwitch(
+          'Hide status bar in note view',
+          'הסתרת שורת המצב בתצוגת המחברת',
+          d.hideStatusBar,
+          (d, v) => d.copyWith(hideStatusBar: v),
+        ),
+        _appearanceSwitch(
+          'Hide navigation bar in note view',
+          'הסתרת סרגל הניווט בתצוגת המחברת',
+          d.hideNavigationBar,
+          (d, v) => d.copyWith(hideNavigationBar: v),
+        ),
+      ]),
+      _group(label('Library', 'ספרייה'), [
+        _option(label('Library view', 'תצוגת ספרייה'), _preferences.view, {
+          NotebookView.grid: label('Grid', 'רשת'),
+          NotebookView.list: label('List', 'רשימה'),
+        }, (value) => _preferences.withChanges(view: value)),
+        _option(label('Sort by', 'מיון לפי'), _preferences.sortBy, {
+          for (final sort in NotebookSort.values)
+            sort: sortLabel(context, sort),
+        }, (value) => _preferences.withChanges(sortBy: value)),
+        _option(label('Sort order', 'סדר מיון'), _preferences.ascending, {
+          true: label('Ascending', 'עולה'),
+          false: label('Descending', 'יורד'),
+        }, (value) => _preferences.withChanges(ascending: value)),
+      ]),
+    ];
+  }
 
   List<Widget> _editor() {
     final defaults = _preferences.editor ?? defaultEditor;

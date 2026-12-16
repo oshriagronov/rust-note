@@ -136,6 +136,9 @@ The optional `notebooks-v1/.workspace.json` uses its own schema version 1. It st
 
 The optional `editor` preference holds the title (up to 160 Unicode scalars), date and time positions (none, prefix, suffix), paper (plain, ruled, grid, dots, dense grid), size (standard, Letter, A4), landscape flag, RGB paper and font colors, font size and style, line spacing, text placement, shape correction, history gesture (tap, double tap, swipe, none), focus tap and stylus action (eraser, previous tool, undo, options, none). The indexed choices start at zero in the order listed. Older strict workspace readers require an update once this field is written.
 
+The optional booleans `smart_highlighter` and `canvas_haptics` default to true. A missing `straight_lines` inherits `shape_hold` to preserve the earlier combined switch. `content_matches_theme`, `keep_device_awake`, `hide_status_bar` and `hide_navigation_bar` default to false.
+
+
 Missing workspace data defaults to grid view, last modified descending, system appearance, right-handed tools and stylus drawing.
 
 The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes entries with neither an active nor a retained notebook. This preserves folder, favorite and recent metadata across recovery when available. A notebook whose metadata was already pruned by an older build returns to Unfiled.

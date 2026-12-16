@@ -13,6 +13,8 @@ import '../../rendering/ink_path.dart';
 import 'eraser_preview.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
+import 'text_line_snap.dart';
+import '../../platform/zoom_haptics.dart';
 
 typedef PageArtwork = ({int? paperRgb, PagePaper paper, List<InkPath> ink});
 typedef _CachedPage = ({
@@ -499,6 +501,7 @@ class EditorController extends ChangeNotifier {
       line: line,
       partialEraser: partialEraser,
     );
+    _scheduleHold(_active!, pagePosition);
     if (tool == WritingTool.eraser) {
       _extendEraser(_active!);
     } else {
@@ -536,23 +539,78 @@ class EditorController extends ChangeNotifier {
       if (added) _extendEraser(stroke);
       return;
     }
-    if ((editorDefaults?.shapeHold ?? true) &&
-        commitShape != null &&
-        _moved(event)) {
+    if (_moved(event)) {
       _anchor = event.localPosition;
+      _recognitionRequest++;
       _hold?.cancel();
-      if (added) {
-        _hold = Timer(const Duration(milliseconds: 500), () {
-          final shape = recognizeShape(stroke.finish(), _scale);
-          if (shape == null) return;
-          stroke.correction = shape;
-          stroke.correctedPreview = shapePreview(shape);
-          _updatePreview();
-        });
-      }
+      if (added) _scheduleHold(stroke, pagePosition);
     }
     _updatePreview();
   }
+
+  void _scheduleHold(StrokeCapture stroke, Offset position) {
+    if (commitShape == null ||
+        !stroke.tool.usesStrokeCapture ||
+        stroke.tool == WritingTool.eraser) {
+      return;
+    }
+    final defaults = editorDefaults;
+    final lines = defaults?.straightLines ?? defaults?.shapeHold ?? true;
+    final shapes = defaults?.shapeHold ?? true;
+    final smart =
+        stroke.tool == WritingTool.highlighter &&
+        defaults?.smartHighlighter == true;
+    if (!lines && !shapes && !smart) return;
+    _hold?.cancel();
+    _hold = Timer(const Duration(milliseconds: 500), () async {
+      final input = stroke.finish();
+      final capture = ++_recognitionRequest;
+      ShapeInput? shape;
+      final start = input.samples.first;
+      if (smart &&
+          (position - Offset(start.x, start.y)).distance * _scale < 12) {
+        final artwork = committed.value
+            .where(
+              (item) =>
+                  item.png != null &&
+                  item.bounds.topLeft.distance < 1 &&
+                  (item.bounds.width - page.size.width).abs() < 1 &&
+                  (item.bounds.height - page.size.height).abs() < 1 &&
+                  item.bounds.contains(position),
+            )
+            .firstOrNull;
+        if (artwork != null) {
+          try {
+            final band = await snapDocumentLine(artwork, position);
+            if (band != null) {
+              shape = ShapeInput(
+                kind: ShapeKind.line,
+                start: EraserPoint(x: band.left, y: band.center.dy),
+                end: EraserPoint(x: band.right, y: band.center.dy),
+                width: band.height.clamp(1.0, 128.0),
+                brush: input.brush,
+                opacity: input.opacity,
+                rgb: input.rgb,
+              );
+            }
+          } catch (_) {
+            // Unavailable image data leaves the original freehand stroke intact.
+          }
+        }
+      }
+      if (_disposed || _active != stroke || capture != _recognitionRequest) {
+        return;
+      }
+      shape ??= recognizeShape(input, _scale, lines: lines, shapes: shapes);
+      if (shape == null) return;
+      stroke.correction = shape;
+      stroke.correctedPreview = shapePreview(shape);
+      _updatePreview();
+      if (defaults?.canvasHaptics == true) unawaited(vibrateZoomStop());
+    });
+  }
+
+  int _recognitionRequest = 0;
 
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;

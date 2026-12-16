@@ -65,6 +65,21 @@ pub struct EditorDefaults {
     pub underline: bool,
     pub spacing: u8,
     pub shape_hold: bool,
+    #[serde(default)]
+    pub straight_lines: Option<bool>,
+    #[serde(default = "enabled")]
+    pub smart_highlighter: bool,
+    #[serde(default = "enabled")]
+    pub canvas_haptics: bool,
+    #[serde(default)]
+    pub content_matches_theme: bool,
+    #[serde(default)]
+    pub keep_device_awake: bool,
+    #[serde(default)]
+    pub hide_status_bar: bool,
+    #[serde(default)]
+    pub hide_navigation_bar: bool,
+
     pub history_gesture: u8,
     pub focus_tap: bool,
     pub stylus_action: u8,
@@ -84,6 +99,10 @@ pub struct Preferences {
     pub finger_drawing: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<ToolPresets>,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 impl Default for Preferences {

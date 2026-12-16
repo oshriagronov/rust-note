@@ -887,7 +887,9 @@ class WritingCanvasState extends State<WritingCanvas>
     _zoomBadge = Timer(const Duration(milliseconds: 800), () {
       setState(() => _zoomBadge = null);
     });
-    unawaited(vibrateZoomStop());
+    if (_controller.editorDefaults?.canvasHaptics ?? true) {
+      unawaited(vibrateZoomStop());
+    }
   }
 
   bool _snapArmed = false;

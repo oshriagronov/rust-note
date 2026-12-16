@@ -65,11 +65,32 @@ void main() {
     await tap('Retry');
     expect(preview(), Brightness.dark);
     expect(find.text('Save settings'), findsNothing);
+    for (final option in [
+      'Content matches theme',
+      'Keep device awake',
+      'Hide status bar in note view',
+      'Hide navigation bar in note view',
+    ]) {
+      final row = find.widgetWithText(SwitchListTile, option);
+      await tester.ensureVisible(row);
+      await tap(option);
+    }
+    expect(attempts.last.editor!.contentMatchesTheme, isTrue);
+    expect(attempts.last.editor!.keepDeviceAwake, isTrue);
+    expect(attempts.last.editor!.hideStatusBar, isTrue);
+    expect(attempts.last.editor!.hideNavigationBar, isTrue);
     await tap('Note editor');
     expect(find.text('Document defaults'), findsOneWidget);
     await tap('Handwriting & drawing');
     expect(find.text('Writing hand'), findsNothing);
-    expect(find.text('Hold to draw shapes'), findsOneWidget);
+    expect(find.text('Shape detection'), findsOneWidget);
+    await tap('Straight lines');
+    await tap('Smart highlighter');
+    await tap('Canvas haptics');
+    expect(attempts.last.editor!.straightLines, isFalse);
+    expect(attempts.last.editor!.shapeHold, isTrue);
+    expect(attempts.last.editor!.smartHighlighter, isFalse);
+    expect(attempts.last.editor!.canvasHaptics, isFalse);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap('Gestures');
@@ -81,7 +102,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Open'), findsOneWidget);
-    expect(attempts, hasLength(3));
+    expect(attempts, hasLength(10));
     expect(attempts.last.fingerDrawing, isTrue);
     expect(attempts.last.appearance, AppearanceMode.dark);
   });
@@ -146,7 +167,7 @@ void main() {
       await tap(find.byType(BackButton));
       await tap(find.text('כתב יד וציור'));
       expect(find.text('יד כותבת'), findsNothing);
-      await tap(find.text('החזקה לזיהוי צורות'));
+      await tap(find.text('זיהוי צורות'));
       expect(writes.last.leftHanded, isTrue);
       await tap(find.byType(BackButton));
       await tap(find.text('הקלדה'));

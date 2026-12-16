@@ -6,6 +6,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.View
 import android.os.ParcelFileDescriptor
 import android.media.AudioAttributes
 import android.net.Uri
@@ -138,6 +142,20 @@ class MainActivity : FlutterActivity() {
                     }
                 }.start()
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/note_view")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "configure") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val awake = call.argument<Boolean>("awake") == true
+                val status = call.argument<Boolean>("status") == true
+                val navigation = call.argument<Boolean>("navigation") == true
+                if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                applyNoteBars(status, navigation)
+                result.success(null)
+            }
         stylus = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/stylus")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/haptics")
             .setMethodCallHandler { call, result ->
@@ -193,6 +211,28 @@ class MainActivity : FlutterActivity() {
                     result.error("share_failed", error.message, null)
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyNoteBars(status: Boolean, navigation: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let { controller ->
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (status) controller.hide(WindowInsets.Type.statusBars())
+                else controller.show(WindowInsets.Type.statusBars())
+                if (navigation) controller.hide(WindowInsets.Type.navigationBars())
+                else controller.show(WindowInsets.Type.navigationBars())
+            }
+        } else {
+            val mask = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            var visibility = window.decorView.systemUiVisibility and mask.inv()
+            if (status) visibility = visibility or View.SYSTEM_UI_FLAG_FULLSCREEN
+            if (navigation) visibility = visibility or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            if (status || navigation) visibility = visibility or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            window.decorView.systemUiVisibility = visibility
+        }
     }
 
     private fun renderPdf(source: File, directory: File, remaining: Int): Int {

@@ -237,6 +237,13 @@ class EditorDefaults {
   final bool underline;
   final int spacing;
   final bool shapeHold;
+  final bool? straightLines;
+  final bool smartHighlighter;
+  final bool canvasHaptics;
+  final bool contentMatchesTheme;
+  final bool keepDeviceAwake;
+  final bool hideStatusBar;
+  final bool hideNavigationBar;
   final int historyGesture;
   final bool focusTap;
   final int stylusAction;
@@ -257,6 +264,13 @@ class EditorDefaults {
     required this.underline,
     required this.spacing,
     required this.shapeHold,
+    this.straightLines,
+    required this.smartHighlighter,
+    required this.canvasHaptics,
+    required this.contentMatchesTheme,
+    required this.keepDeviceAwake,
+    required this.hideStatusBar,
+    required this.hideNavigationBar,
     required this.historyGesture,
     required this.focusTap,
     required this.stylusAction,
@@ -279,6 +293,13 @@ class EditorDefaults {
       underline.hashCode ^
       spacing.hashCode ^
       shapeHold.hashCode ^
+      straightLines.hashCode ^
+      smartHighlighter.hashCode ^
+      canvasHaptics.hashCode ^
+      contentMatchesTheme.hashCode ^
+      keepDeviceAwake.hashCode ^
+      hideStatusBar.hashCode ^
+      hideNavigationBar.hashCode ^
       historyGesture.hashCode ^
       focusTap.hashCode ^
       stylusAction.hashCode ^
@@ -303,6 +324,13 @@ class EditorDefaults {
           underline == other.underline &&
           spacing == other.spacing &&
           shapeHold == other.shapeHold &&
+          straightLines == other.straightLines &&
+          smartHighlighter == other.smartHighlighter &&
+          canvasHaptics == other.canvasHaptics &&
+          contentMatchesTheme == other.contentMatchesTheme &&
+          keepDeviceAwake == other.keepDeviceAwake &&
+          hideStatusBar == other.hideStatusBar &&
+          hideNavigationBar == other.hideNavigationBar &&
           historyGesture == other.historyGesture &&
           focusTap == other.focusTap &&
           stylusAction == other.stylusAction &&

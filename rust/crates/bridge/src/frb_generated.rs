@@ -3063,6 +3063,13 @@ impl SseDecode for crate::api::EditorDefaults {
         let mut var_underline = <bool>::sse_decode(deserializer);
         let mut var_spacing = <u8>::sse_decode(deserializer);
         let mut var_shapeHold = <bool>::sse_decode(deserializer);
+        let mut var_straightLines = <Option<bool>>::sse_decode(deserializer);
+        let mut var_smartHighlighter = <bool>::sse_decode(deserializer);
+        let mut var_canvasHaptics = <bool>::sse_decode(deserializer);
+        let mut var_contentMatchesTheme = <bool>::sse_decode(deserializer);
+        let mut var_keepDeviceAwake = <bool>::sse_decode(deserializer);
+        let mut var_hideStatusBar = <bool>::sse_decode(deserializer);
+        let mut var_hideNavigationBar = <bool>::sse_decode(deserializer);
         let mut var_historyGesture = <u8>::sse_decode(deserializer);
         let mut var_focusTap = <bool>::sse_decode(deserializer);
         let mut var_stylusAction = <u8>::sse_decode(deserializer);
@@ -3082,6 +3089,13 @@ impl SseDecode for crate::api::EditorDefaults {
             underline: var_underline,
             spacing: var_spacing,
             shape_hold: var_shapeHold,
+            straight_lines: var_straightLines,
+            smart_highlighter: var_smartHighlighter,
+            canvas_haptics: var_canvasHaptics,
+            content_matches_theme: var_contentMatchesTheme,
+            keep_device_awake: var_keepDeviceAwake,
+            hide_status_bar: var_hideStatusBar,
+            hide_navigation_bar: var_hideNavigationBar,
             history_gesture: var_historyGesture,
             focus_tap: var_focusTap,
             stylus_action: var_stylusAction,
@@ -3464,6 +3478,17 @@ impl SseDecode for Option<String> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -4207,6 +4232,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
             self.underline.into_into_dart().into_dart(),
             self.spacing.into_into_dart().into_dart(),
             self.shape_hold.into_into_dart().into_dart(),
+            self.straight_lines.into_into_dart().into_dart(),
+            self.smart_highlighter.into_into_dart().into_dart(),
+            self.canvas_haptics.into_into_dart().into_dart(),
+            self.content_matches_theme.into_into_dart().into_dart(),
+            self.keep_device_awake.into_into_dart().into_dart(),
+            self.hide_status_bar.into_into_dart().into_dart(),
+            self.hide_navigation_bar.into_into_dart().into_dart(),
             self.history_gesture.into_into_dart().into_dart(),
             self.focus_tap.into_into_dart().into_dart(),
             self.stylus_action.into_into_dart().into_dart(),
@@ -4912,6 +4944,13 @@ impl SseEncode for crate::api::EditorDefaults {
         <bool>::sse_encode(self.underline, serializer);
         <u8>::sse_encode(self.spacing, serializer);
         <bool>::sse_encode(self.shape_hold, serializer);
+        <Option<bool>>::sse_encode(self.straight_lines, serializer);
+        <bool>::sse_encode(self.smart_highlighter, serializer);
+        <bool>::sse_encode(self.canvas_haptics, serializer);
+        <bool>::sse_encode(self.content_matches_theme, serializer);
+        <bool>::sse_encode(self.keep_device_awake, serializer);
+        <bool>::sse_encode(self.hide_status_bar, serializer);
+        <bool>::sse_encode(self.hide_navigation_bar, serializer);
         <u8>::sse_encode(self.history_gesture, serializer);
         <bool>::sse_encode(self.focus_tap, serializer);
         <u8>::sse_encode(self.stylus_action, serializer);
@@ -5227,6 +5266,16 @@ impl SseEncode for Option<String> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
         }
     }
 }

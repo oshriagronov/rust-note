@@ -2582,6 +2582,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   EditorDefaults dco_decode_box_autoadd_editor_defaults(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_editor_defaults(raw);
@@ -2657,8 +2663,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditorDefaults dco_decode_editor_defaults(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return EditorDefaults(
       title: dco_decode_String(arr[0]),
       datePosition: dco_decode_u_8(arr[1]),
@@ -2674,10 +2680,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       underline: dco_decode_bool(arr[11]),
       spacing: dco_decode_u_8(arr[12]),
       shapeHold: dco_decode_bool(arr[13]),
-      historyGesture: dco_decode_u_8(arr[14]),
-      focusTap: dco_decode_bool(arr[15]),
-      stylusAction: dco_decode_u_8(arr[16]),
-      tapAnywhere: dco_decode_bool(arr[17]),
+      straightLines: dco_decode_opt_box_autoadd_bool(arr[14]),
+      smartHighlighter: dco_decode_bool(arr[15]),
+      canvasHaptics: dco_decode_bool(arr[16]),
+      contentMatchesTheme: dco_decode_bool(arr[17]),
+      keepDeviceAwake: dco_decode_bool(arr[18]),
+      hideStatusBar: dco_decode_bool(arr[19]),
+      hideNavigationBar: dco_decode_bool(arr[20]),
+      historyGesture: dco_decode_u_8(arr[21]),
+      focusTap: dco_decode_bool(arr[22]),
+      stylusAction: dco_decode_u_8(arr[23]),
+      tapAnywhere: dco_decode_bool(arr[24]),
     );
   }
 
@@ -2943,6 +2956,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
   }
 
   @protected
@@ -3393,6 +3412,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
   EditorDefaults sse_decode_box_autoadd_editor_defaults(
     SseDeserializer deserializer,
   ) {
@@ -3495,6 +3520,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_underline = sse_decode_bool(deserializer);
     var var_spacing = sse_decode_u_8(deserializer);
     var var_shapeHold = sse_decode_bool(deserializer);
+    var var_straightLines = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_smartHighlighter = sse_decode_bool(deserializer);
+    var var_canvasHaptics = sse_decode_bool(deserializer);
+    var var_contentMatchesTheme = sse_decode_bool(deserializer);
+    var var_keepDeviceAwake = sse_decode_bool(deserializer);
+    var var_hideStatusBar = sse_decode_bool(deserializer);
+    var var_hideNavigationBar = sse_decode_bool(deserializer);
     var var_historyGesture = sse_decode_u_8(deserializer);
     var var_focusTap = sse_decode_bool(deserializer);
     var var_stylusAction = sse_decode_u_8(deserializer);
@@ -3514,6 +3546,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       underline: var_underline,
       spacing: var_spacing,
       shapeHold: var_shapeHold,
+      straightLines: var_straightLines,
+      smartHighlighter: var_smartHighlighter,
+      canvasHaptics: var_canvasHaptics,
+      contentMatchesTheme: var_contentMatchesTheme,
+      keepDeviceAwake: var_keepDeviceAwake,
+      hideStatusBar: var_hideStatusBar,
+      hideNavigationBar: var_hideNavigationBar,
       historyGesture: var_historyGesture,
       focusTap: var_focusTap,
       stylusAction: var_stylusAction,
@@ -3874,6 +3913,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
     } else {
       return null;
     }
@@ -4438,6 +4488,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_editor_defaults(
     EditorDefaults self,
     SseSerializer serializer,
@@ -4559,6 +4615,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.underline, serializer);
     sse_encode_u_8(self.spacing, serializer);
     sse_encode_bool(self.shapeHold, serializer);
+    sse_encode_opt_box_autoadd_bool(self.straightLines, serializer);
+    sse_encode_bool(self.smartHighlighter, serializer);
+    sse_encode_bool(self.canvasHaptics, serializer);
+    sse_encode_bool(self.contentMatchesTheme, serializer);
+    sse_encode_bool(self.keepDeviceAwake, serializer);
+    sse_encode_bool(self.hideStatusBar, serializer);
+    sse_encode_bool(self.hideNavigationBar, serializer);
     sse_encode_u_8(self.historyGesture, serializer);
     sse_encode_bool(self.focusTap, serializer);
     sse_encode_u_8(self.stylusAction, serializer);
@@ -4884,6 +4947,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
     }
   }
 

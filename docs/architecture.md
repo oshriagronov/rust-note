@@ -60,6 +60,9 @@ Settings saves automatically. Flutter serializes preference writes and coalesces
 
 Note editor groups Template and Note title under Document defaults. Flutter formats an editable title suggestion with local date and time. Rust applies page dimensions, background and the initial template while staging a new paged notebook. Imports, restored backups and infinite canvases keep their own layout. Typing defaults apply to new text elements. The editor and PDF share DejaVu Sans metrics, slant, weight offset, underline position and line spacing. Handwriting & drawing controls hold-to-shape correction. Gestures observes finger contacts alongside navigation, waits for the final lift before undo, redo or focus mode, and rejects cancelled contacts and moving taps. The stylus defaults to the existing temporary eraser behavior.
 
+Appearance can darken the live canvas through a luminance filter. Artwork colors in storage and exports are independent of this display preference. Native note view settings manage screen wake and system indicators while the editor is open. Android can hide the status and system navigation bars separately. iPadOS controls when the home indicator reappears. Smart Highlighter samples a rendered document page near a stationary contact and commits a normal, editable highlighter stroke when it finds a text band. This works from the page image, including older imports, and leaves ambiguous areas freehand. Canvas haptics covers shape and highlight snapping and the 100% zoom cue.
+
+
 Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The manifest determines page order, while each page has its own ordered stroke journal. A page command can publish an empty page with one atomic manifest update. The editor gets geometry for the active and nearby pages and incremental updates for each completed stroke. [Library layout and upgrade](file-format.md#library-layout-and-upgrade)
 
 ## Portable backups and recovery
