@@ -408,6 +408,23 @@ impl NotebookLibrary {
     pub fn delete(&self, id: String) -> Result<bool> {
         Ok(self.library.delete(&id)?)
     }
+    pub fn recently_deleted(&self) -> Result<Vec<LibraryEntry>> {
+        Ok(self
+            .library
+            .recently_deleted()?
+            .into_iter()
+            .map(library_entry)
+            .collect())
+    }
+
+    pub fn recover_deleted(&self, id: String) -> Result<bool> {
+        Ok(self.library.recover_deleted(&id)?)
+    }
+
+    pub fn purge_deleted(&self, id: String) -> Result<bool> {
+        Ok(self.library.purge_deleted(&id)?)
+    }
+
     fn session(&self, store: Store) -> NotebookSession {
         NotebookSession {
             store: Mutex::new(store),

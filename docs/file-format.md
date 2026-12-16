@@ -121,7 +121,8 @@ Version 1 and version 2 notebooks without edit files open with their original st
 ## Library layout and upgrade
 
 - `notebooks-v1/.library.lock` serializes library operations and the upgrade from the original layout. Each notebook has a writer lock for ink and manifest updates.
-- Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe.
+- Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe. Recently deleted lists retained directories with valid matching manifests. Recovery validates the notebook and its journals under the writer lock before renaming it back to its original ID. Both recovery and permanent removal reject a collision with an active notebook.
+- Confirmed permanent removal renames the retained directory to `.deleted-purging-<notebook-id>` and syncs the library before removing files. Library opening retries cleanup of interrupted removals. Retained notebooks have no automatic expiry.
 - The library validates the legacy document and holds its writer lock while moving it from `notebook-v1/` to `notebooks-v1/first-notebook/`. The move preserves the existing manifest and strokes. The library syncs both parent directories. An interrupted first launch can complete creation of a document that contains only staging files. A missing manifest with committed strokes or a conflicting destination reports an error and leaves the original files in place.
 - A version 1 manifest has a single `page` field and no `created_ms`. It can be opened and written to in place. Rust estimates its creation date from the original manifest's filesystem creation time, falling back to the modification time where needed. Adding a page or renaming the notebook validates the old journal and atomically replaces the manifest with version 2. The original first-page stroke files keep their names and bytes.
 
@@ -131,7 +132,7 @@ The optional `notebooks-v1/.workspace.json` uses its own schema version 1. It st
 
 Missing workspace data defaults to grid view, last modified descending, system appearance, right-handed tools and stylus drawing.
 
-The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes unused entries.
+The library lock serializes updates. Rust validates references and folder depth before atomically replacing the workspace file. Workspace data can contain up to 1,024 folders across 32 levels and occupies at most 8 MiB. Creating a notebook in a folder records membership before publishing the notebook directory. An interrupted creation can leave unused metadata outside the visible notebook list. A later workspace write prunes entries with neither an active nor a retained notebook. This preserves folder, favorite and recent metadata across recovery when available. A notebook whose metadata was already pruned by an older build returns to Unfiled.
 
 ## Durability and limits
 

@@ -23,6 +23,8 @@ const LIBRARY_LOCK: &str = ".library.lock";
 const CREATE_PREFIX: &str = ".creating-";
 const DELETED_PREFIX: &str = ".deleted-";
 
+const PURGING_PREFIX: &str = ".deleted-purging-";
+
 pub struct Library {
     directory: PathBuf,
 }
@@ -69,6 +71,19 @@ impl Library {
 
         let _lock = library.lock()?;
         library.migrate_legacy(support)?;
+        // Finish only removals already confirmed and staged before interruption.
+        for child in fs::read_dir(&library.directory)? {
+            let child = child?;
+            if child
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_prefix(PURGING_PREFIX))
+                .is_some_and(|id| validate_id(id).is_ok())
+                && child.file_type()?.is_dir()
+            {
+                let _ = fs::remove_dir_all(child.path());
+            }
+        }
         // Confirm both directory entries after migration, including a retry.
         File::open(&library.directory)?.sync_all()?;
         File::open(support)?.sync_all()?;
@@ -210,7 +225,7 @@ impl Library {
         let mut workspace = Workspace::read(&self.directory)?;
         let mut stale = Vec::new();
         for id in workspace.notebooks.keys() {
-            if !path_exists(&self.path_for_id(id)?)? {
+            if !path_exists(&self.path_for_id(id)?)? && !path_exists(&self.deleted_path(id)?)? {
                 stale.push(id.clone());
             }
         }
@@ -341,6 +356,69 @@ impl Library {
         manifest_for_id(&path, id)?;
         fs::rename(path, deleted)?;
         Ok(sync_directory(&self.directory))
+    }
+
+    fn deleted_path(&self, id: &str) -> Result<PathBuf, StoreError> {
+        validate_id(id)?;
+        Ok(self.directory.join(format!("{DELETED_PREFIX}{id}")))
+    }
+
+    pub fn recently_deleted(&self) -> Result<Vec<NotebookEntry>, StoreError> {
+        let _lock = self.lock()?;
+        let mut entries = Vec::new();
+        for child in fs::read_dir(&self.directory)? {
+            let child = child?;
+            let name = child.file_name();
+            let Some(id) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(DELETED_PREFIX))
+            else {
+                continue;
+            };
+            if validate_id(id).is_err() || !child.file_type()?.is_dir() {
+                continue;
+            }
+            match manifest_for_id(&child.path(), id) {
+                Ok(manifest) => entries.push(entry_from_manifest(&manifest)),
+                Err(error) if unreadable_manifest(&error) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        entries.sort_by(|a, b| (&a.title, &a.id).cmp(&(&b.title, &b.id)));
+        Ok(entries)
+    }
+
+    pub fn recover_deleted(&self, id: &str) -> Result<bool, StoreError> {
+        let _lock = self.lock()?;
+        let path = self.checked_deleted_path(id)?;
+        let _writer = lock_notebook(&path)?;
+        manifest_for_id(&path, id)?;
+        read_notebook(&path)?;
+        fs::rename(path, self.path_for_id(id)?)?;
+        Ok(sync_directory(&self.directory))
+    }
+
+    pub fn purge_deleted(&self, id: &str) -> Result<bool, StoreError> {
+        let _lock = self.lock()?;
+        let path = self.checked_deleted_path(id)?;
+        let _writer = lock_notebook(&path)?;
+        manifest_for_id(&path, id)?;
+        let staged = self.directory.join(format!("{PURGING_PREFIX}{id}"));
+        if path_exists(&staged)? {
+            return Err(StoreError::Incomplete);
+        }
+        fs::rename(path, &staged)?;
+        File::open(&self.directory)?.sync_all()?;
+        fs::remove_dir_all(staged)?;
+        Ok(sync_directory(&self.directory))
+    }
+
+    fn checked_deleted_path(&self, id: &str) -> Result<PathBuf, StoreError> {
+        let deleted = self.deleted_path(id)?;
+        if path_exists(&self.path_for_id(id)?)? || !fs::symlink_metadata(&deleted)?.is_dir() {
+            return Err(StoreError::Incomplete);
+        }
+        Ok(deleted)
     }
 
     fn lock(&self) -> Result<File, StoreError> {

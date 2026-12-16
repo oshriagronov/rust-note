@@ -2602,6 +2602,68 @@ void main() {
     },
   );
 
+  testWidgets('settings recover and permanently remove deleted notebooks', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    await _seedLegacy(scratch);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    Future<void> remove() async {
+      await _tap(tester, find.byTooltip('Notebook options'));
+      await _tap(tester, _menuItem('Delete notebook'));
+      await _tap(tester, find.text('Delete'));
+      await _waitFor(tester, _enabledNewNotebook());
+    }
+
+    await _tap(tester, find.byTooltip('Notebook options'));
+    await _tap(tester, _menuItem('Delete notebook'));
+    await _tap(tester, find.text('Cancel'));
+    await remove();
+    await _restart(tester, app);
+    expect(find.byTooltip('Notebook options'), findsNothing);
+    await _tap(tester, find.text('Settings'));
+    await _tap(tester, find.text('Light'));
+    await _tap(tester, find.text('About'));
+    expect(find.text('Open-source licenses'), findsOneWidget);
+    await _tap(tester, find.text('Recently deleted'));
+    await _tap(tester, find.byTooltip('Recover'));
+    await _waitFor(tester, find.text('No recently deleted notebooks'));
+    expect(find.byType(SnackBar), findsNothing);
+    await _tap(tester, find.text('Save settings'));
+    await _waitFor(tester, find.byTooltip('Notebook options'));
+    await remove();
+    await _tap(tester, find.text('Settings'));
+    tester.view.physicalSize = const Size(800, 1200);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('עורך המחברות'));
+    expect(find.text('מחוות'), findsOneWidget);
+    await _tap(tester, find.text('אודות'));
+    expect(find.text('רישיונות קוד פתוח'), findsOneWidget);
+    await _tap(tester, find.text('מראה'));
+    expect(
+      tester.getCenter(find.text('אודות')).dx,
+      greaterThan(tester.getCenter(find.text('בהיר')).dx),
+    );
+    await _tap(tester, find.text('נמחקו לאחרונה'));
+    await _tap(tester, find.byTooltip('מחיקה לצמיתות'));
+    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('מחיקה לצמיתות'));
+    await _tap(tester, find.text('מחיקה לצמיתות'));
+    await _waitFor(tester, find.text('אין מחברות שנמחקו לאחרונה'));
+    expect(find.byType(SnackBar), findsNothing);
+    final check = await openLibraryIn(scratch.path);
+    expect(await check.recentlyDeleted(), isEmpty);
+    expect((await check.workspace()).notebooks, isEmpty);
+    check.dispose();
+  });
+
   testWidgets(
     'organizes ink, searches, sorts and restores settings in Hebrew RTL',
     (tester) async {
@@ -2780,9 +2842,10 @@ void main() {
       expect(find.text('Physics'), findsOneWidget);
 
       await _tap(tester, find.text('Settings'));
-      await _selectSetting(tester, 'Appearance', 'Dark');
+      await _tap(tester, find.text('Dark'));
       await _selectSetting(tester, 'Library view', 'List');
       await _selectSetting(tester, 'Sort by', 'Date created');
+      await _tap(tester, find.text('Note editor'));
       await _selectSetting(tester, 'Writing hand', 'Left');
       await _tap(tester, find.text('Draw with finger'));
       await _tap(tester, find.text('Save settings'));

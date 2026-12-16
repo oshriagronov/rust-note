@@ -67,6 +67,12 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<NotebookSession> openNotebook({required String id});
 
+  Future<bool> purgeDeleted({required String id});
+
+  Future<List<LibraryEntry>> recentlyDeleted();
+
+  Future<bool> recoverDeleted({required String id});
+
   Future<LibraryChange> rename({required String id, required String title});
 
   Future<LibraryChange> restoreBackup({required String source});

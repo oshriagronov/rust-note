@@ -9,7 +9,7 @@ import '../../rendering/ink_path.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum NotebookAction { favorite, move, rename, backup }
+enum NotebookAction { favorite, move, rename, backup, delete }
 
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
@@ -181,13 +181,24 @@ class _NotebookTile extends StatelessWidget {
                   Icons.file_download_outlined,
                   label('Export notebook backup', 'ייצוא גיבוי מחברת'),
                 ),
+                (
+                  NotebookAction.delete,
+                  Icons.delete_outline,
+                  label('Delete notebook', 'מחיקת מחברת'),
+                ),
               ]) ...[
                 if (action == NotebookAction.backup) const PopupMenuDivider(),
                 PopupMenuItem(
                   value: action,
                   child: Row(
                     children: [
-                      Icon(icon, size: 21, color: colors.primary),
+                      Icon(
+                        icon,
+                        size: 21,
+                        color: action == NotebookAction.delete
+                            ? colors.error
+                            : colors.primary,
+                      ),
                       const SizedBox(width: 12),
                       Flexible(child: Text(name)),
                     ],

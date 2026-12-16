@@ -56,6 +56,8 @@ The Flutter app starts in the library. A notebook route owns one Rust writer ses
 
 The Rust library owns create, list, open, rename and delete. The migrated notebook remains `first-notebook` and appears in All notebooks without a folder. A separate workspace record owns the folder tree, membership, favorites, recent access and preferences. Moving a notebook changes membership in that record and preserves the notebook's file paths. Flutter filters, sorts and displays the workspace snapshot. It requests bounded first-page geometry for visible thumbnails and caches recently visible previews. Square thumbnails fill the paper area and scale the ink uniformly.
 
+Settings keeps one draft across the Appearance and Note editor panes. Theme changes preview locally until Save settings publishes the draft. Back discards the draft. Recently deleted acts immediately on retained notebooks through the Rust library, independently of the draft. Recovery refreshes the active workspace without changing the current library filter.
+
 Page IDs are scoped to the notebook and stroke IDs are scoped to the page. The manifest determines page order, while each page has its own ordered stroke journal. A page command can publish an empty page with one atomic manifest update. The editor gets geometry for the active and nearby pages and incremental updates for each completed stroke. [Library layout and upgrade](file-format.md#library-layout-and-upgrade)
 
 ## Portable backups and recovery

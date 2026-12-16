@@ -219,6 +219,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 (await library.rename(id: book.id, title: title)).durable,
           );
         }
+      case NotebookAction.delete:
+        if (await confirmNotebookDeletion(context, book.title) && mounted) {
+          await _change((library) => library.delete(id: book.id));
+        }
       case NotebookAction.backup:
         await _exportBackup(book, shareOrigin);
     }
@@ -532,8 +536,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _scaffold.currentState?.closeDrawer();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            LibrarySettings(initial: preferences, save: _savePreferences),
+        builder: (_) => LibrarySettings(
+          initial: preferences,
+          save: _savePreferences,
+          library: _library!,
+          onChanged: _showWorkspace,
+          warnDurability: _warnDurability,
+        ),
       ),
     );
   }

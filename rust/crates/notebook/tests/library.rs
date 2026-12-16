@@ -375,3 +375,80 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
             .any(|book| book.entry.id == "first-notebook" && book.organization.folder_id.is_none())
     );
 }
+
+#[test]
+fn deleted_ink_and_organization_survive_workspace_writes_until_purged() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let id = "first-notebook";
+    library.set_favorite(id, true).unwrap();
+    library.delete(id).unwrap();
+    library.set_preferences(Default::default()).unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert_eq!(library.recently_deleted().unwrap()[0].id, id);
+    assert!(library.recover_deleted("../first-notebook").is_err());
+    library.recover_deleted(id).unwrap();
+    assert!(
+        library.workspace().unwrap().notebooks[0]
+            .organization
+            .favorite
+    );
+    assert_eq!(
+        library
+            .open_notebook(id)
+            .unwrap()
+            .notebook()
+            .strokes()
+            .len(),
+        1
+    );
+    assert!(library.purge_deleted(id).is_err());
+    library.delete(id).unwrap();
+    library.purge_deleted(id).unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(library.recently_deleted().unwrap().is_empty());
+    assert!(
+        !support
+            .path()
+            .join("notebooks-v1/.deleted-first-notebook")
+            .exists()
+    );
+}
+
+#[test]
+fn interrupted_purge_finishes_without_removing_recoverable_notebooks() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let book = library.create("Keep").unwrap().entry;
+    library.delete(&book.id).unwrap();
+    let staged = support
+        .path()
+        .join("notebooks-v1/.deleted-purging-first-notebook");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("leftover"), b"unfinished").unwrap();
+    let library = Library::open(support.path()).unwrap();
+    assert!(!staged.exists());
+    assert_eq!(library.recently_deleted().unwrap(), vec![book]);
+}
+
+#[test]
+fn recovery_never_overwrites_a_collision_or_publishes_a_broken_journal() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let id = "first-notebook";
+    library.delete(id).unwrap();
+    let root = support.path().join("notebooks-v1");
+    let active = root.join(id);
+    fs::create_dir(&active).unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(library.purge_deleted(id).is_err());
+    fs::remove_dir(&active).unwrap();
+    let stroke = root.join(".deleted-first-notebook/stroke-00000001.json");
+    fs::write(&stroke, b"{").unwrap();
+    assert!(library.recover_deleted(id).is_err());
+    assert!(!active.exists());
+    assert_eq!(fs::read(stroke).unwrap(), b"{");
+    assert_eq!(library.recently_deleted().unwrap().len(), 1);
+}
