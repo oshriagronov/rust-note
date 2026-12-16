@@ -129,7 +129,6 @@ class _EditorScreenState extends State<EditorScreen> {
 
   bool _focus = false;
   bool _showPresets = false;
-  bool _showPages = false;
   bool _exporting = false;
   bool _inserting = false;
 
@@ -147,10 +146,37 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_showPresets) setState(() => _showPresets = false);
   }
 
-  void _togglePages() => setState(() {
-    _showPages = !_showPages;
-    _showPresets = false;
-  });
+  Future<void> _openPages(EditorLabel label) async {
+    if (!controller.canReopen || _exporting || _inserting) return;
+    _closePresets();
+    final number = await showDialog<int>(
+      context: context,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: FractionallySizedBox(
+          heightFactor: .78,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => PopScope(
+                canPop: controller.canReopen,
+                child: PageBrowser(
+                  controller: controller,
+                  label: label,
+                  onClose: () => Navigator.pop(context),
+                  onSelect: (number) => Navigator.pop(context, number),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && number != null) await controller.goToPage(number);
+  }
 
   Future<void> _enterText(Offset position, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;
@@ -171,7 +197,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
-    if (_inserting || _exporting || _showPages || !controller.canReopen) return;
+    if (_inserting || _exporting || !controller.canReopen) return;
     final placement = _canvas.currentState?.photoPlacement;
     if (placement == null || !controller.activatePage(placement.pageId)) return;
     setState(() {
@@ -320,11 +346,7 @@ class _EditorScreenState extends State<EditorScreen> {
         final pageCount = controller.pageCount;
         final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
-          canPop:
-              controller.canReopen && !_exporting && !_inserting && !_showPages,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _showPages && controller.canReopen) _togglePages();
-          },
+          canPop: controller.canReopen && !_exporting && !_inserting,
           child: Scaffold(
             resizeToAvoidBottomInset: false,
             backgroundColor: dark
@@ -341,7 +363,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     fit: StackFit.expand,
                     children: [
                       AbsorbPointer(
-                        absorbing: _exporting || _inserting || _showPages,
+                        absorbing: _exporting || _inserting,
                         child: _contentTheme(
                           matchContent,
                           RepaintBoundary(
@@ -365,7 +387,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                         ),
                       ),
-                      if (!_focus && !_showPages)
+                      if (!_focus)
                         Positioned(
                           top: 10,
                           left: symmetricInset || narrow && railOnLeft
@@ -389,7 +411,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             ),
                           ),
                         ),
-                      if (!_focus && !_showPages)
+                      if (!_focus)
                         Positioned(
                           top: 10,
                           bottom: 10,
@@ -400,10 +422,9 @@ class _EditorScreenState extends State<EditorScreen> {
                             child: EditorActions(
                               controller: controller,
                               label: label,
-                              showPages: _showPages,
                               onFitCanvas: () =>
                                   _canvas.currentState?.fitCanvas(),
-                              onTogglePages: _togglePages,
+                              onOpenPages: () => _openPages(label),
                               exporting: _exporting,
                               inserting: _inserting,
                               onExport: (rect) => _export(rect, label),
@@ -423,20 +444,6 @@ class _EditorScreenState extends State<EditorScreen> {
                             icon: const Icon(Icons.fullscreen_exit),
                           ),
                         ),
-                      if (_showPages)
-                        Positioned.fill(
-                          child: BlockSemantics(
-                            child: PageBrowser(
-                              controller: controller,
-                              label: label,
-                              onClose: _togglePages,
-                              onSelect: (number) {
-                                _togglePages();
-                                controller.goToPage(number);
-                              },
-                            ),
-                          ),
-                        ),
                       Positioned(
                         left: 10,
                         right: 10,
@@ -451,31 +458,30 @@ class _EditorScreenState extends State<EditorScreen> {
                                     ? CrossAxisAlignment.start
                                     : CrossAxisAlignment.end),
                           children: [
-                            if (!_showPages)
-                              IgnorePointer(
-                                child: EditorPalette(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    child: Text(switch (controller.tool) {
-                                      WritingTool.text => label(
-                                        'Tap the page to add text',
-                                        'יש להקיש על הדף להוספת טקסט',
-                                      ),
-                                      _ when controller.infiniteCanvas => label(
-                                        'Infinite canvas',
-                                        'קנבס אינסופי',
-                                      ),
-                                      _ => label(
-                                        'Page $pageNumber of $pageCount',
-                                        'עמוד $pageNumber מתוך $pageCount',
-                                      ),
-                                    }),
+                            IgnorePointer(
+                              child: EditorPalette(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
                                   ),
+                                  child: Text(switch (controller.tool) {
+                                    WritingTool.text => label(
+                                      'Tap the page to add text',
+                                      'יש להקיש על הדף להוספת טקסט',
+                                    ),
+                                    _ when controller.infiniteCanvas => label(
+                                      'Infinite canvas',
+                                      'קנבס אינסופי',
+                                    ),
+                                    _ => label(
+                                      'Page $pageNumber of $pageCount',
+                                      'עמוד $pageNumber מתוך $pageCount',
+                                    ),
+                                  }),
                                 ),
                               ),
+                            ),
                             if (storageError != null ||
                                 controller.durabilityWarning ||
                                 controller.pageDurabilityWarning)

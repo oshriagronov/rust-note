@@ -241,9 +241,8 @@ class EditorActions extends StatelessWidget {
   const EditorActions({
     required this.controller,
     required this.label,
-    required this.showPages,
     required this.onFitCanvas,
-    required this.onTogglePages,
+    required this.onOpenPages,
     required this.exporting,
     required this.onExport,
     required this.inserting,
@@ -252,9 +251,8 @@ class EditorActions extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
-  final bool showPages;
   final VoidCallback onFitCanvas;
-  final VoidCallback onTogglePages;
+  final VoidCallback onOpenPages;
   final bool exporting;
   final bool inserting;
   final ValueChanged<Rect> onExport;
@@ -269,6 +267,31 @@ class EditorActions extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          IconButton(
+            style: controller.setPaper != null ? pageStyle : null,
+            tooltip: label('Paper template', 'תבנית נייר'),
+            icon: const Icon(Icons.description_outlined),
+            onPressed:
+                !exporting &&
+                    !inserting &&
+                    controller.canReopen &&
+                    controller.pageReady &&
+                    controller.setPaper != null
+                ? () async {
+                    final paper = await showDialog<PagePaper>(
+                      context: context,
+                      builder: (_) => TemplateDialog(
+                        current: controller.paper,
+                        canvas: controller.infiniteCanvas,
+                        label: label,
+                      ),
+                    );
+                    if (context.mounted && paper != null) {
+                      await controller.changePaper(paper);
+                    }
+                  }
+                : null,
+          ),
           if (controller.infiniteCanvas)
             IconButton(
               style: stable,
@@ -282,15 +305,10 @@ class EditorActions extends StatelessWidget {
             IconButton(
               style: stable,
               tooltip: label('Pages', 'עמודים'),
-              isSelected: showPages,
-              onPressed:
-                  !exporting &&
-                      !inserting &&
-                      (showPages || controller.canReopen)
-                  ? onTogglePages
+              onPressed: !exporting && !inserting && controller.canReopen
+                  ? onOpenPages
                   : null,
               icon: const Icon(Icons.content_copy_outlined),
-              selectedIcon: const Icon(Icons.content_copy),
             ),
           if (!controller.infiniteCanvas && controller.addPage != null)
             IconButton(
@@ -356,31 +374,6 @@ class EditorActions extends StatelessWidget {
                     : null,
               ),
             ),
-          IconButton(
-            style: controller.setPaper != null ? pageStyle : null,
-            tooltip: label('Paper template', 'תבנית נייר'),
-            icon: const Icon(Icons.description_outlined),
-            onPressed:
-                !exporting &&
-                    !inserting &&
-                    controller.canReopen &&
-                    controller.pageReady &&
-                    controller.setPaper != null
-                ? () async {
-                    final paper = await showDialog<PagePaper>(
-                      context: context,
-                      builder: (_) => TemplateDialog(
-                        current: controller.paper,
-                        canvas: controller.infiniteCanvas,
-                        label: label,
-                      ),
-                    );
-                    if (context.mounted && paper != null) {
-                      await controller.changePaper(paper);
-                    }
-                  }
-                : null,
-          ),
         ],
       ),
     );
