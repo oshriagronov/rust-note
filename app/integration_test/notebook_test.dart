@@ -2869,10 +2869,13 @@ void main() {
               reason: 'Channel coverage for $description',
             );
           }
-          final pixelTolerance = switch ((isEnlarged, brush)) {
-            (false, _) => .31,
-            (true, InkBrush.pencil) => .18,
-            (true, _) => .085,
+          // At normal zoom, a pencil dot spans only a few pixels and the
+          // grain is resampled differently by Flutter and native renderers.
+          final pixelTolerance = switch ((isEnlarged, brush, line)) {
+            (false, InkBrush.pencil, StrokeLine.dotted) => .39,
+            (false, _, _) => .31,
+            (true, InkBrush.pencil, _) => .18,
+            (true, _, _) => .085,
           };
           expect(
             error,
