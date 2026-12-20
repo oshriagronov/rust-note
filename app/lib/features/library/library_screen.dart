@@ -470,8 +470,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           toolSelections: preferences.toolSelections,
           onToolPreferencesChanged: (selection, preset) {
             for (final other in _openEditors) {
-              if (other != controller)
+              if (other != controller) {
                 other.applyToolPreferences(selection, preset);
+              }
             }
             unawaited(_saveToolPreferences(selection, preset));
           },
