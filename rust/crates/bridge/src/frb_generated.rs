@@ -3508,6 +3508,18 @@ impl SseDecode for Vec<crate::api::ToolPresets> {
     }
 }
 
+impl SseDecode for Vec<crate::api::ToolSelection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ToolSelection>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::WorkspaceBook> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3531,6 +3543,7 @@ impl SseDecode for crate::api::LocalPreferences {
         let mut var_leftHanded = <bool>::sse_decode(deserializer);
         let mut var_fingerDrawing = <bool>::sse_decode(deserializer);
         let mut var_presets = <Vec<crate::api::ToolPresets>>::sse_decode(deserializer);
+        let mut var_toolSelections = <Vec<crate::api::ToolSelection>>::sse_decode(deserializer);
         return crate::api::LocalPreferences {
             editor: var_editor,
             appearance: var_appearance,
@@ -3540,6 +3553,7 @@ impl SseDecode for crate::api::LocalPreferences {
             left_handed: var_leftHanded,
             finger_drawing: var_fingerDrawing,
             presets: var_presets,
+            tool_selections: var_toolSelections,
         };
     }
 }
@@ -3684,11 +3698,33 @@ impl SseDecode for Option<crate::api::RenderedMedia> {
     }
 }
 
+impl SseDecode for Option<crate::api::StrokeLine> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::StrokeLine>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u8>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -4025,6 +4061,24 @@ impl SseDecode for crate::api::ToolPresets {
             tool: var_tool,
             widths_tenths: var_widthsTenths,
             colors: var_colors,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ToolSelection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_tool = <String>::sse_decode(deserializer);
+        let mut var_widthSlot = <Option<u8>>::sse_decode(deserializer);
+        let mut var_color = <Option<u32>>::sse_decode(deserializer);
+        let mut var_line = <Option<crate::api::StrokeLine>>::sse_decode(deserializer);
+        let mut var_alternateMode = <Option<bool>>::sse_decode(deserializer);
+        return crate::api::ToolSelection {
+            tool: var_tool,
+            width_slot: var_widthSlot,
+            color: var_color,
+            line: var_line,
+            alternate_mode: var_alternateMode,
         };
     }
 }
@@ -4523,6 +4577,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::LocalPreferences {
             self.left_handed.into_into_dart().into_dart(),
             self.finger_drawing.into_into_dart().into_dart(),
             self.presets.into_into_dart().into_dart(),
+            self.tool_selections.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4920,6 +4975,25 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ToolPresets> for crate::api::
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ToolSelection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.tool.into_into_dart().into_dart(),
+            self.width_slot.into_into_dart().into_dart(),
+            self.color.into_into_dart().into_dart(),
+            self.line.into_into_dart().into_dart(),
+            self.alternate_mode.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ToolSelection {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ToolSelection> for crate::api::ToolSelection {
+    fn into_into_dart(self) -> crate::api::ToolSelection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::WorkspaceBook {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -5309,6 +5383,16 @@ impl SseEncode for Vec<crate::api::ToolPresets> {
     }
 }
 
+impl SseEncode for Vec<crate::api::ToolSelection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ToolSelection>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::WorkspaceBook> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5330,6 +5414,7 @@ impl SseEncode for crate::api::LocalPreferences {
         <bool>::sse_encode(self.left_handed, serializer);
         <bool>::sse_encode(self.finger_drawing, serializer);
         <Vec<crate::api::ToolPresets>>::sse_encode(self.presets, serializer);
+        <Vec<crate::api::ToolSelection>>::sse_encode(self.tool_selections, serializer);
     }
 }
 
@@ -5466,12 +5551,32 @@ impl SseEncode for Option<crate::api::RenderedMedia> {
     }
 }
 
+impl SseEncode for Option<crate::api::StrokeLine> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::StrokeLine>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u8>::sse_encode(value, serializer);
         }
     }
 }
@@ -5733,6 +5838,17 @@ impl SseEncode for crate::api::ToolPresets {
         <String>::sse_encode(self.tool, serializer);
         <Vec<u32>>::sse_encode(self.widths_tenths, serializer);
         <Vec<u32>>::sse_encode(self.colors, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ToolSelection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.tool, serializer);
+        <Option<u8>>::sse_encode(self.width_slot, serializer);
+        <Option<u32>>::sse_encode(self.color, serializer);
+        <Option<crate::api::StrokeLine>>::sse_encode(self.line, serializer);
+        <Option<bool>>::sse_encode(self.alternate_mode, serializer);
     }
 }
 

@@ -532,6 +532,7 @@ class LocalPreferences {
   final bool leftHanded;
   final bool fingerDrawing;
   final List<ToolPresets> presets;
+  final List<ToolSelection> toolSelections;
 
   const LocalPreferences({
     this.editor,
@@ -542,6 +543,7 @@ class LocalPreferences {
     required this.leftHanded,
     required this.fingerDrawing,
     required this.presets,
+    required this.toolSelections,
   });
 
   @override
@@ -553,7 +555,8 @@ class LocalPreferences {
       ascending.hashCode ^
       leftHanded.hashCode ^
       fingerDrawing.hashCode ^
-      presets.hashCode;
+      presets.hashCode ^
+      toolSelections.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -567,7 +570,8 @@ class LocalPreferences {
           ascending == other.ascending &&
           leftHanded == other.leftHanded &&
           fingerDrawing == other.fingerDrawing &&
-          presets == other.presets;
+          presets == other.presets &&
+          toolSelections == other.toolSelections;
 }
 
 enum NotebookSort { name, modified, created }
@@ -1036,6 +1040,41 @@ class ToolPresets {
           tool == other.tool &&
           widthsTenths == other.widthsTenths &&
           colors == other.colors;
+}
+
+class ToolSelection {
+  final String tool;
+  final int? widthSlot;
+  final int? color;
+  final StrokeLine? line;
+  final bool? alternateMode;
+
+  const ToolSelection({
+    required this.tool,
+    this.widthSlot,
+    this.color,
+    this.line,
+    this.alternateMode,
+  });
+
+  @override
+  int get hashCode =>
+      tool.hashCode ^
+      widthSlot.hashCode ^
+      color.hashCode ^
+      line.hashCode ^
+      alternateMode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ToolSelection &&
+          runtimeType == other.runtimeType &&
+          tool == other.tool &&
+          widthSlot == other.widthSlot &&
+          color == other.color &&
+          line == other.line &&
+          alternateMode == other.alternateMode;
 }
 
 class WorkspaceBook {

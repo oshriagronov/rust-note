@@ -64,8 +64,10 @@ class EditorController extends ChangeNotifier {
     this.fingerDrawing = false,
     this.editorDefaults,
     List<ToolPresets> presets = const [],
-    this.onPresetsChanged,
+    List<ToolSelection> toolSelections = const [],
+    this.onToolPreferencesChanged,
   }) : _presets = {for (final p in presets) p.tool: p},
+       _toolSelections = {for (final s in toolSelections) s.tool: s},
        infiniteCanvas = page.infiniteCanvas,
        _pages = [
          ...(pages ??
@@ -152,20 +154,20 @@ class EditorController extends ChangeNotifier {
     );
   }
 
-  final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
-  final Map<WritingTool, StrokeLine> _lines = {};
-  bool laserTail = true;
-  bool boxSelection = false;
-  void selectBox(bool box) {
-    boxSelection = box;
+  final void Function(ToolSelection, ToolPresets?)? onToolPreferencesChanged;
+  final Map<String, ToolPresets> _presets;
+  final Map<String, ToolSelection> _toolSelections;
+
+  void applyToolPreferences(ToolSelection selection, ToolPresets? preset) {
+    _toolSelections[selection.tool] = selection;
+    if (preset != null) _presets[preset.tool] = preset;
     notifyListeners();
   }
 
-  final ValueChanged<List<ToolPresets>>? onPresetsChanged;
-  final Map<String, ToolPresets> _presets;
-  final _slots = <WritingTool, int>{};
-  int get widthSlot => _slots[tool] ?? (tool == WritingTool.pencil ? 2 : 1);
+  ToolSelection? get _selection => _toolSelections[tool.name];
+  int get widthSlot =>
+      _selection?.widthSlot ?? (tool == WritingTool.pencil ? 2 : 1);
   List<double> get widths =>
       _presets[tool.name]?.widthsTenths.map((w) => w / 10).toList() ??
       switch (tool) {
@@ -180,7 +182,7 @@ class EditorController extends ChangeNotifier {
           ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
           : [tool.rgb, 0x3364c2, 0xc04968]);
 
-  void _savePresets({List<double>? sizes, List<int>? colors}) {
+  void _updatePresets({List<double>? sizes, List<int>? colors}) {
     _presets[tool.name] = ToolPresets(
       tool: tool.name,
       widthsTenths: Uint32List.fromList(
@@ -188,21 +190,40 @@ class EditorController extends ChangeNotifier {
       ),
       colors: Uint32List.fromList(colors ?? swatches),
     );
-    onPresetsChanged?.call(_presets.values.toList());
+  }
+
+  void _changeToolSelection(
+    WritingTool target, {
+    int? widthSlot,
+    int? color,
+    StrokeLine? line,
+    bool? alternateMode,
+  }) {
+    final old = _toolSelections[target.name];
+    final selection = ToolSelection(
+      tool: target.name,
+      widthSlot: widthSlot ?? old?.widthSlot,
+      color: color ?? old?.color,
+      line: line ?? old?.line,
+      alternateMode: alternateMode ?? old?.alternateMode,
+    );
+    _toolSelections[target.name] = selection;
+    onToolPreferencesChanged?.call(selection, _presets[target.name]);
+    notifyListeners();
   }
 
   void customizeWidth(int index, double size) {
-    _savePresets(sizes: widths.toList()..[index] = size);
+    _updatePresets(sizes: widths.toList()..[index] = size);
     selectSlot(index);
   }
 
   void selectSlot(int index) {
-    _slots[tool] = index;
-    selectWidth(widths[index]);
+    _widths.remove(tool);
+    _changeToolSelection(tool, widthSlot: index);
   }
 
   void addColor(int rgb) {
-    if (!swatches.contains(rgb)) _savePresets(colors: [...swatches, rgb]);
+    if (!swatches.contains(rgb)) _updatePresets(colors: [...swatches, rgb]);
     selectColor(rgb);
   }
 
@@ -214,7 +235,7 @@ class EditorController extends ChangeNotifier {
     final other = next.indexOf(rgb);
     if (other >= 0) next[other] = original;
     next[index] = rgb;
-    _savePresets(colors: next);
+    _updatePresets(colors: next);
     selectColor(rgb);
   }
 
@@ -222,43 +243,41 @@ class EditorController extends ChangeNotifier {
     if (swatches.length <= 1) return;
     final next = swatches.toList()..remove(rgb);
     final selected = color;
-    _savePresets(colors: next);
+    _updatePresets(colors: next);
     selectColor(selected == rgb ? next.first : selected);
   }
 
-  void selectLaserTail(bool enabled) {
-    laserTail = enabled;
-    notifyListeners();
-  }
+  bool _alternateMode(WritingTool target) =>
+      _toolSelections[target.name]?.alternateMode ?? false;
+  bool get laserTail => !_alternateMode(WritingTool.laser);
+  bool get boxSelection => _alternateMode(WritingTool.lasso);
+  bool get partialEraser => _alternateMode(WritingTool.eraser);
 
-  bool partialEraser = false;
+  void selectLaserTail(bool enabled) =>
+      _changeToolSelection(WritingTool.laser, alternateMode: !enabled);
+  void selectBox(bool box) =>
+      _changeToolSelection(WritingTool.lasso, alternateMode: box);
+  void selectEraserMode({required bool partial}) =>
+      _changeToolSelection(WritingTool.eraser, alternateMode: partial);
 
   StrokeLine get line =>
-      _lines[tool] ??
+      _selection?.line ??
       ((tool == WritingTool.pen ||
               tool == WritingTool.fountain ||
               tool == WritingTool.pencil)
           ? StrokeLine.variable
           : StrokeLine.fixed);
 
-  void selectLine(StrokeLine value) {
-    _lines[tool] = value;
-    notifyListeners();
-  }
+  void selectLine(StrokeLine value) => _changeToolSelection(tool, line: value);
 
-  void selectEraserMode({required bool partial}) {
-    partialEraser = partial;
-    notifyListeners();
-  }
-
-  int get color => _colors[tool] ?? swatches.first;
+  int get color => _selection?.color ?? swatches.first;
   double get width =>
       _widths[tool] ??
       (tool.hasPresets && tool != WritingTool.lasso
           ? widths[widthSlot]
           : tool.width);
   int get penColor =>
-      _colors[WritingTool.pen] ??
+      _toolSelections['pen']?.color ??
       _presets['pen']?.colors.first ??
       WritingTool.pen.rgb;
 
@@ -267,8 +286,7 @@ class EditorController extends ChangeNotifier {
     recentColors.remove(value);
     recentColors.insert(0, value);
     if (recentColors.length > 6) recentColors.removeLast();
-    _colors[tool] = value;
-    notifyListeners();
+    _changeToolSelection(tool, color: value);
   }
 
   void selectWidth(double value) {

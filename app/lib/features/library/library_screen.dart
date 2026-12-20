@@ -42,6 +42,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   NotebookLibrary? _library;
   WorkspaceState? _workspace;
   LocalPreferences? _preferences;
+  Future<void> _preferenceSaves = Future.value();
+  final _openEditors = <EditorController>{};
   LibraryFilter _filter = LibraryFilter.all;
   LibraryFolder? _folder;
   Object? _loadError;
@@ -115,12 +117,58 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _savePreferences(LocalPreferences preferences) async {
-    final durable = await _library!.setPreferences(preferences: preferences);
-    if (!mounted) return;
-    setState(() => _preferences = preferences);
-    widget.onPreferences(preferences);
-    if (!durable) _warnDurability();
+  Future<void> _savePreferences(LocalPreferences preferences) =>
+      _updatePreferences(
+        (current) => preferences.withChanges(
+          presets: current.presets,
+          toolSelections: current.toolSelections,
+        ),
+      );
+
+  Future<void> _updatePreferences(
+    LocalPreferences Function(LocalPreferences) update,
+  ) {
+    final save = _preferenceSaves.then((_) async {
+      final preferences = update(_preferences!);
+      final durable = await _library!.setPreferences(preferences: preferences);
+      if (!mounted) return;
+      setState(() => _preferences = preferences);
+      widget.onPreferences(preferences);
+      if (!durable) _warnDurability();
+    });
+    _preferenceSaves = save.catchError((Object _) {});
+    return save;
+  }
+
+  Future<void> _saveToolPreferences(
+    ToolSelection selection,
+    ToolPresets? preset,
+  ) async {
+    try {
+      await _updatePreferences(
+        (current) => current.withChanges(
+          toolSelections: [
+            for (final saved in current.toolSelections)
+              if (saved.tool != selection.tool) saved,
+            selection,
+          ],
+          presets: preset == null
+              ? null
+              : [
+                  for (final saved in current.presets)
+                    if (saved.tool != preset.tool) saved,
+                  preset,
+                ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not save tool settings', 'לא ניתן לשמור הגדרות כלים'),
+          error,
+        );
+      }
+    }
   }
 
   Future<void> _changePreferences(LocalPreferences preferences) async {
@@ -387,9 +435,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _showBook(String id, [NotebookSession? imported]) async {
+    await _preferenceSaves;
     final library = _library;
-    final preferences = _preferences;
-    if (library == null || preferences == null) {
+    if (!mounted || library == null || _preferences == null) {
       imported?.dispose();
       return;
     }
@@ -411,31 +459,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
         } catch (error) {
           recentError = error;
         }
+        await _preferenceSaves;
         if (!mounted) return;
+        final preferences = _preferences!;
         late final EditorController controller;
-        var saves = Future<void>.value();
         final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
           editorDefaults: defaults,
           presets: preferences.presets,
-          onPresetsChanged: (presets) {
-            saves = saves
-                .then(
-                  (_) => _savePreferences(
-                    preferences.withChanges(presets: presets),
-                  ),
-                )
-                .catchError((Object error) {
-                  if (mounted) {
-                    _message(
-                      _label(
-                        'Could not save presets',
-                        'לא ניתן לשמור את ההגדרות',
-                      ),
-                      error,
-                    );
-                  }
-                });
+          toolSelections: preferences.toolSelections,
+          onToolPreferencesChanged: (selection, preset) {
+            for (final other in _openEditors) {
+              if (other != controller) {
+                other.applyToolPreferences(selection, preset);
+              }
+            }
+            unawaited(_saveToolPreferences(selection, preset));
           },
           page: page,
           pages: pages,
@@ -512,14 +551,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
           fingerDrawing: preferences.fingerDrawing,
         );
         editor = controller;
+        _openEditors.add(controller);
         final route = MaterialPageRoute<void>(
           builder: (_) =>
               EditorScreen(controller: controller, showLibrary: true),
         );
         await Navigator.of(context).push(route);
         await route.completed;
-        await saves;
+        await _preferenceSaves;
       } finally {
+        _openEditors.remove(editor);
         editor?.dispose();
         session.dispose();
       }
