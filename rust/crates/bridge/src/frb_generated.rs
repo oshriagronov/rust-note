@@ -3918,6 +3918,7 @@ impl SseDecode for crate::api::RenderedMedia {
         let mut var_label = <Option<String>>::sse_decode(deserializer);
         let mut var_outline = <Option<Vec<f32>>>::sse_decode(deserializer);
         let mut var_png = <Option<Vec<u8>>>::sse_decode(deserializer);
+        let mut var_fixed = <bool>::sse_decode(deserializer);
         return crate::api::RenderedMedia {
             x: var_x,
             y: var_y,
@@ -3927,6 +3928,7 @@ impl SseDecode for crate::api::RenderedMedia {
             label: var_label,
             outline: var_outline,
             png: var_png,
+            fixed: var_fixed,
         };
     }
 }
@@ -4810,6 +4812,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::RenderedMedia {
             self.label.into_into_dart().into_dart(),
             self.outline.into_into_dart().into_dart(),
             self.png.into_into_dart().into_dart(),
+            self.fixed.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5737,6 +5740,7 @@ impl SseEncode for crate::api::RenderedMedia {
         <Option<String>>::sse_encode(self.label, serializer);
         <Option<Vec<f32>>>::sse_encode(self.outline, serializer);
         <Option<Vec<u8>>>::sse_encode(self.png, serializer);
+        <bool>::sse_encode(self.fixed, serializer);
     }
 }
 

@@ -311,6 +311,7 @@ pub struct RenderedStroke {
     pub media: Option<RenderedMedia>,
 }
 
+#[frb]
 pub struct RenderedMedia {
     pub x: f64,
     pub y: f64,
@@ -320,6 +321,8 @@ pub struct RenderedMedia {
     pub label: Option<String>,
     pub outline: Option<Vec<f32>>,
     pub png: Option<Vec<u8>>,
+    #[frb(default = false)]
+    pub fixed: bool,
 }
 
 pub struct StrokeUpdate {
@@ -1163,6 +1166,7 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
                 label,
                 outline,
                 png,
+                fixed: stroke.fixed_media,
             }
         }),
         points: stroke

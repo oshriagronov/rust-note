@@ -457,7 +457,7 @@ impl Store {
         let stroke = self.notebook.page_strokes[index]
             .get(stroke_id.wrapping_sub(1) as usize)
             .ok_or(StoreError::InvalidEdit)?;
-        Ok(self.histories[index].render(stroke))
+        Ok(self.histories[index].render(&self.notebook.manifest.pages[index], stroke))
     }
 
     pub fn select_ink(&self, page_id: u32, polygon: &[[f64; 2]]) -> Result<Vec<u32>, StoreError> {
@@ -510,7 +510,7 @@ impl Store {
         self.histories[index].delete_selection(
             &self.directory,
             &self.notebook.manifest.pages[index],
-            self.notebook.page_strokes[index].len() as u32,
+            &self.notebook.page_strokes[index],
             ids,
         )
     }
@@ -523,7 +523,7 @@ impl Store {
         let index = self.index(page_id)?;
         let strokes = &self.notebook.page_strokes[index];
         let history = &self.histories[index];
-        if !history.valid_ids(ids, strokes.len() as u32) {
+        if !history.editable_ids(&self.notebook.manifest.pages[index], strokes, ids) {
             return Err(StoreError::InvalidEdit);
         }
         let mut min = [f64::INFINITY; 2];
@@ -929,12 +929,13 @@ pub(crate) fn preview(
         }
         stroke.validate(page)?;
         let rendered = if let Some(history) = &history {
-            history.render(&stroke)
+            history.render(page, &stroke)
         } else {
             StrokeGeometry {
                 id: stroke.id,
                 style: stroke.style,
                 paths: stroke.paths(),
+                fixed_media: stroke.is_document_page(page),
                 media: stroke.media.map(|media| (media, Transform::IDENTITY)),
             }
         };
@@ -961,7 +962,7 @@ fn preview_with_pastes(
         .iter()
         .filter(|stroke| history.visible(stroke.id))
         .take(16)
-        .map(|stroke| history.render(stroke))
+        .map(|stroke| history.render(&manifest.pages[0], stroke))
         .collect())
 }
 

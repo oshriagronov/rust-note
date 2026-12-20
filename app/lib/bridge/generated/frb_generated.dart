@@ -3252,8 +3252,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RenderedMedia dco_decode_rendered_media(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return RenderedMedia(
       x: dco_decode_f_64(arr[0]),
       y: dco_decode_f_64(arr[1]),
@@ -3263,6 +3263,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       label: dco_decode_opt_String(arr[5]),
       outline: dco_decode_opt_list_prim_f_32_strict(arr[6]),
       png: dco_decode_opt_list_prim_u_8_strict(arr[7]),
+      fixed: dco_decode_bool(arr[8]),
     );
   }
 
@@ -4376,6 +4377,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_label = sse_decode_opt_String(deserializer);
     var var_outline = sse_decode_opt_list_prim_f_32_strict(deserializer);
     var var_png = sse_decode_opt_list_prim_u_8_strict(deserializer);
+    var var_fixed = sse_decode_bool(deserializer);
     return RenderedMedia(
       x: var_x,
       y: var_y,
@@ -4385,6 +4387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       label: var_label,
       outline: var_outline,
       png: var_png,
+      fixed: var_fixed,
     );
   }
 
@@ -5436,6 +5439,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.label, serializer);
     sse_encode_opt_list_prim_f_32_strict(self.outline, serializer);
     sse_encode_opt_list_prim_u_8_strict(self.png, serializer);
+    sse_encode_bool(self.fixed, serializer);
   }
 
   @protected

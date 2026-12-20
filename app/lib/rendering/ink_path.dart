@@ -67,9 +67,10 @@ class InkPath {
     );
   }
 
-  bool containsMedia(Offset pagePosition) {
+  bool hitsEditableMedia(Offset pagePosition) {
     final item = media;
     return item != null &&
+        !item.fixed &&
         item.localBounds.contains(item.transform.inverseApply(pagePosition));
   }
 

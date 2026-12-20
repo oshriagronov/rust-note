@@ -792,7 +792,7 @@ class WritingCanvasState extends State<WritingCanvas>
       final position = document.pageAt(index).toPage(event.localPosition);
       // Marks paint in journal order, so the last matching media is on top.
       final mark = _pageMarks(index).reversed
-          .where((mark) => mark.containsMedia(position))
+          .where((mark) => mark.hitsEditableMedia(position))
           .firstOrNull;
       if (mark != null) media = (pageIndex: index, mark: mark);
     }
