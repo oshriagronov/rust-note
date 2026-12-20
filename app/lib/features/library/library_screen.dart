@@ -43,6 +43,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   WorkspaceState? _workspace;
   LocalPreferences? _preferences;
   Future<void> _preferenceSaves = Future.value();
+  final _openEditors = <EditorController>{};
   LibraryFilter _filter = LibraryFilter.all;
   LibraryFolder? _folder;
   Object? _loadError;
@@ -436,8 +437,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _showBook(String id, [NotebookSession? imported]) async {
     await _preferenceSaves;
     final library = _library;
-    final preferences = _preferences;
-    if (!mounted || library == null || preferences == null) {
+    if (!mounted || library == null || _preferences == null) {
       imported?.dispose();
       return;
     }
@@ -459,14 +459,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
         } catch (error) {
           recentError = error;
         }
+        await _preferenceSaves;
         if (!mounted) return;
+        final preferences = _preferences!;
         late final EditorController controller;
         final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
           editorDefaults: defaults,
           presets: preferences.presets,
           toolSelections: preferences.toolSelections,
-          onToolPreferencesChanged: _saveToolPreferences,
+          onToolPreferencesChanged: (selection, preset) {
+            for (final other in _openEditors) {
+              if (other != controller)
+                other.applyToolPreferences(selection, preset);
+            }
+            unawaited(_saveToolPreferences(selection, preset));
+          },
           page: page,
           pages: pages,
           hasSelectionClipboard: hasSelectionClipboard,
@@ -542,6 +550,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           fingerDrawing: preferences.fingerDrawing,
         );
         editor = controller;
+        _openEditors.add(controller);
         final route = MaterialPageRoute<void>(
           builder: (_) =>
               EditorScreen(controller: controller, showLibrary: true),
@@ -550,6 +559,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         await route.completed;
         await _preferenceSaves;
       } finally {
+        _openEditors.remove(editor);
         editor?.dispose();
         session.dispose();
       }

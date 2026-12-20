@@ -158,6 +158,13 @@ class EditorController extends ChangeNotifier {
   final void Function(ToolSelection, ToolPresets?)? onToolPreferencesChanged;
   final Map<String, ToolPresets> _presets;
   final Map<String, ToolSelection> _toolSelections;
+
+  void applyToolPreferences(ToolSelection selection, ToolPresets? preset) {
+    _toolSelections[selection.tool] = selection;
+    if (preset != null) _presets[preset.tool] = preset;
+    notifyListeners();
+  }
+
   ToolSelection? get _selection => _toolSelections[tool.name];
   int get widthSlot =>
       _selection?.widthSlot ?? (tool == WritingTool.pencil ? 2 : 1);

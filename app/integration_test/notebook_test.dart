@@ -2240,6 +2240,7 @@ void main() {
       expect(first.page.title, 'Lecture');
       expect(first.pageCount, 2);
       expect(first.committed.value, hasLength(1));
+      first.selectColor(0x3364c2);
       incoming = 'Second.PDF';
       await messenger.handlePlatformMessage(
         channel.name,
@@ -2256,8 +2257,14 @@ void main() {
         attempts: 800,
       );
       await tester.pumpAndSettle();
+      final second = tester.widget<EditorScreen>(_editor).controller;
+      expect(second.color, 0x3364c2);
+      second.selectColor(0xc04968);
+      second.selectSlot(2);
       await _tap(tester, find.byTooltip('Back'));
       expect(tester.widget<EditorScreen>(_editor).controller, same(first));
+      expect(first.color, 0xc04968);
+      expect(first.width, 6);
       await _returnToLibrary(tester);
       await _unmount(tester);
       final reopened = await openLibraryIn(scratch.path);
