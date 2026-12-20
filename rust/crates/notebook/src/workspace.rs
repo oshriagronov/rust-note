@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    ink::LineStyle,
     library::validate_id,
     storage::{StoreError, publish, read_limited},
 };
@@ -46,6 +47,20 @@ pub struct ToolPresets {
     pub tool: String,
     pub widths_tenths: Vec<u32>,
     pub colors: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ToolSelection {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_slot: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<LineStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_mode: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -99,6 +114,8 @@ pub struct Preferences {
     pub finger_drawing: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<ToolPresets>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_selections: Vec<ToolSelection>,
 }
 
 fn enabled() -> bool {
@@ -116,6 +133,7 @@ impl Default for Preferences {
             left_handed: false,
             finger_drawing: false,
             presets: vec![],
+            tool_selections: vec![],
         }
     }
 }
@@ -230,6 +248,27 @@ impl Workspace {
                     .iter()
                     .enumerate()
                     .any(|(j, c)| *c > 0xff_ffff || p.colors[..j].contains(c))
+            {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
+        let selections = &self.preferences.tool_selections;
+        for (i, selection) in selections.iter().enumerate() {
+            let tool = selection.tool.as_str();
+            let ink = matches!(tool, "pen" | "fountain" | "pencil" | "highlighter");
+            let mode = matches!(tool, "eraser" | "laser" | "lasso");
+            if !(ink || mode)
+                || selections[..i].iter().any(|other| other.tool == tool)
+                || selection
+                    .width_slot
+                    .is_some_and(|slot| slot > 2 || tool == "lasso")
+                || selection
+                    .color
+                    .is_some_and(|color| color > 0xff_ffff || !(ink || tool == "laser"))
+                || selection
+                    .line
+                    .is_some_and(|line| !ink || line == LineStyle::Legacy)
+                || (selection.alternate_mode.is_some() && !mode)
             {
                 return Err(StoreError::InvalidWorkspace);
             }

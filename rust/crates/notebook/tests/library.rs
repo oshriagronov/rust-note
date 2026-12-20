@@ -260,7 +260,10 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
 
 #[test]
 fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
-    use notebook::workspace::{Appearance, LibraryView, Preferences, SortBy, ToolPresets};
+    use notebook::{
+        ink::LineStyle,
+        workspace::{Appearance, LibraryView, Preferences, SortBy, ToolPresets, ToolSelection},
+    };
 
     let support = tempfile::tempdir().unwrap();
     seed_legacy(support.path());
@@ -305,7 +308,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
     );
     assert!(library.set_favorite("first-notebook", true).unwrap());
     assert!(library.mark_opened("first-notebook").unwrap());
-    let preferences = Preferences {
+    let mut preferences = Preferences {
         editor: None,
         appearance: Appearance::Dark,
         view: LibraryView::List,
@@ -318,11 +321,65 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
             widths_tenths: vec![16, 32, 61],
             colors: vec![0x292842, 0xabcdef],
         }],
+        tool_selections: vec![],
     };
     assert!(library.set_preferences(preferences.clone()).unwrap());
 
     let path = support.path().join("notebooks-v1/.workspace.json");
+    assert_eq!(library.workspace().unwrap().preferences, preferences);
+    assert!(
+        !fs::read_to_string(&path)
+            .unwrap()
+            .contains("tool_selections")
+    );
+    preferences.tool_selections = vec![
+        ToolSelection {
+            tool: "pen".into(),
+            width_slot: Some(2),
+            color: Some(0xabcdef),
+            line: Some(LineStyle::Dashed),
+            alternate_mode: None,
+        },
+        ToolSelection {
+            tool: "eraser".into(),
+            width_slot: Some(0),
+            color: None,
+            line: None,
+            alternate_mode: Some(true),
+        },
+    ];
+    assert!(library.set_preferences(preferences.clone()).unwrap());
     let good = fs::read(path).unwrap();
+    let pen = preferences.tool_selections[0].clone();
+    for selection in [
+        ToolSelection {
+            width_slot: Some(3),
+            ..pen.clone()
+        },
+        ToolSelection {
+            color: Some(0x1000000),
+            ..pen.clone()
+        },
+        ToolSelection {
+            line: Some(LineStyle::Legacy),
+            ..pen.clone()
+        },
+        ToolSelection {
+            alternate_mode: Some(true),
+            ..pen.clone()
+        },
+        ToolSelection {
+            tool: "eraser".into(),
+            ..pen
+        },
+    ] {
+        let mut invalid = preferences.clone();
+        invalid.tool_selections[0] = selection;
+        assert!(matches!(
+            library.set_preferences(invalid),
+            Err(StoreError::InvalidWorkspace)
+        ));
+    }
     for (widths, colors) in [
         (vec![3, 4], vec![0]),
         (vec![3, 4, 1281], vec![0]),

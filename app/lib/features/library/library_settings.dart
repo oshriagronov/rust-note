@@ -27,6 +27,7 @@ extension PreferenceChanges on LocalPreferences {
     bool? ascending,
     bool? fingerDrawing,
     List<ToolPresets>? presets,
+    List<ToolSelection>? toolSelections,
   }) => LocalPreferences(
     editor: editor ?? this.editor,
     appearance: appearance ?? this.appearance,
@@ -35,6 +36,7 @@ extension PreferenceChanges on LocalPreferences {
     ascending: ascending ?? this.ascending,
     leftHanded: leftHanded,
     presets: presets ?? this.presets,
+    toolSelections: toolSelections ?? this.toolSelections,
     fingerDrawing: fingerDrawing ?? this.fingerDrawing,
   );
 }

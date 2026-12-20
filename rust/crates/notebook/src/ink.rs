@@ -7,7 +7,7 @@ pub const MAX_STROKE_SAMPLES: usize = 16_384;
 pub(crate) const MAX_RENDER_POINTS: usize = 65_536;
 const MAX_PATTERN_REPEATS: f64 = 4096.0;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LineStyle {
     #[default]

@@ -99,6 +99,14 @@ pub struct ToolPresets {
     pub colors: Vec<u32>,
 }
 
+pub struct ToolSelection {
+    pub tool: String,
+    pub width_slot: Option<u8>,
+    pub color: Option<u32>,
+    pub line: Option<StrokeLine>,
+    pub alternate_mode: Option<bool>,
+}
+
 pub struct EditorDefaults {
     pub title: String,
     pub date_position: u8,
@@ -137,6 +145,7 @@ pub struct LocalPreferences {
     pub left_handed: bool,
     pub finger_drawing: bool,
     pub presets: Vec<ToolPresets>,
+    pub tool_selections: Vec<ToolSelection>,
 }
 
 pub struct NotebookThumbnail {
@@ -1005,6 +1014,23 @@ impl From<Preferences> for LocalPreferences {
                     colors: p.colors,
                 })
                 .collect(),
+            tool_selections: value
+                .tool_selections
+                .into_iter()
+                .map(|s| ToolSelection {
+                    tool: s.tool,
+                    width_slot: s.width_slot,
+                    color: s.color,
+                    line: s.line.and_then(|line| match line {
+                        LineStyle::Variable => Some(StrokeLine::Variable),
+                        LineStyle::Fixed => Some(StrokeLine::Fixed),
+                        LineStyle::Dashed => Some(StrokeLine::Dashed),
+                        LineStyle::Dotted => Some(StrokeLine::Dotted),
+                        LineStyle::Legacy => None,
+                    }),
+                    alternate_mode: s.alternate_mode,
+                })
+                .collect(),
             finger_drawing: value.finger_drawing,
         }
     }
@@ -1064,6 +1090,22 @@ impl From<LocalPreferences> for Preferences {
                     tool: p.tool,
                     widths_tenths: p.widths_tenths,
                     colors: p.colors,
+                })
+                .collect(),
+            tool_selections: value
+                .tool_selections
+                .into_iter()
+                .map(|s| notebook::workspace::ToolSelection {
+                    tool: s.tool,
+                    width_slot: s.width_slot,
+                    color: s.color,
+                    line: s.line.map(|line| match line {
+                        StrokeLine::Variable => LineStyle::Variable,
+                        StrokeLine::Fixed => LineStyle::Fixed,
+                        StrokeLine::Dashed => LineStyle::Dashed,
+                        StrokeLine::Dotted => LineStyle::Dotted,
+                    }),
+                    alternate_mode: s.alternate_mode,
                 })
                 .collect(),
             finger_drawing: value.finger_drawing,

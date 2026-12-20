@@ -117,7 +117,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StrokeInput dco_decode_box_autoadd_stroke_input(dynamic raw);
 
   @protected
+  StrokeLine dco_decode_box_autoadd_stroke_line(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw);
 
   @protected
   EditorDefaults dco_decode_editor_defaults(dynamic raw);
@@ -201,6 +207,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ToolPresets> dco_decode_list_tool_presets(dynamic raw);
 
   @protected
+  List<ToolSelection> dco_decode_list_tool_selection(dynamic raw);
+
+  @protected
   List<WorkspaceBook> dco_decode_list_workspace_book(dynamic raw);
 
   @protected
@@ -243,7 +252,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RenderedMedia? dco_decode_opt_box_autoadd_rendered_media(dynamic raw);
 
   @protected
+  StrokeLine? dco_decode_opt_box_autoadd_stroke_line(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
   List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw);
@@ -304,6 +319,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ToolPresets dco_decode_tool_presets(dynamic raw);
+
+  @protected
+  ToolSelection dco_decode_tool_selection(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -421,7 +439,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StrokeInput sse_decode_box_autoadd_stroke_input(SseDeserializer deserializer);
 
   @protected
+  StrokeLine sse_decode_box_autoadd_stroke_line(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   EditorDefaults sse_decode_editor_defaults(SseDeserializer deserializer);
@@ -513,6 +537,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ToolPresets> sse_decode_list_tool_presets(SseDeserializer deserializer);
 
   @protected
+  List<ToolSelection> sse_decode_list_tool_selection(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<WorkspaceBook> sse_decode_list_workspace_book(
     SseDeserializer deserializer,
   );
@@ -569,7 +598,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  StrokeLine? sse_decode_opt_box_autoadd_stroke_line(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   List<PagePaper>? sse_decode_opt_list_page_paper(SseDeserializer deserializer);
@@ -634,6 +671,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ToolPresets sse_decode_tool_presets(SseDeserializer deserializer);
+
+  @protected
+  ToolSelection sse_decode_tool_selection(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -783,7 +823,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_stroke_line(
+    StrokeLine self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_editor_defaults(
@@ -909,6 +958,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_tool_selection(
+    List<ToolSelection> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_workspace_book(
     List<WorkspaceBook> self,
     SseSerializer serializer,
@@ -978,7 +1033,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_stroke_line(
+    StrokeLine? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_page_paper(
@@ -1054,6 +1118,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tool_presets(ToolPresets self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tool_selection(ToolSelection self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

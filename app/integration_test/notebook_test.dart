@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' show FrameTiming;
 
 // ignore: implementation_imports
@@ -909,6 +910,7 @@ void main() {
     await library.setPreferences(
       preferences: const LocalPreferences(
         presets: [],
+        toolSelections: [],
         appearance: AppearanceMode.system,
         view: NotebookView.grid,
         sortBy: NotebookSort.modified,
@@ -1209,6 +1211,155 @@ void main() {
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.committed.value.single.bounds, circle);
     expect(await reopened.exportPdf!(reopened.page.id), orderedEquals(pdf));
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
+  testWidgets('tool selections are independent and shared across notebooks', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Tool settings A');
+    await library.create(title: 'Tool settings B');
+    await library.setPreferences(
+      preferences: LocalPreferences(
+        appearance: AppearanceMode.system,
+        view: NotebookView.grid,
+        sortBy: NotebookSort.name,
+        ascending: true,
+        leftHanded: false,
+        fingerDrawing: false,
+        presets: [
+          ToolPresets(
+            tool: 'pen',
+            widthsTenths: Uint32List.fromList([16, 32, 74]),
+            colors: Uint32List.fromList([0x292842, 0x3364c2, 0xa15bc5]),
+          ),
+        ],
+        toolSelections: const [],
+      ),
+    );
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+
+    Future<void> open(String notebook) async {
+      await _tap(tester, find.text('Tool settings $notebook'));
+      await _waitFor(tester, _canvas);
+    }
+
+    final tooltip = find.byTooltip;
+    Future<void> selectStyle(String name) async {
+      await _tap(tester, tooltip('Line style'));
+      await _tap(tester, find.text(name));
+    }
+
+    Future<void> verifySettings({required bool updatedPen}) async {
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      await _tap(tester, tooltip('Highlighter'));
+      expect(editor.widthSlot, 0);
+      expect(editor.width, 10);
+      expect(editor.color, 0xc04968);
+      expect(editor.line, StrokeLine.dotted);
+      await _tap(tester, tooltip('Eraser'));
+      expect(editor.width, 32);
+      expect(editor.partialEraser, isTrue);
+      await _tap(tester, tooltip('Laser pointer'));
+      expect(editor.width, 2);
+      expect(editor.color, 0x2089df);
+      expect(editor.laserTail, isFalse);
+      await _tap(tester, tooltip('Lasso'));
+      expect(editor.boxSelection, isTrue);
+      await _tap(tester, tooltip('Fountain pen'));
+      expect(editor.width, 3.2);
+      expect(editor.line, StrokeLine.variable);
+      await _tap(tester, tooltip('Pen'));
+      expect(editor.widths, [1.6, 3.2, 7.4]);
+      expect(editor.swatches, [0x292842, 0x3364c2, 0xa15bc5]);
+      expect(editor.widthSlot, updatedPen ? 0 : 2);
+      expect(editor.width, updatedPen ? 1.6 : 7.4);
+      expect(editor.color, updatedPen ? 0xa15bc5 : 0x3364c2);
+      expect(editor.line, updatedPen ? StrokeLine.fixed : StrokeLine.dashed);
+    }
+
+    Future<void> drawWithRestoredSettings(
+      int rgb,
+      double width,
+      InkBrush brush,
+      bool patterned,
+    ) async {
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      final count = editor.committed.value.length;
+      final pen = await tester.startGesture(
+        tester.getCenter(_canvas) - const Offset(70, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await pen.moveBy(const Offset(140, 0));
+      await pen.up();
+      await _waitUntil(
+        tester,
+        () => editor.committed.value.length == count + 1,
+      );
+      final page = await editor.loadPage!(editor.page.id);
+      final stroke = page.strokes.last;
+      expect(stroke.rgb, rgb);
+      expect(stroke.brush, brush);
+      expect(stroke.points.first.radius, closeTo(width / 2, .01));
+      expect(
+        stroke.points.skip(1).any((point) => point.breakBefore),
+        patterned,
+      );
+    }
+
+    await open('A');
+    await _tap(tester, tooltip('Pen'));
+    await _tap(tester, tooltip('Wide width'));
+    await _tap(tester, tooltip('Blue ink'));
+    await selectStyle('Dashed');
+    await _tap(tester, tooltip('Highlighter'));
+    await _tap(tester, tooltip('Highlighter'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Pink ink'));
+    await selectStyle('Dotted');
+    await _tap(tester, tooltip('Eraser'));
+    await _tap(tester, tooltip('Eraser'));
+    await _tap(tester, tooltip('Wide width'));
+    await _tap(tester, tooltip('Partial erase'));
+    await _tap(tester, tooltip('Laser pointer'));
+    await _tap(tester, tooltip('Laser pointer'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Blue'));
+    await _tap(tester, find.text('No Tail'));
+    await _tap(tester, tooltip('Lasso'));
+    await _tap(tester, tooltip('Lasso'));
+    await _tap(tester, find.text('Box'));
+    await verifySettings(updatedPen: false);
+    await _returnToLibrary(tester);
+
+    await open('A');
+    await verifySettings(updatedPen: false);
+    await drawWithRestoredSettings(0x3364c2, 7.4, InkBrush.pen, true);
+    await _returnToLibrary(tester);
+
+    await open('B');
+    await verifySettings(updatedPen: false);
+    await _tap(tester, tooltip('Pen'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Purple ink'));
+    await selectStyle('Fixed');
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+
+    await open('A');
+    await verifySettings(updatedPen: true);
+    await drawWithRestoredSettings(0xa15bc5, 1.6, InkBrush.pen, false);
+    await _tap(tester, tooltip('Highlighter'));
+    await drawWithRestoredSettings(0xc04968, 10, InkBrush.highlighter, true);
     await _returnToLibrary(tester);
     await _unmount(tester);
   });

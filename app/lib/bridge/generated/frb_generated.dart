@@ -2743,7 +2743,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StrokeLine dco_decode_box_autoadd_stroke_line(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_stroke_line(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
   }
@@ -2992,6 +3004,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ToolSelection> dco_decode_list_tool_selection(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_tool_selection).toList();
+  }
+
+  @protected
   List<WorkspaceBook> dco_decode_list_workspace_book(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_workspace_book).toList();
@@ -3001,8 +3019,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LocalPreferences dco_decode_local_preferences(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return LocalPreferences(
       editor: dco_decode_opt_box_autoadd_editor_defaults(arr[0]),
       appearance: dco_decode_appearance_mode(arr[1]),
@@ -3012,6 +3030,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       leftHanded: dco_decode_bool(arr[5]),
       fingerDrawing: dco_decode_bool(arr[6]),
       presets: dco_decode_list_tool_presets(arr[7]),
+      toolSelections: dco_decode_list_tool_selection(arr[8]),
     );
   }
 
@@ -3096,9 +3115,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StrokeLine? dco_decode_opt_box_autoadd_stroke_line(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_stroke_line(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_8(raw);
   }
 
   @protected
@@ -3333,6 +3364,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tool: dco_decode_String(arr[0]),
       widthsTenths: dco_decode_list_prim_u_32_strict(arr[1]),
       colors: dco_decode_list_prim_u_32_strict(arr[2]),
+    );
+  }
+
+  @protected
+  ToolSelection dco_decode_tool_selection(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ToolSelection(
+      tool: dco_decode_String(arr[0]),
+      widthSlot: dco_decode_opt_box_autoadd_u_8(arr[1]),
+      color: dco_decode_opt_box_autoadd_u_32(arr[2]),
+      line: dco_decode_opt_box_autoadd_stroke_line(arr[3]),
+      alternateMode: dco_decode_opt_box_autoadd_bool(arr[4]),
     );
   }
 
@@ -3587,9 +3633,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StrokeLine sse_decode_box_autoadd_stroke_line(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_stroke_line(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_8(deserializer));
   }
 
   @protected
@@ -3929,6 +3987,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ToolSelection> sse_decode_list_tool_selection(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ToolSelection>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_tool_selection(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<WorkspaceBook> sse_decode_list_workspace_book(
     SseDeserializer deserializer,
   ) {
@@ -3953,6 +4025,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_leftHanded = sse_decode_bool(deserializer);
     var var_fingerDrawing = sse_decode_bool(deserializer);
     var var_presets = sse_decode_list_tool_presets(deserializer);
+    var var_toolSelections = sse_decode_list_tool_selection(deserializer);
     return LocalPreferences(
       editor: var_editor,
       appearance: var_appearance,
@@ -3962,6 +4035,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       leftHanded: var_leftHanded,
       fingerDrawing: var_fingerDrawing,
       presets: var_presets,
+      toolSelections: var_toolSelections,
     );
   }
 
@@ -4108,11 +4182,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StrokeLine? sse_decode_opt_box_autoadd_stroke_line(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_stroke_line(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_8(deserializer));
     } else {
       return null;
     }
@@ -4399,6 +4497,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ToolSelection sse_decode_tool_selection(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tool = sse_decode_String(deserializer);
+    var var_widthSlot = sse_decode_opt_box_autoadd_u_8(deserializer);
+    var var_color = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_line = sse_decode_opt_box_autoadd_stroke_line(deserializer);
+    var var_alternateMode = sse_decode_opt_box_autoadd_bool(deserializer);
+    return ToolSelection(
+      tool: var_tool,
+      widthSlot: var_widthSlot,
+      color: var_color,
+      line: var_line,
+      alternateMode: var_alternateMode,
+    );
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
@@ -4679,9 +4794,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_stroke_line(
+    StrokeLine self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_stroke_line(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_8(self, serializer);
   }
 
   @protected
@@ -4978,6 +5108,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_tool_selection(
+    List<ToolSelection> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_tool_selection(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_workspace_book(
     List<WorkspaceBook> self,
     SseSerializer serializer,
@@ -5003,6 +5145,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.leftHanded, serializer);
     sse_encode_bool(self.fingerDrawing, serializer);
     sse_encode_list_tool_presets(self.presets, serializer);
+    sse_encode_list_tool_selection(self.toolSelections, serializer);
   }
 
   @protected
@@ -5138,12 +5281,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_stroke_line(
+    StrokeLine? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_stroke_line(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_8(self, serializer);
     }
   }
 
@@ -5347,6 +5513,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.tool, serializer);
     sse_encode_list_prim_u_32_strict(self.widthsTenths, serializer);
     sse_encode_list_prim_u_32_strict(self.colors, serializer);
+  }
+
+  @protected
+  void sse_encode_tool_selection(ToolSelection self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.tool, serializer);
+    sse_encode_opt_box_autoadd_u_8(self.widthSlot, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.color, serializer);
+    sse_encode_opt_box_autoadd_stroke_line(self.line, serializer);
+    sse_encode_opt_box_autoadd_bool(self.alternateMode, serializer);
   }
 
   @protected
