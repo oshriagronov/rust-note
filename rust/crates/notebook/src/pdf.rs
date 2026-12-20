@@ -1,7 +1,7 @@
 //! Vector PDF export of the committed notebook, using page units as PDF points.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     io::{self, BufWriter, Write},
 };
 
@@ -122,7 +122,10 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                     let opacity = stroke.style.opacity;
                     let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
                         let id = pdf.reserve();
-                        pdf.object(id, format!("<</Type /ExtGState /ca {opacity:.6}>>"));
+                        pdf.object(
+                            id,
+                            format!("<</Type /ExtGState /ca {opacity:.6} /CA {opacity:.6}>>"),
+                        );
                         id
                     });
                     resources.insert(state);
@@ -131,9 +134,12 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                             Some(masks) => masks,
                             None => *grain_masks.insert(graphite_masks(&mut pdf)?),
                         };
-                        Some(*patterns.entry(stroke.style.rgb).or_insert_with(|| {
-                            graphite_patterns(&mut pdf, masks, stroke.style.rgb, scale, origin)
-                        }))
+                        let rgb = stroke.style.rgb;
+                        Some(*match patterns.entry(rgb) {
+                            Entry::Occupied(tiles) => tiles.into_mut(),
+                            Entry::Vacant(entry) => entry
+                                .insert(graphite_patterns(&mut pdf, masks, rgb, scale, origin)?),
+                        })
                     } else {
                         None
                     };
@@ -298,11 +304,7 @@ fn write_ink(
     graphite: Option<[usize; 5]>,
 ) -> io::Result<()> {
     if let Some(patterns) = graphite {
-        writeln!(content, "q /A{state} gs /Pattern cs")?;
-        for (id, scale) in patterns.into_iter().zip([1., 0.91, 0.82, 0.71, 0.55]) {
-            writeln!(content, "/G{id} scn")?;
-            write_outline(content, stroke, scale)?;
-        }
+        write_graphite(content, stroke, state, patterns)?;
     } else {
         let [red, green, blue] = pdf_rgb(stroke.style.rgb);
         writeln!(content, "q /A{state} gs {red:.6} {green:.6} {blue:.6} rg")?;
@@ -317,6 +319,53 @@ fn write_ink(
         )?;
     }
     content.write_all(b"Q\n")
+}
+
+fn write_graphite(
+    content: &mut impl Write,
+    stroke: &StrokeGeometry,
+    state: usize,
+    patterns: [usize; 5],
+) -> io::Result<()> {
+    let layers = patterns.into_iter().zip([1., 0.91, 0.82, 0.71, 0.55]);
+    if let Some(radius) = graphite_round_radius(stroke) {
+        writeln!(content, "q /A{state} gs 1 J 1 j /Pattern CS")?;
+        for (id, scale) in layers {
+            let width = 2.0 * radius * scale;
+            writeln!(content, "/G{id} SCN {width:.6} w")?;
+            for path in &stroke.paths {
+                let first = path[0];
+                writeln!(content, "{:.6} {:.6} m", first.x, first.y)?;
+                for point in &path[1..] {
+                    writeln!(content, "{:.6} {:.6} l", point.x, point.y)?;
+                }
+            }
+            content.write_all(b"S\n")?;
+        }
+    } else {
+        writeln!(content, "q /A{state} gs /Pattern cs")?;
+        for (id, scale) in layers {
+            writeln!(content, "/G{id} scn")?;
+            write_outline(content, stroke, scale)?;
+        }
+    }
+    Ok(())
+}
+
+// A round PDF stroke covers the same strips and disks as the editor for a
+// constant radius. Keep the fill for pressure changes and standalone dots.
+fn graphite_round_radius(stroke: &StrokeGeometry) -> Option<f64> {
+    let radius = stroke.paths.first()?.first()?.radius;
+    stroke
+        .paths
+        .iter()
+        .all(|path| {
+            path.iter().all(|point| point.radius == radius)
+                && path
+                    .windows(2)
+                    .any(|pair| pair[0].x != pair[1].x || pair[0].y != pair[1].y)
+        })
+        .then_some(radius)
 }
 
 fn write_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) -> io::Result<()> {
@@ -400,8 +449,8 @@ fn write_nib(out: &mut impl Write, path: &[InkPoint]) -> io::Result<()> {
     Ok(())
 }
 
-// The grain is a grayscale coverage image. Interpolation filters coverage at
-// the viewer's scale before the stroke color and opacity are composited.
+// Each shared grayscale mask supplies interpolated coverage directly to a
+// color tile, so PDF viewers can paint the grain without a transparency group.
 fn graphite_masks(pdf: &mut Pdf) -> io::Result<[usize; 5]> {
     let mut masks = [0; 5];
     for (index, density) in [33, 64, 92, 100, 69].into_iter().enumerate() {
@@ -413,21 +462,7 @@ fn graphite_masks(pdf: &mut Pdf) -> io::Result<[usize; 5]> {
             })
             .collect::<Vec<_>>();
         let gray = "/Type /XObject /Subtype /Image /Width 128 /Height 128 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Interpolate true";
-        let alpha = pdf.stream(gray, &compress(&coverage)?);
-        let image = pdf.stream(
-            &format!("{gray} /SMask {alpha} 0 R"),
-            &compress(&[255; 128 * 128])?,
-        );
-        let group = pdf.stream(
-            &format!("/Type /XObject /Subtype /Form /BBox [0 0 128 128] /Group <</S /Transparency /CS /DeviceGray /I true>> /Resources <</XObject <</Grain {image} 0 R>>>>"),
-            b"128 0 0 128 0 0 cm /Grain Do",
-        );
-        let state = pdf.reserve();
-        pdf.object(
-            state,
-            format!("<</Type /ExtGState /SMask <</S /Alpha /G {group} 0 R>>>>"),
-        );
-        masks[index] = state;
+        masks[index] = pdf.stream(gray, &compress(&coverage)?);
     }
     Ok(masks)
 }
@@ -445,17 +480,23 @@ fn graphite_patterns(
     rgb: u32,
     scale: f64,
     origin: [f64; 2],
-) -> [usize; 5] {
+) -> io::Result<[usize; 5]> {
     let pitch = 0.2 * scale;
     let [x, y] = origin;
-    let [red, green, blue] = pdf_rgb(rgb);
-    let cell = format!("{red:.6} {green:.6} {blue:.6} rg /Grain gs 0 0 128 128 re f");
-    masks.map(|state| {
-        pdf.stream(
-            &format!("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 2 /BBox [0 0 128 128] /XStep 128 /YStep 128 /Matrix [{pitch:.10} 0 0 {pitch:.10} {x:.6} {y:.6}] /Resources <</ExtGState <</Grain {state} 0 R>>>>"),
-            cell.as_bytes(),
-        )
-    })
+    let [_, red, green, blue] = rgb.to_be_bytes();
+    let data = compress(&[red, green, blue].repeat(128 * 128))?;
+    let mut patterns = [0; 5];
+    for (index, mask) in masks.into_iter().enumerate() {
+        let tile = pdf.stream(
+            &format!("/Type /XObject /Subtype /Image /Width 128 /Height 128 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Interpolate true /SMask {mask} 0 R"),
+            &data,
+        );
+        patterns[index] = pdf.stream(
+            &format!("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 2 /BBox [0 0 128 128] /XStep 128 /YStep 128 /Matrix [{pitch:.10} 0 0 {pitch:.10} {x:.6} {y:.6}] /Resources <</XObject <</Grain {tile} 0 R>>>>"),
+            b"128 0 0 128 0 0 cm /Grain Do",
+        );
+    }
+    Ok(patterns)
 }
 
 fn write_circle(content: &mut impl Write, point: InkPoint) -> io::Result<()> {

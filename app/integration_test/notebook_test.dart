@@ -2721,6 +2721,8 @@ void main() {
       (InkBrush.pencil, StrokeLine.fixed, 6.0, 0xe52b95, .65),
       (InkBrush.highlighter, StrokeLine.fixed, 10.0, 0xc335ac, .4),
       (InkBrush.pen, StrokeLine.dotted, 1.25, 0x1537ba, 1.0),
+      (InkBrush.pencil, StrokeLine.variable, 5.0, 0x6235c7, .55),
+      (InkBrush.pencil, StrokeLine.dotted, 4.0, 0x176a39, .65),
     ];
     for (final (index, (brush, line, width, rgb, opacity)) in rows.indexed) {
       await book.commitPageStroke(
@@ -2735,7 +2737,7 @@ void main() {
             for (var i = 0; i <= 192; i++)
               PointerSample(
                 x: 24 + i * .96 + 6 * math.sin(i / 8),
-                y: 56 + 32.0 * index + 8 * math.sin(i / 5),
+                y: 47 + 27.0 * index + 8 * math.sin(i / 5),
                 pressure: .5 + .5 * math.sin(i / 9),
                 timeMs: 5 * i,
               ),
@@ -2825,8 +2827,8 @@ void main() {
         final actual = (await rendered.toByteData())!;
         final expected = (await reference.toByteData())!;
         final isEnlarged = pageHeight == 256.0;
-        for (final (index, (brush, _, _, rgb, _)) in rows.indexed) {
-          final y = 56 + 32 * index;
+        for (final (index, (brush, line, _, rgb, _)) in rows.indexed) {
+          final y = 47 + 27 * index;
           final channel = [
             rgb >> 16,
             (rgb >> 8) & 255,
@@ -2855,7 +2857,8 @@ void main() {
             for (var c = 0; c < 3; c++) actualInk[c] / expectedInk[c],
           ];
           final error = difference / expectedInk[channel];
-          final description = '$brush at ${scale.toStringAsFixed(2)} px/pt';
+          final description =
+              '$brush $line at ${scale.toStringAsFixed(2)} px/pt';
           debugPrint('RN219 scale=$scale row=$index ink=$ratios error=$error');
           // Native rasterizers round and antialias subpixel edges differently.
           // Check all channels so a darkened or untinted pencil cannot pass.

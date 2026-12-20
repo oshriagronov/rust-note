@@ -563,9 +563,10 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
     let mut manifest = Manifest::default();
     manifest.pages[0].height = 1000.;
     let mut store = Store::create(dir.path(), &manifest).unwrap();
-    for (brush, y, width, opacity) in [
-        (Brush::Fountain, 40., 3.2, 1.),
-        (Brush::Pencil, 100., 6., 0.49),
+    for (brush, y, width, opacity, line_style) in [
+        (Brush::Fountain, 40., 3.2, 1., LineStyle::Fixed),
+        (Brush::Pencil, 100., 6., 0.49, LineStyle::Fixed),
+        (Brush::Pencil, 160., 6., 0.49, LineStyle::Dotted),
     ] {
         let samples = (0..=100)
             .map(|i| {
@@ -579,7 +580,7 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
                     brush,
                     width,
                     opacity,
-                    line_style: LineStyle::Fixed,
+                    line_style,
                     ..PEN
                 },
                 samples,
@@ -590,16 +591,14 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
     let page = &pdf_page_streams(&pdf)[0];
     // The first nib tip lies 30 degrees above horizontal at radius 1.6.
     assert!(page.contains("21.386 39.200 l"));
+    assert_eq!(page.matches(" SCN ").count(), 5);
+    assert!(page.contains("1 J 1 j /Pattern CS"));
+    assert!(page.contains(" SCN 6.000000 w"));
     assert_eq!(page.matches(" scn").count(), 5);
     let objects = String::from_utf8_lossy(&pdf);
     assert_eq!(objects.matches("/PaintType 1").count(), 5);
-    assert_eq!(objects.matches("/SMask <</S /Alpha").count(), 5);
-    assert_eq!(
-        objects
-            .matches("0.160784 0.156863 0.258824 rg /Grain gs")
-            .count(),
-        5
-    );
+    assert_eq!(objects.matches("/Interpolate true /SMask ").count(), 5);
+    assert_eq!(objects.matches("/Subtype /Form").count(), 0);
     assert_eq!(
         objects
             .matches("/Matrix [0.2000000000 0 0 0.2000000000 0.000000 1000.000000]")
