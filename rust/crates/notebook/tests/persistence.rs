@@ -43,6 +43,46 @@ fn pdf_page_streams(pdf: &[u8]) -> Vec<String> {
 }
 
 #[test]
+fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let pen = Style {
+        width: 1.6,
+        opacity: 0.7,
+        line_style: LineStyle::Fixed,
+        ..PEN
+    };
+    let points = vec![
+        sample(20.25, 42., 0),
+        sample(22., 44., 1),
+        sample(24., 42., 2),
+    ];
+    store.commit(pen, points.clone()).unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    assert!(page.contains("0.160784 0.156863 0.258824 RG 1 J 1 j"));
+    assert!(page.contains(
+        "1.600000 w\n20.250000 42.000000 m\n22.031250 43.500000 l\n24.000000 42.000000 l\nS"
+    ));
+    assert!(String::from_utf8_lossy(&pdf).contains("/CA 0.700000"));
+    let mut varying = points;
+    varying[1].pressure = 1.;
+    store
+        .commit(
+            Style {
+                line_style: LineStyle::Variable,
+                ..pen
+            },
+            varying,
+        )
+        .unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    assert_eq!(page.matches(" RG 1 J 1 j").count(), 1);
+    assert!(page.contains("22.831 43.500 m"));
+}
+
+#[test]
 fn pdf_exports_only_the_selected_page_or_all_pages_in_order() {
     let temporary = tempfile::tempdir().unwrap();
     let mut manifest = Manifest::default();
@@ -428,7 +468,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
 
     let pdf = notebook::pdf::export(&store, Some(1)).unwrap();
-    assert!(pdf_page_streams(&pdf)[0].contains("123.200 110.000 m"));
+    assert!(pdf_page_streams(&pdf)[0].contains("6.400000 w\n120.000000 110.000000 m"));
     assert_eq!(store.delete_selection(1, selected).unwrap().removed, [1, 2]);
     store.reopen().unwrap();
     assert_eq!(

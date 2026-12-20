@@ -379,6 +379,10 @@ Core Graphics rendered the old uncolored pencil pattern nearly gray even for a s
 - The matched-scale comparison now covers fixed, pressure-sensitive, and dotted pencil in three colors alongside the existing annotations and export scopes. At enlarged zoom, the strongest color channel for each pencil style was within 2% of the editor's ink coverage on both tablet targets. The normal-zoom pixel tolerance for dotted pencil accounts for subpixel grain sampling observed with both exporters. Channel coverage and enlarged-zoom checks use the existing limits.
 - The 26 Android integration cases passed. On iPad, the 25 other integration cases passed in the full run, and the expanded PDF comparison passed in a focused rerun after calibrating the normal-zoom dotted-pencil check. The 71 Flutter host tests, 51 Rust workspace tests, Flutter analysis, and Clippy passed.
 
+**Fixed-width pen rendering.** PDF exports use the committed pen centerline with round caps and joins at its original diameter. A regression checks the centerline, transformed width, color, alpha and fallback for pressure changes. All 52 active Rust tests, Clippy, formatting and the focused native PDF comparison on the Android tablet emulator and iPad simulator passed.
+
+On a five-page sample converted from an existing export, macOS Core Graphics rendered a 1.6-point pen crop at 1.64 pixels per point with normalized RMS error of 0.0101 versus 0.0131 before, relative to a downsampled 4× render of the original. Over 27 alternating draws per file across nine zoom levels, median redraw time fell from 1,705 to 35 ms in a 1,200 × 900 viewport. Tablet builds ran concurrently during part of this comparison. Viewer antialiasing and display density still affect individual pixels.
+
 ### RN-220 tool settings
 
 Tool settings now follow the user across notebooks. Ink tools remember width slot, color and line style. Eraser remembers width and erase mode, laser remembers width, color and tail mode, and lasso remembers its selection mode. Customized presets stay in the workspace and preset edits save with their resulting selection.

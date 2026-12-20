@@ -307,6 +307,17 @@ fn write_ink(
         write_graphite(content, stroke, state, patterns)?;
     } else {
         let [red, green, blue] = pdf_rgb(stroke.style.rgb);
+        if stroke.style.brush == Brush::Pen
+            && let Some(radius) = round_radius(stroke)
+        {
+            writeln!(
+                content,
+                "q /A{state} gs {red:.6} {green:.6} {blue:.6} RG 1 J 1 j"
+            )?;
+            writeln!(content, "{:.6} w", 2.0 * radius)?;
+            write_centerlines(content, stroke)?;
+            return content.write_all(b"Q\n");
+        }
         writeln!(content, "q /A{state} gs {red:.6} {green:.6} {blue:.6} rg")?;
         write_outline(
             content,
@@ -328,19 +339,15 @@ fn write_graphite(
     patterns: [usize; 5],
 ) -> io::Result<()> {
     let layers = patterns.into_iter().zip([1., 0.91, 0.82, 0.71, 0.55]);
-    if let Some(radius) = graphite_round_radius(stroke) {
+    if let Some(radius) = round_radius(stroke) {
         writeln!(content, "q /A{state} gs 1 J 1 j /Pattern CS")?;
         for (id, scale) in layers {
-            let width = 2.0 * radius * scale;
-            writeln!(content, "/G{id} SCN {width:.6} w")?;
-            for path in &stroke.paths {
-                let first = path[0];
-                writeln!(content, "{:.6} {:.6} m", first.x, first.y)?;
-                for point in &path[1..] {
-                    writeln!(content, "{:.6} {:.6} l", point.x, point.y)?;
-                }
-            }
-            content.write_all(b"S\n")?;
+            writeln!(
+                content,
+                "/G{id} SCN {width:.6} w",
+                width = 2.0 * radius * scale
+            )?;
+            write_centerlines(content, stroke)?;
         }
     } else {
         writeln!(content, "q /A{state} gs /Pattern cs")?;
@@ -352,9 +359,20 @@ fn write_graphite(
     Ok(())
 }
 
+fn write_centerlines(content: &mut impl Write, stroke: &StrokeGeometry) -> io::Result<()> {
+    for path in &stroke.paths {
+        let first = path[0];
+        writeln!(content, "{:.6} {:.6} m", first.x, first.y)?;
+        for point in &path[1..] {
+            writeln!(content, "{:.6} {:.6} l", point.x, point.y)?;
+        }
+    }
+    content.write_all(b"S\n")
+}
+
 // A round PDF stroke covers the same strips and disks as the editor for a
 // constant radius. Keep the fill for pressure changes and standalone dots.
-fn graphite_round_radius(stroke: &StrokeGeometry) -> Option<f64> {
+fn round_radius(stroke: &StrokeGeometry) -> Option<f64> {
     let radius = stroke.paths.first()?.first()?.radius;
     stroke
         .paths
