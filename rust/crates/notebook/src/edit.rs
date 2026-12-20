@@ -361,7 +361,7 @@ impl History {
             .unwrap_or_else(|| Arc::new(stroke.paths()))
     }
 
-    pub(crate) fn render(&self, stroke: &Stroke) -> StrokeGeometry {
+    pub(crate) fn render(&self, page: &Page, stroke: &Stroke) -> StrokeGeometry {
         let transform = self.transform(stroke.id);
         let mut paths = Arc::unwrap_or_clone(self.paths(stroke));
         if transform != Transform::IDENTITY {
@@ -376,6 +376,7 @@ impl History {
             style: stroke.style,
             paths,
             media: stroke.media.clone().map(|media| (media, transform)),
+            fixed_media: stroke.is_document_page(page),
         }
     }
 
@@ -385,6 +386,13 @@ impl History {
             && ids
                 .iter()
                 .all(|&id| id != 0 && id <= count && self.visible(id))
+    }
+
+    pub(crate) fn editable_ids(&self, page: &Page, strokes: &[Stroke], ids: &[u32]) -> bool {
+        self.valid_ids(ids, strokes.len() as u32)
+            && ids
+                .iter()
+                .all(|&id| !strokes[id as usize - 1].is_document_page(page))
     }
 
     pub(crate) fn select(
@@ -420,7 +428,10 @@ impl History {
             .zip(polygon.iter().copied().cycle().skip(1))
             .collect();
         let mut selected = Vec::new();
-        for stroke in strokes.iter().filter(|stroke| self.visible(stroke.id)) {
+        for stroke in strokes
+            .iter()
+            .filter(|stroke| self.visible(stroke.id) && !stroke.is_document_page(page))
+        {
             let transform = self.transform(stroke.id);
             if let Some(media) = &stroke.media {
                 let corners = media.bounds().corners().map(|p| transform.point(p));
@@ -497,7 +508,7 @@ impl History {
         let (ids, transform) = command
             .transformation(page)
             .ok_or(StoreError::InvalidEdit)?;
-        if !self.valid_ids(ids, count)
+        if !self.editable_ids(page, strokes, ids)
             || !transform.valid()
             || ids.iter().any(|&id| {
                 let composed = self.transform(id).then(transform);
@@ -525,13 +536,13 @@ impl History {
         &mut self,
         directory: &Path,
         page: &Page,
-        count: u32,
+        strokes: &[Stroke],
         ids: Vec<u32>,
     ) -> Result<EditChange, StoreError> {
-        if !self.valid_ids(&ids, count) {
+        if !self.editable_ids(page, strokes, &ids) {
             return Err(StoreError::InvalidEdit);
         }
-        self.commit(directory, page, count, Command::Erase(ids))
+        self.commit(directory, page, strokes.len() as u32, Command::Erase(ids))
     }
 
     pub(crate) fn state(&self) -> (Paper, bool, bool) {

@@ -2,7 +2,7 @@ use std::{fs, io::Cursor};
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use notebook::{
-    edit::Eraser,
+    edit::{Eraser, Transform},
     ink::{Brush, InkError, LineStyle, Sample, Style},
     library::Library,
     media::Media,
@@ -31,6 +31,54 @@ fn reference_image() -> Vec<u8> {
         .write_to(&mut bytes, ImageFormat::Png)
         .unwrap();
     bytes.into_inner()
+}
+
+#[test]
+fn keeps_imported_page_rasters_out_of_selection_after_reopening() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let source = support.path().join("page.png");
+    fs::write(&source, reference_image()).unwrap();
+    let (mut store, _) = library
+        .import_document("Imported", vec![source.to_str().unwrap().into()])
+        .unwrap();
+    let page = store.notebook().manifest().pages[0].id;
+    let original = pdf::export(&store, None).unwrap();
+    let photo = store
+        .commit_image(page, [200., 200.], reference_image())
+        .unwrap()
+        .id;
+    let polygon = [[130., 150.], [275., 150.], [275., 250.], [130., 250.]];
+
+    store.reopen().unwrap();
+    assert!(store.render_stroke(page, 1).unwrap().fixed_media);
+    assert!(!store.render_stroke(page, photo).unwrap().fixed_media);
+    assert_eq!(store.select_ink(page, &polygon).unwrap(), [photo]);
+    assert!(matches!(
+        store.transform_selection(
+            page,
+            vec![1, photo],
+            Transform {
+                a: 0.5,
+                b: 0.,
+                tx: 10.,
+                ty: 20.,
+            }
+        ),
+        Err(StoreError::InvalidEdit)
+    ));
+    assert!(matches!(
+        store.copy_selection(page, &[1]),
+        Err(StoreError::InvalidEdit)
+    ));
+    assert!(matches!(
+        store.delete_selection(page, vec![1]),
+        Err(StoreError::InvalidEdit)
+    ));
+    store.move_selection(page, vec![photo], [10., 20.]).unwrap();
+    assert_eq!(store.stroke_offset(page, photo).unwrap(), [10., 20.]);
+    store.clear_page(page).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
 }
 
 #[test]

@@ -97,6 +97,12 @@ pub enum InkError {
 }
 
 impl Stroke {
+    pub(crate) fn is_document_page(&self, page: &Page) -> bool {
+        self.media
+            .as_ref()
+            .is_some_and(|media| media.is_document_page(page))
+    }
+
     pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
         if let Some(media) = &self.media {
             if self.shape.is_some() || !self.samples.is_empty() {
@@ -302,6 +308,7 @@ pub struct StrokeGeometry {
     pub style: Style,
     pub paths: InkPaths,
     pub media: Option<(Media, Transform)>,
+    pub fixed_media: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

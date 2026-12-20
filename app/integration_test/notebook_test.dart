@@ -2416,6 +2416,244 @@ void main() {
   );
 
   testWidgets(
+    'imported PDF pages stay fixed while lasso transforms their overlays',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final source = await library.create(title: 'Source pages');
+      final book = await library.openNotebook(id: source.entry.id);
+      await book.addPage();
+      const colors = [0xff0000, 0x0000ff];
+      for (final (index, color) in colors.indexed) {
+        await book.commitPageStroke(
+          pageId: index + 1,
+          input: StrokeInput(
+            width: 40,
+            rgb: color,
+            opacity: 1,
+            brush: InkBrush.pen,
+            line: StrokeLine.fixed,
+            samples: const [
+              PointerSample(x: 50, y: 128, pressure: 1, timeMs: 0),
+              PointerSample(x: 180, y: 128, pressure: 1, timeMs: 10),
+            ],
+          ),
+        );
+      }
+      final sourcePdf = await File('${scratch.path}/source.pdf')
+          .writeAsBytes(await book.exportPdf());
+      book.dispose();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final context = tester.element(find.byType(Scaffold));
+      late ImportedDocument imported;
+      await renderDocument(context, XFile(sourcePdf.path), 2, (paths) async {
+        imported = await library.importDocument(
+          title: 'Fixed pages',
+          paths: paths,
+        );
+      });
+      final ids = await imported.session.pageIds();
+      final original = [
+        for (final id in ids)
+          (await imported.session.loadPage(pageId: id)).strokes.single.media!,
+      ];
+      imported.session.dispose();
+      library.dispose();
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      final selection = find.byKey(lassoSelectionKey);
+      Offset getCenter() => tester.getCenter(_canvas);
+      Future<void> open() async {
+        await _tap(tester, find.text('Fixed pages'));
+        await _waitFor(tester, _canvas);
+      }
+
+      Future<void> trace(Rect rect, {required bool box}) async {
+        final pen = await tester.startGesture(
+          rect.topLeft,
+          kind: PointerDeviceKind.stylus,
+        );
+        if (!box) {
+          await pen.moveTo(rect.topRight);
+          await pen.moveTo(rect.bottomRight);
+        }
+        await pen.moveTo(box ? rect.bottomRight : rect.bottomLeft);
+        await pen.up();
+        await tester.pump();
+        await _waitUntil(
+          tester,
+          () =>
+              find.byType(LassoOverlay).evaluate().isEmpty ||
+              selection.evaluate().isNotEmpty,
+        );
+      }
+
+      Future<void> checkFixedPage() async {
+        await tester.tapAt(getCenter());
+        await tester.pumpAndSettle();
+        expect(selection, findsNothing);
+        await _tap(tester, find.byTooltip('Lasso'));
+        await _tap(tester, find.byTooltip('Lasso'));
+        for (final mode in ['Free', 'Box']) {
+          await _tap(tester, find.text(mode));
+          await trace(
+            Rect.fromCenter(center: getCenter(), width: 120, height: 90),
+            box: mode == 'Box',
+          );
+          expect(selection, findsNothing);
+          expect(find.byIcon(Icons.rotate_right), findsNothing);
+        }
+      }
+
+      await _launch(tester, app);
+      await open();
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      await checkFixedPage();
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Pen'));
+      await checkFixedPage();
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Pen'));
+
+      final center = getCenter();
+      await tester.dragFrom(
+        center + const Offset(-170, -40),
+        const Offset(35, 20),
+        kind: PointerDeviceKind.stylus,
+      );
+      await _waitUntil(tester, () => editor.committed.value.length == 2);
+      await editor.insertImage(const Offset(384, 512), original[1].png!);
+      await _waitUntil(tester, () => editor.committed.value.length == 3);
+      await tester.tapAt(center);
+      await _waitFor(tester, selection);
+      await tester.tapAt(center + const Offset(195, 90));
+      await tester.pumpAndSettle();
+      expect(selection, findsNothing);
+
+      final rect = (center + const Offset(130, 35)) & const Size(54, 32);
+      final pen = await tester.startGesture(
+        rect.topLeft,
+        kind: PointerDeviceKind.stylus,
+      );
+      for (final corner in [
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+        rect.topLeft,
+      ]) {
+        await pen.moveTo(corner);
+      }
+      await _waitUntil(
+        tester,
+        () => editor.preview.value.single.paint.style == PaintingStyle.stroke,
+      );
+      await pen.up();
+      await _waitUntil(tester, () => editor.committed.value.length == 4);
+      final overlays = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+
+      await _tap(tester, find.byTooltip('Lasso'));
+      await trace(
+        Rect.fromCenter(center: center, width: 410, height: 245),
+        box: true,
+      );
+      await _waitFor(tester, selection);
+      final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+      final rotate = find.byKey(const ValueKey(SelectionHandle.rotate));
+      await tester.dragFrom(tester.getCenter(resize), const Offset(25, 20));
+      await _waitUntil(tester, () => editor.canReopen);
+      final resized = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+      for (var i = 0; i < overlays.length; i++) {
+        expect(resized[i].width, greaterThan(overlays[i].width));
+      }
+      final topLeft = find.byKey(const ValueKey(SelectionHandle.topLeft));
+      final pivot = (tester.getCenter(topLeft) + tester.getCenter(resize)) / 2;
+      final arm = tester.getCenter(rotate) - pivot;
+      await tester.dragFrom(
+        tester.getCenter(rotate),
+        Offset(-arm.dy, arm.dx) - arm,
+      );
+      await _waitUntil(tester, () => editor.canReopen);
+      final rotated = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+      for (var i = 0; i < overlays.length; i++) {
+        expect(rotated[i].height, closeTo(resized[i].width, .05));
+      }
+
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await open();
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(
+        reopened.committed.value.skip(1).map((mark) => mark.bounds),
+        rotated,
+      );
+      await reopened.goToPage(2);
+      await tester.pumpAndSettle();
+      await checkFixedPage();
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+
+      final check = await openLibraryIn(scratch.path);
+      final saved = await check.openNotebook(id: imported.id);
+      expect(await saved.pageIds(), ids);
+      for (final (index, id) in ids.indexed) {
+        final media = (await saved.loadPage(pageId: id)).strokes.first.media!;
+        expect(media.transform, original[index].transform);
+        expect(media.png, orderedEquals(original[index].png!));
+      }
+      final exported = await File('${scratch.path}/exported.pdf')
+          .writeAsBytes(await saved.exportPdf());
+      saved.dispose();
+      check.dispose();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await renderDocument(
+        tester.element(find.byType(Scaffold)),
+        XFile(exported.path),
+        2,
+        (paths) async {
+          expect(paths, hasLength(2));
+          for (final (index, path) in paths.indexed) {
+            final image = await decodeImageFromList(
+              await File(path).readAsBytes(),
+            );
+            try {
+              final pixels = (await image.toByteData())!;
+              final offset =
+                  ((image.height ~/ 8) * image.width +
+                      (image.width * 120 ~/ 768)) *
+                  4;
+              expect(pixels.getUint8(offset), closeTo(colors[index] >> 16, 5));
+              expect(
+                pixels.getUint8(offset + 2),
+                closeTo(colors[index] & 255, 5),
+              );
+            } finally {
+              image.dispose();
+            }
+          }
+        },
+      );
+      await _unmount(tester);
+    },
+  );
+
+  testWidgets(
     'shares selected PDF pages, an editable note and multiple images',
     (tester) async {
       final scratch = await _scratch();

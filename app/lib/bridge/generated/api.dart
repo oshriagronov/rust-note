@@ -806,6 +806,7 @@ class RenderedMedia {
   final String? label;
   final Float32List? outline;
   final Uint8List? png;
+  final bool fixed;
 
   const RenderedMedia({
     required this.x,
@@ -816,6 +817,7 @@ class RenderedMedia {
     this.label,
     this.outline,
     this.png,
+    this.fixed = false,
   });
 
   @override
@@ -827,7 +829,8 @@ class RenderedMedia {
       transform.hashCode ^
       label.hashCode ^
       outline.hashCode ^
-      png.hashCode;
+      png.hashCode ^
+      fixed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -841,7 +844,8 @@ class RenderedMedia {
           transform == other.transform &&
           label == other.label &&
           outline == other.outline &&
-          png == other.png;
+          png == other.png &&
+          fixed == other.fixed;
 }
 
 class RenderedStroke {

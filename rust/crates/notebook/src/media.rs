@@ -13,6 +13,7 @@ use crate::{document::Page, ink::InkError};
 
 pub const MAX_IMAGE_INPUT: usize = 16 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 800;
+const DOCUMENT_PAGE_EDGE: f64 = 1024.0;
 const MAX_TEXT_BYTES: usize = 4096;
 const MAX_TEXT_CHARS: usize = 1024;
 const MIN_FONT_SIZE: f64 = 8.0;
@@ -95,6 +96,15 @@ pub enum Media {
 }
 
 impl Media {
+    pub(crate) fn is_document_page(&self, page: &Page) -> bool {
+        // RN-211 source images fill a page with a 1024-unit long edge.
+        // Photos are inserted at up to 320 units. Compare saved bounds before transforms.
+        matches!(self, Self::Image { bounds, .. }
+            if bounds.x == 0. && bounds.y == 0.
+                && bounds.width == page.width && bounds.height == page.height
+                && (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8)
+    }
+
     pub fn bounds(&self) -> Bounds {
         match self {
             Self::Text { bounds, .. } | Self::Image { bounds, .. } => *bounds,
@@ -189,7 +199,7 @@ impl Media {
         let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
             .into_dimensions()
             .map_err(|_| InkError::Image)?;
-        let scale = 1024.0 / f64::from(width.max(height));
+        let scale = DOCUMENT_PAGE_EDGE / f64::from(width.max(height));
         let bounds = Bounds {
             x: 0.,
             y: 0.,

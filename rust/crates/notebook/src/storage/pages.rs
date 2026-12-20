@@ -174,7 +174,12 @@ impl Store {
     }
 
     pub fn clear_page(&mut self, id: u32) -> Result<bool, StoreError> {
-        let ids: Vec<_> = self.visible_strokes(id)?.map(|s| s.id).collect();
+        let page = &self.notebook.manifest.pages[self.index(id)?];
+        let ids: Vec<_> = self
+            .visible_strokes(id)?
+            .filter(|stroke| !stroke.is_document_page(page))
+            .map(|stroke| stroke.id)
+            .collect();
         if ids.is_empty() {
             return Ok(true);
         }

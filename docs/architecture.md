@@ -81,6 +81,8 @@ Android renders PDF pages serially and encodes PNGs on two workers with at most 
 
 Rust reserves fresh page IDs and writes the staged images as ordinary full-page media records. A final manifest replacement appends the batch in source order. Until then the journals are unreachable, as with page duplication. The first imported page becomes active. The original source file is unnecessary for reopening, editing, backups or export. Imports are limited to 64 MiB per source and 256 pages per notebook.
 
+Rust recognizes a source page by its saved image bounds. Document imports fill a page with a 1,024-unit long edge. Inserted photos have a maximum untransformed edge of 320 units. The bridge marks source page images as fixed for tap hit testing. Rust excludes them from lasso results and rejects selection commands that reference them. Clear Page removes annotations and retains the source image.
+
 ## Page overview and file sharing
 
 The editor uses a vertical action rail. The page browser opens in a centered dialog, like Templates, and loads bounded Rust thumbnails as tiles enter the responsive grid. Opening and closing the grid alone keeps the writing viewport in place. The current page thumbnail refreshes after editing.
