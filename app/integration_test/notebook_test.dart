@@ -2499,9 +2499,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(selection, findsNothing);
         await _tap(tester, find.byTooltip('Lasso'));
-        await _tap(tester, find.byTooltip('Lasso'));
         for (final mode in ['Free', 'Box']) {
-          await _tap(tester, find.text(mode));
+          await _tap(tester, find.byTooltip('Lasso'));
+          await _tap(tester, find.text(mode).hitTestable());
+          final controller = tester.widget<EditorScreen>(_editor).controller;
+          expect(controller.boxSelection, mode == 'Box');
           await trace(
             Rect.fromCenter(center: getCenter(), width: 120, height: 90),
             box: mode == 'Box',
@@ -2517,10 +2519,12 @@ void main() {
       await checkFixedPage();
       await editor.goToPage(2);
       await tester.pumpAndSettle();
+      expect(editor.pageNumber, 2);
       await _tap(tester, find.byTooltip('Pen'));
       await checkFixedPage();
       await editor.goToPage(1);
       await tester.pumpAndSettle();
+      expect(editor.pageNumber, 1);
       await _tap(tester, find.byTooltip('Pen'));
 
       final center = getCenter();
@@ -2530,8 +2534,13 @@ void main() {
         kind: PointerDeviceKind.stylus,
       );
       await _waitUntil(tester, () => editor.committed.value.length == 2);
-      await editor.insertImage(const Offset(384, 512), original[1].png!);
+      final placement = tester
+          .state<WritingCanvasState>(find.byType(WritingCanvas))
+          .photoPlacement!;
+      await editor.insertImage(placement.center, original[1].png!);
       await _waitUntil(tester, () => editor.committed.value.length == 3);
+      expect(editor.committed.value.last.media?.fixed, isFalse);
+      await tester.pumpAndSettle();
       await tester.tapAt(center);
       await _waitFor(tester, selection);
       await tester.tapAt(center + const Offset(195, 90));
