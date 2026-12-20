@@ -106,7 +106,7 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                     )?;
                     has_text = true;
                 }
-                Some(Media::Image { bounds, png }) => {
+                Some(Media::Image { bounds, png, .. }) => {
                     let transform = store.stroke_transform(page.id, stroke.id)?;
                     let id = write_image(&mut pdf, png)?;
                     images.push(format!("/I{id} {id} 0 R"));

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -31,6 +32,8 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val SAVE_BACKUP_REQUEST = 3407
 
@@ -130,13 +133,14 @@ class MainActivity : FlutterActivity() {
                 val source = call.argument<String>("source")
                 val directory = call.argument<String>("directory")
                 val remaining = call.argument<Int>("remaining")
+                val boxes = call.argument<List<List<Double>?>>("boxes")
                 if (source == null || directory == null || remaining == null) {
                     result.error("invalid_pdf", null, null)
                     return@setMethodCallHandler
                 }
                 Thread {
                     try {
-                        result.success(renderPdf(File(source), File(directory), remaining))
+                        result.success(renderPdf(File(source), File(directory), remaining, boxes))
                     } catch (error: Exception) {
                         result.error("invalid_pdf", error.message, null)
                     }
@@ -235,26 +239,47 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun renderPdf(source: File, directory: File, remaining: Int): Int {
+    private fun renderPdf(
+        source: File,
+        directory: File,
+        remaining: Int,
+        boxes: List<List<Double>?>?
+    ): List<List<Double>> {
         ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             PdfRenderer(descriptor).use { pdf ->
                 require(pdf.pageCount in 1..remaining)
                 // PdfRenderer opens one page at a time. Encode completed pages
                 // independently, keeping at most two full-size bitmaps alive.
+                val dimensions = mutableListOf<List<Double>>()
+                val preciseBoxes = boxes?.takeIf { it.size == pdf.pageCount }
                 val encoders = Executors.newFixedThreadPool(2)
                 val pending = ArrayDeque<Future<*>>()
                 try {
                     for (i in 0 until pdf.pageCount) {
                         if (pending.size == 2) pending.removeFirst().get()
                         pdf.openPage(i).use { page ->
-                            val scale = 1600.0 / maxOf(page.width, page.height)
+                            // Use the exact page box when it agrees with PdfRenderer's integer
+                            // point dimensions. Keep native import working for PDFs only it can read.
+                            val box = preciseBoxes?.get(i)?.takeIf {
+                                it.size == 2 && abs(it[0] - page.width) <= 1.0 &&
+                                    abs(it[1] - page.height) <= 1.0
+                            }
+                            val width = box?.get(0) ?: page.width.toDouble()
+                            val height = box?.get(1) ?: page.height.toDouble()
+                            require(width > 0 && height > 0)
+                            dimensions.add(listOf(width, height))
+                            val scale = 1600.0 / maxOf(width, height)
                             val bitmap = Bitmap.createBitmap(
-                                (page.width * scale).toInt(), (page.height * scale).toInt(),
+                                (width * scale).roundToInt().coerceAtLeast(1),
+                                (height * scale).roundToInt().coerceAtLeast(1),
                                 Bitmap.Config.ARGB_8888
                             )
                             try {
                                 bitmap.eraseColor(Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val transform = box?.let {
+                                    Matrix().apply { setScale(scale.toFloat(), scale.toFloat()) }
+                                }
+                                page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 pending.addLast(encoders.submit {
                                     try {
                                         File(directory, "$i.png").outputStream().use {
@@ -276,7 +301,7 @@ class MainActivity : FlutterActivity() {
                     encoders.shutdown()
                     encoders.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
                 }
-                return pdf.pageCount
+                return dimensions
             }
         }
     }

@@ -875,95 +875,33 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
 pub(crate) fn preview(
     directory: &Path,
     manifest: &Manifest,
-) -> Result<Vec<StrokeGeometry>, StoreError> {
-    let page = &manifest.pages[0];
-    let mut ids = Vec::new();
-    let history = if directory.join(edit::file_name(page.id)).try_exists()? {
-        let first_page: Vec<_> = journal_entries(directory, manifest)?
-            .into_iter()
-            .filter(|(id, _, _)| *id == manifest.file_page(page.id))
-            .collect();
-        if first_page.iter().any(|&(_, _, paste)| paste) {
-            return preview_with_pastes(directory, manifest, first_page);
+) -> Result<(Vec<StrokeGeometry>, Paper), StoreError> {
+    // A notebook-wide paper change may belong to any edited page. Skip the
+    // content of untouched later pages, including their full-size images.
+    let first = &manifest.pages[0];
+    let mut needed = std::collections::BTreeSet::from([manifest.file_page(first.id)]);
+    for page in &manifest.pages[1..] {
+        if directory.join(edit::file_name(page.id)).try_exists()? {
+            needed.insert(manifest.file_page(page.id));
         }
-        let count = first_page
-            .into_iter()
-            .enumerate()
-            .try_fold(0, |_, (index, (_, id, _))| {
-                if id as usize != index + 1 {
-                    return Err(StoreError::Incomplete);
-                }
-                Ok(id)
-            })?;
-        let history = History::read(directory, page, count, None, &BTreeMap::new())?;
-        ids.extend((1..=count).filter(|&id| history.visible(id)).take(16));
-        Some(history)
-    } else {
-        ids.extend(1..=16);
-        None
-    };
-    let mut strokes = Vec::new();
-    for id in ids {
-        let bytes = match read_limited(
-            &directory.join(stroke_name(manifest.file_page(page.id), id)),
-            MAX_STROKE_BYTES,
-        ) {
-            Ok(bytes) => bytes,
-            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                if directory
-                    .join(paste_name(manifest.file_page(page.id), id))
-                    .try_exists()?
-                {
-                    let first_page = journal_entries(directory, manifest)?
-                        .into_iter()
-                        .filter(|(id, _, _)| *id == manifest.file_page(page.id));
-                    return preview_with_pastes(directory, manifest, first_page);
-                }
-                break;
-            }
-            Err(error) => return Err(error),
-        };
-        let stroke: Stroke = serde_json::from_slice(&bytes)?;
-        if stroke.id != id {
-            return Err(StoreError::Incomplete);
-        }
-        stroke.validate(page)?;
-        let rendered = if let Some(history) = &history {
-            history.render(page, &stroke)
-        } else {
-            StrokeGeometry {
-                id: stroke.id,
-                style: stroke.style,
-                paths: stroke.paths(),
-                fixed_media: stroke.is_document_page(page),
-                media: stroke.media.map(|media| (media, Transform::IDENTITY)),
-            }
-        };
-        strokes.push(rendered);
     }
-    Ok(strokes)
-}
-
-fn preview_with_pastes(
-    directory: &Path,
-    manifest: &Manifest,
-    entries: impl IntoIterator<Item = JournalEntry>,
-) -> Result<Vec<StrokeGeometry>, StoreError> {
+    let entries = journal_entries(directory, manifest)?
+        .into_iter()
+        .filter(|(id, _, _)| needed.contains(id));
     let (notebook, _) = read_records(directory, manifest.clone(), entries)?;
-    let strokes = &notebook.page_strokes[0];
-    let history = History::read(
-        directory,
-        &manifest.pages[0],
-        strokes.len() as u32,
-        Some(strokes),
-        &notebook.page_pastes[0],
-    )?;
-    Ok(strokes
+    let histories = load_histories(directory, &notebook)?;
+    let template = histories
         .iter()
-        .filter(|stroke| history.visible(stroke.id))
-        .take(16)
-        .map(|stroke| history.render(&manifest.pages[0], stroke))
-        .collect())
+        .filter_map(|h| h.template)
+        .chain(manifest.layout.as_ref().and_then(|l| l.retained_template))
+        .max_by_key(|(revision, _)| *revision);
+    let history = &histories[0];
+    let strokes = notebook.page_strokes[0]
+        .iter()
+        .filter(|s| history.visible(s.id))
+        .map(|s| history.render(first, s))
+        .collect();
+    Ok((strokes, effective(history, template)))
 }
 
 fn validate_paste(

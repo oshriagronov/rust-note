@@ -1,11 +1,9 @@
-import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
-import '../../rendering/artwork_images.dart';
-import '../../rendering/ink_path.dart';
+import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
@@ -322,60 +320,19 @@ class _Preview extends StatelessWidget {
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            if (preview == null ||
-                preview.strokes.isEmpty && preview.paperRgb == null) {
+            if (preview == null) {
               return const SizedBox.expand();
             }
-            final marks = preview.strokes.map(InkPath.committed).toList();
-            return ArtworkImages(
-              key: ObjectKey(preview),
-              marks: marks,
-              builder: (images) => CustomPaint(
-                painter: _ThumbnailInk(preview, marks, images, infiniteCanvas),
-                child: const SizedBox.expand(),
-              ),
+            return PageThumbnail(
+              size: Size(preview.width, preview.height),
+              strokes: preview.strokes,
+              paper: preview.paper,
+              paperRgb: preview.paperRgb,
+              infiniteCanvas: infiniteCanvas,
             );
           },
         ),
       ),
     );
   }
-}
-
-class _ThumbnailInk extends CustomPainter {
-  _ThumbnailInk(this.preview, this.strokes, this.images, this.infiniteCanvas);
-  final bool infiniteCanvas;
-
-  final NotebookThumbnail preview;
-  final List<InkPath> strokes;
-  final Map<int, ui.Image> images;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (preview.paperRgb case final rgb?) {
-      canvas.drawColor(Color(0xff000000 | rgb), BlendMode.srcOver);
-    }
-    if (strokes.isEmpty) return;
-    final area = infiniteCanvas
-        ? strokes
-              .map((mark) => mark.bounds)
-              .reduce((a, b) => a.expandToInclude(b))
-              .inflate(48)
-        : Rect.fromLTWH(0, 0, preview.width, preview.height);
-    final scale = math.min(size.width / area.width, size.height / area.height);
-    canvas.save();
-    canvas.translate(
-      size.width / 2 - area.center.dx * scale,
-      size.height / 2 - area.center.dy * scale,
-    );
-    canvas.scale(scale);
-    for (final stroke in strokes) {
-      stroke.draw(canvas, images);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ThumbnailInk oldDelegate) =>
-      oldDelegate.preview != preview || oldDelegate.images != images;
 }

@@ -148,7 +148,36 @@ pub struct LocalPreferences {
     pub tool_selections: Vec<ToolSelection>,
 }
 
+pub struct DocumentPageInput {
+    pub path: String,
+    pub points: Option<PageDimensions>,
+}
+
+pub struct PageDimensions {
+    pub width: f64,
+    pub height: f64,
+}
+
+pub fn read_pdf_page_sizes(path: String, limit: u32) -> Option<Vec<Option<PageDimensions>>> {
+    notebook::pdf_import::page_sizes(std::path::Path::new(&path), limit as usize).map(|pages| {
+        pages
+            .into_iter()
+            .map(|size| size.map(|[width, height]| PageDimensions { width, height }))
+            .collect()
+    })
+}
+
+impl From<DocumentPageInput> for media::StagedPage {
+    fn from(page: DocumentPageInput) -> Self {
+        Self {
+            path: page.path,
+            points: page.points.map(|p| [p.width, p.height]),
+        }
+    }
+}
+
 pub struct NotebookThumbnail {
+    pub paper: PagePaper,
     pub paper_rgb: Option<u32>,
     pub width: f64,
     pub height: f64,
@@ -372,9 +401,10 @@ impl NotebookLibrary {
     }
 
     pub fn thumbnail(&self, id: String) -> Result<NotebookThumbnail> {
-        let (page, strokes) = self.library.thumbnail(&id)?;
+        let (page, strokes, paper) = self.library.thumbnail(&id)?;
         let strokes = strokes.into_iter().map(render_thumbnail).collect();
         Ok(NotebookThumbnail {
+            paper: page_paper(paper),
             paper_rgb: page.background.rgb(),
             width: page.width,
             height: page.height,
@@ -423,8 +453,14 @@ impl NotebookLibrary {
         Ok(self.library.export_backup(&id, destination)?)
     }
 
-    pub fn import_document(&self, title: String, paths: Vec<String>) -> Result<ImportedDocument> {
-        let (store, durable) = self.library.import_document(&title, paths)?;
+    pub fn import_document(
+        &self,
+        title: String,
+        paths: Vec<DocumentPageInput>,
+    ) -> Result<ImportedDocument> {
+        let (store, durable) = self
+            .library
+            .import_document(&title, paths.into_iter().map(Into::into).collect())?;
         Ok(ImportedDocument {
             id: store.notebook().manifest().notebook_id.clone(),
             durable,
@@ -591,26 +627,22 @@ impl NotebookSession {
             .iter()
             .find(|page| page.id == page_id)
             .ok_or(StoreError::PageNotFound)?;
-        let strokes: Vec<_> = store
-            .visible_strokes(page_id)?
-            .map(|stroke| stroke.id)
-            .collect();
-        let stride = strokes.len().div_ceil(64).max(1);
         Ok(PagePreview {
             paper_rgb: page.background.rgb(),
             width: page.width,
             height: page.height,
             paper: page_paper(store.edit_state(page_id)?.0),
-            strokes: strokes
-                .into_iter()
-                .step_by(stride)
-                .map(|id| Ok(render_thumbnail(store.render_stroke(page_id, id)?)))
+            strokes: store
+                .visible_strokes(page_id)?
+                .map(|stroke| Ok(render_thumbnail(store.render_stroke(page_id, stroke.id)?)))
                 .collect::<Result<_>>()?,
         })
     }
 
-    pub fn import_pages(&self, paths: Vec<String>) -> Result<bool> {
-        Ok(self.lock()?.import_pages(paths)?)
+    pub fn import_pages(&self, paths: Vec<DocumentPageInput>) -> Result<bool> {
+        Ok(self
+            .lock()?
+            .import_pages(paths.into_iter().map(Into::into).collect())?)
     }
 
     pub fn share_note(&self, destination: String, ids: Vec<u32>) -> Result<()> {
@@ -1117,16 +1149,6 @@ impl From<LocalPreferences> for Preferences {
 }
 
 fn render_thumbnail(mut stroke: StrokeGeometry) -> RenderedStroke {
-    let stride = stroke.paths.len().div_ceil(64).max(1);
-    let mut paths: Vec<_> = stroke.paths.into_iter().step_by(stride).collect();
-    let budget = 128 / paths.len().max(1);
-    for path in &mut paths {
-        if path.len() > budget {
-            let last = path.len() - 1;
-            *path = (0..budget).map(|i| path[i * last / (budget - 1)]).collect();
-        }
-    }
-    stroke.paths = paths;
     if let Some((Media::Image { png, .. }, _)) = &mut stroke.media
         && let Ok(thumbnail) = media::thumbnail_png(png)
     {

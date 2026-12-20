@@ -1,11 +1,7 @@
-import 'dart:ui' as ui;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
-import '../../rendering/artwork_images.dart';
-import '../../rendering/ink_path.dart';
-import '../../rendering/paper.dart';
+import '../../rendering/page_thumbnail.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
@@ -795,33 +791,20 @@ class _PageTileState extends State<PageTile>
                   builder: (context, snapshot) {
                     final page = snapshot.data;
                     return AspectRatio(
-                      aspectRatio:
-                          (widget.selectable || page == null
-                                  ? .75
-                                  : page.width / page.height)
-                              .clamp(.45, 2.2),
+                      aspectRatio: page == null
+                          ? .75
+                          : page.width / page.height,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
                             child: page != null
-                                ? Builder(
-                                    builder: (_) {
-                                      final marks = page.strokes
-                                          .map(InkPath.committed)
-                                          .toList();
-                                      return ArtworkImages(
-                                        marks: marks,
-                                        builder: (images) => CustomPaint(
-                                          painter: _ThumbnailPainter(
-                                            page,
-                                            marks,
-                                            images,
-                                          ),
-                                        ),
-                                      );
-                                    },
+                                ? PageThumbnail(
+                                    size: Size(page.width, page.height),
+                                    strokes: page.strokes,
+                                    paper: page.paper,
+                                    paperRgb: page.paperRgb,
                                   )
                                 : Center(
                                     child: snapshot.hasError
@@ -886,37 +869,4 @@ class _PageTileState extends State<PageTile>
       ),
     );
   }
-}
-
-class _ThumbnailPainter extends CustomPainter {
-  _ThumbnailPainter(this.page, this.ink, this.images);
-  final PagePreview page;
-  final List<InkPath> ink;
-  final Map<int, ui.Image> images;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = applyBoxFit(
-      BoxFit.contain,
-      Size(page.width, page.height),
-      size,
-    ).destination;
-    canvas.save();
-    canvas.translate(
-      (size.width - scale.width) / 2,
-      (size.height - scale.height) / 2,
-    );
-    canvas.scale(scale.width / page.width);
-    final bounds = Rect.fromLTWH(0, 0, page.width, page.height);
-    canvas.clipRect(bounds);
-    paintPaper(canvas, bounds, page.paper, rgb: page.paperRgb);
-    for (final stroke in ink) {
-      stroke.draw(canvas, images);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ThumbnailPainter oldDelegate) =>
-      oldDelegate.page != page || oldDelegate.images != images;
 }

@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1202944473;
+  int get rustContentHash => 505758780;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -124,7 +124,7 @@ abstract class RustLibApi extends BaseApi {
   Future<ImportedDocument> crateApiNotebookLibraryImportDocument({
     required NotebookLibrary that,
     required String title,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   });
 
   Future<List<LibraryEntry>> crateApiNotebookLibraryList({
@@ -282,7 +282,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<bool> crateApiNotebookSessionImportPages({
     required NotebookSession that,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   });
 
   Future<PageSnapshot> crateApiNotebookSessionLoadPage({
@@ -382,6 +382,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<NotebookLibrary> crateApiOpenLibrary({
     required String applicationSupport,
+  });
+
+  Future<List<PageDimensions?>?> crateApiReadPdfPageSizes({
+    required String path,
+    required int limit,
   });
 
   RustArcIncrementStrongCountFnType
@@ -695,7 +700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<ImportedDocument> crateApiNotebookLibraryImportDocument({
     required NotebookLibrary that,
     required String title,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -706,7 +711,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(title, serializer);
-          sse_encode_list_String(paths, serializer);
+          sse_encode_list_document_page_input(paths, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1834,7 +1839,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<bool> crateApiNotebookSessionImportPages({
     required NotebookSession that,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1844,7 +1849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_list_String(paths, serializer);
+          sse_encode_list_document_page_input(paths, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2564,6 +2569,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     argNames: ["applicationSupport"],
   );
 
+  @override
+  Future<List<PageDimensions?>?> crateApiReadPdfPageSizes({
+    required String path,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 56,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_opt_list_opt_box_autoadd_page_dimensions,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiReadPdfPageSizesConstMeta,
+        argValues: [path, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiReadPdfPageSizesConstMeta => const TaskConstMeta(
+    debugName: "read_pdf_page_sizes",
+    argNames: ["path", "limit"],
+  );
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_NotebookLibrary => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNotebookLibrary;
@@ -2713,6 +2753,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageDimensions dco_decode_box_autoadd_page_dimensions(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_page_dimensions(raw);
+  }
+
+  @protected
   PagePaper dco_decode_box_autoadd_page_paper(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_page_paper(raw);
@@ -2758,6 +2804,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  DocumentPageInput dco_decode_document_page_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return DocumentPageInput(
+      path: dco_decode_String(arr[0]),
+      points: dco_decode_opt_box_autoadd_page_dimensions(arr[1]),
+    );
   }
 
   @protected
@@ -2914,9 +2972,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<String> dco_decode_list_String(dynamic raw) {
+  List<DocumentPageInput> dco_decode_list_document_page_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_String).toList();
+    return (raw as List<dynamic>).map(dco_decode_document_page_input).toList();
   }
 
   @protected
@@ -2935,6 +2993,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<LibraryFolder> dco_decode_list_library_folder(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_library_folder).toList();
+  }
+
+  @protected
+  List<PageDimensions?> dco_decode_list_opt_box_autoadd_page_dimensions(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_opt_box_autoadd_page_dimensions)
+        .toList();
   }
 
   @protected
@@ -3044,13 +3112,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NotebookThumbnail dco_decode_notebook_thumbnail(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return NotebookThumbnail(
-      paperRgb: dco_decode_opt_box_autoadd_u_32(arr[0]),
-      width: dco_decode_f_64(arr[1]),
-      height: dco_decode_f_64(arr[2]),
-      strokes: dco_decode_list_rendered_stroke(arr[3]),
+      paper: dco_decode_page_paper(arr[0]),
+      paperRgb: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      width: dco_decode_f_64(arr[2]),
+      height: dco_decode_f_64(arr[3]),
+      strokes: dco_decode_list_rendered_stroke(arr[4]),
     );
   }
 
@@ -3103,6 +3172,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageDimensions? dco_decode_opt_box_autoadd_page_dimensions(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_page_dimensions(raw);
+  }
+
+  @protected
   PagePaper? dco_decode_opt_box_autoadd_page_paper(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_page_paper(raw);
@@ -3133,6 +3208,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PageDimensions?>? dco_decode_opt_list_opt_box_autoadd_page_dimensions(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_list_opt_box_autoadd_page_dimensions(raw);
+  }
+
+  @protected
   List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_page_paper(raw);
@@ -3154,6 +3239,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PageAction dco_decode_page_action(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PageAction.values[raw as int];
+  }
+
+  @protected
+  PageDimensions dco_decode_page_dimensions(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PageDimensions(
+      width: dco_decode_f_64(arr[0]),
+      height: dco_decode_f_64(arr[1]),
+    );
   }
 
   @protected
@@ -3598,6 +3695,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageDimensions sse_decode_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_page_dimensions(deserializer));
+  }
+
+  @protected
   PagePaper sse_decode_box_autoadd_page_paper(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_page_paper(deserializer));
@@ -3649,6 +3754,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_8(deserializer));
+  }
+
+  @protected
+  DocumentPageInput sse_decode_document_page_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_points = sse_decode_opt_box_autoadd_page_dimensions(deserializer);
+    return DocumentPageInput(path: var_path, points: var_points);
   }
 
   @protected
@@ -3825,13 +3940,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+  List<DocumentPageInput> sse_decode_list_document_page_input(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <String>[];
+    var ans_ = <DocumentPageInput>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_String(deserializer));
+      ans_.add(sse_decode_document_page_input(deserializer));
     }
     return ans_;
   }
@@ -3872,6 +3989,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <LibraryFolder>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_library_folder(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PageDimensions?> sse_decode_list_opt_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PageDimensions?>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_opt_box_autoadd_page_dimensions(deserializer));
     }
     return ans_;
   }
@@ -4052,11 +4183,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_paper = sse_decode_page_paper(deserializer);
     var var_paperRgb = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_width = sse_decode_f_64(deserializer);
     var var_height = sse_decode_f_64(deserializer);
     var var_strokes = sse_decode_list_rendered_stroke(deserializer);
     return NotebookThumbnail(
+      paper: var_paper,
       paperRgb: var_paperRgb,
       width: var_width,
       height: var_height,
@@ -4157,6 +4290,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PageDimensions? sse_decode_opt_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_page_dimensions(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PagePaper? sse_decode_opt_box_autoadd_page_paper(
     SseDeserializer deserializer,
   ) {
@@ -4218,6 +4364,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PageDimensions?>? sse_decode_opt_list_opt_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_opt_box_autoadd_page_dimensions(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   List<PagePaper>? sse_decode_opt_list_page_paper(
     SseDeserializer deserializer,
   ) {
@@ -4259,6 +4418,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return PageAction.values[inner];
+  }
+
+  @protected
+  PageDimensions sse_decode_page_dimensions(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_f_64(deserializer);
+    var var_height = sse_decode_f_64(deserializer);
+    return PageDimensions(width: var_width, height: var_height);
   }
 
   @protected
@@ -4752,6 +4919,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_page_dimensions(
+    PageDimensions self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_page_dimensions(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_page_paper(
     PagePaper self,
     SseSerializer serializer,
@@ -4815,6 +4991,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_8(self, serializer);
+  }
+
+  @protected
+  void sse_encode_document_page_input(
+    DocumentPageInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_opt_box_autoadd_page_dimensions(self.points, serializer);
   }
 
   @protected
@@ -4940,11 +5126,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+  void sse_encode_list_document_page_input(
+    List<DocumentPageInput> self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
-      sse_encode_String(item, serializer);
+      sse_encode_document_page_input(item, serializer);
     }
   }
 
@@ -4981,6 +5170,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_library_folder(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_opt_box_autoadd_page_dimensions(
+    List<PageDimensions?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_opt_box_autoadd_page_dimensions(item, serializer);
     }
   }
 
@@ -5163,6 +5364,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_page_paper(self.paper, serializer);
     sse_encode_opt_box_autoadd_u_32(self.paperRgb, serializer);
     sse_encode_f_64(self.width, serializer);
     sse_encode_f_64(self.height, serializer);
@@ -5258,6 +5460,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_page_dimensions(
+    PageDimensions? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_page_dimensions(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_page_paper(
     PagePaper? self,
     SseSerializer serializer,
@@ -5317,6 +5532,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_list_opt_box_autoadd_page_dimensions(
+    List<PageDimensions?>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_opt_box_autoadd_page_dimensions(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_list_page_paper(
     List<PagePaper>? self,
     SseSerializer serializer,
@@ -5359,6 +5587,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_page_action(PageAction self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_page_dimensions(
+    PageDimensions self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.width, serializer);
+    sse_encode_f_64(self.height, serializer);
   }
 
   @protected
@@ -5655,7 +5893,7 @@ class NotebookLibraryImpl extends RustOpaque implements NotebookLibrary {
 
   Future<ImportedDocument> importDocument({
     required String title,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   }) => RustLib.instance.api.crateApiNotebookLibraryImportDocument(
     that: this,
     title: title,
@@ -5851,7 +6089,7 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
   Future<bool> hasSelectionClipboard() => RustLib.instance.api
       .crateApiNotebookSessionHasSelectionClipboard(that: this);
 
-  Future<bool> importPages({required List<String> paths}) => RustLib
+  Future<bool> importPages({required List<DocumentPageInput> paths}) => RustLib
       .instance
       .api
       .crateApiNotebookSessionImportPages(that: this, paths: paths);

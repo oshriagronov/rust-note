@@ -90,19 +90,33 @@ pub enum Media {
     },
     Image {
         bounds: Bounds,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        source_page: bool,
         #[serde(with = "image_bytes")]
         png: Vec<u8>,
     },
+}
+
+/// One raster staged by the platform importer, with optional PDF dimensions in points.
+pub struct StagedPage {
+    pub path: String,
+    pub points: Option<[f64; 2]>,
+}
+
+impl From<String> for StagedPage {
+    fn from(path: String) -> Self {
+        Self { path, points: None }
+    }
 }
 
 impl Media {
     pub(crate) fn is_document_page(&self, page: &Page) -> bool {
         // RN-211 source images fill a page with a 1024-unit long edge.
         // Photos are inserted at up to 320 units. Compare saved bounds before transforms.
-        matches!(self, Self::Image { bounds, .. }
+        matches!(self, Self::Image { bounds, source_page, .. }
             if bounds.x == 0. && bounds.y == 0.
                 && bounds.width == page.width && bounds.height == page.height
-                && (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8)
+                && (*source_page || (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8))
     }
 
     pub fn bounds(&self) -> Bounds {
@@ -188,28 +202,44 @@ impl Media {
             .write_to(&mut png, ImageFormat::Png)
             .map_err(|_| InkError::Image)?;
         Ok(Self::Image {
+            source_page: false,
             bounds,
             png: png.into_inner(),
         })
     }
 
-    pub(crate) fn document_page(bytes: Vec<u8>) -> Result<Self, InkError> {
+    pub(crate) fn document_page(
+        bytes: Vec<u8>,
+        points: Option<[f64; 2]>,
+    ) -> Result<Self, InkError> {
         // Renderers already supply page-sized PNGs. Read only their geometry
         // here. validate_next_stroke fully decodes the PNG before publication.
         let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
             .into_dimensions()
             .map_err(|_| InkError::Image)?;
         let scale = DOCUMENT_PAGE_EDGE / f64::from(width.max(height));
+        let [width, height] =
+            points.unwrap_or([f64::from(width) * scale, f64::from(height) * scale]);
+        if ![width, height]
+            .into_iter()
+            .all(|v| (1.0..=crate::document::MAX_PAGE_DIMENSION).contains(&v))
+        {
+            return Err(InkError::MediaBounds);
+        }
         let bounds = Bounds {
             x: 0.,
             y: 0.,
-            width: f64::from(width) * scale,
-            height: f64::from(height) * scale,
+            width,
+            height,
         };
         // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
         const MAX_PAGE_PNG: usize = 3_000_000;
         if bytes.len() <= MAX_PAGE_PNG {
-            return Ok(Self::Image { bounds, png: bytes });
+            return Ok(Self::Image {
+                bounds,
+                source_page: points.is_some(),
+                png: bytes,
+            });
         }
         let mut image = decode_png(&bytes)?.into_rgb8();
         loop {
@@ -219,6 +249,7 @@ impl Media {
                 .map_err(|_| InkError::Image)?;
             if png.get_ref().len() <= MAX_PAGE_PNG {
                 return Ok(Self::Image {
+                    source_page: points.is_some(),
                     bounds,
                     png: png.into_inner(),
                 });
@@ -571,12 +602,12 @@ impl rustybuzz::ttf_parser::OutlineBuilder for TextOutline {
 
 pub fn thumbnail_png(png: &[u8]) -> Result<Vec<u8>, InkError> {
     let image = decode_png(png)?;
-    if image.width().max(image.height()) <= 128 {
+    if image.width().max(image.height()) <= 640 {
         return Ok(png.to_vec());
     }
     let mut output = Cursor::new(Vec::new());
     image
-        .thumbnail(128, 128)
+        .resize(640, 640, image::imageops::FilterType::Lanczos3)
         .write_to(&mut output, ImageFormat::Png)
         .map_err(|_| InkError::Image)?;
     Ok(output.into_inner())

@@ -9,7 +9,7 @@ import 'ink_path.dart';
 import 'paper.dart';
 
 // Keep the paper phase and one grid interval of padding, as in canvas PDFs.
-Rect _drawingBounds(Size size, List<InkPath> marks) {
+Rect drawingBounds(Size size, List<InkPath> marks) {
   if (marks.isEmpty) return const Rect.fromLTWH(0, 0, 768, 1024);
   final bounds = marks
       .map((mark) => mark.bounds)
@@ -34,7 +34,7 @@ Future<Uint8List> renderPageImage({
   required bool jpeg,
 }) async {
   final bounds = infiniteCanvas
-      ? _drawingBounds(size, marks)
+      ? drawingBounds(size, marks)
       : Offset.zero & size;
   final scale = math.min(2.0, 3072 / bounds.longestSide);
   final width = (bounds.width * scale).ceil().clamp(1, 3072);
