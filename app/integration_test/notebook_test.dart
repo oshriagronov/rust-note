@@ -1474,6 +1474,7 @@ void main() {
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.widths, penWidths);
+    expect(reopened.widthSlot, 2);
     expect(reopened.swatches, before..[before.indexOf(0xc04968)] = sampled);
     tester.view.physicalSize = const Size(800, 1200);
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
@@ -1485,7 +1486,7 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, find.text('מחיקת צבע'));
     expect(reopened.swatches, isNot(contains(0xa15bc5)));
-    await _tap(tester, find.byTooltip('בינוני'));
+    await _tap(tester, find.byTooltip('רחב'));
     expect(find.byType(Slider), findsOneWidget);
     await tester.tapAt(tester.getCenter(_canvas));
     await tester.pumpAndSettle();
