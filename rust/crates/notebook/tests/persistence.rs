@@ -43,6 +43,46 @@ fn pdf_page_streams(pdf: &[u8]) -> Vec<String> {
 }
 
 #[test]
+fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let pen = Style {
+        width: 1.6,
+        opacity: 0.7,
+        line_style: LineStyle::Fixed,
+        ..PEN
+    };
+    let points = vec![
+        sample(20.25, 42., 0),
+        sample(22., 44., 1),
+        sample(24., 42., 2),
+    ];
+    store.commit(pen, points.clone()).unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    assert!(page.contains("0.160784 0.156863 0.258824 RG 1 J 1 j"));
+    assert!(page.contains(
+        "1.600000 w\n20.250000 42.000000 m\n22.031250 43.500000 l\n24.000000 42.000000 l\nS"
+    ));
+    assert!(String::from_utf8_lossy(&pdf).contains("/CA 0.700000"));
+    let mut varying = points;
+    varying[1].pressure = 1.;
+    store
+        .commit(
+            Style {
+                line_style: LineStyle::Variable,
+                ..pen
+            },
+            varying,
+        )
+        .unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    assert_eq!(page.matches(" RG 1 J 1 j").count(), 1);
+    assert!(page.contains("22.831 43.500 m"));
+}
+
+#[test]
 fn pdf_exports_only_the_selected_page_or_all_pages_in_order() {
     let temporary = tempfile::tempdir().unwrap();
     let mut manifest = Manifest::default();
@@ -428,7 +468,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
 
     let pdf = notebook::pdf::export(&store, Some(1)).unwrap();
-    assert!(pdf_page_streams(&pdf)[0].contains("123.200 110.000 m"));
+    assert!(pdf_page_streams(&pdf)[0].contains("6.400000 w\n120.000000 110.000000 m"));
     assert_eq!(store.delete_selection(1, selected).unwrap().removed, [1, 2]);
     store.reopen().unwrap();
     assert_eq!(
@@ -560,10 +600,13 @@ fn triangle_is_one_closed_element_after_reopening() {
 #[test]
 fn fountain_edges_and_pencil_grain_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
-    for (brush, y, width, opacity) in [
-        (Brush::Fountain, 40., 3.2, 1.),
-        (Brush::Pencil, 100., 6., 0.49),
+    let mut manifest = Manifest::default();
+    manifest.pages[0].height = 1000.;
+    let mut store = Store::create(dir.path(), &manifest).unwrap();
+    for (brush, y, width, opacity, line_style) in [
+        (Brush::Fountain, 40., 3.2, 1., LineStyle::Fixed),
+        (Brush::Pencil, 100., 6., 0.49, LineStyle::Fixed),
+        (Brush::Pencil, 160., 6., 0.49, LineStyle::Dotted),
     ] {
         let samples = (0..=100)
             .map(|i| {
@@ -577,7 +620,7 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
                     brush,
                     width,
                     opacity,
-                    line_style: LineStyle::Fixed,
+                    line_style,
                     ..PEN
                 },
                 samples,
@@ -588,10 +631,17 @@ fn fountain_edges_and_pencil_grain_survive_reopening() {
     let page = &pdf_page_streams(&pdf)[0];
     // The first nib tip lies 30 degrees above horizontal at radius 1.6.
     assert!(page.contains("21.386 39.200 l"));
+    assert_eq!(page.matches(" SCN ").count(), 5);
+    assert!(page.contains("1 J 1 j /Pattern CS"));
+    assert!(page.contains(" SCN 6.000000 w"));
     assert_eq!(page.matches(" scn").count(), 5);
+    let objects = String::from_utf8_lossy(&pdf);
+    assert_eq!(objects.matches("/PaintType 1").count(), 5);
+    assert_eq!(objects.matches("/Interpolate true /SMask ").count(), 5);
+    assert_eq!(objects.matches("/Subtype /Form").count(), 0);
     assert_eq!(
-        String::from_utf8_lossy(&pdf)
-            .matches("/PaintType 2")
+        objects
+            .matches("/Matrix [0.2000000000 0 0 0.2000000000 0.000000 1000.000000]")
             .count(),
         5
     );

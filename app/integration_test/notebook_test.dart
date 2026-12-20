@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FrameTiming, PictureRecorder;
 
 // ignore: implementation_imports
 import 'package:flutter_office/src/drawingml/style.dart' show SolidFill;
@@ -32,6 +32,7 @@ import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/platform/document_import.dart';
+import 'package:rust_note/rendering/ink_path.dart';
 
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
@@ -2661,6 +2662,235 @@ void main() {
       await _unmount(tester);
     },
   );
+
+  testWidgets('matches committed ink in native PDF rendering', (tester) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final entry = await library.create(title: 'Ink comparison source');
+    final source = await library.openNotebook(id: entry.entry.id);
+    await source.addPage();
+    await source.addPage();
+    final ids = await source.pageIds();
+    for (final (index, id) in ids.indexed) {
+      await source.commitText(
+        pageId: id,
+        position: const EraserPoint(x: 32, y: 16),
+        text: 'Source page ${index + 1}',
+        size: 14,
+        rgb: 0x141414,
+      );
+      await source.commitPageStroke(
+        pageId: id,
+        input: StrokeInput(
+          width: 12,
+          rgb: [0xec2340, 0x1ba438, 0x2016d6][index],
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: const [PointerSample(x: 200, y: 24, pressure: 1, timeMs: 0)],
+        ),
+      );
+    }
+
+    Future<List<String>> rasterize(Uint8List pdf) async {
+      final directory = await scratch.createTemp('rn219-');
+      final file = await File('${directory.path}/sample.pdf').writeAsBytes(pdf);
+      final count = await const MethodChannel('org.rustnote/document')
+          .invokeMethod<int>('renderPdf', {
+            'source': file.path,
+            'directory': directory.path,
+            'remaining': 3,
+          });
+      return [for (var i = 0; i < count!; i++) '${directory.path}/$i.png'];
+    }
+
+    final imported = await library.importDocument(
+      title: 'Ink comparison',
+      paths: await rasterize(await source.exportPdf()),
+    );
+    source.dispose();
+    final book = imported.session;
+    addTearDown(book.dispose);
+    final pages = await book.pageIds();
+    final annotationPage = pages.last;
+    final rows = [
+      (InkBrush.pen, StrokeLine.fixed, .7, 0x1537ba, 1.0),
+      (InkBrush.pen, StrokeLine.variable, 2.4, 0xa11932, 1.0),
+      (InkBrush.fountain, StrokeLine.fixed, 4.5, 0x11623d, 1.0),
+      (InkBrush.pencil, StrokeLine.fixed, 6.0, 0xe52b95, .65),
+      (InkBrush.highlighter, StrokeLine.fixed, 10.0, 0xc335ac, .4),
+      (InkBrush.pen, StrokeLine.dotted, 1.25, 0x1537ba, 1.0),
+      (InkBrush.pencil, StrokeLine.variable, 5.0, 0x6235c7, .55),
+      (InkBrush.pencil, StrokeLine.dotted, 4.0, 0x176a39, .65),
+    ];
+    for (final (index, (brush, line, width, rgb, opacity)) in rows.indexed) {
+      await book.commitPageStroke(
+        pageId: annotationPage,
+        input: StrokeInput(
+          width: width,
+          rgb: rgb,
+          opacity: opacity,
+          brush: brush,
+          line: line,
+          samples: [
+            for (var i = 0; i <= 192; i++)
+              PointerSample(
+                x: 24 + i * .96 + 6 * math.sin(i / 8),
+                y: 47 + 27.0 * index + 8 * math.sin(i / 5),
+                pressure: .5 + .5 * math.sin(i / 9),
+                timeMs: 5 * i,
+              ),
+          ],
+        ),
+      );
+    }
+    final snapshot = await book.loadPage(pageId: annotationPage);
+    final marks = snapshot.strokes.map(InkPath.committed).toList();
+    final current = await book.exportPdf(pageId: annotationPage);
+    final selected = await rasterize(
+      await book.sharePdf(ids: [pages.last, pages.first]),
+    );
+    final all = await rasterize(await book.exportPdf());
+    final single = await rasterize(current);
+    expect(selected, hasLength(2));
+    expect(all, hasLength(3));
+    expect(single, hasLength(1));
+    for (final (path, index) in [
+      (selected.first, 0),
+      (selected.last, 2),
+      for (final (i, path) in all.indexed) (path, i),
+    ]) {
+      final image = await decodeImageFromList(await File(path).readAsBytes());
+      final pixels = (await image.toByteData())!;
+      final offset =
+          ((24 * image.height ~/ 1024) * image.width +
+              200 * image.width ~/ 768) *
+          4;
+      const colors = [0xec2340, 0x1ba438, 0x2016d6];
+      for (var channel = 0; channel < 3; channel++) {
+        expect(
+          pixels.getUint8(offset + channel),
+          closeTo(colors[index] >> (16 - 8 * channel) & 255, 4),
+        );
+      }
+      image.dispose();
+    }
+    expect(
+      await File(selected.last).readAsBytes(),
+      await File(single.single).readAsBytes(),
+    );
+    expect(
+      await File(all.last).readAsBytes(),
+      await File(single.single).readAsBytes(),
+    );
+
+    // Keep PDF object offsets intact while asking both native PDF engines
+    // to render the top-left 256 × 256 points at higher magnification.
+    final box =
+        '/MediaBox [0 0 ${snapshot.width.toStringAsFixed(3)} '
+        '${snapshot.height.toStringAsFixed(3)}]';
+    final enlarged = Uint8List.fromList(current);
+    final boxStart = latin1.decode(current).indexOf(box);
+    expect(boxStart, greaterThan(0));
+    enlarged.setRange(
+      boxStart,
+      boxStart + box.length,
+      ascii.encode(
+        '/MediaBox [0 ${snapshot.height - 256} 256 ${snapshot.height}]'
+            .padRight(box.length),
+      ),
+    );
+
+    final backdrop = await decodeImageFromList(marks.first.png!);
+    try {
+      for (final (path, pageWidth, pageHeight) in [
+        (single.single, snapshot.width, snapshot.height),
+        ((await rasterize(enlarged)).single, 256.0, 256.0),
+      ]) {
+        final rendered = await decodeImageFromList(
+          await File(path).readAsBytes(),
+        );
+        final recorder = PictureRecorder();
+        final scale = rendered.height / pageHeight;
+        final canvas = Canvas(recorder)
+          ..scale(rendered.width / pageWidth, scale);
+        marks.first.draw(canvas, {marks.first.id!: backdrop});
+        for (final mark in marks.skip(1)) {
+          mark.draw(canvas, const {});
+        }
+        final picture = recorder.endRecording();
+        final reference = await picture.toImage(
+          rendered.width,
+          rendered.height,
+        );
+        final actual = (await rendered.toByteData())!;
+        final expected = (await reference.toByteData())!;
+        final isEnlarged = pageHeight == 256.0;
+        for (final (index, (brush, line, _, rgb, _)) in rows.indexed) {
+          final y = 47 + 27 * index;
+          final channel = [
+            rgb >> 16,
+            (rgb >> 8) & 255,
+            rgb & 255,
+          ].indexed.reduce((a, b) => a.$2 < b.$2 ? a : b).$1;
+          final actualInk = [0, 0, 0];
+          final expectedInk = [0, 0, 0];
+          var difference = 0;
+          for (
+            var py = ((y - 14) * scale).ceil();
+            py < (y + 14) * scale;
+            py++
+          ) {
+            for (var px = (14 * scale).ceil(); px < 224 * scale; px++) {
+              final offset = (py * rendered.width + px) * 4;
+              for (var c = 0; c < 3; c++) {
+                final a = 255 - actual.getUint8(offset + c);
+                final b = 255 - expected.getUint8(offset + c);
+                actualInk[c] += a;
+                expectedInk[c] += b;
+                if (c == channel) difference += (a - b).abs();
+              }
+            }
+          }
+          final ratios = [
+            for (var c = 0; c < 3; c++) actualInk[c] / expectedInk[c],
+          ];
+          final error = difference / expectedInk[channel];
+          final description =
+              '$brush $line at ${scale.toStringAsFixed(2)} px/pt';
+          debugPrint('RN219 scale=$scale row=$index ink=$ratios error=$error');
+          // Native rasterizers round and antialias subpixel edges differently.
+          // Check all channels so a darkened or untinted pencil cannot pass.
+          for (final ratio in ratios) {
+            expect(
+              ratio,
+              closeTo(1, isEnlarged ? .16 : .23),
+              reason: 'Channel coverage for $description',
+            );
+          }
+          // At normal zoom, a pencil dot spans only a few pixels and the
+          // grain is resampled differently by Flutter and native renderers.
+          final pixelTolerance = switch ((isEnlarged, brush, line)) {
+            (false, InkBrush.pencil, StrokeLine.dotted) => .39,
+            (false, _, _) => .31,
+            (true, InkBrush.pencil, _) => .18,
+            (true, _, _) => .085,
+          };
+          expect(
+            error,
+            lessThan(pixelTolerance),
+            reason: 'Pixel error for $description',
+          );
+        }
+        picture.dispose();
+        reference.dispose();
+        rendered.dispose();
+      }
+    } finally {
+      backdrop.dispose();
+    }
+  });
 
   testWidgets(
     'shares selected PDF pages, an editable note and multiple images',
