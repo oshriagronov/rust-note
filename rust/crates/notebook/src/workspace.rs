@@ -153,6 +153,8 @@ pub struct Organization {
     pub folder_id: Option<String>,
     pub favorite: bool,
     pub opened_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_viewed_page: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]

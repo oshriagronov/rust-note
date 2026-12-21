@@ -600,6 +600,115 @@ void main() {
     },
   );
 
+  testWidgets('reopens each notebook on its own last viewed page', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final first = (await library.create(title: 'Field journal')).entry;
+    final second = (await library.create(title: 'Lab notes')).entry;
+    for (final book in [first, second]) {
+      final session = await library.openNotebook(id: book.id);
+      await session.addPage();
+      await session.addPage();
+      session.dispose();
+    }
+    await library.create(title: 'Single sheet');
+    await library.createCanvas(title: 'Sketch canvas');
+
+    final app = _app(scratch);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _launch(tester, app);
+
+    Future<void> open(String title, int page, int count) async {
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      if (count > 1) {
+        await _waitFor(tester, find.text('Page $page of $count'));
+      }
+    }
+
+    await open(first.title, 1, 3);
+    await _tap(tester, find.byTooltip('Pages'));
+    await _tap(tester, find.bySemanticsLabel('Open page 3'));
+    await _waitFor(tester, find.text('Page 3 of 3'));
+    await _returnToLibrary(tester);
+
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpAndSettle();
+    await open(second.title, 1, 3);
+    await _scrollPages(tester, 1);
+    await _waitFor(tester, find.text('Page 2 of 3'));
+    // Save even when the app goes to the background with the editor open.
+    final workspaceFile = File('${scratch.path}/notebooks-v1/.workspace.json');
+    Future<int?> savedPage() async {
+      // Read the atomically replaced record without taking the writer lock.
+      final workspace = jsonDecode(await workspaceFile.readAsString());
+      return workspace['notebooks'][second.id]['last_viewed_page'] as int?;
+    }
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    try {
+      for (var attempt = 0; attempt < 50 && await savedPage() != 2; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      expect(await savedPage(), 2);
+    } finally {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    await _returnToLibrary(tester);
+    await open(first.title, 3, 3);
+    await _returnToLibrary(tester);
+
+    final reordered = await library.openNotebook(id: first.id);
+    await reordered.movePages(
+      pageIds: Uint32List.fromList([3]),
+      destination: 1,
+    );
+    reordered.dispose();
+    await _restart(tester, app);
+    await open(first.title, 2, 3);
+    expect(tester.widget<EditorScreen>(_editor).controller.page.id, 3);
+    final surface = tester.state<WritingCanvasState>(
+      find.byType(WritingCanvas),
+    );
+    expect(surface.photoPlacement?.pageId, 3);
+    await _returnToLibrary(tester);
+    await open(second.title, 2, 3);
+    await _returnToLibrary(tester);
+
+    final deleted = await library.openNotebook(id: first.id);
+    await deleted.deletePages(pageIds: Uint32List.fromList([3]));
+    deleted.dispose();
+    await _restart(tester, app);
+    await open(first.title, 1, 2);
+    await _returnToLibrary(tester);
+    await open('Single sheet', 1, 1);
+    final single = tester.widget<EditorScreen>(_editor).controller;
+    expect(single.pageCount, 1);
+    expect(single.page.id, 1);
+    await _returnToLibrary(tester);
+    await open('Sketch canvas', 1, 1);
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.infiniteCanvas,
+      true,
+    );
+    await _returnToLibrary(tester);
+    expect(
+      (await library.workspace()).notebooks
+          .singleWhere((book) => book.infiniteCanvas)
+          .lastViewedPage,
+      isNull,
+    );
+    await _unmount(tester);
+  });
+
   testWidgets('editor glides only when motion is enabled', (tester) async {
     final scratch = await _scratch();
     final library = await openLibraryIn(scratch.path);
@@ -2032,6 +2141,9 @@ void main() {
     await _tap(tester, find.text('Notebook history'));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.pageNumber, 3);
+    await reopened.goToPage(1);
+    await tester.pumpAndSettle();
     expect(reopened.canRedo, isFalse);
     await _tap(tester, find.byTooltip('Undo'));
     await _waitUntil(tester, () => reopened.canReopen && reopened.canRedo);
@@ -3615,8 +3727,10 @@ void main() {
       tester.view.physicalSize = const Size(800, 1200);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
-      await _waitFor(tester, find.text('Page 1 of 7'));
+      await _waitFor(tester, find.text('Page 7 of 7'));
       final reopen = tester.widget<EditorScreen>(_editor).controller;
+      await reopen.goToPage(1);
+      await tester.pumpAndSettle();
       expect(reopen.committed.value.skip(100).map((mark) => mark.id), [
         101,
         102,
@@ -4091,7 +4205,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
       );
-      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
       expect(
         tester.widget<EditorScreen>(_editor).controller.leftHanded,
         isFalse,
@@ -4107,11 +4221,11 @@ void main() {
       expect(find.byTooltip('Eraser').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Paper template').hitTestable(), findsOneWidget);
       final reopened = tester.widget<EditorScreen>(_editor).controller;
-      expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
-
-      await _scrollPages(tester, 1);
-      await _waitFor(tester, find.text('Page 2 of 2'));
       expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
+
+      await _scrollPages(tester, -1);
+      await _waitFor(tester, find.text('Page 1 of 2'));
+      expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
       await _returnToLibrary(tester);
       expect(tester.widget<Text>(_libraryLocation).data, 'Science');
 

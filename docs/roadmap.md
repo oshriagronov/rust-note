@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**Ready** · RN-214 pull to add a page, RN-215 library deletion, RN-217 theme palette review, RN-224 reopen on the last viewed page, RN-225 folder navigation, RN-227 page counter, and RN-228 add button.
+**Ready** · RN-214 pull to add a page, RN-215 library deletion, RN-217 theme palette review, RN-225 folder navigation, RN-227 page counter, and RN-228 add button.
 
 ## Verification policy
 
@@ -15,7 +15,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-214 | Ready | Add a page by pulling past the end of the last page in continuous pages. A single-finger swipe that keeps scrolling down beyond the last page shows a stretch with an add-page cue, and releasing past a threshold appends a page below and scrolls to it, like the Add page action. Builds on RN-213 momentum flicking. | On the Android tablet emulator and iPad simulator, a deliberate pull past the threshold adds exactly one page that reopens, backs up, restores and exports to PDF; a short pull springs back without adding one. Verify that momentum flicks reaching the end never add pages, stylus and pinch input never trigger it, single-page and infinite-canvas notebooks are unchanged, the added page can be deleted with page actions, and the cue works in portrait, landscape and Hebrew RTL. |
-| RN-224 | Ready | Reopen each paged notebook on the page the user last viewed before leaving it. Remember the location independently for each notebook and keep it associated with the page when pages are reordered. Preserve existing infinite-canvas reopening behavior. | On the Android tablet emulator and iPad simulator, navigate to different pages in two notebooks, exit and reopen each, and verify each returns to its own last viewed page, including after an app restart and when navigating through the page grid or scrolling. Reorder the remembered page and verify it still opens; if it has been deleted, open a valid remaining page. Check new and existing notebooks without a saved page, single-page notebooks, portrait and landscape, and infinite canvases. Add regression coverage. |
+| RN-224 | Done | Reopen each paged notebook on the page the user last viewed before leaving it. Remember the location independently for each notebook and keep it associated with the page when pages are reordered. Preserve existing infinite-canvas reopening behavior. | On the Android tablet emulator and iPad simulator, navigate to different pages in two notebooks, exit and reopen each, and verify each returns to its own last viewed page, including after an app restart and when navigating through the page grid or scrolling. Reorder the remembered page and verify it still opens; if it has been deleted, open a valid remaining page. Check new and existing notebooks without a saved page, single-page notebooks, portrait and landscape, and infinite canvases. Add regression coverage. [Verification](#rn-224-last-viewed-page) |
 | RN-227 | Ready | Remove the word “Page” from the note editor page counter while retaining the page numbers. | On the Android tablet emulator and iPad simulator, verify the counter shows the correct page numbers without the word “Page” as navigation and page counts change. Check portrait, landscape and Hebrew RTL. |
 | RN-101 | Done | One-page writing and persistence slice. Immediate preview, pressure capture, pen and highlighter, Rust commit, autosave and reopen. | Android tablet emulator passed draw/save/reopen and cold restart. iPad simulator and unsigned device builds packaged Rust. Rust and Flutter checks passed. |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
@@ -455,6 +455,12 @@ These are individual debug runs on simulated devices. The Android library still 
 #### RN-223 Pages opening
 
 The Android 15 tablet emulator and iPad Air simulator both showed all six page rasters on the first grid frame before the transition settled. The grid test then rotated to landscape and exercised selection, reordering and deletion. A host test delayed preview delivery, verified the first visible tile contained its image, reopened Pages without a second request and confirmed that editing invalidated the cached preview.
+
+### RN-224 last viewed page
+
+All 31 debug integration tests passed on the Android 15 tablet emulator and on the iPad Air 11-inch (M4) running the iPadOS 27 simulator. The RN-224 test used the page grid and scrolling to save different pages in two notebooks, checked the workspace record while an editor was backgrounded, and remounted the app to reload the workspace from disk. It verified that the saved page follows its ID after reordering and that deleting it opens the first remaining page. Coverage includes portrait and landscape, notebooks with no saved location, single-page notebooks and infinite canvases. The page grid, history, backup, document import and library settings regressions passed.
+
+Flutter analysis, 74 Flutter host tests, and 57 Rust workspace tests passed. The optional disk-full check was skipped. Tablet verification used debug builds.
 
 ### RN-226 external PDF opening
 

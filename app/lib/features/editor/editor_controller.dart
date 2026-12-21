@@ -308,6 +308,7 @@ class EditorController extends ChangeNotifier {
   bool get canReopen =>
       _active == null && _pending.isEmpty && !reopening && !editing;
   bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
+  int get viewedPageId => _viewportTarget ?? page.id;
   int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
   final bool infiniteCanvas;
   int get pageCount => _pages.length;
