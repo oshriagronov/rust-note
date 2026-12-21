@@ -103,12 +103,16 @@ impl Stroke {
             .is_some_and(|media| media.is_document_page(page))
     }
 
-    pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
+    pub(crate) fn validate(
+        &self,
+        page: &Page,
+        images: crate::media::ImageValidation,
+    ) -> Result<(), InkError> {
         if let Some(media) = &self.media {
             if self.shape.is_some() || !self.samples.is_empty() {
                 return Err(InkError::MediaBounds);
             }
-            media.validate(page)?;
+            media.validate(page, images)?;
         } else if self.samples.is_empty() || self.samples.len() > MAX_STROKE_SAMPLES {
             return Err(InkError::SampleCount);
         }

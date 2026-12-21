@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
+import '../../rendering/preview_cache.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
@@ -30,7 +32,10 @@ class _PageBrowserState extends State<PageBrowser> {
 
   bool _selecting = false;
   final _selected = <int>{};
-  final _previews = <(int, int, Object?, PagePaper?), Future<PagePreview>>{};
+  final _previews = PreviewCache<(int, int, Object?, PagePaper?), PagePreview>(
+    24,
+    (page) => page.strokes,
+  );
   List<int> _dragged = const [];
   List<int> _original = const [];
   int? _dragSource;
@@ -59,13 +64,8 @@ class _PageBrowserState extends State<PageBrowser> {
     id == controller.page.id ? controller.paper : null,
   );
 
-  Future<PagePreview> _loadPreview(int id) {
-    final key = _previewKey(id);
-    final preview = _previews.remove(key) ?? controller.loadPagePreview!(id);
-    _previews[key] = preview;
-    if (_previews.length > 24) _previews.remove(_previews.keys.first);
-    return preview;
-  }
+  Future<PagePreview> _loadPreview(int id) =>
+      _previews.get(_previewKey(id), () => controller.loadPagePreview!(id));
 
   @override
   void dispose() {
@@ -786,70 +786,72 @@ class _PageTileState extends State<PageTile>
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: FutureBuilder<PagePreview>(
-                  future: _preview,
-                  builder: (context, snapshot) {
-                    final page = snapshot.data;
-                    return AspectRatio(
-                      aspectRatio: page == null
-                          ? .75
-                          : page.width / page.height,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: page != null
-                                ? PageThumbnail(
-                                    size: Size(page.width, page.height),
-                                    strokes: page.strokes,
-                                    paper: page.paper,
-                                    paperRgb: page.paperRgb,
-                                  )
-                                : Center(
-                                    child: snapshot.hasError
-                                        ? Text(
-                                            widget.unavailable,
-                                            textAlign: TextAlign.center,
-                                          )
-                                        : const SizedBox.square(
-                                            dimension: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+                child: DeferredPreview(
+                  builder: (_) => FutureBuilder<PagePreview>(
+                    future: _preview,
+                    builder: (context, snapshot) {
+                      final page = snapshot.data;
+                      return AspectRatio(
+                        aspectRatio: page == null
+                            ? .75
+                            : page.width / page.height,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: page != null
+                                  ? PageThumbnail(
+                                      size: Size(page.width, page.height),
+                                      strokes: page.strokes,
+                                      paper: page.paper,
+                                      paperRgb: page.paperRgb,
+                                    )
+                                  : Center(
+                                      child: snapshot.hasError
+                                          ? Text(
+                                              widget.unavailable,
+                                              textAlign: TextAlign.center,
+                                            )
+                                          : const SizedBox.square(
+                                              dimension: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
                                             ),
-                                          ),
+                                    ),
+                            ),
+                            if (widget.selectable && widget.current)
+                              PositionedDirectional(
+                                top: 6,
+                                start: 6,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.surface,
+                                    shape: BoxShape.circle,
                                   ),
-                          ),
-                          if (widget.selectable && widget.current)
-                            PositionedDirectional(
-                              top: 6,
-                              start: 6,
+                                  child: Icon(
+                                    Icons.check_circle,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                              ),
+                            IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: colors.surface,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.check_circle,
-                                  color: colors.primary,
+                                  border: Border.all(
+                                    color: outline,
+                                    width: widget.current ? 2 : 1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                             ),
-                          IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: outline,
-                                  width: widget.current ? 2 : 1,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: 5),

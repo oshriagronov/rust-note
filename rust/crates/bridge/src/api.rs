@@ -402,7 +402,7 @@ impl NotebookLibrary {
 
     pub fn thumbnail(&self, id: String) -> Result<NotebookThumbnail> {
         let (page, strokes, paper) = self.library.thumbnail(&id)?;
-        let strokes = strokes.into_iter().map(render_thumbnail).collect();
+        let strokes = strokes.into_iter().map(render).collect();
         Ok(NotebookThumbnail {
             paper: page_paper(paper),
             paper_rgb: page.background.rgb(),
@@ -619,23 +619,33 @@ impl NotebookSession {
     }
 
     pub fn preview_page(&self, page_id: u32) -> Result<PagePreview> {
-        let store = self.lock()?;
-        let page = store
-            .notebook()
-            .manifest()
-            .pages
-            .iter()
-            .find(|page| page.id == page_id)
-            .ok_or(StoreError::PageNotFound)?;
-        Ok(PagePreview {
-            paper_rgb: page.background.rgb(),
-            width: page.width,
-            height: page.height,
-            paper: page_paper(store.edit_state(page_id)?.0),
-            strokes: store
+        let (paper_rgb, width, height, paper, geometry) = {
+            let store = self.lock()?;
+            let page = store
+                .notebook()
+                .manifest()
+                .pages
+                .iter()
+                .find(|page| page.id == page_id)
+                .ok_or(StoreError::PageNotFound)?;
+            let geometry = store
                 .visible_strokes(page_id)?
-                .map(|stroke| Ok(render_thumbnail(store.render_stroke(page_id, stroke.id)?)))
-                .collect::<Result<_>>()?,
+                .map(|stroke| store.render_stroke(page_id, stroke.id))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            (
+                page.background.rgb(),
+                page.width,
+                page.height,
+                page_paper(store.edit_state(page_id)?.0),
+                geometry,
+            )
+        };
+        Ok(PagePreview {
+            paper_rgb,
+            width,
+            height,
+            paper,
+            strokes: geometry.into_iter().map(render).collect(),
         })
     }
 
@@ -1146,15 +1156,6 @@ impl From<LocalPreferences> for Preferences {
             finger_drawing: value.finger_drawing,
         }
     }
-}
-
-fn render_thumbnail(mut stroke: StrokeGeometry) -> RenderedStroke {
-    if let Some((Media::Image { png, .. }, _)) = &mut stroke.media
-        && let Ok(thumbnail) = media::thumbnail_png(png)
-    {
-        *png = thumbnail;
-    }
-    render(stroke)
 }
 
 fn render(stroke: StrokeGeometry) -> RenderedStroke {

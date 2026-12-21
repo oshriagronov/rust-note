@@ -1,16 +1,18 @@
+import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
 import '../bridge/generated/api.dart';
-import 'artwork_images.dart';
 import 'ink_path.dart';
 import 'page_image.dart';
 import 'paper.dart';
 
 /// Both grids paint the complete page using the editor's ink and paper paths.
-class PageThumbnail extends StatefulWidget {
+class PageThumbnail extends StatelessWidget {
   const PageThumbnail({
     required this.size,
     required this.paper,
@@ -27,73 +29,196 @@ class PageThumbnail extends StatefulWidget {
   final bool infiniteCanvas;
 
   @override
-  State<PageThumbnail> createState() => _PageThumbnailState();
-}
-
-class _PageThumbnailState extends State<PageThumbnail> {
-  late List<InkPath> marks = widget.strokes.map(InkPath.committed).toList();
-
-  @override
-  void didUpdateWidget(PageThumbnail oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.strokes != oldWidget.strokes) {
-      marks = widget.strokes.map(InkPath.committed).toList();
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final area = widget.infiniteCanvas
-        ? drawingBounds(widget.size, marks)
-        : Offset.zero & widget.size;
-    return ArtworkImages(
-      key: ObjectKey(marks),
-      marks: marks,
-      builder: (images) => CustomPaint(
-        painter: _ThumbnailPainter(
-          area,
-          widget.paper,
-          widget.paperRgb,
-          marks,
-          images,
-        ),
-        child: const SizedBox.expand(),
-      ),
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pixels = constraints.biggest * ratio;
+        if (pixels.isEmpty) return const SizedBox.shrink();
+        return _TileImage(page: this, pixels: pixels);
+      },
     );
   }
 }
 
-class _ThumbnailPainter extends CustomPainter {
-  _ThumbnailPainter(this.area, this.paper, this.rgb, this.marks, this.images);
-
-  final Rect area;
-  final PagePaper paper;
-  final int? rgb;
-  final List<InkPath> marks;
-  final Map<int, ui.Image> images;
+class _TileImage extends StatefulWidget {
+  const _TileImage({required this.page, required this.pixels});
+  final PageThumbnail page;
+  final Size pixels;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width / area.width, size.height / area.height);
-    canvas.save();
-    canvas.translate(
-      size.width / 2 - area.center.dx * scale,
-      size.height / 2 - area.center.dy * scale,
-    );
-    canvas.scale(scale);
-    canvas.clipRect(area);
-    paintPaper(canvas, area, paper, rgb: rgb);
-    for (final mark in marks) {
-      mark.draw(canvas, images);
-    }
-    canvas.restore();
+  State<_TileImage> createState() => _TileImageState();
+}
+
+// Use a token so the raster cache never retains source PNGs or stroke lists.
+typedef _TileKey = (Object, Size, Size, PagePaper, int?, bool);
+
+class _TileImageState extends State<_TileImage> {
+  static final _tokens = Expando<Object>();
+  static final _cache = <_TileKey, ui.Image>{};
+  static int _bytes = 0;
+  static Future<void> _pending = Future<void>.value();
+  ui.Image? _image;
+  _TileKey? _key;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
   @override
-  bool shouldRepaint(_ThumbnailPainter old) =>
-      old.area != area ||
-      old.paper != paper ||
-      old.rgb != rgb ||
-      old.marks != marks ||
-      old.images != images;
+  void didUpdateWidget(_TileImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _load();
+  }
+
+  void _load() {
+    final page = widget.page;
+    final key = (
+      _tokens[page.strokes] ??= Object(),
+      widget.pixels,
+      page.size,
+      page.paper,
+      page.paperRgb,
+      page.infiniteCanvas,
+    );
+    if (_key == key) return;
+    _key = key;
+    _image?.dispose();
+    _image = _cached(key);
+    if (_image != null) return;
+    // Queue one page at a time. Skip tiles discarded during a scroll before
+    // constructing paths or sending work to the raster thread.
+    _pending = _pending.then((_) async {
+      if (!mounted || key != _key || _image != null) return;
+      try {
+        final image = _cached(key) ?? await _render(widget.page, widget.pixels);
+        if (!mounted || key != _key) {
+          image.dispose();
+          return;
+        }
+        if (!_cache.containsKey(key)) {
+          _cache[key] = image.clone();
+          _bytes += image.width * image.height * 4;
+          while (_bytes > 24 * 1024 * 1024) {
+            final oldest = _cache.remove(_cache.keys.first)!;
+            _bytes -= oldest.width * oldest.height * 4;
+            oldest.dispose();
+          }
+        }
+        setState(() => _image = image);
+      } catch (error, stack) {
+        developer.log(
+          'Unable to render preview',
+          name: 'rust_note',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    });
+  }
+
+  static ui.Image? _cached(_TileKey key) {
+    final image = _cache.remove(key);
+    if (image == null) return null;
+    _cache[key] = image;
+    return image.clone();
+  }
+
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RawImage(image: _image, fit: BoxFit.contain);
+}
+
+Future<ui.Image> _render(PageThumbnail page, Size pixels) async {
+  final marks = [
+    for (final stroke in page.strokes)
+      InkPath.committed(stroke, trackSamples: false),
+  ];
+  final area = page.infiniteCanvas
+      ? drawingBounds(page.size, marks)
+      : Offset.zero & page.size;
+  final scale = math.min(
+    pixels.width / area.width,
+    pixels.height / area.height,
+  );
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)
+    ..scale(scale)
+    ..translate(-area.left, -area.top);
+  paintPaper(canvas, area, page.paper, rgb: page.paperRgb);
+  for (final mark in marks) {
+    final media = mark.media;
+    final png = mark.png;
+    if (media == null || png == null) {
+      mark.draw(canvas, const {});
+      continue;
+    }
+    if (!area.overlaps(mark.bounds)) continue;
+    final transform = media.transform;
+    final factor =
+        math.sqrt(transform.a * transform.a + transform.b * transform.b) *
+        scale;
+    try {
+      final image = await _decode(
+        png,
+        media.width * factor,
+        media.height * factor,
+      );
+      try {
+        mark.draw(canvas, {mark.id!: image});
+      } finally {
+        image.dispose();
+      }
+    } catch (error, stack) {
+      developer.log(
+        'Unable to decode preview image',
+        name: 'rust_note',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(
+      (area.width * scale).ceil(),
+      (area.height * scale).ceil(),
+    );
+  } finally {
+    picture.dispose();
+  }
+}
+
+Future<ui.Image> _decode(Uint8List bytes, double width, double height) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      final scale = math.min(
+        1.0,
+        math.max(width / descriptor.width, height / descriptor.height),
+      );
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: math.max(1, (descriptor.width * scale).ceil()),
+        targetHeight: math.max(1, (descriptor.height * scale).ceil()),
+      );
+      try {
+        return (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
 }

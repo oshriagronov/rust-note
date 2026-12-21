@@ -64,6 +64,9 @@ fi
 if [[ ${RN_ERASER_BENCH:-0} == 1 ]]; then
     fixture="--dart-define=RN_ERASER_BENCH=true"
 fi
+if [[ ${RN_GRID_BENCH:-false} == true ]]; then
+    fixture="--dart-define=RN_GRID_BENCH=true"
+fi
 if [[ ${RN_ANDROID_PROFILE:-0} == 1 ]]; then
     "$flutter_bin" drive --profile --no-pub -d "$serial" "$fixture" \
         --driver=test_driver/integration_test.dart --target=integration_test/notebook_test.dart

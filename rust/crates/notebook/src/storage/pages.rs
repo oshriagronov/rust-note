@@ -99,7 +99,7 @@ impl Store {
                 shape: None,
                 media: Some(media),
             };
-            validate_next_stroke(&staged, index, &stroke)?;
+            validate_next_stroke(&staged, index, &stroke, ImageValidation::Full)?;
             let data = serde_json::to_vec(&stroke)?;
             total += data.len() as u64;
             if data.len() as u64 > MAX_STROKE_BYTES || total > MAX_JOURNAL_BYTES {
@@ -274,7 +274,7 @@ impl Store {
                         geometry,
                     }],
                 };
-                validate_paste(&staged, index, &record)?;
+                validate_paste(&staged, index, &record, ImageValidation::Full)?;
                 let data = serde_json::to_vec(&record)?;
                 bytes += data.len() as u64;
                 if data.len() as u64 > MAX_STROKE_BYTES

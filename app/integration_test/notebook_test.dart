@@ -35,6 +35,7 @@ import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
 import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
+import 'grid_scroll.dart';
 
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
@@ -85,6 +86,11 @@ void main() {
     binding.platformDispatcher.localesTestValue = const [Locale('en')];
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
+
+  if (const bool.fromEnvironment('RN_GRID_BENCH')) {
+    registerGridScrollBenchmark();
+    return;
+  }
 
   if (const bool.fromEnvironment('RN_DOCUMENT_BENCH')) {
     testWidgets('measures external document opening', (tester) async {

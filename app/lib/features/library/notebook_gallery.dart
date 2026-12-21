@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
@@ -47,7 +48,7 @@ class NotebookGallery extends StatelessWidget {
         grid: grid,
         headerHeight: headerHeight,
         footerHeight: footerHeight,
-        thumbnail: thumbnail(book),
+        thumbnail: () => thumbnail(book),
         onOpen: interactive ? () => onOpen(book) : null,
         onAction: interactive
             ? (action, origin) => onAction(book, action, origin)
@@ -113,7 +114,7 @@ class _NotebookTile extends StatelessWidget {
   final bool grid;
   final double headerHeight;
   final double footerHeight;
-  final Future<NotebookThumbnail> thumbnail;
+  final Future<NotebookThumbnail> Function() thumbnail;
   final VoidCallback? onOpen;
   final void Function(NotebookAction, Rect)? onAction;
 
@@ -237,9 +238,9 @@ class _NotebookTile extends StatelessWidget {
           ),
       ],
     );
-    final preview = _Preview(
-      thumbnail: thumbnail,
-      infiniteCanvas: book.infiniteCanvas,
+    final preview = DeferredPreview(
+      builder: (_) =>
+          _Preview(thumbnail: thumbnail(), infiniteCanvas: book.infiniteCanvas),
     );
     return Card(
       margin: EdgeInsets.zero,

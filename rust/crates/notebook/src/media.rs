@@ -11,6 +11,12 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{document::Page, ink::InkError};
 
+#[derive(Clone, Copy)]
+pub(crate) enum ImageValidation {
+    Full,
+    Preview,
+}
+
 pub const MAX_IMAGE_INPUT: usize = 16 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 800;
 const DOCUMENT_PAGE_EDGE: f64 = 1024.0;
@@ -263,7 +269,7 @@ impl Media {
         }
     }
 
-    pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
+    pub(crate) fn validate(&self, page: &Page, images: ImageValidation) -> Result<(), InkError> {
         let bounds = self.bounds();
         if bounds.width <= 0.0
             || bounds.height <= 0.0
@@ -284,9 +290,16 @@ impl Media {
                     return Err(InkError::MediaBounds);
                 }
             }
-            Self::Image { png, .. } => {
-                decode_png(png)?;
-            }
+            Self::Image { png, .. } => match images {
+                ImageValidation::Full => {
+                    decode_png(png)?;
+                }
+                ImageValidation::Preview => {
+                    png_reader(png)
+                        .into_decoder()
+                        .map_err(|_| InkError::Image)?;
+                }
+            },
         }
         Ok(())
     }
@@ -317,13 +330,17 @@ fn validate_text(text: &str, size: f64) -> Result<(), InkError> {
 }
 
 pub(crate) fn decode_png(png: &[u8]) -> Result<DynamicImage, InkError> {
+    png_reader(png).decode().map_err(|_| InkError::Image)
+}
+
+fn png_reader(png: &[u8]) -> ImageReader<Cursor<&[u8]>> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = Limits::default();
     limits.max_image_width = Some(1600);
     limits.max_image_height = Some(1600);
     limits.max_alloc = Some(24 * 1024 * 1024);
     reader.limits(limits);
-    reader.decode().map_err(|_| InkError::Image)
+    reader
 }
 
 pub(crate) struct Glyph<'a> {
@@ -598,19 +615,6 @@ impl rustybuzz::ttf_parser::OutlineBuilder for TextOutline {
     fn close(&mut self) {
         self.command(4.0, &[]);
     }
-}
-
-pub fn thumbnail_png(png: &[u8]) -> Result<Vec<u8>, InkError> {
-    let image = decode_png(png)?;
-    if image.width().max(image.height()) <= 640 {
-        return Ok(png.to_vec());
-    }
-    let mut output = Cursor::new(Vec::new());
-    image
-        .resize(640, 640, image::imageops::FilterType::Lanczos3)
-        .write_to(&mut output, ImageFormat::Png)
-        .map_err(|_| InkError::Image)?;
-    Ok(output.into_inner())
 }
 
 /// Encode a page already composited onto opaque paper by the editor.

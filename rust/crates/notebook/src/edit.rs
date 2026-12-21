@@ -213,6 +213,24 @@ pub(crate) struct Journal {
     entries: Vec<Entry>,
 }
 
+impl Journal {
+    pub(crate) fn read(directory: &Path, page_id: u32) -> Result<Self, StoreError> {
+        match read_limited(&directory.join(file_name(page_id)), MAX_BYTES) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(Self::default())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn has_notebook_template(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| matches!(entry.command, Command::Template { .. }))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct History {
     journal: Journal,
@@ -247,13 +265,22 @@ impl History {
         strokes: Option<&[Stroke]>,
         pastes: &BTreeMap<u32, Vec<PasteGeometry>>,
     ) -> Result<Self, StoreError> {
-        let journal = match read_limited(&directory.join(file_name(page.id)), MAX_BYTES) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                Journal::default()
-            }
-            Err(error) => return Err(error),
-        };
+        Self::replay(
+            Journal::read(directory, page.id)?,
+            page,
+            stroke_count,
+            strokes,
+            pastes,
+        )
+    }
+
+    pub(crate) fn replay(
+        journal: Journal,
+        page: &Page,
+        stroke_count: u32,
+        strokes: Option<&[Stroke]>,
+        pastes: &BTreeMap<u32, Vec<PasteGeometry>>,
+    ) -> Result<Self, StoreError> {
         let mut history = Self::default();
         let mut last = 0;
         for entry in &journal.entries {

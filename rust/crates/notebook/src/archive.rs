@@ -168,7 +168,13 @@ pub(crate) fn stage(
             let kind: RecordKind = serde_json::from_slice(&record)?;
             let page_id = notebook.manifest.file_page(page);
             let is_paste = kind.paste.is_some();
-            replay_record(&mut notebook, index, &record, is_paste)?;
+            replay_record(
+                &mut notebook,
+                index,
+                &record,
+                is_paste,
+                crate::media::ImageValidation::Full,
+            )?;
             let name = if is_paste {
                 paste_name(page_id, id)
             } else {

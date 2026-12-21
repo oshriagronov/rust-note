@@ -458,4 +458,43 @@ fn cover_uses_effective_paper_and_distinguishes_a_page_sized_photo_from_its_sour
     assert_eq!(marks.len(), 2);
     assert!(marks[0].fixed_media);
     assert!(!marks[1].fixed_media);
+
+    let mut store = library.open_notebook(&id).unwrap();
+    store.step_history(second, false).unwrap();
+    assert_eq!(
+        library.thumbnail(&id).unwrap().2,
+        notebook::edit::Paper::Blank
+    );
+    store.step_history(second, true).unwrap();
+    assert_eq!(
+        library.thumbnail(&id).unwrap().2,
+        notebook::edit::Paper::Grid
+    );
+}
+
+#[test]
+fn cover_defers_png_pixel_decoding_but_open_rejects_truncated_image() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let png = root.path().join("small.png");
+    fs::write(&png, reference_image()).unwrap();
+    let (store, _) = library
+        .import_document("Small", vec![png.to_string_lossy().into_owned().into()])
+        .unwrap();
+    let id = store.notebook().manifest().notebook_id.clone();
+    let page = store.notebook().manifest().pages[0].id;
+    drop(store);
+    let record = root
+        .path()
+        .join("notebooks-v1")
+        .join(&id)
+        .join(format!("page-{page:010}-stroke-00000001.json"));
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    let encoded = &mut json["media"]["image"]["png"];
+    let full = encoded.as_str().unwrap();
+    *encoded = serde_json::Value::String(full[..full.len() / 8 * 4].to_owned());
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    assert_eq!(library.thumbnail(&id).unwrap().1.len(), 1);
+    assert!(library.open_notebook(&id).is_err());
 }

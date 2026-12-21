@@ -410,6 +410,19 @@ All 29 debug integration tests passed on both the isolated Android 15 tablet emu
 - A three-page PDF kept its 300 × 450, cropped 600.5 × 900.25 and rotated 360 × 240 point sheets after annotation, reopening, backup, restore and export. Both native renderers measured the original 60-point square within three points on each axis. Imported source protection, PDF handwriting, page reordering and legacy notebook migration passed.
 - All 73 Flutter host tests and 53 Rust tests passed, including a full-page photo over a fixed source, invalid dimensions and a notebook template set on a later page. Formatting, Flutter analysis and Clippy passed. The optional disk-full test, physical tablets and signing were untested.
 
+#### RN-223 scrolling regression
+
+The opt-in grid benchmark scrolls down and back through 32 notebooks and a 32-page document. Each preview combines a 1,200 × 1,600 scan with 175 variable-width strokes. Compared with commit `8034029`, the grids now defer work during fast flings, decode images at tile resolution and cache finished previews. The editor and grids retain all visible marks.
+
+| Debug target | Grid | 95th-percentile frame span before | After |
+| --- | --- | ---: | ---: |
+| Android 15 tablet emulator | Library | 436.7 ms | 126.4 ms |
+| Android 15 tablet emulator | Pages | 269.8 ms | 25.0 ms |
+| iPad Air 11-inch (M4), iPadOS 27 simulator | Library | 81.9 ms | 22.0 ms |
+| iPad Air 11-inch (M4), iPadOS 27 simulator | Pages | 58.4 ms | 25.3 ms |
+
+These are individual debug runs on simulated devices. The Android library still showed long frames with dense covers. On the same Android emulator with Apple M2 host graphics, the optimized profile build measured 7.6 ms for the library and 10.9 ms for pages at the 95th percentile. All 29 debug integration tests passed on each tablet target. The host suites passed 54 Rust tests and 73 Flutter tests, including image fidelity, template undo and redo, and rejecting a damaged image when opening a notebook.
+
 ## Updating the roadmap
 
 Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.
