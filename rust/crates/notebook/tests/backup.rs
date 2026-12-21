@@ -144,6 +144,17 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
         store.edit_state(second).unwrap(),
         (Paper::Lined, true, false)
     );
+
+    let selected = support.path().join("selected.rustnote");
+    store.write_pages(&selected, &[1]).unwrap();
+    let selected = library.restore_backup(&selected).unwrap().entry;
+    let selection = library.open_notebook(&selected.id).unwrap();
+    assert_eq!(
+        selection.edit_state(1).unwrap(),
+        (Paper::Blank, true, false)
+    );
+    drop(selection);
+
     for _ in 0..4 {
         assert_eq!(store.step_history(1, false).unwrap().page_id, Some(second));
     }

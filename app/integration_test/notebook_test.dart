@@ -2793,6 +2793,29 @@ void main() {
       await reopened.goToPage(2);
       await tester.pumpAndSettle();
       await checkFixedPage();
+      // Reopened source images remain visible after exhausting all overlay edits.
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canUndo, isTrue);
+        await _tap(tester, find.byTooltip('Undo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+        expect(reopened.pageNumber, 2);
+        expect(reopened.committed.value.single.media?.fixed, isTrue);
+      }
+      expect(reopened.canUndo, isFalse);
+      expect(
+        (await reopened.loadPagePreview!(ids.first))
+            .strokes
+            .single
+            .media
+            ?.fixed,
+        isTrue,
+      );
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canRedo, isTrue);
+        await _tap(tester, find.byTooltip('Redo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+      }
+      expect(reopened.canRedo, isFalse);
       await _returnToLibrary(tester);
       await _unmount(tester);
 
