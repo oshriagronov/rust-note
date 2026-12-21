@@ -245,7 +245,13 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
         store.notebook().strokes_on(1).unwrap(),
         std::slice::from_ref(&original)
     );
-    assert_eq!(store.notebook().strokes_on(2).unwrap(), [original]);
+    assert_eq!(
+        store.notebook().strokes_on(2).unwrap(),
+        [notebook::ink::Stroke {
+            history_sequence: 1,
+            ..original
+        }]
+    );
     assert!(store.notebook().strokes_on(3).unwrap().is_empty());
     assert_eq!(
         fs::read(directory.join("stroke-00000001.json")).unwrap(),

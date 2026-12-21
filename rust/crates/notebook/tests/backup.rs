@@ -131,11 +131,36 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
         store.edit_state(second).unwrap(),
         (Paper::Lined, true, false)
     );
-    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, true));
-    store.step_history(1, true).unwrap();
-    assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
-    store.step_history(1, false).unwrap();
-    assert_eq!(store.step_history(1, false).unwrap().restored, [2]);
+    // The first page's undone paper change was discarded by editing page two.
+    assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, false));
+    assert_eq!(store.step_history(1, true).unwrap().page_id, None);
+    assert_eq!(store.step_history(1, false).unwrap().page_id, Some(second));
+    assert_eq!(
+        store.edit_state(second).unwrap(),
+        (Paper::Blank, true, true)
+    );
+    assert_eq!(store.step_history(1, true).unwrap().page_id, Some(second));
+    assert_eq!(
+        store.edit_state(second).unwrap(),
+        (Paper::Lined, true, false)
+    );
+
+    let selected = support.path().join("selected.rustnote");
+    store.write_pages(&selected, &[1]).unwrap();
+    let selected = library.restore_backup(&selected).unwrap().entry;
+    let selection = library.open_notebook(&selected.id).unwrap();
+    assert_eq!(
+        selection.edit_state(1).unwrap(),
+        (Paper::Blank, true, false)
+    );
+    drop(selection);
+
+    for _ in 0..4 {
+        assert_eq!(store.step_history(1, false).unwrap().page_id, Some(second));
+    }
+    let erase = store.step_history(second, false).unwrap();
+    assert_eq!(erase.page_id, Some(1));
+    assert_eq!(erase.restored, [2]);
     assert_eq!(store.commit(PEN, vec![sample(14., 25., 0)]).unwrap().id, 3);
 }
 

@@ -808,3 +808,106 @@ fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
     store.step_history(3, false).unwrap();
     assert_eq!(store.page_papers(), [Paper::Blank; 2]);
 }
+
+#[test]
+fn notebook_history_survives_reordering_reopen_and_failed_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let second = store.add_page().unwrap().id;
+    let third = store.add_page().unwrap().id;
+    store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
+    store
+        .commit_on_page(second, PEN, vec![sample(20., 20., 0)])
+        .unwrap();
+    store.commit(PEN, vec![sample(30., 30., 0)]).unwrap();
+    store.move_page(second, 0).unwrap();
+
+    let blocked = dir.path().join("page-0000000001-edits.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(store.step_history(third, false).is_err());
+    assert_eq!(
+        store.edit_state(third).unwrap(),
+        (Paper::Blank, true, false)
+    );
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    fs::remove_dir(blocked).unwrap();
+
+    let first_undo = store.step_history(third, false).unwrap();
+    assert_eq!((first_undo.page_id, first_undo.removed), (Some(1), vec![2]));
+    assert_eq!(
+        store.step_history(third, false).unwrap().page_id,
+        Some(second)
+    );
+    store.reopen().unwrap();
+    assert_eq!(store.visible_strokes(second).unwrap().count(), 0);
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
+
+    let blocked = dir.path().join("page-0000000003-stroke-00000001.json");
+    fs::create_dir(&blocked).unwrap();
+    assert!(
+        store
+            .commit_on_page(third, PEN, vec![sample(40., 40., 0)])
+            .is_err()
+    );
+    fs::remove_dir(blocked).unwrap();
+    assert_eq!(
+        store.step_history(third, true).unwrap().page_id,
+        Some(second)
+    );
+    store.reopen().unwrap();
+    assert_eq!(store.step_history(third, true).unwrap().page_id, Some(1));
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+
+    store.step_history(third, false).unwrap();
+    store
+        .commit_on_page(third, PEN, vec![sample(40., 40., 0)])
+        .unwrap();
+    assert!(!store.edit_state(1).unwrap().2);
+    store.delete_page(third).unwrap();
+    store.reopen().unwrap();
+    assert!(!store.edit_state(1).unwrap().2);
+}
+
+#[test]
+fn retains_legacy_page_local_history_without_inventing_cross_page_timestamps() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store.add_page().unwrap();
+    store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
+    store
+        .commit_on_page(2, PEN, vec![sample(20., 20., 0)])
+        .unwrap();
+    drop(store);
+
+    // These records have the on-disk shape used before notebook-wide history.
+    for name in [
+        "stroke-00000001.json",
+        "page-0000000002-stroke-00000001.json",
+    ] {
+        let path = dir.path().join(name);
+        let mut stroke: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        stroke.as_object_mut().unwrap().remove("history_sequence");
+        fs::write(path, serde_json::to_vec(&stroke).unwrap()).unwrap();
+    }
+    fs::write(
+        dir.path().join("page-0000000001-edits.json"),
+        r#"{"entries":[{"after_stroke":1,"command":"undo"}]}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("page-0000000002-edits.json"),
+        r#"{"entries":[{"after_stroke":1,"command":{"paper":"grid"}}]}"#,
+    )
+    .unwrap();
+
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.edit_state(2).unwrap(), (Paper::Grid, true, true));
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
+    assert_eq!(store.visible_strokes(2).unwrap().count(), 1);
+    assert_eq!(store.step_history(2, true).unwrap().page_id, Some(1));
+    store.reopen().unwrap();
+    assert_eq!(store.step_history(2, false).unwrap().page_id, Some(1));
+    assert_eq!(store.step_history(1, false).unwrap().page_id, Some(2));
+    assert_eq!(store.edit_state(2).unwrap(), (Paper::Blank, true, true));
+}

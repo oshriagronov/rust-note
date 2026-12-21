@@ -1925,6 +1925,123 @@ void main() {
     check.dispose();
   });
 
+  testWidgets('undo and redo follow notebook order across pages and previews', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final entry = (await library.create(title: 'Notebook history')).entry;
+    final session = await library.openNotebook(id: entry.id);
+    await session.addPage();
+    await session.addPage();
+    const stroke = StrokeInput(
+      width: 8,
+      rgb: 0,
+      opacity: 1,
+      brush: InkBrush.pen,
+      line: StrokeLine.fixed,
+      samples: [PointerSample(x: 90, y: 120, pressure: 1, timeMs: 0)],
+    );
+    for (final id in [1, 2, 1]) {
+      await session.commitPageStroke(pageId: id, input: stroke);
+    }
+    await session.setPaper(pageId: 1, paper: PagePaper.grid);
+    session.dispose();
+    library.dispose();
+
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Notebook history'));
+    await _waitFor(tester, _canvas);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    await controller.changePages(
+      2,
+      PageAction.setTemplate,
+      template: PagePaper.dots,
+    );
+    await controller.goToPage(3);
+    await tester.pumpAndSettle();
+
+    Future<List<(int, PagePaper)>> previews() async {
+      await _tap(tester, find.byTooltip('Pages'));
+      await _waitFor(tester, find.byType(PageTile));
+      final tiles = tester.widgetList<PageTile>(find.byType(PageTile)).toList()
+        ..sort((first, second) => first.number.compareTo(second.number));
+      final result = [
+        for (final tile in tiles)
+          await tile.load().then((page) => (page.strokes.length, page.paper)),
+      ];
+      await _tap(tester, find.byTooltip('Close pages'));
+      return result;
+    }
+
+    Future<void> step(String label) async {
+      await _tap(tester, find.byTooltip(label));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.pageNumber, 3);
+      expect(controller.committed.value, isEmpty);
+    }
+
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.dots),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.grid),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    expect(controller.paper, PagePaper.blank);
+    await step('Undo');
+    expect(await previews(), [
+      (1, PagePaper.blank),
+      (1, PagePaper.blank),
+      (0, PagePaper.blank),
+    ]);
+    await step('Undo');
+    expect(await previews(), [
+      (1, PagePaper.blank),
+      (0, PagePaper.blank),
+      (0, PagePaper.blank),
+    ]);
+    await step('Undo');
+    expect(controller.canUndo, isFalse);
+    expect(controller.canRedo, isTrue);
+    for (var count = 0; count < 5; count++) {
+      await step('Redo');
+    }
+    expect(controller.canRedo, isFalse);
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.dots),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    await step('Undo');
+    expect(controller.canRedo, isTrue);
+    expect(
+      await controller.insertText(const Offset(160, 200), 'New edit', 24),
+      isTrue,
+    );
+    expect(controller.canRedo, isFalse);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Notebook history'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.canRedo, isFalse);
+    await _tap(tester, find.byTooltip('Undo'));
+    await _waitUntil(tester, () => reopened.canReopen && reopened.canRedo);
+    expect(reopened.pageNumber, 1);
+    expect(reopened.committed.value, hasLength(2));
+    expect((await reopened.loadPagePreview!(3)).strokes, isEmpty);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets('page menu edits one sheet and preserves order on reopen', (
     tester,
   ) async {
@@ -2552,6 +2669,8 @@ void main() {
       await open();
       final editor = tester.widget<EditorScreen>(_editor).controller;
       await checkFixedPage();
+      expect(editor.canUndo, isFalse);
+      expect(editor.canRedo, isFalse);
       await editor.goToPage(2);
       await tester.pumpAndSettle();
       expect(editor.pageNumber, 2);
@@ -2569,6 +2688,30 @@ void main() {
         kind: PointerDeviceKind.stylus,
       );
       await _waitUntil(tester, () => editor.committed.value.length == 2);
+      // History belongs to the notebook: undo the page-one overlay while
+      // page two remains visible, then redo it without moving the viewport.
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      expect(editor.canUndo, isTrue);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => editor.canReopen && editor.canRedo);
+      expect(editor.canUndo, isFalse);
+      expect(editor.pageNumber, 2);
+      expect(editor.committed.value.single.media?.fixed, isTrue);
+      expect(editor.canRedo, isTrue);
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(editor.committed.value, hasLength(1));
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      expect(editor.canRedo, isTrue);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => editor.canReopen && !editor.canRedo);
+      expect(editor.pageNumber, 2);
+      expect(editor.committed.value.single.media?.fixed, isTrue);
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(editor.committed.value, hasLength(2));
       final placement = tester
           .state<WritingCanvasState>(find.byType(WritingCanvas))
           .photoPlacement!;
@@ -2650,6 +2793,29 @@ void main() {
       await reopened.goToPage(2);
       await tester.pumpAndSettle();
       await checkFixedPage();
+      // Reopened source images remain visible after exhausting all overlay edits.
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canUndo, isTrue);
+        await _tap(tester, find.byTooltip('Undo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+        expect(reopened.pageNumber, 2);
+        expect(reopened.committed.value.single.media?.fixed, isTrue);
+      }
+      expect(reopened.canUndo, isFalse);
+      expect(
+        (await reopened.loadPagePreview!(ids.first))
+            .strokes
+            .single
+            .media
+            ?.fixed,
+        isTrue,
+      );
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canRedo, isTrue);
+        await _tap(tester, find.byTooltip('Redo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+      }
+      expect(reopened.canRedo, isFalse);
       await _returnToLibrary(tester);
       await _unmount(tester);
 

@@ -498,3 +498,56 @@ fn cover_defers_png_pixel_decoding_but_open_rejects_truncated_image() {
     assert_eq!(library.thumbnail(&id).unwrap().1.len(), 1);
     assert!(library.open_notebook(&id).is_err());
 }
+
+#[test]
+fn restores_previously_undone_pdf_sources_and_keeps_them_out_of_history() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let source = support.path().join("page.png");
+    fs::write(&source, reference_image()).unwrap();
+    let page = || notebook::media::StagedPage {
+        path: source.to_string_lossy().into_owned(),
+        points: None,
+    };
+    let (store, _) = library
+        .import_document("Imported", vec![page(), page()])
+        .unwrap();
+    let manifest = store.notebook().manifest();
+    let id = manifest.notebook_id.clone();
+    let first = manifest.pages[0].id;
+    let second = manifest.pages[1].id;
+    let original_pdf = pdf::export(&store, None).unwrap();
+    drop(store);
+
+    // A page-local Undo could previously hide the imported image.
+    let directory = support.path().join("notebooks-v1").join(&id);
+    fs::write(
+        directory.join(format!("page-{second:010}-edits.json")),
+        r#"{"entries":[{"after_stroke":1,"command":"undo"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(library.thumbnail(&id).unwrap().1.len(), 1);
+    let mut store = library.open_notebook(&id).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original_pdf);
+    assert_eq!(
+        store.edit_state(second).unwrap(),
+        (notebook::edit::Paper::Blank, false, false)
+    );
+
+    store
+        .commit_image(second, [150., 200.], reference_image())
+        .unwrap();
+    let undo = store.step_history(first, false).unwrap();
+    assert_eq!((undo.page_id, undo.removed), (Some(second), vec![2]));
+    assert_eq!(store.step_history(first, false).unwrap().page_id, None);
+    store.reopen().unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original_pdf);
+
+    let path = support.path().join("fixed.rustnote");
+    store.write_archive(&path).unwrap();
+    let entry = library.restore_backup(&path).unwrap().entry;
+    let mut restored = library.open_notebook(&entry.id).unwrap();
+    assert_eq!(pdf::export(&restored, None).unwrap(), original_pdf);
+    assert_eq!(restored.step_history(first, true).unwrap().restored, [2]);
+    assert_eq!(restored.visible_strokes(second).unwrap().count(), 2);
+}

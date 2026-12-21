@@ -16,6 +16,15 @@ use crate::{
 };
 
 pub(crate) const MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+pub(crate) fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+pub(crate) struct EditWrite<'a> {
+    pub directory: &'a Path,
+    pub sequence: u64,
+}
 #[derive(Clone, Copy)]
 pub struct Eraser {
     pub width: f64,
@@ -203,6 +212,8 @@ impl Command {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    history_sequence: u64,
     after_stroke: u32,
     command: Command,
 }
@@ -234,8 +245,11 @@ impl Journal {
 #[derive(Debug, Default)]
 pub(crate) struct History {
     journal: Journal,
-    undo: Vec<Action>,
-    redo: Vec<Action>,
+    undo: Vec<(u64, Action)>,
+    redo: Vec<(u64, Action)>,
+    fixed: BTreeSet<u32>,
+    pub(crate) last_sequence: u64,
+    pub(crate) last_edit: u64,
     hidden: BTreeSet<u32>,
     transforms: BTreeMap<u32, Transform>,
     trimmed: BTreeMap<u32, SharedPaths>,
@@ -247,6 +261,7 @@ pub(crate) struct History {
 
 #[derive(Default)]
 pub struct EditChange {
+    pub page_id: Option<u32>,
     pub template_changed: bool,
     pub removed: Vec<u32>,
     pub restored: Vec<u32>,
@@ -261,35 +276,34 @@ impl History {
     pub(crate) fn read(
         directory: &Path,
         page: &Page,
-        stroke_count: u32,
-        strokes: Option<&[Stroke]>,
+        strokes: &[Stroke],
         pastes: &BTreeMap<u32, Vec<PasteGeometry>>,
     ) -> Result<Self, StoreError> {
-        Self::replay(
-            Journal::read(directory, page.id)?,
-            page,
-            stroke_count,
-            strokes,
-            pastes,
-        )
+        Self::replay(Journal::read(directory, page.id)?, page, strokes, pastes)
     }
 
     pub(crate) fn replay(
         journal: Journal,
         page: &Page,
-        stroke_count: u32,
-        strokes: Option<&[Stroke]>,
+        strokes: &[Stroke],
         pastes: &BTreeMap<u32, Vec<PasteGeometry>>,
     ) -> Result<Self, StoreError> {
+        let fixed = strokes
+            .iter()
+            .filter(|s| s.is_document_page(page))
+            .map(|s| s.id)
+            .collect();
         let mut history = Self::default();
         let mut last = 0;
+        let stroke_count = strokes.len() as u32;
         for entry in &journal.entries {
             if entry.after_stroke < last || entry.after_stroke > stroke_count {
                 return Err(StoreError::Incomplete);
             }
-            history.record_draws(last + 1, entry.after_stroke, pastes)?;
+            history.record_draws(strokes, last + 1, entry.after_stroke, pastes, &fixed)?;
             last = entry.after_stroke;
-            if let (Command::Trim(trims), Some(strokes)) = (&entry.command, strokes)
+            history.replay_sequence(entry.history_sequence, &fixed)?;
+            if let Command::Trim(trims) = &entry.command
                 && trims.iter().any(|trim| {
                     strokes
                         .get(trim.id.wrapping_sub(1) as usize)
@@ -298,8 +312,8 @@ impl History {
             {
                 return Err(StoreError::Incomplete);
             }
-            history.action(&entry.command, last, page)?;
-            if let (Some((ids, _)), Some(strokes)) = (entry.command.transformation(page), strokes)
+            history.action(&entry.command, last, page, entry.history_sequence)?;
+            if let Some((ids, _)) = entry.command.transformation(page)
                 && ids.iter().any(|&id| {
                     let stroke = &strokes[id as usize - 1];
                     !fits_page(
@@ -313,39 +327,91 @@ impl History {
                 return Err(StoreError::Incomplete);
             }
         }
-        history.record_draws(last + 1, stroke_count, pastes)?;
+        history.record_draws(strokes, last + 1, stroke_count, pastes, &fixed)?;
+        if history.last_sequence == 0 {
+            history.protect_sources(fixed);
+        }
         history.journal = journal;
         Ok(history)
     }
 
-    pub(crate) fn draw(&mut self, id: u32) {
-        self.undo.push(Action::Draw(id));
+    // Replay older journals with their original stack semantics up to the
+    // first sequenced record, then make imported source images permanent.
+    fn replay_sequence(&mut self, sequence: u64, fixed: &BTreeSet<u32>) -> Result<(), StoreError> {
+        if sequence != 0 && self.last_sequence == 0 {
+            self.protect_sources(fixed.clone());
+        } else if self.last_sequence != 0 && sequence <= self.last_sequence {
+            return Err(StoreError::Incomplete);
+        }
+        Ok(())
+    }
+
+    fn protect_sources(&mut self, fixed: BTreeSet<u32>) {
+        if fixed.is_empty() {
+            return;
+        }
+        for id in &fixed {
+            self.hidden.remove(id);
+            self.transforms.remove(id);
+        }
+        for stack in [&mut self.undo, &mut self.redo] {
+            stack.retain_mut(|(_, action)| match action {
+                Action::Draw(id) => !fixed.contains(id),
+                Action::Paste(ids) | Action::Erase(ids) => {
+                    ids.retain(|id| !fixed.contains(id));
+                    !ids.is_empty()
+                }
+                Action::Transform(edits) => {
+                    edits.retain(|(id, _, _)| !fixed.contains(id));
+                    !edits.is_empty()
+                }
+                _ => true,
+            });
+        }
+        self.fixed = fixed;
+    }
+
+    pub(crate) fn protect_source(&mut self, id: u32) {
+        self.fixed.insert(id);
+    }
+
+    pub(crate) fn draw(&mut self, id: u32, sequence: u64) {
+        self.undo.push((sequence, Action::Draw(id)));
         self.redo.clear();
+        self.last_sequence = sequence;
+        self.last_edit = sequence;
     }
 
     fn record_draws(
         &mut self,
+        strokes: &[Stroke],
         mut first: u32,
         last: u32,
         pastes: &BTreeMap<u32, Vec<PasteGeometry>>,
+        fixed: &BTreeSet<u32>,
     ) -> Result<(), StoreError> {
         while first <= last {
+            let sequence = strokes[first as usize - 1].history_sequence;
+            self.replay_sequence(sequence, fixed)?;
             if let Some(geometry) = pastes.get(&first) {
                 let end = first + geometry.len() as u32;
-                if end > last + 1 {
+                if end > last + 1 || (sequence != 0 && (first..end).any(|id| fixed.contains(&id))) {
                     return Err(StoreError::Incomplete);
                 }
-                self.paste(first, geometry);
+                self.paste(first, geometry, sequence);
                 first = end;
             } else {
-                self.draw(first);
+                if sequence != 0 && fixed.contains(&first) {
+                    return Err(StoreError::Incomplete);
+                }
+                self.draw(first, sequence);
                 first += 1;
             }
         }
         Ok(())
     }
 
-    pub(crate) fn paste(&mut self, first: u32, geometry: &[PasteGeometry]) {
+    pub(crate) fn paste(&mut self, first: u32, geometry: &[PasteGeometry], sequence: u64) {
         let ids = first..first + geometry.len() as u32;
         for (id, item) in ids.clone().zip(geometry) {
             if item.transform != Transform::IDENTITY {
@@ -355,8 +421,10 @@ impl History {
                 self.trimmed.insert(id, paths.clone());
             }
         }
-        self.undo.push(Action::Paste(ids.collect()));
+        self.undo.push((sequence, Action::Paste(ids.collect())));
         self.redo.clear();
+        self.last_sequence = sequence;
+        self.last_edit = sequence;
     }
 
     pub(crate) fn copy_geometry(&self, id: u32) -> PasteGeometry {
@@ -412,7 +480,7 @@ impl History {
             && ids.windows(2).all(|pair| pair[0] < pair[1])
             && ids
                 .iter()
-                .all(|&id| id != 0 && id <= count && self.visible(id))
+                .all(|&id| id != 0 && id <= count && self.visible(id) && !self.fixed.contains(&id))
     }
 
     pub(crate) fn editable_ids(&self, page: &Page, strokes: &[Stroke], ids: &[u32]) -> bool {
@@ -496,7 +564,7 @@ impl History {
 
     pub(crate) fn move_selection(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         strokes: &[Stroke],
         ids: Vec<u32>,
@@ -505,28 +573,23 @@ impl History {
         if !valid_offset(delta, page) {
             return Err(StoreError::InvalidEdit);
         }
-        self.commit_transform(directory, page, strokes, Command::Move { ids, delta })
+        self.commit_transform(write, page, strokes, Command::Move { ids, delta })
     }
 
     pub(crate) fn transform_selection(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         strokes: &[Stroke],
         ids: Vec<u32>,
         transform: Transform,
     ) -> Result<EditChange, StoreError> {
-        self.commit_transform(
-            directory,
-            page,
-            strokes,
-            Command::Transform { ids, transform },
-        )
+        self.commit_transform(write, page, strokes, Command::Transform { ids, transform })
     }
 
     fn commit_transform(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         strokes: &[Stroke],
         command: Command,
@@ -556,12 +619,12 @@ impl History {
                 ..Default::default()
             });
         }
-        self.commit(directory, page, count, command)
+        self.commit(write, page, count, command)
     }
 
     pub(crate) fn delete_selection(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         strokes: &[Stroke],
         ids: Vec<u32>,
@@ -569,16 +632,21 @@ impl History {
         if !self.editable_ids(page, strokes, &ids) {
             return Err(StoreError::InvalidEdit);
         }
-        self.commit(directory, page, strokes.len() as u32, Command::Erase(ids))
+        self.commit(write, page, strokes.len() as u32, Command::Erase(ids))
     }
 
-    pub(crate) fn state(&self) -> (Paper, bool, bool) {
-        (self.paper, !self.undo.is_empty(), !self.redo.is_empty())
+    pub(crate) fn paper(&self) -> Paper {
+        self.paper
+    }
+
+    pub(crate) fn history_position(&self, redo: bool) -> Option<u64> {
+        let stack = if redo { &self.redo } else { &self.undo };
+        stack.last().map(|(sequence, _)| *sequence)
     }
 
     pub(crate) fn set_template(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         count: u32,
         revision: u64,
@@ -586,7 +654,7 @@ impl History {
         local: bool,
     ) -> Result<EditChange, StoreError> {
         self.commit(
-            directory,
+            write,
             page,
             count,
             if local {
@@ -599,7 +667,7 @@ impl History {
 
     pub(crate) fn change_paper(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         count: u32,
         paper: Paper,
@@ -610,12 +678,12 @@ impl History {
                 ..Default::default()
             });
         }
-        self.commit(directory, page, count, Command::Paper(paper))
+        self.commit(write, page, count, Command::Paper(paper))
     }
 
     pub(crate) fn step(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         count: u32,
         redo: bool,
@@ -627,7 +695,7 @@ impl History {
             });
         }
         self.commit(
-            directory,
+            write,
             page,
             count,
             if redo { Command::Redo } else { Command::Undo },
@@ -636,7 +704,7 @@ impl History {
 
     pub(crate) fn erase(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         strokes: &[Stroke],
         points: Vec<Point>,
@@ -707,17 +775,18 @@ impl History {
             }
             Command::Erase(ids)
         };
-        self.commit(directory, page, strokes.len() as u32, command)
+        self.commit(write, page, strokes.len() as u32, command)
     }
 
     fn commit(
         &mut self,
-        directory: &Path,
+        write: EditWrite<'_>,
         page: &Page,
         count: u32,
         command: Command,
     ) -> Result<EditChange, StoreError> {
         self.journal.entries.push(Entry {
+            history_sequence: write.sequence,
             after_stroke: count,
             command,
         });
@@ -726,12 +795,12 @@ impl History {
             if bytes.len() as u64 > MAX_BYTES {
                 return Err(StoreError::Size);
             }
-            publish(directory, &file_name(page.id), &bytes, true)
+            publish(write.directory, &file_name(page.id), &bytes, true)
         })();
         let entry = self.journal.entries.pop().unwrap();
         let durable = result?;
         let mut change = self
-            .action(&entry.command, count, page)
+            .action(&entry.command, count, page, entry.history_sequence)
             .expect("validated editor command");
         change.durable = durable;
         self.journal.entries.push(entry);
@@ -743,15 +812,16 @@ impl History {
         command: &Command,
         count: u32,
         page: &Page,
+        sequence: u64,
     ) -> Result<EditChange, StoreError> {
         let (action, forward, target) = match command {
             Command::Undo => (
-                self.undo.pop().ok_or(StoreError::Incomplete)?,
+                self.undo.pop().ok_or(StoreError::Incomplete)?.1,
                 false,
                 &mut self.redo,
             ),
             Command::Redo => (
-                self.redo.pop().ok_or(StoreError::Incomplete)?,
+                self.redo.pop().ok_or(StoreError::Incomplete)?.1,
                 true,
                 &mut self.undo,
             ),
@@ -903,7 +973,11 @@ impl History {
             self.hidden.extend(ids);
             change.removed.extend_from_slice(ids);
         }
-        target.push(action);
+        target.push((sequence, action));
+        self.last_sequence = sequence;
+        if !matches!(command, Command::Undo | Command::Redo) {
+            self.last_edit = sequence;
+        }
         Ok(change)
     }
 }

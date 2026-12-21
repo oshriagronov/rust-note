@@ -3266,6 +3266,7 @@ impl SseDecode for crate::api::EditorDefaults {
 impl SseDecode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pageId = <u32>::sse_decode(deserializer);
         let mut var_pagePapers = <Option<Vec<crate::api::PagePaper>>>::sse_decode(deserializer);
         let mut var_removed = <Vec<u32>>::sse_decode(deserializer);
         let mut var_restored = <Vec<crate::api::RenderedStroke>>::sse_decode(deserializer);
@@ -3274,6 +3275,7 @@ impl SseDecode for crate::api::EditorUpdate {
         let mut var_canRedo = <bool>::sse_decode(deserializer);
         let mut var_durable = <bool>::sse_decode(deserializer);
         return crate::api::EditorUpdate {
+            page_id: var_pageId,
             page_papers: var_pagePapers,
             removed: var_removed,
             restored: var_restored,
@@ -4547,6 +4549,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::EditorDefaults> for crate::ap
 impl flutter_rust_bridge::IntoDart for crate::api::EditorUpdate {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.page_id.into_into_dart().into_dart(),
             self.page_papers.into_into_dart().into_dart(),
             self.removed.into_into_dart().into_dart(),
             self.restored.into_into_dart().into_dart(),
@@ -5297,6 +5300,7 @@ impl SseEncode for crate::api::EditorDefaults {
 impl SseEncode for crate::api::EditorUpdate {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.page_id, serializer);
         <Option<Vec<crate::api::PagePaper>>>::sse_encode(self.page_papers, serializer);
         <Vec<u32>>::sse_encode(self.removed, serializer);
         <Vec<crate::api::RenderedStroke>>::sse_encode(self.restored, serializer);

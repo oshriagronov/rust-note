@@ -25,6 +25,7 @@ impl Store {
         m.layout.get_or_insert(PageLayout {
             original: m.pages[0].id,
             last_id: m.pages.last().unwrap().id,
+            history_floor: 0,
             retained_template: None,
         });
         Ok(m)
@@ -87,6 +88,7 @@ impl Store {
             staged.page_strokes.push(Vec::new());
             staged.page_pastes.push(Default::default());
             let stroke = Stroke {
+                history_sequence: 0,
                 id: 1,
                 style: Style {
                     width: 1.,
@@ -127,7 +129,7 @@ impl Store {
             self.notebook.page_strokes.push(Vec::new());
             self.notebook.page_pastes.push(Default::default());
             let mut history = History::default();
-            history.draw(1);
+            history.protect_source(1);
             self.histories.push(history);
             for stroke in strokes {
                 self.notebook.append(index, stroke);
@@ -215,6 +217,7 @@ impl Store {
         }
         // A removed journal may own the notebook's current paper.
         let layout = m.layout.as_mut().unwrap();
+        layout.history_floor = self.redo_floor();
         for &index in selected.iter().rev() {
             if let Some(active) = self.histories[index].template
                 && layout.retained_template.is_none_or(|t| t.0 < active.0)
@@ -263,11 +266,14 @@ impl Store {
                 return Err(StoreError::Incomplete);
             }
             self.notebook.manifest = m.clone();
+            let mut sequence = self.next_history_sequence()?;
             for stroke in self.visible_strokes(after)? {
                 let geometry = self.histories[index].copy_geometry(stroke.id);
                 let mut copy = stroke.clone();
                 let next = staged.next_stroke_id(index);
                 copy.id = next;
+                let fixed = copy.is_document_page(&page);
+                copy.history_sequence = if fixed { 0 } else { sequence };
                 let record = PasteRecord {
                     paste: vec![PastedStroke {
                         stroke: copy,
@@ -289,7 +295,12 @@ impl Store {
                     return Err(StoreError::Incomplete);
                 }
                 append_paste(&mut staged, index, record);
-                history.paste(next, &staged.page_pastes[index][&next]);
+                if fixed {
+                    history.protect_source(next);
+                } else {
+                    history.paste(next, &staged.page_pastes[index][&next], sequence);
+                    sequence = sequence.checked_add(1).ok_or(StoreError::Size)?;
+                }
             }
             let paper = self.edit_state(after)?.0;
             if paper != self.template().map_or(Paper::Blank, |t| t.1) {
@@ -297,7 +308,10 @@ impl Store {
                 pending.0.push(self.directory.join(edit::file_name(id)));
                 if !history
                     .set_template(
-                        &self.directory,
+                        EditWrite {
+                            directory: &self.directory,
+                            sequence,
+                        },
                         &page,
                         staged.next_stroke_id(index) - 1,
                         revision,

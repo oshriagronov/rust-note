@@ -195,8 +195,7 @@ pub(crate) fn stage(
         History::read(
             directory,
             &notebook.manifest.pages[index],
-            journal.strokes,
-            Some(&notebook.page_strokes[index]),
+            &notebook.page_strokes[index],
             &notebook.page_pastes[index],
         )?;
         notebook.page_strokes[index] = Vec::new();
