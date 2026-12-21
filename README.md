@@ -1,48 +1,40 @@
 # Rust Note
 
-<img src="app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Rust Note logo" width="144">
+<img src="app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Rust Note logo" width="96">
 
-Rust Note is a free, offline handwriting notebook for Android tablets and iPad. The library organizes multi-page notebooks and infinite canvases in local folders with search and sorting. The editor previews pen and highlighter strokes immediately and saves each completed stroke through Rust. The app supports English and Hebrew with right-to-left navigation.
+Rust Note is a free, open-source handwriting notebook for Android tablets and iPad. Use an S Pen, Apple Pencil, or your finger to take notes, sketch on an infinite canvas, or annotate a PDF. Your notebooks are saved on your device and available offline.
 
-## Run the app
+## How do I install it?
 
-From the project root, after installing the tools listed in [CONTRIBUTING.md](CONTRIBUTING.md):
+For now, build Rust Note from source. Clone or download this repository and follow the [toolchain setup](CONTRIBUTING.md#toolchain) for your platform.
+
+### Android tablet
+
+Enable USB debugging on your tablet and connect it to your computer. From the repository root, build the APK and install it with ADB.
 
 ```sh
-cd app
-flutter pub get --enforce-lockfile
-flutter devices
-flutter run -d <device-id>
+./scripts/build-device.sh android
+adb install -r dist/device-tests/rust-note-android-arm64.apk
 ```
 
-Create a notebook in the library and open it to write with an S Pen or Apple Pencil. Draw a line, rectangle, square, triangle, circle, or ellipse in one stroke with **Pen**. Hold the tip still on the screen for half a second to straighten the outline automatically. Use the same hold with **Highlighter** to straighten a line. Once the correction appears, it stays fixed even if the tip moves as you lift. Use Undo or the eraser to remove it.
+### iPad
 
-Tap the selected tool again to open its options below the toolbar divider. Swipe horizontally through saved colors. The **+** button and width controls stay in place. Tap the selected width again or long-press any width to open its slider. Release to save and tap outside to dismiss. The eraser ring follows the tip and shows the sweep diameter at the current zoom. **Whole** hides touched ink immediately. **Partial** opens a gap as you drag. Lift to finish the sweep and use Undo to restore it in one step. Tap **+** beside the colors or tap the selected color again. Swipe through palettes, use the color wheel to mix a color, or choose the eyedropper and tap the page. In the custom picker, drag along the rainbow to select a hue and move the circle to adjust saturation and brightness, or enter a six-digit hex color. Tap the checkmark to save or the back arrow to return to the palettes. Long-press a saved color to delete it. Each tool keeps its own presets across notebooks on this device.
+Use a Mac with Xcode and connect your iPad. Follow the [iPad signing setup](CONTRIBUTING.md#set-up-ipad-signing-once), then run the app from Flutter as described in that guide. A free Apple Account with an Xcode Personal Team works for a personal iPad.
 
-Tap the dashed square **Lasso** icon again to choose **Box** or **Free**. Freehand selection is the default. Drag diagonally to select a rectangle. Laser trails fade together three seconds after your last stroke. Choose **No Tail** for a dot that disappears on lift.
+## Questions and answers
 
-Turn on **Infinite canvas** in **New notebook** to start in the middle of a 32,768 × 32,768 drawing area. Pan in any direction and pinch to zoom up to 8×. Pan limits expand as you write. Zooming out stops at 50% unless the drawing needs more room to fit. Tap **Fit drawing** to bring your marks back into view. Reopening also fits the drawing. In **Share**, PDF, JPG and PNG crop around the drawing with a small margin.
+### What can I do with Rust Note?
 
-In both modes, pinching pauses at **100%** and a small badge fades in and out. Android tablets with a vibration motor and touch feedback enabled also give a short pulse. On [iPad](https://developer.apple.com/documentation/corehaptics/preparing-your-app-to-play-haptics), the pause and badge provide feedback. This is the opening edge-to-edge view for pages and 1× for the canvas. Keep pinching to move past the stop.
+Create notebooks with multiple pages or an infinite canvas, organize them in folders, and add handwriting, shapes, typed text, or photos. Import PDF and PowerPoint files to annotate, or share your work as PDF, JPG, or PNG. The interface supports English and Hebrew, including right-to-left navigation.
 
-In continuous notebooks, scroll vertically between pages or jump to one from **Pages**. Hold a thumbnail and drag it to reorder pages. Its three-dot menu lets you insert a blank page or duplicate immediately after it, set a template just for that page, clear its content, or delete it. Clear supports Undo. Delete is permanent and unavailable on the last page. The main **Paper template** button sets the paper for all existing and future pages, replacing individual choices. The toolbar's **Add page** appends a sheet below the existing pages. Choose **Text** and tap the paper to type. Use **+** in the writing toolbar to take a picture or choose one from the gallery. The photo appears in the center of the visible page. Tap a photo or text box with a finger to select it while keeping your current tool active. Drag to move it, or use the lasso handles to resize or rotate it. Double-tap a selection for **Copy**, **Cut**, or **Delete**, and tap blank paper to dismiss it. Use the selection menu to remove photos and text. The eraser only affects ink and shapes.
+### Do I need a Rust Note account?
 
-To start a new notebook from a PDF or PowerPoint presentation, choose **Rust Note** from the file’s **Open with** menu. On Android you can also share a single PDF or PPTX to Rust Note. Each import creates a separate notebook named after the file. The original file stays unchanged.
+Rust Note works offline and requires no account. To move or back up an editable notebook, choose **Note** in the Share menu to create a `.rustnote` file, then use **Restore backup** in Rust Note to open it.
 
-Rust Note creates one image per PDF page or PowerPoint slide and opens the first page. You can write over the images, move them and erase your ink. The images are static, so slide animations and searchable source text do not carry over. Complex slides and missing fonts may look different. Files can be up to 64 MiB and the resulting notebook can contain up to 256 pages.
+### What's being worked on?
 
-Open **Share** to export all pages as a PDF by default. Tap **Page range** to select thumbnails, then go back to the format choices. The selection applies to every format and follows notebook order. **JPG** and **PNG** share separate images together. **Note** creates one editable `.rustnote` file with the selected pages and their edit history. Open it with **Restore backup** in Rust Note.
+See the [roadmap by work group](docs/roadmap.md) for current priorities, planned work, and verification results.
 
-Enable **Draw with finger** in Settings for touch input and use two fingers to navigate while it is enabled. To check persistence, return to the library after writing, then relaunch and reopen the notebook. See the [emulator and simulator checks](CONTRIBUTING.md#required-emulator-and-simulator-checks) and [optional physical tablet checklists](CONTRIBUTING.md#optional-galaxy-tab-s9-checks).
+### How can I contribute?
 
-For installable physical-device packages, run `./scripts/build-device.sh android` for the Galaxy Tab S9 or `./scripts/build-device.sh ios` after setting up iPad signing. See [test packages for real devices](CONTRIBUTING.md#test-packages-for-real-devices).
-
-## Project notes
-
-- [Architecture and technical risks](docs/architecture.md)
-- [Local notebook format](docs/file-format.md)
-- [Two-phase roadmap](docs/roadmap.md)
-- [Contributing and development setup](CONTRIBUTING.md)
-- [MIT License](LICENSE)
-
-Rust Note uses the operating system's app sandbox. The app has no network services or accounts. Operating system backups follow device settings.
+Start with the [development guide](CONTRIBUTING.md). The [architecture](docs/architecture.md) and [notebook format](docs/file-format.md) describe how the app works. Rust Note is released under the [MIT License](LICENSE).
