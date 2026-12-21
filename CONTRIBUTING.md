@@ -117,7 +117,7 @@ git push origin refs/tags/v0.12.1
 
 The [release packaging workflow](.github/workflows/release.yml) builds both packages from the tagged commit and prefixes the tag with `rust-note-` for the GitHub release title. For example, tag `v0.12.1` produces the title `rust-note-v0.12.1`. The workflow checks the tag against the first-parent history of `main` and requires an app change and a version and build bump. Push app release tags individually. Documentation and maintenance merges do not create a tag or release.
 
-Under **Actions → Release packages**, check that both build jobs verified the version and build and that Android verified its signing certificate. Open the matching release under **Releases** for `rust-note-android-arm64.apk` and the unsigned IPA named after the release, for example `rust-note-v0.12.1.ipa`. The workflow uploads both to a draft, checks the uploaded digests and then publishes the release with generated release notes. If signing or an upload fails, fix the cause and use **Re-run failed jobs** to reuse successful builds. A matching uploaded asset can be reused. A conflicting or incomplete asset stops publication and requires inspection of the draft. The workflow never clobbers release assets or moves tags.
+Under **Actions → Release packages**, check that both build jobs verified the version and build and that Android verified its signing certificate. Open the matching release under **Releases** for the signed APK and unsigned IPA, for example `rust-note-v0.12.1.apk` and `rust-note-v0.12.1.ipa`. The workflow uploads both to a draft, checks the uploaded digests and then publishes the release with generated release notes. If signing or an upload fails, fix the cause and use **Re-run failed jobs** to reuse successful builds. A matching uploaded asset can be reused. A conflicting or incomplete asset stops publication and requires inspection of the draft. The workflow never clobbers release assets or moves tags.
 
 ### Configure Android release signing
 
@@ -137,7 +137,7 @@ On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encod
 
 ### Install release packages
 
-- **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-android-arm64.apk` also works. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
+- **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-v0.12.1.apk` also works for release `v0.12.1`. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
 - **iPad**. GitHub builds the unsigned IPA without Apple credentials. The downloaded IPA requires signing and provisioning before installation on an iPad. For a direct install from source, use the [free Personal Team setup](#set-up-ipad-signing-once).
 
 ## Device verification

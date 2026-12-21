@@ -48,7 +48,7 @@ build_android() {
     [[ -n "$sdk" ]] || fail "Set ANDROID_HOME to the Android SDK directory."
     local apksigner="$sdk/build-tools/36.0.0/apksigner"
     local aapt="$sdk/build-tools/36.0.0/aapt"
-    local apk="$scratch/rust-note-android-arm64.apk"
+    local apk="$scratch/rust-note-v$VERSION.apk"
     local expected_cert actual_cert signatures manifest
 
     expected_cert="$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"

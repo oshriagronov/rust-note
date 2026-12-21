@@ -9,7 +9,7 @@ fail() {
 tag="${1:?Pass the release tag.}"
 commit="${2:?Pass the verified release commit.}"
 : "${GITHUB_REPOSITORY:?Set the GitHub repository.}"
-assets=(rust-note-android-arm64.apk "rust-note-$tag.ipa")
+assets=("rust-note-$tag.apk" "rust-note-$tag.ipa")
 
 check_remote_tag() {
     local ref="refs/tags/$tag^{}"
