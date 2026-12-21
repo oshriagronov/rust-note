@@ -36,7 +36,7 @@ done
 
 release="$(read_release)"
 if [[ "$release" == null ]]; then
-    gh release create "$tag" --verify-tag --draft --title "Rust Note $tag" --generate-notes \
+    gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes \
         --notes "The Android APK is for ARM64 tablets. The unsigned iPad IPA requires signing and provisioning before installation. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$commit/CONTRIBUTING.md#release-packages)." \
         --repo "$GITHUB_REPOSITORY"
     release="$(read_release)"
