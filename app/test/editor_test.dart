@@ -323,6 +323,7 @@ void main() {
   test('late page loads preserve the notebook template and undo restores mixed paper', () async {
     final pending = Completer<PageSnapshot>();
     EditorUpdate papers(PagePaper first, PagePaper second) => EditorUpdate(
+      pageId: 1,
       removed: Uint32List(0),
       restored: [],
       paper: first,
@@ -530,6 +531,7 @@ void main() {
       erase: (points, width, partial) async {
         erased.add(points);
         return EditorUpdate(
+          pageId: 1,
           removed: Uint32List(0),
           restored: [],
           paper: PagePaper.blank,
@@ -1306,6 +1308,7 @@ void main() {
         if (erasing) {
           erase.complete(
             EditorUpdate(
+              pageId: 1,
               removed: Uint32List(0),
               restored: [],
               paper: PagePaper.blank,
@@ -1992,6 +1995,7 @@ void main() {
       deleteSelection: (ids) async {
         deleted.addAll(ids);
         return EditorUpdate(
+          pageId: 1,
           removed: Uint32List.fromList(ids),
           restored: [],
           paper: PagePaper.blank,

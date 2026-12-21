@@ -48,6 +48,7 @@ void main() {
       commitImage: (point, _) async {
         center = point;
         return EditorUpdate(
+          pageId: 1,
           removed: Uint32List(0),
           restored: [],
           paper: PagePaper.blank,

@@ -8,6 +8,7 @@ use notebook::{
 
 fn main() {
     let stroke = Stroke {
+        history_sequence: 0,
         shape: None,
         media: None,
         id: 1,

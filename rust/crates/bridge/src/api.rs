@@ -269,6 +269,7 @@ pub struct SelectionTransform {
 }
 
 pub struct EditorUpdate {
+    pub page_id: u32,
     pub page_papers: Option<Vec<PagePaper>>,
     pub removed: Vec<u32>,
     pub restored: Vec<RenderedStroke>,
@@ -862,7 +863,7 @@ impl NotebookSession {
     pub fn edit_history(&self, page_id: u32, command: PageEdit) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
         let change = store.step_history(page_id, matches!(command, PageEdit::Redo))?;
-        editor_update(&store, page_id, change)
+        editor_update(&store, change.page_id.unwrap_or(page_id), change)
     }
 
     pub fn reopen(&self) -> Result<PageSnapshot> {
@@ -940,6 +941,7 @@ fn inserted(store: &Store, page_id: u32, result: Commit) -> Result<EditorUpdate>
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(EditorUpdate {
+        page_id,
         page_papers: change
             .template_changed
             .then(|| store.page_papers().into_iter().map(page_paper).collect()),

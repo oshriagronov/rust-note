@@ -17,12 +17,7 @@ import 'text_line_snap.dart';
 import '../../platform/zoom_haptics.dart';
 
 typedef PageArtwork = ({int? paperRgb, PagePaper paper, List<InkPath> ink});
-typedef _CachedPage = ({
-  PageDetails details,
-  PageArtwork artwork,
-  bool canUndo,
-  bool canRedo,
-});
+typedef _CachedPage = ({PageDetails details, PageArtwork artwork});
 
 typedef PageDetails = ({
   String title,
@@ -322,6 +317,7 @@ class EditorController extends ChangeNotifier {
   // load cannot replace newer paper with an older snapshot.
   final _papers = <int, PagePaper>{};
   int paperRevision = 0;
+  int _artworkRevision = 0;
 
   PageArtwork? artworkAt(int id) {
     final artwork = _cachedPages[id]?.artwork;
@@ -384,8 +380,12 @@ class EditorController extends ChangeNotifier {
         if (next == null) return;
         try {
           final revision = layoutRevision;
+          final artworkRevision = _artworkRevision;
           final snapshot = await load(next);
-          if (revision != layoutRevision) continue;
+          if (revision != layoutRevision ||
+              artworkRevision != _artworkRevision) {
+            continue;
+          }
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
             _cachedPages[next] = _cache(snapshot);
@@ -467,6 +467,8 @@ class EditorController extends ChangeNotifier {
       paperRevision++;
       pageJump++;
       _usePage(_cache(snapshot));
+      canUndo = snapshot.canUndo;
+      canRedo = snapshot.canRedo;
       pageDurabilityWarning = !durable;
       return true;
     } catch (error) {
@@ -817,21 +819,46 @@ class EditorController extends ChangeNotifier {
   }
 
   void _applyUpdate(EditorUpdate update) {
-    if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
+    final affectsCurrentPage = update.pageId == page.id;
+    final changesArtwork =
+        update.removed.isNotEmpty || update.restored.isNotEmpty;
+    if (changesArtwork) {
       final removed = update.removed.toSet();
-      committed.value = [
-        ...committed.value.where((ink) => !removed.contains(ink.id)),
+      List<InkPath> applyArtwork(List<InkPath> ink) => [
+        ...ink.where((mark) => !removed.contains(mark.id)),
         ...update.restored.map(InkPath.committed),
       ]..sort((first, second) => first.id!.compareTo(second.id!));
+
+      if (affectsCurrentPage) {
+        committed.value = applyArtwork(committed.value);
+      } else {
+        _artworkRevision++;
+        if (_cachedPages[update.pageId] case final cached?) {
+          _cachedPages[update.pageId] = (
+            details: cached.details,
+            artwork: (
+              paperRgb: cached.artwork.paperRgb,
+              paper: update.paper,
+              ink: applyArtwork(cached.artwork.ink),
+            ),
+          );
+        }
+        _failedPages.remove(update.pageId);
+        unawaited(_loadNearby());
+      }
     }
+
     if (update.pagePapers case final papers?) {
       for (var i = 0; i < papers.length; i++) {
         _papers[_pages[i].id] = papers[i];
       }
       paperRevision++;
+      paper = _papers[page.id] ?? paper;
+    } else if (!affectsCurrentPage || update.paper != paper) {
+      paperRevision++;
     }
-    _papers[page.id] = update.paper;
-    paper = update.paper;
+    _papers[update.pageId] = update.paper;
+    if (affectsCurrentPage) paper = update.paper;
     canUndo = update.canUndo;
     canRedo = update.canRedo;
     durabilityWarning = !update.durable;
@@ -898,6 +925,8 @@ class EditorController extends ChangeNotifier {
       if (fromDisk) {
         _papers.clear();
         _cachedPages.clear();
+        _failedPages.clear();
+        _artworkRevision++;
         paperRevision++;
         unawaited(_loadNearby());
       }
@@ -907,6 +936,8 @@ class EditorController extends ChangeNotifier {
       _viewportTarget = snapshot.pageId;
       _cachedPages.remove(snapshot.pageId);
       _usePage(_cache(snapshot));
+      canUndo = snapshot.canUndo;
+      canRedo = snapshot.canRedo;
       if (fromDisk) pageDurabilityWarning = false;
     } catch (error) {
       if (fromDisk) {
@@ -923,8 +954,6 @@ class EditorController extends ChangeNotifier {
   _CachedPage _currentPage() => (
     details: page,
     artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
-    canUndo: canUndo,
-    canRedo: canRedo,
   );
 
   static _CachedPage _cache(PageSnapshot page) => (
@@ -934,16 +963,12 @@ class EditorController extends ChangeNotifier {
       paper: page.paper,
       ink: page.strokes.map(InkPath.committed).toList(),
     ),
-    canUndo: page.canUndo,
-    canRedo: page.canRedo,
   );
 
   void _usePage(_CachedPage cached) {
     page = cached.details;
     paper = _papers[page.id] ?? cached.artwork.paper;
     committed.value = cached.artwork.ink;
-    canUndo = cached.canUndo;
-    canRedo = cached.canRedo;
     editError = null;
     pageError = null;
   }

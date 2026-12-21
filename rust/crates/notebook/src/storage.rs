@@ -15,7 +15,7 @@ use crate::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
         MAX_STROKES, Manifest, Notebook, Page, PageLayout, unix_ms,
     },
-    edit::{self, EditChange, Eraser, History, Paper, PasteGeometry, Transform},
+    edit::{self, EditChange, EditWrite, Eraser, History, Paper, PasteGeometry, Transform},
     ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
 };
 
@@ -102,7 +102,7 @@ fn effective(h: &History, global: Option<(u64, Paper)>) -> Paper {
         .into_iter()
         .chain(global)
         .max_by_key(|t| t.0)
-        .map_or(h.state().0, |t| t.1)
+        .map_or(h.paper(), |t| t.1)
 }
 
 fn next_page_id(manifest: &mut Manifest) -> Result<u32, StoreError> {
@@ -176,7 +176,9 @@ impl Store {
         if !ids.is_empty() {
             if !manifest.infinite_canvas {
                 manifest = self.editable_layout()?;
-                manifest.layout.as_mut().unwrap().retained_template = self.template();
+                let layout = manifest.layout.as_mut().unwrap();
+                layout.retained_template = self.template();
+                layout.history_floor = self.redo_floor();
             }
             manifest.pages.retain(|p| ids.contains(&p.id));
             if manifest.pages.len() != ids.len() {
@@ -325,7 +327,9 @@ impl Store {
             .page_index(page_id)
             .ok_or(StoreError::PageNotFound)?;
         let id = self.notebook.next_stroke_id(page_index);
+        let sequence = self.next_history_sequence()?;
         let stroke = Stroke {
+            history_sequence: sequence,
             id,
             style,
             samples,
@@ -343,7 +347,7 @@ impl Store {
         let name = stroke_name(self.notebook.manifest.file_page(page_id), id);
         let durable = publish(&self.directory, &name, &bytes, false)?;
         self.notebook.append(page_index, stroke);
-        self.histories[page_index].draw(id);
+        self.histories[page_index].draw(id, sequence);
         self.journal_bytes = journal_bytes;
         Ok(Commit { id, durable })
     }
@@ -356,12 +360,62 @@ impl Store {
 
     pub fn edit_state(&self, page_id: u32) -> Result<(Paper, bool, bool), StoreError> {
         let history = &self.histories[self.index(page_id)?];
-        let (_, undo, redo) = history.state();
-        Ok((effective(history, self.template()), undo, redo))
+        Ok((
+            effective(history, self.template()),
+            self.history_target(false).is_some(),
+            self.history_target(true).is_some(),
+        ))
     }
 
-    // One journal owns each change. Undo on that page reveals the latest
-    // still-active selection across all pages, or the original page papers.
+    // A new edit anywhere discards every older redo. Keep that boundary even
+    // if its page is deleted or excluded from a page backup.
+    fn redo_floor(&self) -> u64 {
+        self.histories
+            .iter()
+            .map(|history| history.last_edit)
+            .chain(
+                self.notebook
+                    .manifest
+                    .layout
+                    .as_ref()
+                    .map(|layout| layout.history_floor),
+            )
+            .max()
+            .unwrap_or(0)
+    }
+
+    fn next_history_sequence(&self) -> Result<u64, StoreError> {
+        self.histories
+            .iter()
+            .map(|history| history.last_sequence)
+            .chain(
+                self.notebook
+                    .manifest
+                    .layout
+                    .as_ref()
+                    .map(|layout| layout.history_floor),
+            )
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(StoreError::Size)
+    }
+
+    fn history_target(&self, redo: bool) -> Option<usize> {
+        let floor = if redo { self.redo_floor() } else { 0 };
+        self.histories
+            .iter()
+            .enumerate()
+            .filter_map(|(index, history)| {
+                let sequence = history.history_position(redo).filter(|&seq| seq >= floor)?;
+                // Older notebooks recorded no order between pages. Keep each
+                // journal's order and break ties by stable page ID.
+                Some((sequence, self.notebook.manifest.pages[index].id, index))
+            })
+            .max()
+            .map(|(_, _, index)| index)
+    }
+
     fn template(&self) -> Option<(u64, Paper)> {
         self.histories
             .iter()
@@ -417,8 +471,12 @@ impl Store {
             });
         }
         let revision = self.next_revision()?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].set_template(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             self.notebook.page_strokes[index].len() as u32,
             revision,
@@ -477,8 +535,12 @@ impl Store {
         delta: [f64; 2],
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].move_selection(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             ids,
@@ -493,8 +555,12 @@ impl Store {
         transform: Transform,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].transform_selection(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             ids,
@@ -508,8 +574,12 @@ impl Store {
         ids: Vec<u32>,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].delete_selection(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             ids,
@@ -534,14 +604,13 @@ impl Store {
             .map(|&id| {
                 let stroke = &strokes[id as usize - 1];
                 let geometry = history.copy_geometry(id);
-                for [x, y] in geometry.points(stroke) {
+                let mut stroke = stroke.clone();
+                stroke.history_sequence = 0;
+                for [x, y] in geometry.points(&stroke) {
                     min = [min[0].min(x), min[1].min(y)];
                     max = [max[0].max(x), max[1].max(y)];
                 }
-                PastedStroke {
-                    stroke: stroke.clone(),
-                    geometry,
-                }
+                PastedStroke { stroke, geometry }
             })
             .collect();
         let record = PasteRecord { paste };
@@ -573,6 +642,7 @@ impl Store {
                 (position[axis] - (min + max) / 2.0).clamp(-min, (dimension - max).max(-min));
         }
         let first = self.notebook.next_stroke_id(index);
+        let sequence = self.next_history_sequence()?;
         let paste = clipboard
             .record
             .paste
@@ -581,6 +651,7 @@ impl Store {
             .map(|(offset, item)| {
                 let mut stroke = item.stroke.clone();
                 stroke.id = first + offset as u32;
+                stroke.history_sequence = if offset == 0 { sequence } else { 0 };
                 PastedStroke {
                     stroke,
                     geometry: item.geometry.translated(delta),
@@ -598,7 +669,7 @@ impl Store {
         let durable = publish(&self.directory, &name, &bytes, false)?;
         let count = record.paste.len() as u32;
         append_paste(&mut self.notebook, index, record);
-        self.histories[index].paste(first, &self.notebook.page_pastes[index][&first]);
+        self.histories[index].paste(first, &self.notebook.page_pastes[index][&first], sequence);
         self.journal_bytes = journal_bytes;
         Ok(EditChange {
             restored: (first..first + count).collect(),
@@ -625,8 +696,12 @@ impl Store {
         eraser: Eraser,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].erase(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             points,
@@ -636,8 +711,12 @@ impl Store {
 
     pub fn change_paper(&mut self, page_id: u32, paper: Paper) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
         self.histories[index].change_paper(
-            &self.directory,
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
             &self.notebook.manifest.pages[index],
             self.notebook.page_strokes[index].len() as u32,
             paper,
@@ -645,13 +724,26 @@ impl Store {
     }
 
     pub fn step_history(&mut self, page_id: u32, redo: bool) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        self.histories[index].step(
-            &self.directory,
-            &self.notebook.manifest.pages[index],
+        self.index(page_id)?;
+        let Some(index) = self.history_target(redo) else {
+            return Ok(EditChange {
+                durable: true,
+                ..Default::default()
+            });
+        };
+        let sequence = self.next_history_sequence()?;
+        let page = &self.notebook.manifest.pages[index];
+        let mut change = self.histories[index].step(
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
+            page,
             self.notebook.page_strokes[index].len() as u32,
             redo,
-        )
+        )?;
+        change.page_id = Some(page.id);
+        Ok(change)
     }
 }
 
@@ -661,9 +753,7 @@ fn load_histories(directory: &Path, notebook: &Notebook) -> Result<Vec<History>,
         .pages
         .iter()
         .zip(notebook.page_strokes.iter().zip(&notebook.page_pastes))
-        .map(|(page, (strokes, pastes))| {
-            History::read(directory, page, strokes.len() as u32, Some(strokes), pastes)
-        })
+        .map(|(page, (strokes, pastes))| History::read(directory, page, strokes, pastes))
         .collect()
 }
 
@@ -907,8 +997,7 @@ pub(crate) fn preview(
             History::replay(
                 journal,
                 &manifest.pages[index],
-                strokes.len() as u32,
-                Some(strokes),
+                strokes,
                 &notebook.page_pastes[index],
             )
         })
@@ -948,7 +1037,9 @@ fn validate_paste(
     let first = notebook.next_stroke_id(index);
     let mut points = notebook.sample_count;
     for (offset, item) in record.paste.iter().enumerate() {
-        if item.stroke.id != first + offset as u32 {
+        if item.stroke.id != first + offset as u32
+            || (offset != 0 && item.stroke.history_sequence != 0)
+        {
             return Err(StoreError::Incomplete);
         }
         item.stroke.validate(&original, images)?;

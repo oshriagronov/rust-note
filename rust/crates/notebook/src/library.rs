@@ -523,6 +523,7 @@ impl Library {
                 manifest.layout = Some(crate::document::PageLayout {
                     original: 1,
                     last_id: 1,
+                    history_floor: 0,
                     retained_template: Some((1, paper)),
                 });
             }

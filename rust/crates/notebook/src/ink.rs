@@ -68,6 +68,8 @@ pub enum Shape {
 #[serde(deny_unknown_fields)]
 pub struct Stroke {
     pub id: u32,
+    #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
+    pub history_sequence: u64,
     pub style: Style,
     pub samples: Vec<Sample>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -350,6 +352,7 @@ mod tests {
     #[test]
     fn smoothing_keeps_endpoints_and_limits_motion() {
         let stroke = Stroke {
+            history_sequence: 0,
             shape: None,
             media: None,
             id: 1,
@@ -404,6 +407,7 @@ mod tests {
     #[test]
     fn a_single_highlighter_sample_keeps_its_full_width() {
         let stroke = Stroke {
+            history_sequence: 0,
             shape: None,
             media: None,
             id: 1,

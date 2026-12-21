@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<PageDimensions?>?> readPdfPageSizes({
@@ -368,6 +368,7 @@ class EditorDefaults {
 }
 
 class EditorUpdate {
+  final int pageId;
   final List<PagePaper>? pagePapers;
   final Uint32List removed;
   final List<RenderedStroke> restored;
@@ -377,6 +378,7 @@ class EditorUpdate {
   final bool durable;
 
   const EditorUpdate({
+    required this.pageId,
     this.pagePapers,
     required this.removed,
     required this.restored,
@@ -388,6 +390,7 @@ class EditorUpdate {
 
   @override
   int get hashCode =>
+      pageId.hashCode ^
       pagePapers.hashCode ^
       removed.hashCode ^
       restored.hashCode ^
@@ -401,6 +404,7 @@ class EditorUpdate {
       identical(this, other) ||
       other is EditorUpdate &&
           runtimeType == other.runtimeType &&
+          pageId == other.pageId &&
           pagePapers == other.pagePapers &&
           removed == other.removed &&
           restored == other.restored &&
