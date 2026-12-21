@@ -106,6 +106,40 @@ xcrun devicectl device install app --device <ipad-device-id> "$ipa_install_dir/P
 rm -rf "$ipa_install_dir"
 ```
 
+## Release packages
+
+After an approved app merge with a version and build bump, push `main` first. Create an annotated tag on the final merge commit and push that tag, for example `v0.12.1` for `version: 0.12.1+16`.
+
+```sh
+git tag -a v0.12.1 -m "Rust Note 0.12.1" <final-merge-commit>
+git push origin refs/tags/v0.12.1
+```
+
+The [release packaging workflow](.github/workflows/release.yml) builds both packages from the tagged commit and prefixes the tag with `rust-note-` for the GitHub release title. For example, tag `v0.12.1` produces the title `rust-note-v0.12.1`. The workflow checks the tag against the first-parent history of `main` and requires an app change and a version and build bump. Push app release tags individually. Documentation and maintenance merges do not create a tag or release.
+
+Under **Actions → Release packages**, check that both build jobs verified the version and build and that Android verified its signing certificate. Open the matching release under **Releases** for `rust-note-android-arm64.apk` and the unsigned IPA named after the release, for example `rust-note-v0.12.1.ipa`. The workflow uploads both to a draft, checks the uploaded digests and then publishes the release with generated release notes. If signing or an upload fails, fix the cause and use **Re-run failed jobs** to reuse successful builds. A matching uploaded asset can be reused. A conflicting or incomplete asset stops publication and requires inspection of the draft. The workflow never clobbers release assets or moves tags.
+
+### Configure Android release signing
+
+In the GitHub repository, go to **Settings → Environments** and create `android-release`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add a tag rule for `v*`. Add the values below under **Environment secrets** or **Environment variables**. Keep the signing workflow and `main` under trusted write access, and use repository tag rules to restrict who can create or move release tags. GitHub Actions can use the keystore during an authorized release build. Anyone can download the resulting signed APK. [GitHub guidance on workflow secrets](https://docs.github.com/en/actions/reference/security/secure-use)
+
+| Environment | Setting | Value |
+| --- | --- | --- |
+| `android-release` | Secret `ANDROID_KEYSTORE_BASE64` | Base64 of the release keystore with its private key |
+| `android-release` | Secret `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `android-release` | Secret `ANDROID_KEY_ALIAS` | Release key alias |
+| `android-release` | Secret `ANDROID_KEY_PASSWORD` | Release key password |
+| `android-release` | Variable `ANDROID_CERT_SHA256` | SHA-256 fingerprint of the release key's certificate, available from `keytool -list -v -keystore <file> -alias <alias>` |
+
+If Rust Note has no Android release key yet, create it outside the checkout with `keytool -genkeypair -keystore <private-path>/rust-note-release.p12 -alias rust-note-release -keyalg RSA -keysize 2048 -validity 10000`. For this PKCS#12 keystore, use its password for both password secrets. Use the same key and pinned fingerprint for every Android release so Android accepts in-place updates. Keep a secure backup of the keystore and passwords. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encoded keystore and paste it directly into `ANDROID_KEYSTORE_BASE64` in GitHub's secret editor. Keep the signing files and passwords outside the checkout.
+
+### Install release packages
+
+- **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-android-arm64.apk` also works. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
+- **iPad**. GitHub builds the unsigned IPA without Apple credentials. The downloaded IPA requires signing and provisioning before installation on an iPad. For a direct install from source, use the [free Personal Team setup](#set-up-ipad-signing-once).
+
 ## Device verification
 
 ### Required emulator and simulator checks

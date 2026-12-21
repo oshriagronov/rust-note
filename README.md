@@ -6,7 +6,9 @@ Rust Note is a free, open-source handwriting notebook for Android tablets and iP
 
 ## How do I install it?
 
-For now, build Rust Note from source. Clone or download this repository and follow the [toolchain setup](CONTRIBUTING.md#toolchain) for your platform.
+Check [GitHub Releases](https://github.com/oshriagronov/rust-note/releases) for a signed ARM64 Android APK and an unsigned iPad IPA. Sign and provision the IPA before installing it. See [release installation](CONTRIBUTING.md#install-release-packages) for both packages.
+
+To build from source, clone or download this repository and follow the [toolchain setup](CONTRIBUTING.md#toolchain) for your platform.
 
 ### Android tablet
 

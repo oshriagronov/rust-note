@@ -1,0 +1,121 @@
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  RUST_VERSION: '1.99.1'
+
+jobs:
+  tag:
+    name: Check app release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      version: ${{ steps.tag.outputs.version }}
+      build: ${{ steps.tag.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        run: scripts/check-release-tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Build and verify signed Android APK
+    needs: tag
+    runs-on: ubuntu-24.04
+    environment: android-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - run: scripts/build-release.sh android "$RUNNER_TEMP/packages"
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          BUILD_NUMBER: ${{ needs.tag.outputs.build }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-apk
+          path: ${{ runner.temp }}/packages/rust-note-android-arm64.apk
+          if-no-files-found: error
+          overwrite: true
+
+  ios:
+    name: Build and verify unsigned iPad IPA
+    needs: tag
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-ios
+      - run: scripts/build-release.sh ios "$RUNNER_TEMP/packages"
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          BUILD_NUMBER: ${{ needs.tag.outputs.build }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-ipa
+          path: ${{ runner.temp }}/packages/rust-note-v${{ needs.tag.outputs.version }}.ipa
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish release with both packages
+    needs: [tag, android, ios]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Attach and publish verified packages
+        working-directory: ${{ runner.temp }}/packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.tag.outputs.commit }}
+        run: |
+          # Keep Git operations in the checked-out repository.
+          export GIT_DIR="$GITHUB_WORKSPACE/.git"
+          "$GITHUB_WORKSPACE/scripts/publish-release.sh" "$GITHUB_REF_NAME" "$RELEASE_COMMIT"

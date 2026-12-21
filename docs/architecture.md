@@ -111,6 +111,7 @@ Canvas PDF export uses one page around the committed drawing. Rust measures visi
 | Document changes can strand data | Version the schema, bound reads, preserve source vectors and validate data before use. Introduce migrations and portable packaging with round-trip fixtures before promising general exchange. |
 | Geometry and appearance can diverge between canvas and PDF | Specify logical units and stroke geometry once. Validate vector PDF output against reference pages with color, opacity, backgrounds, text and images. |
 | Native tooling can drift on either OS | Pin Flutter in CI, pin the Rust mobile toolchain and use matching bridge generator and runtime versions. Use Flutter code assets to build both platforms. Keep unsigned iPad builds independent of distribution. |
+| Release assets can diverge from the published tag | Build both packages from the annotated app release commit. Check the APK against the stable Android certificate and package the unsigned iPad app for downstream signing. Publish from a draft after both verified assets are present. Keep Android signing material in its GitHub release environment. |
 
 ## Initial measurements
 
