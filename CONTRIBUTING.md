@@ -84,7 +84,9 @@ Run from the repository root. The script uses Flutter from PATH or the local SDK
 ./scripts/build-device.sh
 ```
 
-The Android command builds `dist/device-tests/rust-note-android-arm64.apk` in Flutter profile mode and signs it with the local debug key. Install on the Galaxy Tab S9 after enabling USB debugging. If multiple devices are connected, select the tablet with `adb -s <serial>`.
+The Android command writes `dist/device-tests/rust-note-android-arm64.apk`. With release signing configured, it builds a release APK and verifies its certificate. On the project Mac it uses `~/RustNoteSigning/rust-note-release.p12` and the **Rust Note Android release keystore** password in macOS Keychain. On other setups, supply the five [Android signing settings](#configure-android-release-signing) as environment variables.
+
+With no release key available, the command builds a profile APK signed with the local debug key. Use a release-signed build with the same or a newer app build to update a copy installed from GitHub. Enable USB debugging before installing. If multiple devices are connected, select the tablet with `adb -s <serial>`.
 
 ```sh
 adb install -r dist/device-tests/rust-note-android-arm64.apk
