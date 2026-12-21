@@ -53,6 +53,7 @@ pub struct WorkspaceBook {
     pub folder_id: Option<String>,
     pub favorite: bool,
     pub opened_ms: Option<f64>,
+    pub last_viewed_page: Option<u32>,
     pub created_ms: f64,
     pub modified_ms: f64,
     pub infinite_canvas: bool,
@@ -389,6 +390,7 @@ impl NotebookLibrary {
                     folder_id: book.organization.folder_id,
                     favorite: book.organization.favorite,
                     opened_ms: book.organization.opened_ms.map(|ms| ms as f64),
+                    last_viewed_page: book.organization.last_viewed_page,
                     created_ms: book.created_ms as f64,
                     modified_ms: book.modified_ms as f64,
                     infinite_canvas: book.infinite_canvas,
@@ -436,6 +438,10 @@ impl NotebookLibrary {
 
     pub fn mark_opened(&self, id: String) -> Result<bool> {
         Ok(self.library.mark_opened(&id)?)
+    }
+
+    pub fn remember_page(&self, id: String, page_id: u32) -> Result<bool> {
+        Ok(self.library.remember_page(&id, page_id)?)
     }
 
     pub fn set_preferences(&self, preferences: LocalPreferences) -> Result<bool> {

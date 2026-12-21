@@ -207,6 +207,18 @@ impl Library {
         })
     }
 
+    pub fn remember_page(&self, id: &str, page_id: u32) -> Result<bool, StoreError> {
+        self.update_workspace(|workspace| {
+            self.active_path(id)?;
+            workspace
+                .notebooks
+                .entry(id.to_owned())
+                .or_default()
+                .last_viewed_page = Some(page_id);
+            Ok(())
+        })
+    }
+
     pub fn set_preferences(&self, preferences: Preferences) -> Result<bool, StoreError> {
         self.update_workspace(|workspace| {
             workspace.preferences = preferences;

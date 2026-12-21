@@ -78,6 +78,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<bool> recoverDeleted({required String id});
 
+  Future<bool> rememberPage({required String id, required int pageId});
+
   Future<LibraryChange> rename({required String id, required String title});
 
   Future<LibraryChange> restoreBackup({required String source});
@@ -1139,6 +1141,7 @@ class WorkspaceBook {
   final String? folderId;
   final bool favorite;
   final double? openedMs;
+  final int? lastViewedPage;
   final double createdMs;
   final double modifiedMs;
   final bool infiniteCanvas;
@@ -1150,6 +1153,7 @@ class WorkspaceBook {
     this.folderId,
     required this.favorite,
     this.openedMs,
+    this.lastViewedPage,
     required this.createdMs,
     required this.modifiedMs,
     required this.infiniteCanvas,
@@ -1163,6 +1167,7 @@ class WorkspaceBook {
       folderId.hashCode ^
       favorite.hashCode ^
       openedMs.hashCode ^
+      lastViewedPage.hashCode ^
       createdMs.hashCode ^
       modifiedMs.hashCode ^
       infiniteCanvas.hashCode ^
@@ -1178,6 +1183,7 @@ class WorkspaceBook {
           folderId == other.folderId &&
           favorite == other.favorite &&
           openedMs == other.openedMs &&
+          lastViewedPage == other.lastViewedPage &&
           createdMs == other.createdMs &&
           modifiedMs == other.modifiedMs &&
           infiniteCanvas == other.infiniteCanvas &&

@@ -48,6 +48,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   LocalPreferences? _preferences;
   Future<void> _preferenceSaves = Future.value();
   final _openEditors = <EditorController>{};
+  final _viewedPages = <_ViewedPageSave>{};
+  late final AppLifecycleListener _lifecycle;
   LibraryFilter _filter = LibraryFilter.all;
   LibraryFolder? _folder;
   Object? _loadError;
@@ -56,6 +58,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        for (final location in _viewedPages) {
+          unawaited(location.flush());
+        }
+      },
+    );
     _inbox.setMethodCallHandler((call) async {
       if (call.method == 'available') _checkInbox();
     });
@@ -454,8 +463,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final session = imported ?? await library.openNotebook(id: id);
       EditorController? editor;
       try {
-        final page = await session.loadSnapshot();
         final pages = await session.pageSizes();
+        final remembered = _workspace?.notebooks
+            .where((book) => book.id == id)
+            .firstOrNull
+            ?.lastViewedPage;
+        final page = remembered != null && pages.any((p) => p.id == remembered)
+            ? await session.loadPage(pageId: remembered)
+            : await session.loadSnapshot();
         final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted) return;
         try {
@@ -562,8 +577,40 @@ class _LibraryScreenState extends State<LibraryScreen> {
           builder: (_) =>
               EditorScreen(controller: controller, showLibrary: true),
         );
-        await Navigator.of(context).push(route);
-        await route.completed;
+        final location = controller.infiniteCanvas
+            ? null
+            : _ViewedPageSave(controller, (pageId) async {
+                if (!mounted) return;
+                final durable = await library.rememberPage(
+                  id: id,
+                  pageId: pageId,
+                );
+                if (!durable && mounted) _warnDurability();
+              });
+        if (location != null) _viewedPages.add(location);
+        try {
+          await Navigator.of(context).push(route);
+          if (location != null && mounted) {
+            final saved = location.flush();
+            _viewedPages.remove(location);
+            location.dispose();
+            await saved;
+            if (mounted && location.error != null) {
+              _message(
+                _label(
+                  'Could not save the last viewed page',
+                  'לא ניתן לשמור את העמוד האחרון שנצפה',
+                ),
+                location.error,
+              );
+            }
+          }
+          await route.completed;
+        } finally {
+          if (location != null && _viewedPages.remove(location)) {
+            location.dispose();
+          }
+        }
         await _preferenceSaves;
       } finally {
         _openEditors.remove(editor);
@@ -668,6 +715,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    for (final location in _viewedPages) {
+      location.dispose();
+    }
+    _viewedPages.clear();
     _inbox.setMethodCallHandler(null);
     _search.dispose();
     _library?.dispose();
@@ -990,5 +1042,53 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
       ),
     );
+  }
+}
+
+class _ViewedPageSave {
+  _ViewedPageSave(this.controller, this.save)
+    : _viewed = controller.viewedPageId,
+      _saved = controller.viewedPageId {
+    controller.addListener(_onChange);
+  }
+
+  final EditorController controller;
+  final Future<void> Function(int) save;
+  int _viewed;
+  int _saved;
+  Timer? _timer;
+  Future<void> _writes = Future.value();
+  Object? error;
+
+  void _onChange() {
+    final page = controller.viewedPageId;
+    if (page == _viewed) return;
+    _viewed = page;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 500), flush);
+  }
+
+  Future<void> flush() {
+    _timer?.cancel();
+    final page = _viewed;
+    _writes = _writes.then((_) async {
+      if (page == _saved) {
+        error = null;
+        return;
+      }
+      try {
+        await save(page);
+        _saved = page;
+        error = null;
+      } catch (failure) {
+        error = failure;
+      }
+    });
+    return _writes;
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    controller.removeListener(_onChange);
   }
 }
