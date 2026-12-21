@@ -46,7 +46,8 @@ cd "$repo_root/app"
 build_android() {
     local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
     [[ -n "$sdk" ]] || fail "Set ANDROID_HOME to the Android SDK directory."
-    local apksigner="$sdk/build-tools/36.0.0/apksigner"
+    # Conscrypt loads a native library. Grant access only to the apksigner JVM.
+    local -a apksigner=("$sdk/build-tools/36.0.0/apksigner" -J-enable-native-access=ALL-UNNAMED)
     local aapt="$sdk/build-tools/36.0.0/aapt"
     local apk="$scratch/rust-note-v$VERSION.apk"
     local expected_cert actual_cert signatures manifest
@@ -63,10 +64,10 @@ build_android() {
         flutter build apk --release --target-platform android-arm64
         git diff --exit-code -- pubspec.lock
     )
-    "$apksigner" sign --ks "$scratch/release.keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+    "${apksigner[@]}" sign --ks "$scratch/release.keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
         --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
         --v4-signing-enabled false --out "$apk" build/app/outputs/flutter-apk/app-release.apk
-    signatures="$("$apksigner" verify --print-certs "$apk")"
+    signatures="$("${apksigner[@]}" verify --print-certs "$apk")"
     actual_cert="$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' <<< "$signatures")"
     [[ "$actual_cert" == "$expected_cert" ]] || fail "APK signer does not match the pinned release certificate."
     manifest="$("$aapt" dump badging "$apk" | sed -n '/^package:/p')"

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**Ready** · RN-214 pull to add a page, RN-215 library deletion, RN-217 theme palette review, RN-224 reopen on the last viewed page, RN-225 folder navigation, RN-226 external PDF opening, RN-227 page counter, and RN-228 add button.
+**Ready** · RN-214 pull to add a page, RN-215 library deletion, RN-217 theme palette review, RN-224 reopen on the last viewed page, RN-225 folder navigation, RN-227 page counter, and RN-228 add button.
 
 ## Verification policy
 
@@ -37,7 +37,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | --- | --- | --- | --- |
 | RN-215 | Ready | Delete notebooks and folders from the library. Add Delete to the notebook and folder menus with a confirmation that names what will be removed. Deleting a folder asks whether to move its notebooks and subfolders to the parent folder, or to Unfiled at the top level, or to delete them with it. Notebook deletion already exists in Rust storage and the bridge from RN-103; folder deletion needs a Rust command and a typed bridge call. | On the Android tablet emulator and iPad simulator, delete a notebook, an empty folder, and a nested folder with each content option. Verify the confirmation and cancel, updated folder counts, search, Recent and Favorites, and that deleted items stay gone after restart while other notebooks reopen unchanged. Check that a failed or interrupted delete keeps the last good library, and test portrait, landscape and Hebrew RTL. |
 | RN-225 | Ready | Show each folder's immediate subfolders one level beneath it, indented from the parent. Show counts for notes only and omit zero counts beside labels. Show each folder's label in its chosen color with its text to the right of the label. Replace the folder's three-dot button with an expand control on the right; open the existing folder menu by long-pressing the folder. Coordinate with RN-215 for folder menu actions. | On the Android tablet emulator and iPad simulator, expand and collapse folders with empty and populated immediate subfolders and verify indentation, one-level presentation, note-only counts and hidden zero counts. Check chosen label colors and text placement, long-press access to existing folder actions, and selection and navigation without a three-dot button. Verify updates after creating, moving and deleting items, reopening, portrait, landscape and Hebrew RTL. |
-| RN-226 | Ready | Open PDFs received from another app in Rust Note's own app task instead of leaving Rust Note inside the sending app's task, which currently makes it appear separately from the launcher-opened app. Preserve the existing import and annotation workflow. | On the Android tablet emulator, open a PDF from another app with Rust Note both stopped and already running; verify Rust Note appears in its own task, launcher and recent-app navigation return to the same app experience, and repeated opens do not create an unwanted duplicate task. Check Back navigation, import, annotations and reopening. On the iPad simulator, verify external PDF opening and returning to Rust Note continue to work with native platform behavior. Add regression coverage where practical. |
+| RN-226 | Done | Use the same Rust Note task on Android for launcher starts and PDFs opened from another app. Preserve the existing import and annotation workflow. | Cold and warm opens, repeated delivery, launcher and Recents navigation, Back, and annotation persistence passed on the Android tablet emulator. Native Open In, app switching, and Back passed on the iPad simulator. [Verification](#rn-226-external-pdf-opening) |
 | RN-103 | Done | Stable notebook IDs and local multi-notebook storage, with an automatic upgrade from the original v1 directory. | Rust tests cover create, open, rename, delete, and migration failure/retry. The Android tablet emulator ran the isolated integration suite and an in-place upgrade with identical canvas pixels before and after. The iPad simulator build passed. |
 | RN-104 | Done | Add page IDs, create and navigate pages, then build the tablet library with nested folders, notebook search and sorting, and local settings. Depends on RN-103. | Create and navigate books and pages through Flutter. Verify folder membership, page order, and preferences after restart. Exercise the library in portrait, landscape, and Hebrew RTL, with left- and right-handed access to editor tools. [Verification](#rn-104-verification) |
 | RN-203 | Done | Export a single page or a full notebook to PDF from Rust. Preserve page order, dimensions, paper templates, vector ink and shapes, color, and opacity. | Both export scopes and native sharing passed on the Android tablet emulator and iPad simulator. Poppler and PDFKit verified the reference output. [Verification](#rn-203-pdf-export) |
@@ -455,6 +455,18 @@ These are individual debug runs on simulated devices. The Android library still 
 #### RN-223 Pages opening
 
 The Android 15 tablet emulator and iPad Air simulator both showed all six page rasters on the first grid frame before the transition settled. The grid test then rotated to landscape and exercised selection, reordering and deletion. A host test delayed preview delivery, verified the first visible tile contained its image, reopened Pages without a second request and confirmed that editing invalidated the cached preview.
+
+### RN-226 external PDF opening
+
+On Android, force-stop Rust Note, then open a sample PDF from another app. Use `adb shell dumpsys activity activities` to check that MainActivity is the root of its own task. Return through the launcher and Recents and verify the editor resumes on the imported notebook. Open a second PDF while the first notebook is open, then repeat the open and check that `adb shell dumpsys activity recents` still lists one Rust Note task. Use Back to return to the earlier editor and then to the library. Add ink to an imported page and reopen the notebook to verify that the source page and ink persist.
+
+On iPad, use **Files → Open With → Rust Note** with Rust Note stopped and again with an imported notebook open. Switch back to Rust Note and verify the imported notebook is still open. Use the editor Back button to return to the earlier notebook.
+
+The Android 15 tablet emulator used the same Rust Note task for a cold VIEW, a warm SEND and a repeated VIEW with both new-document and multiple-task flags. The sender stayed in its own task. Launcher and Recents resumed the annotated PDF. Back returned through the imported notebooks. The original page and ink persisted after force-stop and reopening.
+
+On the iPad Air 11-inch (M4) simulator running iPadOS 27.0, a separate sender app used the system Open In menu to import one PDF into a stopped Rust Note and a second while the first was open. Both imports and app switching used the same Rust Note process. Back returned to the first imported editor.
+
+All 30 isolated Android integration tests and all 30 iPad simulator integration tests passed. The Flutter analyzer and all 74 host tests passed.
 
 ### RN-229 release packages
 
