@@ -644,25 +644,20 @@ void main() {
     await _scrollPages(tester, 1);
     await _waitFor(tester, find.text('Page 2 of 3'));
     // Save even when the app goes to the background with the editor open.
+    final workspaceFile = File('${scratch.path}/notebooks-v1/.workspace.json');
+    Future<int?> savedPage() async {
+      // Read the atomically replaced record without taking the writer lock.
+      final workspace = jsonDecode(await workspaceFile.readAsString());
+      return workspace['notebooks'][second.id]['last_viewed_page'] as int?;
+    }
+
     binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     try {
-      for (var attempt = 0; attempt < 20; attempt++) {
-        final workspace = await library.workspace();
-        if (workspace.notebooks
-                .singleWhere((book) => book.id == second.id)
-                .lastViewedPage ==
-            2) {
-          break;
-        }
+      for (var attempt = 0; attempt < 50 && await savedPage() != 2; attempt++) {
         await Future<void>.delayed(const Duration(milliseconds: 16));
       }
-      expect(
-        (await library.workspace()).notebooks
-            .singleWhere((book) => book.id == second.id)
-            .lastViewedPage,
-        2,
-      );
+      expect(await savedPage(), 2);
     } finally {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

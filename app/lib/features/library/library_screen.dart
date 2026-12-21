@@ -46,7 +46,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   NotebookLibrary? _library;
   WorkspaceState? _workspace;
   LocalPreferences? _preferences;
-  Future<void> _preferenceSaves = Future.value();
+  Future<void> _workspaceSaves = Future.value();
   final _openEditors = <EditorController>{};
   final _viewedPages = <_ViewedPageSave>{};
   late final AppLifecycleListener _lifecycle;
@@ -142,16 +142,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _updatePreferences(
     LocalPreferences Function(LocalPreferences) update,
-  ) {
-    final save = _preferenceSaves.then((_) async {
-      final preferences = update(_preferences!);
-      final durable = await _library!.setPreferences(preferences: preferences);
-      if (!mounted) return;
-      setState(() => _preferences = preferences);
-      widget.onPreferences(preferences);
-      if (!durable) _warnDurability();
-    });
-    _preferenceSaves = save.catchError((Object _) {});
+  ) => _queueWorkspaceSave(() async {
+    final preferences = update(_preferences!);
+    final durable = await _library!.setPreferences(preferences: preferences);
+    if (!mounted) return;
+    setState(() => _preferences = preferences);
+    widget.onPreferences(preferences);
+    if (!durable) _warnDurability();
+  });
+
+  Future<void> _queueWorkspaceSave(Future<void> Function() write) {
+    final save = _workspaceSaves.then((_) => write());
+    _workspaceSaves = save.catchError((Object _) {});
     return save;
   }
 
@@ -450,7 +452,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _showBook(String id, [NotebookSession? imported]) async {
-    await _preferenceSaves;
+    await _workspaceSaves;
     final library = _library;
     if (!mounted || library == null || _preferences == null) {
       imported?.dispose();
@@ -480,7 +482,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         } catch (error) {
           recentError = error;
         }
-        await _preferenceSaves;
+        await _workspaceSaves;
         if (!mounted) return;
         final preferences = _preferences!;
         late final EditorController controller;
@@ -579,14 +581,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
         final location = controller.infiniteCanvas
             ? null
-            : _ViewedPageSave(controller, (pageId) async {
-                if (!mounted) return;
-                final durable = await library.rememberPage(
-                  id: id,
-                  pageId: pageId,
-                );
-                if (!durable && mounted) _warnDurability();
-              });
+            : _ViewedPageSave(
+                controller,
+                (pageId) => _queueWorkspaceSave(() async {
+                  if (!mounted) return;
+                  final durable = await library.rememberPage(
+                    id: id,
+                    pageId: pageId,
+                  );
+                  if (!durable && mounted) _warnDurability();
+                }),
+              );
         if (location != null) _viewedPages.add(location);
         try {
           await Navigator.of(context).push(route);
@@ -611,7 +616,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             location.dispose();
           }
         }
-        await _preferenceSaves;
+        await _workspaceSaves;
       } finally {
         _openEditors.remove(editor);
         editor?.dispose();
