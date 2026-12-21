@@ -38,6 +38,7 @@ parent="$commit^1"
 # A version bump alone cannot make a documentation or tooling change an app release.
 if git diff --quiet "$parent" "$commit" -- \
     app/android app/ios app/lib app/assets app/hook app/l10n.yaml app/pubspec.lock \
+    scripts/build-release.sh \
     rust/Cargo.toml rust/Cargo.lock ':(glob)rust/crates/*/Cargo.toml' \
     ':(glob)rust/crates/*/src/**' ':(exclude,glob)**/*.md' &&
     git diff --quiet -I '^version:' "$parent" "$commit" -- app/pubspec.yaml; then

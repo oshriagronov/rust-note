@@ -78,7 +78,7 @@ build_android() {
 
 build_ios() {
     local app_bundle="build/ios/iphoneos/Runner.app"
-    local ipa="$scratch/rust-note-ipados-unsigned.ipa"
+    local ipa="$scratch/rust-note-v$VERSION.ipa"
     local plist=/usr/libexec/PlistBuddy
     local signature
 
