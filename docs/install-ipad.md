@@ -6,16 +6,29 @@ Use SideStore to install Rust Note with a **free Apple Account**. You’ll use a
 
 ## Before you start
 
-Have your iPad, its passcode, a USB cable, a Mac, Wi-Fi, and the free Apple Account you’ll use for SideStore. Rust Note requires **iPadOS 15 or later**. To check your version, open **Settings → General → About** on the iPad. If you’re using a Windows or Linux computer, follow SideStore’s setup instructions for that computer, then come back to this guide. [SideStore requirements and computer setup](https://docs.sidestore.io/docs/installation/prerequisites)
+Have your iPad, its passcode, a USB cable, a Windows PC or Mac, Wi-Fi, and the free Apple Account you’ll use for SideStore. Rust Note requires **iPadOS 15 or later**. To check your version, open **Settings → General → About** on the iPad. [SideStore requirements and computer setup](https://docs.sidestore.io/docs/installation/prerequisites)
 
 SideStore also needs a VPN app for installs and refreshes. Use [WireGuard from the App Store](https://apps.apple.com/app/wireguard/id1441195209) for a new setup. If you already have **LocalDevVPN** and it works with SideStore, you can keep using it. As of December 2026, the LocalDevVPN App Store listing is unavailable. [SideStore’s WireGuard instructions](https://github.com/SideStore/SideStore/issues/1826#issuecomment-7758189009)
 
-## 1. Install SideStore from your Mac
+## 1. Install SideStore from your computer
 
-1. Open [iloader’s official download page](https://iloader.app/) and choose the **Mac** download. Open the downloaded file, then drag **iloader** into **Applications**.
-2. Plug the unlocked iPad into your Mac. If the iPad asks whether to trust your computer, tap **Trust** and enter the iPad’s passcode.
-3. Open **iloader** on the Mac and sign in with your Apple Account. If Apple asks for a verification code, enter it in iloader.
-4. Select your iPad under **iDevice**, then click **SideStore (Stable)** or **Install SideStore (Stable)**. Wait for SideStore to appear on the iPad’s Home Screen. [Official SideStore install steps](https://docs.sidestore.io/docs/installation/install)
+### On a Mac
+
+Open [iloader’s official download page](https://iloader.app/) and choose **macOS → DMG Installer**. Open the downloaded file, then drag **iloader** into **Applications**. Continue with [connecting your iPad](#connect-your-ipad-and-install-sidestore).
+
+### On Windows
+
+1. Install [iTunes for Windows](https://www.apple.com/itunes/download/win64) so Windows can talk to your iPad. The [Microsoft Store version](https://apps.microsoft.com/detail/9pb2mz1zmb1s) is also available.
+2. Open [iloader’s official download page](https://iloader.app/) and choose **Windows → MSI Installer**. Open the downloaded file and follow the installer prompts.
+3. Open **iloader** from the **Start** menu and continue with [connecting your iPad](#connect-your-ipad-and-install-sidestore).
+
+If the installer reports a compatibility problem, check **Settings → System → About → System type**. SideStore lists 32-bit Windows and Windows 10 on Arm as unsupported. [Official Windows requirements](https://docs.sidestore.io/docs/installation/prerequisites)
+
+### Connect your iPad and install SideStore
+
+1. Plug the unlocked iPad into your computer. If the iPad asks whether to trust your computer, tap **Trust** and enter the iPad’s passcode.
+2. Open **iloader** and sign in with your Apple Account. If Apple asks for a verification code, enter it in iloader.
+3. Select your iPad under **iDevice**, then click **SideStore (Stable)** or **Install SideStore (Stable)**. Wait for SideStore to appear on the iPad’s Home Screen. [Official SideStore install steps](https://docs.sidestore.io/docs/installation/install)
 
 <img width="720" alt="iloader window with the Apple ID panel on the left, the selected device above, and SideStore (Stable) as the first button under Installers" src="https://github.com/user-attachments/assets/93cd135d-6d89-46ee-9b9f-12c596806911">
 
@@ -84,6 +97,13 @@ A free Apple Account has room for three active apps installed this way, includin
 ### If something gets stuck
 
 - **iloader doesn’t see your iPad.** Unlock the iPad, reconnect the cable, accept **Trust** on the iPad, then click **Refresh** in iloader.
+- **Windows still doesn’t see your iPad.** If iTunes is installed but the iPad is still missing, try [Apple Devices from the Microsoft Store](https://apps.microsoft.com/detail/9np83lwlpz9k). Then reconnect the iPad and try again. [SideStore’s Windows setup notes](https://docs.sidestore.io/docs/installation/prerequisites)
 - **Developer Mode is missing.** Finish the first install in iloader, then check **Settings → Privacy & Security** again. [Apple’s Developer Mode guide](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
 - **Export WireGuard Config is missing.** Install the current **SideStore (Stable)** from iloader with the same Apple Account and check **User Customizations** again. [SideStore’s WireGuard instructions](https://github.com/SideStore/SideStore/issues/1826#issuecomment-7758189009)
 - **Install, Update, or Refresh fails.** Check that Wi-Fi and the VPN are connected. If you use WireGuard, reopen SideStore and tap **Start EMProxy** again. [SideStore troubleshooting](https://docs.sidestore.io/docs/troubleshooting/common-issues)
+
+## Official SideStore references
+
+- [SideStore installation guide](https://docs.sidestore.io/docs/installation/install)
+- [SideStore setup requirements for Mac, Windows, Linux and Chromebook](https://docs.sidestore.io/docs/installation/prerequisites)
+- [SideStore guide to adding app sources](https://docs.sidestore.io/docs/advanced/app-sources)
