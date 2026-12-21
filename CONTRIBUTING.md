@@ -106,6 +106,45 @@ xcrun devicectl device install app --device <ipad-device-id> "$ipa_install_dir/P
 rm -rf "$ipa_install_dir"
 ```
 
+## Release packages
+
+After an approved app merge with a version and build bump, push `main` first. Create an annotated tag on the final merge commit and push that tag, for example `v0.12.1` for `version: 0.12.1+16`.
+
+```sh
+git tag -a v0.12.1 -m "Rust Note 0.12.1" <final-merge-commit>
+git push origin refs/tags/v0.12.1
+```
+
+The [signed release workflow](.github/workflows/release.yml) builds both packages from the tagged commit. It checks the tag against the first-parent history of `main` and requires an app change and a version and build bump. Push app release tags individually. Documentation and maintenance merges do not create a tag or release.
+
+Under **Actions → Signed release packages**, check that both build jobs verified the version, build and signature, then open the matching release under **Releases**. It should contain `rust-note-android-arm64.apk` and `rust-note-ipados.ipa`. The workflow uploads both to a draft, checks the uploaded digests and then publishes the release with generated release notes. If signing or an upload fails, fix the cause and use **Re-run failed jobs** to reuse successful builds. A matching uploaded asset can be reused. A conflicting or incomplete asset stops publication and requires inspection of the draft. The workflow never clobbers release assets or moves tags.
+
+### Configure release signing
+
+In the GitHub repository, go to **Settings → Environments** and create `android-release` and `ios-release`. For each, under **Deployment branches and tags**, choose **Selected branches and tags** and add a tag rule for `v*`. Add the values below under each environment's **Environment secrets** or **Environment variables**. Use repository tag rules to limit who can create or change release tags.
+
+| Environment | Setting | Value |
+| --- | --- | --- |
+| `android-release` | Secret `ANDROID_KEYSTORE_BASE64` | Base64 of the release keystore with its private key |
+| `android-release` | Secret `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `android-release` | Secret `ANDROID_KEY_ALIAS` | Release key alias |
+| `android-release` | Secret `ANDROID_KEY_PASSWORD` | Release key password |
+| `android-release` | Variable `ANDROID_CERT_SHA256` | SHA-256 fingerprint of the release key's certificate, available from `keytool -list -v -keystore <file> -alias <alias>` |
+| `ios-release` | Secret `IOS_CERTIFICATE_BASE64` | Base64 of the password-protected Apple Distribution `.p12` exported with its private key |
+| `ios-release` | Secret `IOS_CERTIFICATE_PASSWORD` | Password used when exporting the `.p12` |
+| `ios-release` | Secret `IOS_PROFILE_BASE64` | Base64 of the ad hoc `.mobileprovision` file for `org.rustnote.rustNote` and the same distribution certificate |
+
+If Rust Note has no Android release key yet, create it outside the checkout with `keytool -genkeypair -keystore <private-path>/rust-note-release.p12 -alias rust-note-release -keyalg RSA -keysize 2048 -validity 10000`. Use the same key and pinned fingerprint for every Android release so Android accepts in-place updates. Keep a secure backup of the keystore and passwords. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+For the iPad release, enroll in the Apple Developer Program, register the explicit App ID and intended test iPads, and create the Apple Distribution certificate and ad hoc profile in **Certificates, Identifiers & Profiles**. In macOS **Keychain Access → My Certificates**, export that certificate with its private key as a password-protected `.p12`. Renew the GitHub secrets when the profile or certificate expires. The embedded profile in a downloadable IPA exposes the registered device IDs to anyone who downloads the IPA. Use devices whose owners have agreed to that distribution. [Create an ad hoc provisioning profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/)
+
+Use `openssl base64 -A -in <file>` for each single-line Base64 value and enter it directly in GitHub's secret editor. Keep the signing files and passwords outside the checkout.
+
+### Install release packages
+
+- **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-android-arm64.apk` also works. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
+- **iPad**. The IPA runs on registered iPads listed in its current embedded ad hoc profile. Connect a provisioned iPad to a Mac and install the file using Xcode Device Hub or Apple Configurator. A first launch can require internet access for Apple's certificate verification. For a personal iPad outside the release profile, use the [free Personal Team source build](#set-up-ipad-signing-once). [Install on registered devices](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices) · [Provisioning profile updates](https://developer.apple.com/help/account/provisioning-profiles/provisioning-profile-updates/)
+
 ## Device verification
 
 ### Required emulator and simulator checks
