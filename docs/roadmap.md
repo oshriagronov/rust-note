@@ -464,9 +464,9 @@ Host checks built two Android release APKs with the same disposable key, validat
 
 Xcode 27.3 built and packaged `rust-note-ipados-unsigned.ipa` for `org.rustnote.rustNote` at `0.12.0+15`. The IPA passed ZIP validation. Its extracted app contained an ARM64 executable, and the host verified the absence of a code signature and embedded provisioning profile. The publication fixture verified the unsigned IPA filename and reuse of matching uploaded assets.
 
-All 30 integration tests passed on each tablet target. Android used the API 35 tablet emulator and `scripts/test-android-device.sh` with the isolated package. iPad used the 11-inch iPad Air (M4) simulator on iPadOS 27.0.
+The final pre-merge run passed all 30 integration tests on each tablet target. Android used the API 35 tablet emulator and `scripts/test-android-device.sh` with the isolated package. iPad used the 11-inch iPad Air (M4) simulator on iPadOS 27.0. A separate host checkout built and ZIP-tested both `0.12.1+16` release candidates. The APK matched Rust Note's release certificate and the unsigned IPA was named `rust-note-v0.12.1.ipa`. Local fixtures verified the package-only app tag, rejection of a docs-only tag, and reuse of matching release assets on a retry.
 
-A live tagged release with both attached assets remains pending Android release signing setup and an approved app release.
+A live tagged release is the remaining acceptance check.
 
 ## Updating the roadmap
 
