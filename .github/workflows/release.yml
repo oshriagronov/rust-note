@@ -1,4 +1,4 @@
-name: Signed release packages
+name: Release packages
 
 on:
   push:
@@ -70,10 +70,9 @@ jobs:
           overwrite: true
 
   ios:
-    name: Build and verify signed iPad IPA
+    name: Build and verify unsigned iPad IPA
     needs: tag
     runs-on: xcode-27
-    environment: ios-release
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -88,13 +87,10 @@ jobs:
         env:
           VERSION: ${{ needs.tag.outputs.version }}
           BUILD_NUMBER: ${{ needs.tag.outputs.build }}
-          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-ipa
-          path: ${{ runner.temp }}/packages/rust-note-ipados.ipa
+          path: ${{ runner.temp }}/packages/rust-note-ipados-unsigned.ipa
           if-no-files-found: error
           overwrite: true
 

@@ -9,7 +9,7 @@ fail() {
 tag="${1:?Pass the release tag.}"
 commit="${2:?Pass the verified release commit.}"
 : "${GITHUB_REPOSITORY:?Set the GitHub repository.}"
-assets=(rust-note-android-arm64.apk rust-note-ipados.ipa)
+assets=(rust-note-android-arm64.apk rust-note-ipados-unsigned.ipa)
 
 check_remote_tag() {
     local ref="refs/tags/$tag^{}"
@@ -37,7 +37,7 @@ done
 release="$(read_release)"
 if [[ "$release" == null ]]; then
     gh release create "$tag" --verify-tag --draft --title "Rust Note $tag" --generate-notes \
-        --notes "The Android APK is for ARM64 tablets. The iPad IPA is an ad hoc build for devices registered in its embedded profile. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$commit/CONTRIBUTING.md#release-packages)." \
+        --notes "The Android APK is for ARM64 tablets. The unsigned iPad IPA requires signing and provisioning before installation. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$commit/CONTRIBUTING.md#release-packages)." \
         --repo "$GITHUB_REPOSITORY"
     release="$(read_release)"
     [[ "$release" != null ]] || fail "The new draft release could not be found."

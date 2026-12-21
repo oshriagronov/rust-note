@@ -22,9 +22,7 @@ case "$platform" in
         require_settings ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD \
             ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_CERT_SHA256
         ;;
-    ios)
-        require_settings IOS_CERTIFICATE_BASE64 IOS_CERTIFICATE_PASSWORD IOS_PROFILE_BASE64
-        ;;
+    ios) ;;
     *) fail "Expected android or ios." ;;
 esac
 
@@ -32,17 +30,7 @@ mkdir -p "$output_dir"
 output_dir="$(cd -- "$output_dir" && pwd)"
 scratch="$(mktemp -d)"
 chmod 700 "$scratch"
-release_config=""
-profile_path=""
-keychain=""
-original_keychains=()
 cleanup() {
-    [[ -z "$release_config" ]] || rm -f -- "$release_config"
-    [[ -z "$profile_path" ]] || rm -f -- "$profile_path"
-    if [[ "${#original_keychains[@]}" != 0 ]]; then
-        security list-keychains -d user -s "${original_keychains[@]}" || true
-    fi
-    [[ -z "$keychain" ]] || security delete-keychain "$keychain" >/dev/null 2>&1 || true
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -89,99 +77,31 @@ build_android() {
 }
 
 build_ios() {
-    local bundle_id="org.rustnote.rustNote"
-    local keychain_password profile_uuid profile_dir ipa app_bundle keychain_list line
+    local app_bundle="build/ios/iphoneos/Runner.app"
+    local ipa="$scratch/rust-note-ipados-unsigned.ipa"
     local plist=/usr/libexec/PlistBuddy
-
-    decode "$IOS_CERTIFICATE_BASE64" "$scratch/distribution.p12"
-    decode "$IOS_PROFILE_BASE64" "$scratch/release.mobileprovision"
-    unset IOS_CERTIFICATE_BASE64 IOS_PROFILE_BASE64
-    security cms -D -i "$scratch/release.mobileprovision" -o "$scratch/profile.plist"
-
-    [[ ! -e ios/Flutter/ReleaseSigning.xcconfig ]] || fail "A local ReleaseSigning.xcconfig already exists."
-    release_config="$PWD/ios/Flutter/ReleaseSigning.xcconfig"
-    profile_uuid="$(python3 - "$scratch" "$bundle_id" "$release_config" <<'PY'
-import datetime
-import pathlib
-import plistlib
-import re
-import sys
-
-scratch, bundle_id, config = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
-profile = plistlib.loads((scratch / "profile.plist").read_bytes())
-team, = profile["TeamIdentifier"]
-uuid = profile["UUID"]
-entitlements = profile["Entitlements"]
-if (
-    not re.fullmatch(r"[A-Z0-9]{10}", team)
-    or not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid)
-    or entitlements.get("application-identifier") != f"{team}.{bundle_id}"
-    or entitlements.get("get-task-allow") is not False
-    or not profile.get("ProvisionedDevices")
-    or profile["ExpirationDate"] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-):
-    sys.exit("The release requires a current ad hoc profile for " + bundle_id + " with registered devices.")
-
-config.write_text(
-    "CODE_SIGN_STYLE[sdk=iphoneos*] = Manual\n"
-    "CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution\n"
-    f"DEVELOPMENT_TEAM[sdk=iphoneos*] = {team}\n"
-    f"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = {uuid}\n"
-)
-(scratch / "export.plist").write_bytes(plistlib.dumps({
-    "method": "release-testing",
-    "teamID": team,
-    "signingStyle": "manual",
-    "signingCertificate": "Apple Distribution",
-    "provisioningProfiles": {bundle_id: uuid},
-    "manageAppVersionAndBuildNumber": False,
-}))
-print(uuid)
-PY
-)"
-    profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-    mkdir -p "$profile_dir"
-    [[ ! -e "$profile_dir/$profile_uuid.mobileprovision" ]] ||
-        fail "The release profile is already installed in this runner account."
-    profile_path="$profile_dir/$profile_uuid.mobileprovision"
-    cp "$scratch/release.mobileprovision" "$profile_path"
-
-    keychain="$scratch/release.keychain-db"
-    keychain_password="$(openssl rand -hex 32)"
-    security create-keychain -p "$keychain_password" "$keychain"
-    security set-keychain-settings -lut 3600 "$keychain"
-    security unlock-keychain -p "$keychain_password" "$keychain"
-    security import "$scratch/distribution.p12" -P "$IOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign
-    unset IOS_CERTIFICATE_PASSWORD
-    rm -f -- "$scratch/distribution.p12"
-    security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
-    keychain_list="$(security list-keychains -d user)"
-    while IFS='"' read -r _ line _; do
-        [[ -z "$line" ]] || original_keychains+=("$line")
-    done <<< "$keychain_list"
-    security list-keychains -d user -s "$keychain" ${original_keychains[@]+"${original_keychains[@]}"}
-    security find-identity -v -p codesigning "$keychain" | grep -F 'Apple Distribution:' >/dev/null ||
-        fail "No valid Apple Distribution identity with a private key was imported."
+    local signature
 
     flutter pub get --enforce-lockfile
-    rm -rf -- build/ios/ipa
-    flutter build ipa --release --no-pub --export-options-plist="$scratch/export.plist"
-    local ipas=(build/ios/ipa/*.ipa)
-    [[ "${#ipas[@]}" == 1 && -s "${ipas[0]}" ]] || fail "Xcode did not export one IPA."
-    ipa="${ipas[0]}"
-    unzip -tq "$ipa"
-    ditto -x -k "$ipa" "$scratch/extracted"
-    app_bundle="$scratch/extracted/Payload/Runner.app"
-    codesign --verify --deep --strict "$app_bundle"
-    security cms -D -i "$app_bundle/embedded.mobileprovision" -o "$scratch/embedded.plist"
-    [[ "$("$plist" -c 'Print :UUID' "$scratch/embedded.plist")" == "$profile_uuid" ]] ||
-        fail "The exported IPA contains the wrong provisioning profile."
-    [[ "$("$plist" -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")" == "$bundle_id" &&
+    flutter build ios --release --no-codesign --no-pub
+    [[ -d "$app_bundle" ]] || fail "Xcode did not build Runner.app."
+    [[ "$("$plist" -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")" == org.rustnote.rustNote &&
        "$("$plist" -c 'Print :CFBundleShortVersionString' "$app_bundle/Info.plist")" == "$VERSION" &&
        "$("$plist" -c 'Print :CFBundleVersion' "$app_bundle/Info.plist")" == "$BUILD_NUMBER" ]] ||
-        fail "IPA metadata does not match the tagged app ID, version and build."
-    printf 'Verified iPadOS %s+%s and ad hoc signature\n' "$VERSION" "$BUILD_NUMBER"
-    mv -- "$ipa" "$output_dir/rust-note-ipados.ipa"
+        fail "iPad app metadata does not match the tagged app ID, version and build."
+    [[ ! -e "$app_bundle/embedded.mobileprovision" ]] ||
+        fail "The unsigned release must not embed a provisioning profile."
+    # The linker can add an ad hoc signature without using a certificate.
+    signature="$(codesign --display --verbose=2 "$app_bundle" 2>&1)" || true
+    [[ "$signature" != *$'\n'Authority=* ]] ||
+        fail "The unsigned release must not use a signing certificate."
+
+    mkdir "$scratch/Payload"
+    ditto "$app_bundle" "$scratch/Payload/Runner.app"
+    ditto -c -k --norsrc --keepParent "$scratch/Payload" "$ipa"
+    unzip -tq "$ipa"
+    mv -- "$ipa" "$output_dir/"
+    printf 'Packaged unsigned iPadOS %s+%s at %s/%s\n' "$VERSION" "$BUILD_NUMBER" "$output_dir" "${ipa##*/}"
 }
 
 "build_$platform"
