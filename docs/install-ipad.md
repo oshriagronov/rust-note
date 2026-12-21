@@ -6,7 +6,7 @@ Use SideStore to install Rust Note with a **free Apple Account**. You’ll use a
 
 ## Before you start
 
-Have your iPad, its passcode, a USB cable, a Windows PC or Mac, Wi-Fi, and the free Apple Account you’ll use for SideStore. Rust Note requires **iPadOS 15 or later**. To check your version, open **Settings → General → About** on the iPad. [SideStore requirements and computer setup](https://docs.sidestore.io/docs/installation/prerequisites)
+Have your iPad, its passcode, a USB cable, a Mac or a Windows or Linux computer, Wi-Fi, and the free Apple Account you’ll use for SideStore. Rust Note requires **iPadOS 15 or later**. To check your version, open **Settings → General → About** on the iPad. [SideStore requirements and computer setup](https://docs.sidestore.io/docs/installation/prerequisites)
 
 SideStore also needs a VPN app for installs and refreshes. Use [WireGuard from the App Store](https://apps.apple.com/app/wireguard/id1441195209) for a new setup. If you already have **LocalDevVPN** and it works with SideStore, you can keep using it. As of December 2026, the LocalDevVPN App Store listing is unavailable. [SideStore’s WireGuard instructions](https://github.com/SideStore/SideStore/issues/1826#issuecomment-7758189009)
 
@@ -23,6 +23,33 @@ Open [iloader’s official download page](https://iloader.app/) and choose **mac
 3. Open **iloader** from the **Start** menu and continue with [connecting your iPad](#connect-your-ipad-and-install-sidestore).
 
 If the installer reports a compatibility problem, check **Settings → System → About → System type**. SideStore lists 32-bit Windows and Windows 10 on Arm as unsupported. [Official Windows requirements](https://docs.sidestore.io/docs/installation/prerequisites)
+
+### On Linux
+
+1. Install **usbmuxd** so Linux can see your iPad over USB. Search for `usbmuxd` in your software manager, or open **Terminal** and run the command for your system.
+
+   **Ubuntu or Debian**
+
+   ```sh
+   sudo apt update
+   sudo apt install usbmuxd
+   ```
+
+   **Fedora**
+
+   ```sh
+   sudo dnf install usbmuxd
+   ```
+
+2. Open the [official iloader downloads](https://github.com/nab138/iloader/releases/latest). Choose the Linux file for your system. If you’re unsure which processor you have, run `uname -m` in Terminal and match the result below.
+
+   | Your Linux system | Intel or AMD (`x86_64`) | Arm (`aarch64`) |
+   | --- | --- | --- |
+   | Ubuntu or Debian | `iloader-linux-amd64.deb` | `iloader-linux-arm64.deb` |
+   | Fedora or openSUSE | `iloader-linux-x86_64.rpm` | `iloader-linux-aarch64.rpm` |
+   | Other Linux systems | `iloader-linux-amd64.AppImage` | `iloader-linux-aarch64.AppImage` |
+
+3. Open the `.deb` or `.rpm` in your software installer, click **Install**, then start **iloader** from the apps menu. For an AppImage, right-click the downloaded file, open **Properties → Permissions**, allow it to run as a program, then double-click it. Continue with [connecting your iPad](#connect-your-ipad-and-install-sidestore). [Official Linux setup instructions](https://docs.sidestore.io/docs/installation/prerequisites)
 
 ### Connect your iPad and install SideStore
 
@@ -98,6 +125,7 @@ A free Apple Account has room for three active apps installed this way, includin
 
 - **iloader doesn’t see your iPad.** Unlock the iPad, reconnect the cable, accept **Trust** on the iPad, then click **Refresh** in iloader.
 - **Windows still doesn’t see your iPad.** If iTunes is installed but the iPad is still missing, try [Apple Devices from the Microsoft Store](https://apps.microsoft.com/detail/9np83lwlpz9k). Then reconnect the iPad and try again. [SideStore’s Windows setup notes](https://docs.sidestore.io/docs/installation/prerequisites)
+- **Linux still doesn’t see your iPad.** Check that `usbmuxd` is installed, unlock the iPad, and reconnect the USB cable. Then click **Refresh** in iloader. [SideStore’s Linux setup notes](https://docs.sidestore.io/docs/installation/prerequisites)
 - **Developer Mode is missing.** Finish the first install in iloader, then check **Settings → Privacy & Security** again. [Apple’s Developer Mode guide](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
 - **Export WireGuard Config is missing.** Install the current **SideStore (Stable)** from iloader with the same Apple Account and check **User Customizations** again. [SideStore’s WireGuard instructions](https://github.com/SideStore/SideStore/issues/1826#issuecomment-7758189009)
 - **Install, Update, or Refresh fails.** Check that Wi-Fi and the VPN are connected. If you use WireGuard, reopen SideStore and tap **Start EMProxy** again. [SideStore troubleshooting](https://docs.sidestore.io/docs/troubleshooting/common-issues)

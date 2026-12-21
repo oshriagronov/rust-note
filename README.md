@@ -10,7 +10,7 @@ Rust Note is a free, open-source handwriting notebook for Android tablets and iP
 
 Start with the [illustrated iPad installation guide](docs/install-ipad.md) to install and update Rust Note with a free Apple Account.
 
-- [Install SideStore on a Mac](docs/install-ipad.md#on-a-mac) or [on Windows](docs/install-ipad.md#on-windows)
+- Install SideStore on [Mac](docs/install-ipad.md#on-a-mac), [Windows](docs/install-ipad.md#on-windows), or [Linux](docs/install-ipad.md#on-linux)
 - [Add the Rust Note source and install](docs/install-ipad.md#4-add-rust-note-and-install-it)
 - [Update and refresh Rust Note](docs/install-ipad.md#keep-rust-note-working)
 - [Official SideStore installation guide](https://docs.sidestore.io/docs/installation/install)
