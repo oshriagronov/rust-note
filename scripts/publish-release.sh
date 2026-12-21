@@ -39,7 +39,12 @@ if [[ "$release" == null ]]; then
     gh release create "$tag" --verify-tag --draft --title "rust-note-$tag" --generate-notes \
         --notes "The Android APK is for ARM64 tablets. The unsigned iPad IPA requires signing and provisioning before installation. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$commit/CONTRIBUTING.md#release-packages)." \
         --repo "$GITHUB_REPOSITORY"
-    release="$(read_release)"
+    # A newly created draft can take a few seconds to appear in the release list.
+    for delay in 0 1 2 4 8 15; do
+        sleep "$delay"
+        release="$(read_release)"
+        [[ "$release" == null ]] || break
+    done
     [[ "$release" != null ]] || fail "The new draft release could not be found."
 fi
 
