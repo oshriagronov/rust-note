@@ -4,7 +4,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 ## Start here
 
-1. Read the [roadmap](docs/roadmap.md) for the current phase, task ID, dependencies, and acceptance checks. Let the contributor's requested scope determine what to work on.
+1. Read the [roadmap](docs/roadmap.md) for the relevant work group, task ID, dependencies, and acceptance checks. Let the contributor's requested scope determine what to work on.
 2. Read the relevant sections of the [architecture](docs/architecture.md), [file format](docs/file-format.md), and [development guide](CONTRIBUTING.md) before editing.
 3. Check the worktree before writing. Preserve local changes and keep patches focused on the requested task.
 
