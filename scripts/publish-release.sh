@@ -9,7 +9,7 @@ fail() {
 tag="${1:?Pass the release tag.}"
 commit="${2:?Pass the verified release commit.}"
 : "${GITHUB_REPOSITORY:?Set the GitHub repository.}"
-assets=("rust-note-$tag.apk" "rust-note-$tag.ipa")
+packages=("rust-note-$tag.apk" "rust-note-$tag.ipa")
 
 check_remote_tag() {
     local ref="refs/tags/$tag^{}"
@@ -30,9 +30,13 @@ asset_digest() {
 }
 
 check_remote_tag
-for asset in "${assets[@]}"; do
+for asset in "${packages[@]}"; do
     [[ -s "$asset" ]] || fail "Verified build artifact $asset is missing."
 done
+release_date="$(git show -s --format=%cI "$commit")"
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/build-sidestore-source.py" \
+    "$GITHUB_REPOSITORY" "$tag" "${packages[1]}" "$release_date" sidestore.json
+assets=("${packages[@]}" sidestore.json)
 
 release="$(read_release)"
 if [[ "$release" == null ]]; then
@@ -77,5 +81,5 @@ check_remote_tag
 if [[ "$(jq -r .draft <<< "$release")" == true ]]; then
     gh release edit "$tag" --draft=false --repo "$GITHUB_REPOSITORY"
 else
-    printf 'Release %s already contains both verified assets.\n' "$tag"
+    printf 'Release %s already contains all verified assets.\n' "$tag"
 fi
