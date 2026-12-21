@@ -151,6 +151,10 @@ class _EditorScreenState extends State<EditorScreen> {
     _closePresets();
     final number = await showDialog<int>(
       context: context,
+      animationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 80),
+        curve: Curves.easeOutCubic,
+      ),
       builder: (context) => Dialog(
         insetPadding: const EdgeInsets.all(20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),

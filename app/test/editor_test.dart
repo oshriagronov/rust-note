@@ -94,6 +94,31 @@ void main() {
     expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
   });
 
+  testWidgets('Pages opens within 80 ms while previews are loading', (
+    tester,
+  ) async {
+    final preview = Completer<PagePreview>();
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      loadPagePreview: (_) => preview.future,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pump();
+    final browser = tester.element(find.byType(PageBrowser));
+    final route = ModalRoute.of(browser)!;
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(route.animation!.value, 1.0);
+    Navigator.of(browser).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(PageBrowser), findsNothing);
+  });
+
   testWidgets('page range survives format switches and blocks empty exports', (
     tester,
   ) async {
