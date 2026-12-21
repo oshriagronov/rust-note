@@ -102,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
 
   @protected
+  PageDimensions dco_decode_box_autoadd_page_dimensions(dynamic raw);
+
+  @protected
   PagePaper dco_decode_box_autoadd_page_paper(dynamic raw);
 
   @protected
@@ -124,6 +127,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  DocumentPageInput dco_decode_document_page_input(dynamic raw);
 
   @protected
   EditorDefaults dco_decode_editor_defaults(dynamic raw);
@@ -162,7 +168,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LibraryFolder dco_decode_library_folder(dynamic raw);
 
   @protected
-  List<String> dco_decode_list_String(dynamic raw);
+  List<DocumentPageInput> dco_decode_list_document_page_input(dynamic raw);
 
   @protected
   List<EraserPoint> dco_decode_list_eraser_point(dynamic raw);
@@ -172,6 +178,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibraryFolder> dco_decode_list_library_folder(dynamic raw);
+
+  @protected
+  List<PageDimensions?> dco_decode_list_opt_box_autoadd_page_dimensions(
+    dynamic raw,
+  );
 
   @protected
   List<PagePaper> dco_decode_list_page_paper(dynamic raw);
@@ -246,6 +257,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FontFormat? dco_decode_opt_box_autoadd_font_format(dynamic raw);
 
   @protected
+  PageDimensions? dco_decode_opt_box_autoadd_page_dimensions(dynamic raw);
+
+  @protected
   PagePaper? dco_decode_opt_box_autoadd_page_paper(dynamic raw);
 
   @protected
@@ -261,6 +275,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
+  List<PageDimensions?>? dco_decode_opt_list_opt_box_autoadd_page_dimensions(
+    dynamic raw,
+  );
+
+  @protected
   List<PagePaper>? dco_decode_opt_list_page_paper(dynamic raw);
 
   @protected
@@ -271,6 +290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PageAction dco_decode_page_action(dynamic raw);
+
+  @protected
+  PageDimensions dco_decode_page_dimensions(dynamic raw);
 
   @protected
   PageEdit dco_decode_page_edit(dynamic raw);
@@ -420,6 +442,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PageDimensions sse_decode_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PagePaper sse_decode_box_autoadd_page_paper(SseDeserializer deserializer);
 
   @protected
@@ -446,6 +473,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
+  DocumentPageInput sse_decode_document_page_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   EditorDefaults sse_decode_editor_defaults(SseDeserializer deserializer);
@@ -484,7 +516,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LibraryFolder sse_decode_library_folder(SseDeserializer deserializer);
 
   @protected
-  List<String> sse_decode_list_String(SseDeserializer deserializer);
+  List<DocumentPageInput> sse_decode_list_document_page_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<EraserPoint> sse_decode_list_eraser_point(SseDeserializer deserializer);
@@ -496,6 +530,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibraryFolder> sse_decode_list_library_folder(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PageDimensions?> sse_decode_list_opt_box_autoadd_page_dimensions(
     SseDeserializer deserializer,
   );
 
@@ -588,6 +627,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PageDimensions? sse_decode_opt_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PagePaper? sse_decode_opt_box_autoadd_page_paper(
     SseDeserializer deserializer,
   );
@@ -609,6 +653,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
+  List<PageDimensions?>? sse_decode_opt_list_opt_box_autoadd_page_dimensions(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PagePaper>? sse_decode_opt_list_page_paper(SseDeserializer deserializer);
 
   @protected
@@ -621,6 +670,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PageAction sse_decode_page_action(SseDeserializer deserializer);
+
+  @protected
+  PageDimensions sse_decode_page_dimensions(SseDeserializer deserializer);
 
   @protected
   PageEdit sse_decode_page_edit(SseDeserializer deserializer);
@@ -793,6 +845,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_page_dimensions(
+    PageDimensions self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_page_paper(
     PagePaper self,
     SseSerializer serializer,
@@ -833,6 +891,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_document_page_input(
+    DocumentPageInput self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_editor_defaults(
@@ -877,7 +941,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_library_folder(LibraryFolder self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+  void sse_encode_list_document_page_input(
+    List<DocumentPageInput> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_eraser_point(
@@ -894,6 +961,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_library_folder(
     List<LibraryFolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_opt_box_autoadd_page_dimensions(
+    List<PageDimensions?> self,
     SseSerializer serializer,
   );
 
@@ -1021,6 +1094,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_page_dimensions(
+    PageDimensions? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_page_paper(
     PagePaper? self,
     SseSerializer serializer,
@@ -1045,6 +1124,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_list_opt_box_autoadd_page_dimensions(
+    List<PageDimensions?>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_page_paper(
     List<PagePaper>? self,
     SseSerializer serializer,
@@ -1064,6 +1149,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_page_action(PageAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_dimensions(
+    PageDimensions self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_page_edit(PageEdit self, SseSerializer serializer);

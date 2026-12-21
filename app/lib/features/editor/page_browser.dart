@@ -1,18 +1,70 @@
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
-import '../../rendering/artwork_images.dart';
-import '../../rendering/ink_path.dart';
-import '../../rendering/paper.dart';
+import '../../rendering/deferred_preview.dart';
+import '../../rendering/page_thumbnail.dart';
+import '../../rendering/preview_cache.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
 
+/// Scoped to one editor so reopening Pages can use its first frame immediately.
+class PageBrowserPreviews {
+  PageBrowserPreviews(this.controller);
+
+  final EditorController controller;
+  final _cache = PreviewCache<(int, int), PagePreview>(
+    24,
+    (page) => page.strokes,
+  );
+
+  void invalidateCurrent() =>
+      _cache.remove((controller.page.id, controller.paperRevision));
+
+  PagePreview? peek(int id) => _cache.peek((id, controller.paperRevision));
+
+  Future<PagePreview> load(int id) {
+    final key = (id, controller.paperRevision);
+    return _cache.get(key, () => controller.loadPagePreview!(id));
+  }
+
+  static double edge(BuildContext context) =>
+      math.min(768.0, 314 * MediaQuery.devicePixelRatioOf(context));
+
+  Future<void> prepare(BuildContext context, bool Function() active) async {
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final width = math.min(1040.0, size.width - padding.horizontal - 40);
+    final height = (size.height - padding.vertical - 40) * .78;
+    final layout = _PageGridLayout(width: width, height: height, rtl: false);
+    // The header occupies at least one standard ListTile and a divider.
+    final rows = math.max(
+      1,
+      ((height - 57 - _PageGridLayout.padding) / layout._rowStride).ceil(),
+    );
+    final count = math.min(controller.pageCount, rows * layout.columns);
+    final pixels = edge(context);
+    final revision = controller.paperRevision;
+    for (var index = 0; index < count; index++) {
+      if (!active() || controller.paperRevision != revision) return;
+      final id = controller.pageIdAt(index);
+      try {
+        final page = await load(id);
+        if (!active() || controller.paperRevision != revision) return;
+        await PageThumbnail.sheet(page, pixels).warm();
+      } on Exception {
+        // The tile retries and displays the normal unavailable state on failure.
+      }
+    }
+  }
+}
+
 class PageBrowser extends StatefulWidget {
   const PageBrowser({
     required this.controller,
+    this.previews,
     required this.label,
     required this.onSelect,
     required this.onClose,
@@ -20,6 +72,7 @@ class PageBrowser extends StatefulWidget {
   });
 
   final EditorController controller;
+  final PageBrowserPreviews? previews;
   final EditorLabel label;
   final ValueChanged<int> onSelect;
   final VoidCallback onClose;
@@ -34,7 +87,16 @@ class _PageBrowserState extends State<PageBrowser> {
 
   bool _selecting = false;
   final _selected = <int>{};
-  final _previews = <(int, int, Object?, PagePaper?), Future<PagePreview>>{};
+  late final _previews = widget.previews ?? PageBrowserPreviews(controller);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.previews == null) {
+      controller.committed.addListener(_previews.invalidateCurrent);
+    }
+  }
+
   List<int> _dragged = const [];
   List<int> _original = const [];
   int? _dragSource;
@@ -63,16 +125,13 @@ class _PageBrowserState extends State<PageBrowser> {
     id == controller.page.id ? controller.paper : null,
   );
 
-  Future<PagePreview> _loadPreview(int id) {
-    final key = _previewKey(id);
-    final preview = _previews.remove(key) ?? controller.loadPagePreview!(id);
-    _previews[key] = preview;
-    if (_previews.length > 24) _previews.remove(_previews.keys.first);
-    return preview;
-  }
+  Future<PagePreview> _loadPreview(int id) => _previews.load(id);
 
   @override
   void dispose() {
+    if (widget.previews == null) {
+      controller.committed.removeListener(_previews.invalidateCurrent);
+    }
     _autoScroller?.stopAutoScroll();
     super.dispose();
   }
@@ -466,6 +525,8 @@ class _PageBrowserState extends State<PageBrowser> {
       selectable: _selecting,
       keepAlive: _dragSource == id,
       load: () => _loadPreview(id),
+      initial: _previews.peek(id),
+      rasterEdge: PageBrowserPreviews.edge(context),
       number: number,
       name: switch ((_selecting, selected)) {
         (false, _) => label('Open page $number', 'פתיחת עמוד $number'),
@@ -736,6 +797,8 @@ class _MovingPageTileState extends State<_MovingPageTile>
 class PageTile extends StatefulWidget {
   const PageTile({
     this.selectable = false,
+    this.initial,
+    this.rasterEdge,
     required this.load,
     required this.number,
     required this.name,
@@ -746,6 +809,8 @@ class PageTile extends StatefulWidget {
     super.key,
   });
 
+  final PagePreview? initial;
+  final double? rasterEdge;
   final bool selectable;
   final Future<PagePreview> Function() load;
   final int number;
@@ -790,83 +855,68 @@ class _PageTileState extends State<PageTile>
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: FutureBuilder<PagePreview>(
-                  future: _preview,
-                  builder: (context, snapshot) {
-                    final page = snapshot.data;
-                    return AspectRatio(
-                      aspectRatio:
-                          (widget.selectable || page == null
-                                  ? .75
-                                  : page.width / page.height)
-                              .clamp(.45, 2.2),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: page != null
-                                ? Builder(
-                                    builder: (_) {
-                                      final marks = page.strokes
-                                          .map(InkPath.committed)
-                                          .toList();
-                                      return ArtworkImages(
-                                        marks: marks,
-                                        builder: (images) => CustomPaint(
-                                          painter: _ThumbnailPainter(
-                                            page,
-                                            marks,
-                                            images,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  )
-                                : Center(
-                                    child: snapshot.hasError
-                                        ? Text(
-                                            widget.unavailable,
-                                            textAlign: TextAlign.center,
-                                          )
-                                        : const SizedBox.square(
-                                            dimension: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+                child: DeferredPreview(
+                  builder: (_) => FutureBuilder<PagePreview>(
+                    future: _preview,
+                    initialData: widget.initial,
+                    builder: (context, snapshot) {
+                      final page = snapshot.data;
+                      return AspectRatio(
+                        aspectRatio: page == null
+                            ? .75
+                            : page.width / page.height,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: page != null
+                                  ? PageThumbnail.sheet(page, widget.rasterEdge)
+                                  : Center(
+                                      child: snapshot.hasError
+                                          ? Text(
+                                              widget.unavailable,
+                                              textAlign: TextAlign.center,
+                                            )
+                                          : const SizedBox.square(
+                                              dimension: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
                                             ),
-                                          ),
+                                    ),
+                            ),
+                            if (widget.selectable && widget.current)
+                              PositionedDirectional(
+                                top: 6,
+                                start: 6,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.surface,
+                                    shape: BoxShape.circle,
                                   ),
-                          ),
-                          if (widget.selectable && widget.current)
-                            PositionedDirectional(
-                              top: 6,
-                              start: 6,
+                                  child: Icon(
+                                    Icons.check_circle,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                              ),
+                            IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: colors.surface,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.check_circle,
-                                  color: colors.primary,
+                                  border: Border.all(
+                                    color: outline,
+                                    width: widget.current ? 2 : 1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                             ),
-                          IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: outline,
-                                  width: widget.current ? 2 : 1,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: 5),
@@ -886,37 +936,4 @@ class _PageTileState extends State<PageTile>
       ),
     );
   }
-}
-
-class _ThumbnailPainter extends CustomPainter {
-  _ThumbnailPainter(this.page, this.ink, this.images);
-  final PagePreview page;
-  final List<InkPath> ink;
-  final Map<int, ui.Image> images;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = applyBoxFit(
-      BoxFit.contain,
-      Size(page.width, page.height),
-      size,
-    ).destination;
-    canvas.save();
-    canvas.translate(
-      (size.width - scale.width) / 2,
-      (size.height - scale.height) / 2,
-    );
-    canvas.scale(scale.width / page.width);
-    final bounds = Rect.fromLTWH(0, 0, page.width, page.height);
-    canvas.clipRect(bounds);
-    paintPaper(canvas, bounds, page.paper, rgb: page.paperRgb);
-    for (final stroke in ink) {
-      stroke.draw(canvas, images);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ThumbnailPainter oldDelegate) =>
-      oldDelegate.page != page || oldDelegate.images != images;
 }

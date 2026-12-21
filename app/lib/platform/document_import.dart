@@ -14,11 +14,52 @@ import 'package:flutter_office/src/pptx/read.dart';
 import 'package:flutter_office/src/pptx/view.dart' show PptxSlideView;
 import 'package:path_provider/path_provider.dart';
 
+import '../bridge/generated/api.dart';
+
+Future<List<DocumentPageInput>> renderPdfPages(
+  File file,
+  Directory directory,
+  int remaining,
+) async {
+  final boxes = Platform.isAndroid
+      ? await readPdfPageSizes(path: file.path, limit: remaining)
+      : null;
+  final dimensions = await const MethodChannel('org.rustnote/document')
+      .invokeListMethod<Object?>('renderPdf', {
+        'source': file.path,
+        'directory': directory.path,
+        'remaining': remaining,
+        if (boxes != null)
+          'boxes': [
+            for (final box in boxes)
+              if (box != null) [box.width, box.height] else null,
+          ],
+      });
+  if (dimensions == null ||
+      dimensions.isEmpty ||
+      dimensions.length > remaining) {
+    throw const FormatException('Invalid PDF page count');
+  }
+  return [
+    for (final (index, size) in dimensions.indexed)
+      if (size case [final num width, final num height])
+        DocumentPageInput(
+          path: '${directory.path}/$index.png',
+          points: PageDimensions(
+            width: width.toDouble(),
+            height: height.toDouble(),
+          ),
+        )
+      else
+        throw const FormatException('Invalid PDF page dimensions'),
+  ];
+}
+
 Future<void> renderDocument(
   BuildContext context,
   XFile file,
   int remaining,
-  Future<void> Function(List<String>) commit,
+  Future<void> Function(List<DocumentPageInput>) commit,
 ) async {
   if (await file.length() > 64 * 1024 * 1024) {
     throw const FormatException('Document too large');
@@ -26,7 +67,7 @@ Future<void> renderDocument(
   if (!context.mounted) return;
   final overlay = Overlay.of(context);
   final dir = await (await getTemporaryDirectory()).createTemp('rn-import-');
-  final paths = <String>[];
+  final paths = <DocumentPageInput>[];
   Widget? slide;
   final progress = OverlayEntry(
     builder: (_) => Stack(
@@ -55,7 +96,7 @@ Future<void> renderDocument(
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       final output = File('${dir.path}/${paths.length}.png');
       await output.writeAsBytes(data!.buffer.asUint8List());
-      paths.add(output.path);
+      paths.add(DocumentPageInput(path: output.path));
     } finally {
       image.dispose();
     }
@@ -66,16 +107,7 @@ Future<void> renderDocument(
     overlay.insert(progress);
     final name = file.name.toLowerCase();
     if (name.endsWith('.pdf')) {
-      final count = await const MethodChannel('org.rustnote/document')
-          .invokeMethod<int>('renderPdf', {
-            'source': file.path,
-            'directory': dir.path,
-            'remaining': remaining,
-          });
-      check(count ?? 0);
-      for (var i = 0; i < count!; i++) {
-        paths.add('${dir.path}/$i.png');
-      }
+      paths.addAll(await renderPdfPages(File(file.path), dir, remaining));
     } else if (name.endsWith('.pptx')) {
       final report = await compute(readPptxReport, await file.readAsBytes());
       final deck = report.presentation;

@@ -39,9 +39,37 @@ class EditorScreen extends StatefulWidget {
 class _EditorScreenState extends State<EditorScreen> {
   static const _noteView = MethodChannel('org.rustnote/note_view');
 
+  late final _pagePreviews = PageBrowserPreviews(controller);
+  Timer? _warmup;
+  bool _pagesOpen = false;
+
+  void _onArtworkChanged() {
+    _pagePreviews.invalidateCurrent();
+    _scheduleWarmup();
+  }
+
+  void _scheduleWarmup() {
+    _warmup?.cancel();
+    if (controller.loadPagePreview == null ||
+        controller.infiniteCanvas ||
+        _pagesOpen) {
+      return;
+    }
+    _warmup = Timer(const Duration(milliseconds: 400), () {
+      bool idle() =>
+          mounted &&
+          !_pagesOpen &&
+          controller.canReopen &&
+          ModalRoute.isCurrentOf(context) == true;
+      if (idle()) unawaited(_pagePreviews.prepare(context, idle));
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    controller.committed.addListener(_onArtworkChanged);
+    _scheduleWarmup();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_configureNoteView(active: true));
     });
@@ -49,6 +77,8 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    _warmup?.cancel();
+    controller.committed.removeListener(_onArtworkChanged);
     unawaited(_configureNoteView(active: false));
     super.dispose();
   }
@@ -147,36 +177,82 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _openPages(EditorLabel label) async {
-    if (!controller.canReopen || _exporting || _inserting) return;
+    if (_pagesOpen || !controller.canReopen || _exporting || _inserting) return;
     _closePresets();
-    final number = await showDialog<int>(
+    _warmup?.cancel();
+    _pagesOpen = true;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final prepared = _pagePreviews.prepare(
+      context,
+      () => mounted && _pagesOpen,
+    );
+    final number = await showGeneralDialog<int>(
       context: context,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.all(20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        clipBehavior: Clip.antiAlias,
-        child: FractionallySizedBox(
-          heightFactor: .78,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) => PopScope(
-                canPop: controller.canReopen,
-                child: PageBrowser(
-                  controller: controller,
-                  label: label,
-                  onClose: () => Navigator.pop(context),
-                  onSelect: (number) => Navigator.pop(context, number),
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black54,
+      transitionDuration: reduced
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
+      transitionBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation.drive(
+          CurveTween(curve: const Interval(0, .55, curve: Curves.easeOutCubic)),
+        ),
+        child: child,
+      ),
+      pageBuilder: (context, _, _) => SafeArea(
+        child: FutureBuilder<void>(
+          future: prepared,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const SizedBox.shrink();
+            }
+            return TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 190),
+              curve: Curves.easeOutCubic,
+              builder: (_, progress, child) => Opacity(
+                opacity: (progress * 1.25).clamp(0, 1),
+                child: Transform.scale(
+                  scale: .96 + .04 * progress,
+                  child: child,
                 ),
               ),
+              child: _pagesDialog(context, label),
+            );
+          },
+        ),
+      ),
+    ).whenComplete(() => _pagesOpen = false);
+    if (mounted && number != null) await controller.goToPage(number);
+  }
+
+  Widget _pagesDialog(BuildContext context, EditorLabel label) => Dialog(
+    insetPadding: const EdgeInsets.all(20),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    clipBehavior: Clip.antiAlias,
+    child: FractionallySizedBox(
+      heightFactor: .78,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1040),
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => PopScope(
+            canPop: controller.canReopen,
+            child: PageBrowser(
+              controller: controller,
+              previews: _pagePreviews,
+              label: label,
+              onClose: () => Navigator.pop(context),
+              onSelect: (number) => Navigator.pop(context, number),
             ),
           ),
         ),
       ),
-    );
-    if (mounted && number != null) await controller.goToPage(number);
-  }
+    ),
+  );
 
   Future<void> _enterText(Offset position, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;

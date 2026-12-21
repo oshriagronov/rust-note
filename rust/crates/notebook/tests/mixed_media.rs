@@ -40,7 +40,10 @@ fn keeps_imported_page_rasters_out_of_selection_after_reopening() {
     let source = support.path().join("page.png");
     fs::write(&source, reference_image()).unwrap();
     let (mut store, _) = library
-        .import_document("Imported", vec![source.to_str().unwrap().into()])
+        .import_document(
+            "Imported",
+            vec![source.to_string_lossy().into_owned().into()],
+        )
         .unwrap();
     let page = store.notebook().manifest().pages[0].id;
     let original = pdf::export(&store, None).unwrap();
@@ -323,14 +326,17 @@ fn import_is_atomic_and_selected_archives_follow_notebook_order() {
     let original = pdf::export(&store, None).unwrap();
     assert!(
         store
-            .import_pages(vec![path.clone(), bad.to_str().unwrap().into()])
+            .import_pages(vec![
+                path.clone().into(),
+                bad.to_string_lossy().into_owned().into()
+            ])
             .is_err()
     );
     drop(store);
     let mut store = library.open_notebook(&entry.id).unwrap();
     assert_eq!(pdf::export(&store, None).unwrap(), original);
     store
-        .import_pages(vec![path.clone(), path.clone(), path])
+        .import_pages(vec![path.clone().into(), path.clone().into(), path.into()])
         .unwrap();
     let ids: Vec<_> = store
         .notebook()
@@ -374,12 +380,12 @@ fn external_document_creates_only_complete_notebooks_without_a_leading_blank() {
     let path = page.to_str().unwrap().to_owned();
     assert!(
         library
-            .import_document("Broken", vec![path.clone(), String::new()])
+            .import_document("Broken", vec![path.clone().into(), String::new().into()])
             .is_err()
     );
     assert!(library.list().unwrap().is_empty());
     let (store, _) = library
-        .import_document("Slides", vec![path.clone(), path])
+        .import_document("Slides", vec![path.clone().into(), path.into()])
         .unwrap();
     let first = store.notebook().manifest().pages[0].id;
     let stroke = store.visible_strokes(first).unwrap().next().unwrap();
@@ -407,8 +413,88 @@ fn page_with_valid_dimensions_but_truncated_pixels_is_not_published() {
     fs::write(&path, &png[..png.len() / 2]).unwrap();
     assert!(
         library
-            .import_document("Broken", vec![path.to_string_lossy().into_owned()])
+            .import_document("Broken", vec![path.to_string_lossy().into_owned().into()])
             .is_err()
     );
     assert!(library.list().unwrap().is_empty());
+}
+
+#[test]
+fn cover_uses_effective_paper_and_distinguishes_a_page_sized_photo_from_its_source() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let png = root.path().join("small.png");
+    fs::write(&png, reference_image()).unwrap();
+    let staged = |width| notebook::media::StagedPage {
+        path: png.to_string_lossy().into_owned(),
+        points: Some([width, 80.]),
+    };
+    for width in [0., f64::NAN, 32769.] {
+        assert!(
+            library
+                .import_document("Invalid", vec![staged(120.), staged(width)])
+                .is_err()
+        );
+    }
+    assert!(library.list().unwrap().is_empty());
+    let (mut store, _) = library
+        .import_document("Small", vec![staged(120.), staged(120.)])
+        .unwrap();
+    let manifest = store.notebook().manifest();
+    let id = manifest.notebook_id.clone();
+    let first = manifest.pages[0].id;
+    let second = manifest.pages[1].id;
+    store
+        .commit_image(first, [60., 40.], reference_image())
+        .unwrap();
+    store
+        .set_template(second, notebook::edit::Paper::Grid)
+        .unwrap();
+    drop(store);
+
+    let (page, marks, paper) = library.thumbnail(&id).unwrap();
+    assert_eq!((page.width, page.height), (120., 80.));
+    assert_eq!(paper, notebook::edit::Paper::Grid);
+    assert_eq!(marks.len(), 2);
+    assert!(marks[0].fixed_media);
+    assert!(!marks[1].fixed_media);
+
+    let mut store = library.open_notebook(&id).unwrap();
+    store.step_history(second, false).unwrap();
+    assert_eq!(
+        library.thumbnail(&id).unwrap().2,
+        notebook::edit::Paper::Blank
+    );
+    store.step_history(second, true).unwrap();
+    assert_eq!(
+        library.thumbnail(&id).unwrap().2,
+        notebook::edit::Paper::Grid
+    );
+}
+
+#[test]
+fn cover_defers_png_pixel_decoding_but_open_rejects_truncated_image() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let png = root.path().join("small.png");
+    fs::write(&png, reference_image()).unwrap();
+    let (store, _) = library
+        .import_document("Small", vec![png.to_string_lossy().into_owned().into()])
+        .unwrap();
+    let id = store.notebook().manifest().notebook_id.clone();
+    let page = store.notebook().manifest().pages[0].id;
+    drop(store);
+    let record = root
+        .path()
+        .join("notebooks-v1")
+        .join(&id)
+        .join(format!("page-{page:010}-stroke-00000001.json"));
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    let encoded = &mut json["media"]["image"]["png"];
+    let full = encoded.as_str().unwrap();
+    *encoded = serde_json::Value::String(full[..full.len() / 8 * 4].to_owned());
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    assert_eq!(library.thumbnail(&id).unwrap().1.len(), 1);
+    assert!(library.open_notebook(&id).is_err());
 }

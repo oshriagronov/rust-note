@@ -1,3 +1,4 @@
+use crate::media::ImageValidation;
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
@@ -331,7 +332,7 @@ impl Store {
             shape,
             media,
         };
-        validate_next_stroke(&self.notebook, page_index, &stroke)?;
+        validate_next_stroke(&self.notebook, page_index, &stroke, ImageValidation::Full)?;
 
         let bytes = serde_json::to_vec(&stroke)?;
         let journal_bytes = self.journal_bytes + bytes.len() as u64;
@@ -587,7 +588,7 @@ impl Store {
             })
             .collect();
         let record = PasteRecord { paste };
-        validate_paste(&self.notebook, index, &record)?;
+        validate_paste(&self.notebook, index, &record, ImageValidation::Full)?;
         let bytes = serde_json::to_vec(&record)?;
         let journal_bytes = self.journal_bytes + bytes.len() as u64;
         if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
@@ -775,7 +776,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
 pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
     let manifest = read_manifest(directory)?;
     let entries = journal_entries(directory, &manifest)?;
-    read_records(directory, manifest, entries)
+    read_records(directory, manifest, entries, ImageValidation::Full)
 }
 
 pub(crate) fn empty_notebook(manifest: Manifest) -> Notebook {
@@ -793,14 +794,15 @@ pub(crate) fn replay_record(
     page_index: usize,
     bytes: &[u8],
     is_paste: bool,
+    images: ImageValidation,
 ) -> Result<(), StoreError> {
     if is_paste {
         let record = serde_json::from_slice(bytes)?;
-        validate_paste(notebook, page_index, &record)?;
+        validate_paste(notebook, page_index, &record, images)?;
         append_paste(notebook, page_index, record);
     } else {
         let stroke: Stroke = serde_json::from_slice(bytes)?;
-        validate_next_stroke(notebook, page_index, &stroke)?;
+        validate_next_stroke(notebook, page_index, &stroke, images)?;
         notebook.append(page_index, stroke);
     }
     Ok(())
@@ -810,6 +812,7 @@ fn read_records(
     directory: &Path,
     manifest: Manifest,
     entries: impl IntoIterator<Item = JournalEntry>,
+    images: ImageValidation,
 ) -> Result<(Notebook, u64), StoreError> {
     let mut notebook = empty_notebook(manifest);
     let mut journal_bytes = 0;
@@ -840,7 +843,7 @@ fn read_records(
         if journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
-        replay_record(&mut notebook, page_index, &bytes, is_paste)?;
+        replay_record(&mut notebook, page_index, &bytes, is_paste, images)?;
     }
     Ok((notebook, journal_bytes))
 }
@@ -875,101 +878,60 @@ pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, 
 pub(crate) fn preview(
     directory: &Path,
     manifest: &Manifest,
-) -> Result<Vec<StrokeGeometry>, StoreError> {
-    let page = &manifest.pages[0];
-    let mut ids = Vec::new();
-    let history = if directory.join(edit::file_name(page.id)).try_exists()? {
-        let first_page: Vec<_> = journal_entries(directory, manifest)?
-            .into_iter()
-            .filter(|(id, _, _)| *id == manifest.file_page(page.id))
-            .collect();
-        if first_page.iter().any(|&(_, _, paste)| paste) {
-            return preview_with_pastes(directory, manifest, first_page);
+) -> Result<(Vec<StrokeGeometry>, Paper), StoreError> {
+    // Later pages affect the cover only if their journal contains a
+    // notebook-wide template command. Replay those pages to honor undo and redo.
+    let first = &manifest.pages[0];
+    let mut journals = BTreeMap::from([(0, edit::Journal::read(directory, first.id)?)]);
+    let mut needed = std::collections::BTreeSet::from([manifest.file_page(first.id)]);
+    for (index, page) in manifest.pages.iter().enumerate().skip(1) {
+        let journal = edit::Journal::read(directory, page.id)?;
+        if journal.has_notebook_template() {
+            needed.insert(manifest.file_page(page.id));
+            journals.insert(index, journal);
         }
-        let count = first_page
-            .into_iter()
-            .enumerate()
-            .try_fold(0, |_, (index, (_, id, _))| {
-                if id as usize != index + 1 {
-                    return Err(StoreError::Incomplete);
-                }
-                Ok(id)
-            })?;
-        let history = History::read(directory, page, count, None, &BTreeMap::new())?;
-        ids.extend((1..=count).filter(|&id| history.visible(id)).take(16));
-        Some(history)
-    } else {
-        ids.extend(1..=16);
-        None
-    };
-    let mut strokes = Vec::new();
-    for id in ids {
-        let bytes = match read_limited(
-            &directory.join(stroke_name(manifest.file_page(page.id), id)),
-            MAX_STROKE_BYTES,
-        ) {
-            Ok(bytes) => bytes,
-            Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                if directory
-                    .join(paste_name(manifest.file_page(page.id), id))
-                    .try_exists()?
-                {
-                    let first_page = journal_entries(directory, manifest)?
-                        .into_iter()
-                        .filter(|(id, _, _)| *id == manifest.file_page(page.id));
-                    return preview_with_pastes(directory, manifest, first_page);
-                }
-                break;
-            }
-            Err(error) => return Err(error),
-        };
-        let stroke: Stroke = serde_json::from_slice(&bytes)?;
-        if stroke.id != id {
-            return Err(StoreError::Incomplete);
-        }
-        stroke.validate(page)?;
-        let rendered = if let Some(history) = &history {
-            history.render(page, &stroke)
-        } else {
-            StrokeGeometry {
-                id: stroke.id,
-                style: stroke.style,
-                paths: stroke.paths(),
-                fixed_media: stroke.is_document_page(page),
-                media: stroke.media.map(|media| (media, Transform::IDENTITY)),
-            }
-        };
-        strokes.push(rendered);
     }
-    Ok(strokes)
-}
-
-fn preview_with_pastes(
-    directory: &Path,
-    manifest: &Manifest,
-    entries: impl IntoIterator<Item = JournalEntry>,
-) -> Result<Vec<StrokeGeometry>, StoreError> {
-    let (notebook, _) = read_records(directory, manifest.clone(), entries)?;
-    let strokes = &notebook.page_strokes[0];
-    let history = History::read(
+    let entries = journal_entries(directory, manifest)?
+        .into_iter()
+        .filter(|(id, _, _)| needed.contains(id));
+    let (notebook, _) = read_records(
         directory,
-        &manifest.pages[0],
-        strokes.len() as u32,
-        Some(strokes),
-        &notebook.page_pastes[0],
+        manifest.clone(),
+        entries,
+        ImageValidation::Preview,
     )?;
-    Ok(strokes
+    let histories = journals
+        .into_iter()
+        .map(|(index, journal)| {
+            let strokes = &notebook.page_strokes[index];
+            History::replay(
+                journal,
+                &manifest.pages[index],
+                strokes.len() as u32,
+                Some(strokes),
+                &notebook.page_pastes[index],
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let template = histories
         .iter()
-        .filter(|stroke| history.visible(stroke.id))
-        .take(16)
-        .map(|stroke| history.render(&manifest.pages[0], stroke))
-        .collect())
+        .filter_map(|h| h.template)
+        .chain(manifest.layout.as_ref().and_then(|l| l.retained_template))
+        .max_by_key(|(revision, _)| *revision);
+    let history = &histories[0];
+    let strokes = notebook.page_strokes[0]
+        .iter()
+        .filter(|s| history.visible(s.id))
+        .map(|s| history.render(first, s))
+        .collect();
+    Ok((strokes, effective(history, template)))
 }
 
 fn validate_paste(
     notebook: &Notebook,
     index: usize,
     record: &PasteRecord,
+    images: ImageValidation,
 ) -> Result<(), StoreError> {
     if record.paste.is_empty() {
         return Err(StoreError::Incomplete);
@@ -989,7 +951,7 @@ fn validate_paste(
         if item.stroke.id != first + offset as u32 {
             return Err(StoreError::Incomplete);
         }
-        item.stroke.validate(&original)?;
+        item.stroke.validate(&original, images)?;
         points += item.stroke.point_budget();
         if points > MAX_NOTEBOOK_SAMPLES {
             return Err(StoreError::Size);
@@ -1015,6 +977,7 @@ fn validate_next_stroke(
     notebook: &Notebook,
     page_index: usize,
     stroke: &Stroke,
+    images: ImageValidation,
 ) -> Result<(), StoreError> {
     if stroke.id != notebook.next_stroke_id(page_index) {
         return Err(StoreError::Incomplete);
@@ -1022,7 +985,7 @@ fn validate_next_stroke(
     if notebook.stroke_count >= MAX_STROKES {
         return Err(StoreError::Size);
     }
-    stroke.validate(&notebook.manifest.pages[page_index])?;
+    stroke.validate(&notebook.manifest.pages[page_index], images)?;
     if notebook.sample_count + stroke.point_budget() > MAX_NOTEBOOK_SAMPLES {
         return Err(StoreError::Size);
     }

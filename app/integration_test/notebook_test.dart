@@ -34,6 +34,9 @@ import 'package:rust_note/main.dart';
 import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
+import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
+import 'grid_scroll.dart';
+
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
     '"title":"Physics","page":{"id":1,"width":768.0,"height":1024.0,'
@@ -83,6 +86,11 @@ void main() {
     binding.platformDispatcher.localesTestValue = const [Locale('en')];
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
+
+  if (const bool.fromEnvironment('RN_GRID_BENCH')) {
+    registerGridScrollBenchmark();
+    return;
+  }
 
   if (const bool.fromEnvironment('RN_DOCUMENT_BENCH')) {
     testWidgets('measures external document opening', (tester) async {
@@ -191,6 +199,16 @@ void main() {
       if (stroke >= warmupCount) commitTimes.add(timer.elapsedMicroseconds);
       expect(update.stroke.id, stroke + 1);
       expect(update.durable, isTrue);
+    }
+    final pageGrid = await session.previewPage(pageId: 1);
+    final cover = await library.thumbnail(id: book.entry.id);
+    final expectedIds = List.generate(seedCount, (i) => i + 1);
+    for (final marks in [pageGrid.strokes, cover.strokes]) {
+      expect(marks.map((mark) => mark.id), expectedIds);
+      expect(
+        marks.last.points,
+        (await session.loadPage(pageId: 1)).strokes.last.points,
+      );
     }
     session.dispose();
     library.dispose();
@@ -326,6 +344,8 @@ void main() {
   });
 
   if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
+
+  registerThumbnailGridTests();
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -2072,7 +2092,21 @@ void main() {
     final templateBounds = tester.getRect(dialogSurface);
     await _tap(tester, find.byType(CloseButton));
 
-    await _tap(tester, pagesButton);
+    await tester.tap(pagesButton);
+    await _waitFor(tester, find.byType(PageTile));
+    // Inspect the first grid frame, before waiting for the transition to finish.
+    final previews = find.descendant(
+      of: find.byType(PageTile),
+      matching: find.byType(RawImage),
+    );
+    expect(previews, findsNWidgets(6));
+    expect(
+      tester
+          .widgetList<RawImage>(previews)
+          .every((image) => image.image != null),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
     expect(dialog, findsOneWidget);
     final pageBounds = tester.getRect(dialogSurface);
     expect(pageBounds.center.dx, closeTo(templateBounds.center.dx, 1));
@@ -2640,7 +2674,7 @@ void main() {
           expect(paths, hasLength(2));
           for (final (index, path) in paths.indexed) {
             final image = await decodeImageFromList(
-              await File(path).readAsBytes(),
+              await File(path.path).readAsBytes(),
             );
             try {
               final pixels = (await image.toByteData())!;
@@ -2662,6 +2696,114 @@ void main() {
       await _unmount(tester);
     },
   );
+
+  testWidgets('preserves mixed PDF sheets through annotation and restore', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    // All three sheets contain the same square. The last also exercises /Rotate.
+    const content = '0 0 1 rg 30 30 60 60 re f\n';
+    final objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>',
+      for (final box in [
+        '/MediaBox [0 0 300 450]',
+        '/MediaBox [0 0 612 920] /CropBox [5 10 605.5 910.25]',
+        '/MediaBox [0 0 240 360] /Rotate 90',
+      ])
+        '<< /Type /Page /Parent 2 0 R $box /Resources << >> /Contents 6 0 R >>',
+      '<< /Length ${content.length} >>\nstream\n${content}endstream',
+    ];
+    final pdf = StringBuffer('%PDF-1.4\n');
+    final offsets = [0];
+    for (final (index, object) in objects.indexed) {
+      offsets.add(pdf.length);
+      pdf.write('${index + 1} 0 obj\n$object\nendobj\n');
+    }
+    final start = pdf.length;
+    pdf.write('xref\n0 ${offsets.length}\n0000000000 65535 f \n');
+    for (final offset in offsets.skip(1)) {
+      pdf.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+    }
+    pdf.write(
+      'trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n',
+    );
+    final file = await File('${scratch.path}/sizes.pdf')
+        .writeAsString(pdf.toString());
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final staged = await renderPdfPages(file, scratch, 3);
+    final imported = await library.importDocument(
+      title: 'PDF sizes',
+      paths: staged,
+    );
+    final ids = await imported.session.pageIds();
+    const sizes = [Size(300, 450), Size(600.5, 900.25), Size(360, 240)];
+    await imported.session.commitPageStroke(
+      pageId: ids.last,
+      input: StrokeInput(
+        width: 2,
+        rgb: 0x009900,
+        opacity: 1,
+        brush: InkBrush.pen,
+        line: StrokeLine.fixed,
+        samples: const [PointerSample(x: 140, y: 120, pressure: 1, timeMs: 0)],
+      ),
+    );
+    final archive = '${scratch.path}/mixed.rustnote';
+    await imported.session.shareNote(destination: archive, ids: ids);
+    imported.session.dispose();
+    final restored = await library.restoreBackup(source: archive);
+    for (final id in [imported.id, restored.entry.id]) {
+      final book = await library.openNotebook(id: id);
+      for (final (index, pageId) in (await book.pageIds()).indexed) {
+        final page = await book.loadPage(pageId: pageId);
+        final preview = await book.previewPage(pageId: pageId);
+        expect(Size(page.width, page.height), sizes[index]);
+        expect(Size(preview.width, preview.height), sizes[index]);
+        expect(preview.strokes.length, index == 2 ? 2 : 1);
+        final image = page.strokes.first.media!;
+        expect(image.fixed, isTrue);
+        expect(Size(image.width, image.height), sizes[index]);
+      }
+      final exported = await File('${scratch.path}/roundtrip.pdf')
+          .writeAsBytes(await book.exportPdf());
+      final rendered = await renderPdfPages(exported, scratch, 3);
+      for (final (index, raster) in rendered.indexed) {
+        expect(Size(raster.points!.width, raster.points!.height), sizes[index]);
+        final image = await decodeImageFromList(
+          await File(raster.path).readAsBytes(),
+        );
+        try {
+          final pixels = (await image.toByteData())!;
+          var minX = image.width, maxX = -1, minY = image.height, maxY = -1;
+          for (var y = 0; y < image.height; y += 3) {
+            for (var x = 0; x < image.width; x += 3) {
+              final offset = 4 * (image.width * y + x);
+              if (pixels.getUint8(offset) < 30 &&
+                  pixels.getUint8(offset + 2) > 225) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          expect(
+            (maxX - minX) * sizes[index].width / image.width,
+            closeTo(60, 3),
+          );
+          expect(
+            (maxY - minY) * sizes[index].height / image.height,
+            closeTo(60, 3),
+          );
+        } finally {
+          image.dispose();
+        }
+      }
+      book.dispose();
+    }
+  });
 
   testWidgets('matches committed ink in native PDF rendering', (tester) async {
     final scratch = await _scratch();
@@ -2693,16 +2835,10 @@ void main() {
       );
     }
 
-    Future<List<String>> rasterize(Uint8List pdf) async {
+    Future<List<DocumentPageInput>> rasterize(Uint8List pdf) async {
       final directory = await scratch.createTemp('rn219-');
       final file = await File('${directory.path}/sample.pdf').writeAsBytes(pdf);
-      final count = await const MethodChannel('org.rustnote/document')
-          .invokeMethod<int>('renderPdf', {
-            'source': file.path,
-            'directory': directory.path,
-            'remaining': 3,
-          });
-      return [for (var i = 0; i < count!; i++) '${directory.path}/$i.png'];
+      return renderPdfPages(file, directory, 3);
     }
 
     final imported = await library.importDocument(
@@ -2761,7 +2897,9 @@ void main() {
       (selected.last, 2),
       for (final (i, path) in all.indexed) (path, i),
     ]) {
-      final image = await decodeImageFromList(await File(path).readAsBytes());
+      final image = await decodeImageFromList(
+        await File(path.path).readAsBytes(),
+      );
       final pixels = (await image.toByteData())!;
       final offset =
           ((24 * image.height ~/ 1024) * image.width +
@@ -2777,12 +2915,12 @@ void main() {
       image.dispose();
     }
     expect(
-      await File(selected.last).readAsBytes(),
-      await File(single.single).readAsBytes(),
+      await File(selected.last.path).readAsBytes(),
+      await File(single.single.path).readAsBytes(),
     );
     expect(
-      await File(all.last).readAsBytes(),
-      await File(single.single).readAsBytes(),
+      await File(all.last.path).readAsBytes(),
+      await File(single.single.path).readAsBytes(),
     );
 
     // Keep PDF object offsets intact while asking both native PDF engines
@@ -2809,7 +2947,7 @@ void main() {
         ((await rasterize(enlarged)).single, 256.0, 256.0),
       ]) {
         final rendered = await decodeImageFromList(
-          await File(path).readAsBytes(),
+          await File(path.path).readAsBytes(),
         );
         final recorder = PictureRecorder();
         final scale = rendered.height / pageHeight;

@@ -218,7 +218,7 @@ fn a_pasted_selection_keeps_its_geometry_and_grouped_history_in_backups() {
     assert_eq!(target.step_history(1, true).unwrap().restored, [2, 3]);
     drop(target);
 
-    let (_, preview) = library.thumbnail(&destination.id).unwrap();
+    let (_, preview, _) = library.thumbnail(&destination.id).unwrap();
     assert_eq!(
         preview.iter().map(|stroke| stroke.id).collect::<Vec<_>>(),
         [1, 2, 3]

@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
+import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
 import 'library_dialogs.dart';
@@ -38,7 +39,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _search = TextEditingController();
   final _expanded = <String>{};
-  final _thumbnails = <String, (double, Future<NotebookThumbnail>)>{};
+  final _thumbnails = PreviewCache<(String, double), NotebookThumbnail>(
+    80,
+    (book) => book.strokes,
+  );
   NotebookLibrary? _library;
   WorkspaceState? _workspace;
   LocalPreferences? _preferences;
@@ -90,8 +94,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _workspace = workspace;
       _preferences = workspace.preferences;
     });
-    final ids = workspace.notebooks.map((book) => book.id).toSet();
-    _thumbnails.removeWhere((id, _) => !ids.contains(id));
+    final revisions = workspace.notebooks
+        .map((book) => (book.id, book.modifiedMs))
+        .toSet();
+    _thumbnails.removeWhere((key) => !revisions.contains(key));
     widget.onPreferences(workspace.preferences);
   }
 
@@ -565,7 +571,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         session.dispose();
       }
       if (!mounted) return;
-      _thumbnails.remove(id);
+      _thumbnails.removeWhere((key) => key.$1 == id);
       final workspace = await library.workspace();
       if (!mounted) return;
       _showWorkspace(workspace);
@@ -620,15 +626,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  Future<NotebookThumbnail> _thumbnail(WorkspaceBook book) {
-    final cached = _thumbnails[book.id];
-    if (cached != null && cached.$1 == book.modifiedMs) return cached.$2;
-    final future = _library!.thumbnail(id: book.id);
-    _thumbnails[book.id] = (book.modifiedMs, future);
-    // Keep previews for recently visible cards bounded as the library grows.
-    if (_thumbnails.length > 80) _thumbnails.remove(_thumbnails.keys.first);
-    return future;
-  }
+  Future<NotebookThumbnail> _thumbnail(WorkspaceBook book) => _thumbnails.get((
+    book.id,
+    book.modifiedMs,
+  ), () => _library!.thumbnail(id: book.id));
 
   List<WorkspaceBook> _visibleBooks(
     WorkspaceState workspace,

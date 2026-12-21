@@ -15,7 +15,7 @@ class InkPath {
   }) : paint = (Paint()
          ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
 
-  factory InkPath.committed(RenderedStroke stroke) {
+  factory InkPath.committed(RenderedStroke stroke, {bool trackSamples = true}) {
     final ink = InkPath(
       brush: stroke.brush,
       rgb: stroke.rgb,
@@ -23,6 +23,7 @@ class InkPath {
       id: stroke.id,
       media: stroke.media,
     );
+    ink._trackSamples = trackSamples;
     if (stroke.media?.outline case final commands?) {
       for (var i = 0; i < commands.length;) {
         final opcode = commands[i++].toInt();
@@ -41,7 +42,7 @@ class InkPath {
         }
       }
     }
-    if (stroke.points.isNotEmpty) {
+    if (trackSamples && stroke.points.isNotEmpty) {
       ink._samples = Float32List(stroke.points.length * 3);
     }
     for (final point in stroke.points) {
@@ -178,6 +179,7 @@ class InkPath {
 
   // Packed x, y, radius triples for fast swept-circle tests on committed
   // ink. A negative radius starts a new fragment (including dotted lines).
+  bool _trackSamples = true;
   Float32List? _samples;
   int _used = 0;
 
@@ -225,6 +227,8 @@ class InkPath {
   void add(Offset point, double radius) {
     if (id != null && media == null) {
       _inkBounds = null;
+    }
+    if (_trackSamples && id != null && media == null) {
       var points = _samples ??= Float32List(12);
       if (_used == points.length) {
         points = _samples = Float32List(_used * 2)..setAll(0, points);

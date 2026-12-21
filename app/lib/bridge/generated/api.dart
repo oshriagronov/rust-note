@@ -8,7 +8,12 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_thumbnail`, `render`, `selection_clipboard`, `session`, `snapshot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
+
+Future<List<PageDimensions?>?> readPdfPageSizes({
+  required String path,
+  required int limit,
+}) => RustLib.instance.api.crateApiReadPdfPageSizes(path: path, limit: limit);
 
 Future<NotebookLibrary> openLibrary({required String applicationSupport}) =>
     RustLib.instance.api.crateApiOpenLibrary(
@@ -54,7 +59,7 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<ImportedDocument> importDocument({
     required String title,
-    required List<String> paths,
+    required List<DocumentPageInput> paths,
   });
 
   Future<List<LibraryEntry>> list();
@@ -148,7 +153,7 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<bool> hasSelectionClipboard();
 
-  Future<bool> importPages({required List<String> paths});
+  Future<bool> importPages({required List<DocumentPageInput> paths});
 
   Future<PageSnapshot> loadPage({required int pageId});
 
@@ -228,6 +233,24 @@ class AddedPage {
 }
 
 enum AppearanceMode { system, light, dark }
+
+class DocumentPageInput {
+  final String path;
+  final PageDimensions? points;
+
+  const DocumentPageInput({required this.path, this.points});
+
+  @override
+  int get hashCode => path.hashCode ^ points.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DocumentPageInput &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          points == other.points;
+}
 
 class EditorDefaults {
   final String title;
@@ -577,12 +600,14 @@ class LocalPreferences {
 enum NotebookSort { name, modified, created }
 
 class NotebookThumbnail {
+  final PagePaper paper;
   final int? paperRgb;
   final double width;
   final double height;
   final List<RenderedStroke> strokes;
 
   const NotebookThumbnail({
+    required this.paper,
     this.paperRgb,
     required this.width,
     required this.height,
@@ -591,13 +616,18 @@ class NotebookThumbnail {
 
   @override
   int get hashCode =>
-      paperRgb.hashCode ^ width.hashCode ^ height.hashCode ^ strokes.hashCode;
+      paper.hashCode ^
+      paperRgb.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      strokes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is NotebookThumbnail &&
           runtimeType == other.runtimeType &&
+          paper == other.paper &&
           paperRgb == other.paperRgb &&
           width == other.width &&
           height == other.height &&
@@ -607,6 +637,24 @@ class NotebookThumbnail {
 enum NotebookView { grid, list }
 
 enum PageAction { add, duplicate, clear, delete, move, setTemplate }
+
+class PageDimensions {
+  final double width;
+  final double height;
+
+  const PageDimensions({required this.width, required this.height});
+
+  @override
+  int get hashCode => width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PageDimensions &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height;
+}
 
 enum PageEdit { undo, redo }
 

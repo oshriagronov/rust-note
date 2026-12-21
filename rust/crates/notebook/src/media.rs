@@ -11,6 +11,12 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{document::Page, ink::InkError};
 
+#[derive(Clone, Copy)]
+pub(crate) enum ImageValidation {
+    Full,
+    Preview,
+}
+
 pub const MAX_IMAGE_INPUT: usize = 16 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 800;
 const DOCUMENT_PAGE_EDGE: f64 = 1024.0;
@@ -90,19 +96,33 @@ pub enum Media {
     },
     Image {
         bounds: Bounds,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        source_page: bool,
         #[serde(with = "image_bytes")]
         png: Vec<u8>,
     },
+}
+
+/// One raster staged by the platform importer, with optional PDF dimensions in points.
+pub struct StagedPage {
+    pub path: String,
+    pub points: Option<[f64; 2]>,
+}
+
+impl From<String> for StagedPage {
+    fn from(path: String) -> Self {
+        Self { path, points: None }
+    }
 }
 
 impl Media {
     pub(crate) fn is_document_page(&self, page: &Page) -> bool {
         // RN-211 source images fill a page with a 1024-unit long edge.
         // Photos are inserted at up to 320 units. Compare saved bounds before transforms.
-        matches!(self, Self::Image { bounds, .. }
+        matches!(self, Self::Image { bounds, source_page, .. }
             if bounds.x == 0. && bounds.y == 0.
                 && bounds.width == page.width && bounds.height == page.height
-                && (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8)
+                && (*source_page || (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8))
     }
 
     pub fn bounds(&self) -> Bounds {
@@ -188,28 +208,44 @@ impl Media {
             .write_to(&mut png, ImageFormat::Png)
             .map_err(|_| InkError::Image)?;
         Ok(Self::Image {
+            source_page: false,
             bounds,
             png: png.into_inner(),
         })
     }
 
-    pub(crate) fn document_page(bytes: Vec<u8>) -> Result<Self, InkError> {
+    pub(crate) fn document_page(
+        bytes: Vec<u8>,
+        points: Option<[f64; 2]>,
+    ) -> Result<Self, InkError> {
         // Renderers already supply page-sized PNGs. Read only their geometry
         // here. validate_next_stroke fully decodes the PNG before publication.
         let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
             .into_dimensions()
             .map_err(|_| InkError::Image)?;
         let scale = DOCUMENT_PAGE_EDGE / f64::from(width.max(height));
+        let [width, height] =
+            points.unwrap_or([f64::from(width) * scale, f64::from(height) * scale]);
+        if ![width, height]
+            .into_iter()
+            .all(|v| (1.0..=crate::document::MAX_PAGE_DIMENSION).contains(&v))
+        {
+            return Err(InkError::MediaBounds);
+        }
         let bounds = Bounds {
             x: 0.,
             y: 0.,
-            width: f64::from(width) * scale,
-            height: f64::from(height) * scale,
+            width,
+            height,
         };
         // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
         const MAX_PAGE_PNG: usize = 3_000_000;
         if bytes.len() <= MAX_PAGE_PNG {
-            return Ok(Self::Image { bounds, png: bytes });
+            return Ok(Self::Image {
+                bounds,
+                source_page: points.is_some(),
+                png: bytes,
+            });
         }
         let mut image = decode_png(&bytes)?.into_rgb8();
         loop {
@@ -219,6 +255,7 @@ impl Media {
                 .map_err(|_| InkError::Image)?;
             if png.get_ref().len() <= MAX_PAGE_PNG {
                 return Ok(Self::Image {
+                    source_page: points.is_some(),
                     bounds,
                     png: png.into_inner(),
                 });
@@ -232,7 +269,7 @@ impl Media {
         }
     }
 
-    pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
+    pub(crate) fn validate(&self, page: &Page, images: ImageValidation) -> Result<(), InkError> {
         let bounds = self.bounds();
         if bounds.width <= 0.0
             || bounds.height <= 0.0
@@ -253,9 +290,16 @@ impl Media {
                     return Err(InkError::MediaBounds);
                 }
             }
-            Self::Image { png, .. } => {
-                decode_png(png)?;
-            }
+            Self::Image { png, .. } => match images {
+                ImageValidation::Full => {
+                    decode_png(png)?;
+                }
+                ImageValidation::Preview => {
+                    png_reader(png)
+                        .into_decoder()
+                        .map_err(|_| InkError::Image)?;
+                }
+            },
         }
         Ok(())
     }
@@ -286,13 +330,17 @@ fn validate_text(text: &str, size: f64) -> Result<(), InkError> {
 }
 
 pub(crate) fn decode_png(png: &[u8]) -> Result<DynamicImage, InkError> {
+    png_reader(png).decode().map_err(|_| InkError::Image)
+}
+
+fn png_reader(png: &[u8]) -> ImageReader<Cursor<&[u8]>> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = Limits::default();
     limits.max_image_width = Some(1600);
     limits.max_image_height = Some(1600);
     limits.max_alloc = Some(24 * 1024 * 1024);
     reader.limits(limits);
-    reader.decode().map_err(|_| InkError::Image)
+    reader
 }
 
 pub(crate) struct Glyph<'a> {
@@ -567,19 +615,6 @@ impl rustybuzz::ttf_parser::OutlineBuilder for TextOutline {
     fn close(&mut self) {
         self.command(4.0, &[]);
     }
-}
-
-pub fn thumbnail_png(png: &[u8]) -> Result<Vec<u8>, InkError> {
-    let image = decode_png(png)?;
-    if image.width().max(image.height()) <= 128 {
-        return Ok(png.to_vec());
-    }
-    let mut output = Cursor::new(Vec::new());
-    image
-        .thumbnail(128, 128)
-        .write_to(&mut output, ImageFormat::Png)
-        .map_err(|_| InkError::Image)?;
-    Ok(output.into_inner())
 }
 
 /// Encode a page already composited onto opaque paper by the editor.

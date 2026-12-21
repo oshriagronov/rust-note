@@ -126,16 +126,19 @@ impl Library {
         })
     }
 
-    pub fn thumbnail(&self, id: &str) -> Result<(Page, Vec<StrokeGeometry>), StoreError> {
+    pub fn thumbnail(
+        &self,
+        id: &str,
+    ) -> Result<(Page, Vec<StrokeGeometry>, crate::edit::Paper), StoreError> {
         let path = self.active_path(id)?;
         let manifest = manifest_for_id(&path, id)?;
-        let strokes = preview(&path, &manifest)?;
+        let (strokes, paper) = preview(&path, &manifest)?;
         let page = manifest
             .pages
             .into_iter()
             .next()
             .ok_or(StoreError::InvalidManifest)?;
-        Ok((page, strokes))
+        Ok((page, strokes, paper))
     }
 
     pub fn create_folder(
@@ -265,7 +268,7 @@ impl Library {
     pub fn import_document(
         &self,
         title: &str,
-        paths: Vec<String>,
+        paths: Vec<crate::media::StagedPage>,
     ) -> Result<(Store, bool), StoreError> {
         let _lock = self.lock()?;
         let (id, path) = self.new_notebook_path()?;

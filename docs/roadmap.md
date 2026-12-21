@@ -2,7 +2,7 @@
 
 ## Current focus
 
-The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205** through **RN-213**, and **RN-218** through **RN-221** are complete.
+The Phase 1 quality pass, **RN-201** through **RN-203**, **RN-205** through **RN-213**, **RN-218** through **RN-221**, and **RN-223** are complete.
 
 ## Verification policy
 
@@ -351,7 +351,7 @@ Start after the Phase 2 editor work. RN-214 and RN-215 keep their original IDs.
 | RN-220 | Done | Remember the last selected settings independently for each tool across all notebooks until the user changes them, including width, line style, color and other applicable tool options. Fix selections resetting to defaults when exiting a notebook. Preserve existing customized presets. | On the Android tablet emulator and iPad simulator, choose different settings for multiple tools, switch between them, exit and reopen the notebook, open another notebook, and restart the app. Verify each tool retains its own selections and new strokes use them. Change a selection in the second notebook and verify the updated choice also applies in the first. Check customized presets remain intact and add regression coverage. [Verification](#rn-220-tool-settings) |
 | RN-221 | Done | Prevent imported PDF pages from being selected and transformed as editable objects. When a PDF is opened as a notebook, tapping or using the lasso on a page must not select, resize or rotate its PDF content. Keep annotations and intentionally inserted images and shapes editable. | On the Android tablet emulator and iPad simulator, open a multi-page PDF as a notebook and tap or use both lasso modes on its pages. Verify the PDF content is never selected and has no resize or rotation controls, including after reopening. Add ink, an image and a shape over a page and verify they remain selectable and transformable without changing the PDF content. Check page order and appearance after export and add regression coverage. [Verification](#rn-221-imported-page-selection) |
 | RN-222 | Ready | Rework undo and redo into one chronological history for the whole notebook instead of separate page histories. Prevent undo from removing an imported PDF's source pages and leaving blank pages; annotations and other user edits remain undoable. Preserve existing notebook content and supported history when opening older notebooks. | On the Android tablet emulator and iPad simulator, import a multi-page PDF and verify undo cannot remove its source pages, including after reopening. Make alternating edits on different pages and undo and redo them in notebook-wide chronological order from another page; check the affected pages, thumbnails and toolbar state. Verify a new edit clears redo across the notebook, and test annotations, inserted images, page and notebook templates, reopening, backup and restore, and PDF export. Open existing notebooks with page-local histories without losing content; add regression coverage for history persistence and failed writes. |
-| RN-223 | Ready | Improve the quality of notebook previews in the library grid and page previews in the page grid. When opening a PDF as a notebook, preserve each source page's original size and proportions rather than stretching its content to fit notebook pages, including documents with different page sizes and orientations. | On the Android tablet emulator and iPad simulator, compare grid previews with their notebook pages for sharpness, proportions and faithful rendering of handwriting, text, images and PDF content; verify previews refresh after edits and reopening in portrait and landscape. Import a PDF with different page sizes and orientations and verify each page's dimensions, orientation and content proportions without stretching, including after annotations, reopening, backup and restore, and PDF export. Check existing notebooks remain intact and add regression coverage. |
+| RN-223 | Done | Improve the quality of notebook previews in the library grid and page previews in the page grid. When opening a PDF as a notebook, preserve each source page's original size and proportions rather than stretching its content to fit notebook pages, including documents with different page sizes and orientations. | On the Android tablet emulator and iPad simulator, compare grid previews with their notebook pages for sharpness, proportions and faithful rendering of handwriting, text, images and PDF content; verify previews refresh after edits and reopening in portrait and landscape. Import a PDF with different page sizes and orientations and verify each page's dimensions, orientation and content proportions without stretching, including after annotations, reopening, backup and restore, and PDF export. Check existing notebooks remain intact and add regression coverage. [Verification](#rn-223-grid-previews-and-pdf-page-sizes) |
 | RN-224 | Ready | Reopen each paged notebook on the page the user last viewed before leaving it. Remember the location independently for each notebook and keep it associated with the page when pages are reordered. Preserve existing infinite-canvas reopening behavior. | On the Android tablet emulator and iPad simulator, navigate to different pages in two notebooks, exit and reopen each, and verify each returns to its own last viewed page, including after an app restart and when navigating through the page grid or scrolling. Reorder the remembered page and verify it still opens; if it has been deleted, open a valid remaining page. Check new and existing notebooks without a saved page, single-page notebooks, portrait and landscape, and infinite canvases. Add regression coverage. |
 
 ### RN-216 Settings and notebook recovery
@@ -401,6 +401,31 @@ Imported source pages stay outside tap, freehand lasso and box selection. Ink, s
 
 - The corrected RN-221 regression passed on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator running iPadOS 27. The test imports two PDF pages, checks tap and both lasso modes, and verifies that ink, an inserted photo and a held shape resize and rotate together. After reopening, it checks the saved overlays and compares the original source rasters. It also rasterizes the exported PDF and checks the two source colors in page order. The other 24 debug integration tests passed on both platforms during the full-suite runs. Physical tablets and signed installs were untested.
 - The Rust regression reopens an imported page, verifies that lasso selects its added photo, rejects direct selection commands for the source image and checks that clearing annotations reproduces the original PDF. All 51 Rust workspace tests, 71 Flutter host tests, Clippy, Flutter analysis and formatting checks passed. The optional full-volume test was skipped.
+
+### RN-223 grid previews and PDF page sizes
+
+All 29 debug integration tests passed on both the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator running iPadOS 27.
+
+- Both grids returned all 200 saved marks in order. Portrait and landscape pixel checks covered tinted paper, outlined text, a transformed image and dense ink after an edit and grid remount.
+- A three-page PDF kept its 300 × 450, cropped 600.5 × 900.25 and rotated 360 × 240 point sheets after annotation, reopening, backup, restore and export. Both native renderers measured the original 60-point square within three points on each axis. Imported source protection, PDF handwriting, page reordering and legacy notebook migration passed.
+- All 73 Flutter host tests and 53 Rust tests passed, including a full-page photo over a fixed source, invalid dimensions and a notebook template set on a later page. Formatting, Flutter analysis and Clippy passed. The optional disk-full test, physical tablets and signing were untested.
+
+#### RN-223 scrolling regression
+
+The opt-in grid benchmark scrolls down and back through 32 notebooks and a 32-page document. Each preview combines a 1,200 × 1,600 scan with 175 variable-width strokes. Compared with commit `8034029`, the grids now defer work during fast flings, decode images at tile resolution and cache finished previews. The editor and grids retain all visible marks.
+
+| Debug target | Grid | 95th-percentile frame span before | After |
+| --- | --- | ---: | ---: |
+| Android 15 tablet emulator | Library | 436.7 ms | 126.4 ms |
+| Android 15 tablet emulator | Pages | 269.8 ms | 25.0 ms |
+| iPad Air 11-inch (M4), iPadOS 27 simulator | Library | 81.9 ms | 22.0 ms |
+| iPad Air 11-inch (M4), iPadOS 27 simulator | Pages | 58.4 ms | 25.3 ms |
+
+These are individual debug runs on simulated devices. The Android library still showed long frames with dense covers. On the same Android emulator with Apple M2 host graphics, the optimized profile build measured 7.6 ms for the library and 10.9 ms for pages at the 95th percentile. All 29 debug integration tests passed on each tablet target. The host suites passed 54 Rust tests and 73 Flutter tests, including image fidelity, template undo and redo, and rejecting a damaged image when opening a notebook.
+
+#### RN-223 Pages opening
+
+The Android 15 tablet emulator and iPad Air simulator both showed all six page rasters on the first grid frame before the transition settled. The grid test then rotated to landscape and exercised selection, reordering and deletion. A host test delayed preview delivery, verified the first visible tile contained its image, reopened Pages without a second request and confirmed that editing invalidated the cached preview.
 
 ## Updating the roadmap
 

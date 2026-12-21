@@ -32,13 +32,16 @@ impl Store {
 
     /// Reserve IDs first so abandoned journals stay unreachable after a crash.
     /// Publish the entire batch with one manifest replacement.
-    pub fn import_pages(&mut self, paths: Vec<String>) -> Result<bool, StoreError> {
+    pub fn import_pages(
+        &mut self,
+        paths: Vec<crate::media::StagedPage>,
+    ) -> Result<bool, StoreError> {
         self.stage_pages(paths, false)
     }
 
     pub(crate) fn stage_pages(
         &mut self,
-        paths: Vec<String>,
+        paths: Vec<crate::media::StagedPage>,
         replace_blank: bool,
     ) -> Result<bool, StoreError> {
         let mut m = self.editable_layout()?;
@@ -64,11 +67,12 @@ impl Store {
         staged.sample_count = self.notebook.sample_count;
         let mut pending = PendingCopy::default();
         let mut total = self.journal_bytes;
-        for (id, path) in ids.into_iter().zip(paths) {
+        for (id, staged_page) in ids.into_iter().zip(paths) {
+            let path = staged_page.path;
             if fs::metadata(&path)?.len() > crate::media::MAX_IMAGE_INPUT as u64 {
                 return Err(StoreError::Size);
             }
-            let media = crate::media::Media::document_page(fs::read(path)?)?;
+            let media = crate::media::Media::document_page(fs::read(path)?, staged_page.points)?;
             let b = media.bounds();
             if b.width.min(b.height) < 1. {
                 return Err(StoreError::InvalidEdit);
@@ -95,7 +99,7 @@ impl Store {
                 shape: None,
                 media: Some(media),
             };
-            validate_next_stroke(&staged, index, &stroke)?;
+            validate_next_stroke(&staged, index, &stroke, ImageValidation::Full)?;
             let data = serde_json::to_vec(&stroke)?;
             total += data.len() as u64;
             if data.len() as u64 > MAX_STROKE_BYTES || total > MAX_JOURNAL_BYTES {
@@ -270,7 +274,7 @@ impl Store {
                         geometry,
                     }],
                 };
-                validate_paste(&staged, index, &record)?;
+                validate_paste(&staged, index, &record, ImageValidation::Full)?;
                 let data = serde_json::to_vec(&record)?;
                 bytes += data.len() as u64;
                 if data.len() as u64 > MAX_STROKE_BYTES

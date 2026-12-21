@@ -8,5 +8,6 @@ pub mod ink;
 pub mod library;
 pub mod media;
 pub mod pdf;
+pub mod pdf_import;
 pub mod storage;
 pub mod workspace;

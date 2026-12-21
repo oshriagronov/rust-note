@@ -27,8 +27,8 @@ import UIKit
       }
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          let count = try renderPdf(source, directory, remaining)
-          DispatchQueue.main.async { result(count) }
+          let dimensions = try renderPdf(source, directory, remaining)
+          DispatchQueue.main.async { result(dimensions) }
         } catch {
           DispatchQueue.main.async { result(FlutterError(code: "invalid_pdf", message: nil, details: nil)) }
         }
@@ -80,21 +80,23 @@ import UIKit
   }
 }
 
-private func renderPdf(_ source: String, _ directory: String, _ remaining: Int) throws -> Int {
+private func renderPdf(_ source: String, _ directory: String, _ remaining: Int) throws -> [[Double]] {
   let invalid = CocoaError(.fileReadCorruptFile)
   guard let pdf = CGPDFDocument(URL(fileURLWithPath: source) as CFURL),
         pdf.isUnlocked, pdf.numberOfPages > 0, pdf.numberOfPages <= remaining else { throw invalid }
   let format = UIGraphicsImageRendererFormat()
   format.scale = 1
   format.opaque = true
+  var dimensions: [[Double]] = []
   for index in 0..<pdf.numberOfPages {
     try autoreleasepool {
       guard let page = pdf.page(at: index + 1) else { throw invalid }
-      let box = page.getBoxRect(.cropBox)
+      let box = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))
       let scale = 1599 / max(box.width, box.height)
       let rotated = page.rotationAngle % 180 != 0
       let points = CGSize(width: rotated ? box.height : box.width,
                           height: rotated ? box.width : box.height)
+      dimensions.append([Double(points.width), Double(points.height)])
       let size = CGSize(width: points.width * scale, height: points.height * scale)
       guard size.width >= 1, size.height >= 1, size.width <= 1600, size.height <= 1600 else {
         throw invalid
@@ -116,5 +118,5 @@ private func renderPdf(_ source: String, _ directory: String, _ remaining: Int) 
       try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(index).png"))
     }
   }
-  return pdf.numberOfPages
+  return dimensions
 }
