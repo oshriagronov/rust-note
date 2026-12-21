@@ -29,6 +29,10 @@ Download the signed APK from [GitHub Releases](https://github.com/oshriagronov/r
 
 ## Questions and answers
 
+### Is Rust Note free?
+
+Yes. Rust Note will always be free to use.
+
 ### What can I do with Rust Note?
 
 Create notebooks with multiple pages or an infinite canvas, organize them in folders, and add handwriting, shapes, typed text, or photos. Import PDF and PowerPoint files to annotate, or share your work as PDF, JPG, or PNG. The interface supports English and Hebrew, including right-to-left navigation.
@@ -44,3 +48,5 @@ See the [roadmap by work group](docs/roadmap.md) for current priorities, planned
 ### How can I contribute?
 
 Start with the [development guide](CONTRIBUTING.md). The [architecture](docs/architecture.md) and [notebook format](docs/file-format.md) describe how the app works. Rust Note is released under the [MIT License](LICENSE).
+
+Built for students, by students. ❤️
