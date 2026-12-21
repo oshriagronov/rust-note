@@ -423,6 +423,10 @@ The opt-in grid benchmark scrolls down and back through 32 notebooks and a 32-pa
 
 These are individual debug runs on simulated devices. The Android library still showed long frames with dense covers. On the same Android emulator with Apple M2 host graphics, the optimized profile build measured 7.6 ms for the library and 10.9 ms for pages at the 95th percentile. All 29 debug integration tests passed on each tablet target. The host suites passed 54 Rust tests and 73 Flutter tests, including image fidelity, template undo and redo, and rejecting a damaged image when opening a notebook.
 
+#### RN-223 Pages opening
+
+The Android 15 tablet emulator and iPad Air simulator both showed all six page rasters on the first grid frame before the transition settled. The grid test then rotated to landscape and exercised selection, reordering and deletion. A host test delayed preview delivery, verified the first visible tile contained its image, reopened Pages without a second request and confirmed that editing invalidated the cached preview.
+
 ## Updating the roadmap
 
 Keep task IDs stable. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.

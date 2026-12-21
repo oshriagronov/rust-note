@@ -2092,7 +2092,21 @@ void main() {
     final templateBounds = tester.getRect(dialogSurface);
     await _tap(tester, find.byType(CloseButton));
 
-    await _tap(tester, pagesButton);
+    await tester.tap(pagesButton);
+    await _waitFor(tester, find.byType(PageTile));
+    // Inspect the first grid frame, before waiting for the transition to finish.
+    final previews = find.descendant(
+      of: find.byType(PageTile),
+      matching: find.byType(RawImage),
+    );
+    expect(previews, findsNWidgets(6));
+    expect(
+      tester
+          .widgetList<RawImage>(previews)
+          .every((image) => image.image != null),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
     expect(dialog, findsOneWidget);
     final pageBounds = tester.getRect(dialogSurface);
     expect(pageBounds.center.dx, closeTo(templateBounds.center.dx, 1));

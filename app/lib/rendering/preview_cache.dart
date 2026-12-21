@@ -8,12 +8,14 @@ class PreviewCache<K, V> {
   final int capacity;
   final List<RenderedStroke> Function(V) strokes;
   final _entries = <K, Future<V>>{};
+  final _ready = <K, V>{};
   final _weights = <K, int>{};
   int _bytes = 0;
   static const _budget = 24 * 1024 * 1024;
 
   void remove(K key) {
     _entries.remove(key);
+    _ready.remove(key);
     _bytes -= _weights.remove(key) ?? 0;
   }
 
@@ -22,6 +24,8 @@ class PreviewCache<K, V> {
       remove(key);
     }
   }
+
+  V? peek(K key) => _ready[key];
 
   Future<V> get(K key, Future<V> Function() load) {
     final cached = _entries.remove(key);
@@ -40,6 +44,7 @@ class PreviewCache<K, V> {
           bytes += stroke.media?.png?.lengthInBytes ?? 0;
           bytes += stroke.media?.outline?.lengthInBytes ?? 0;
         }
+        _ready[key] = value;
         _weights[key] = bytes;
         _bytes += bytes;
         while (_bytes > _budget) {

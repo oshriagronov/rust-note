@@ -19,6 +19,7 @@ class PageThumbnail extends StatelessWidget {
     required this.paperRgb,
     required this.strokes,
     this.infiniteCanvas = false,
+    this.rasterEdge,
     super.key,
   });
 
@@ -27,13 +28,26 @@ class PageThumbnail extends StatelessWidget {
   final int? paperRgb;
   final List<RenderedStroke> strokes;
   final bool infiniteCanvas;
+  final double? rasterEdge;
+
+  factory PageThumbnail.sheet(PagePreview page, double? edge) => PageThumbnail(
+    size: Size(page.width, page.height),
+    paper: page.paper,
+    paperRgb: page.paperRgb,
+    strokes: page.strokes,
+    rasterEdge: edge,
+  );
+
+  Future<void> warm() => _TileImageState.warm(this, Size.square(rasterEdge!));
 
   @override
   Widget build(BuildContext context) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final pixels = constraints.biggest * ratio;
+        final pixels = rasterEdge == null
+            ? constraints.biggest * ratio
+            : Size.square(rasterEdge!);
         if (pixels.isEmpty) return const SizedBox.shrink();
         return _TileImage(page: this, pixels: pixels);
       },
@@ -73,41 +87,38 @@ class _TileImageState extends State<_TileImage> {
     _load();
   }
 
-  void _load() {
-    final page = widget.page;
-    final key = (
-      _tokens[page.strokes] ??= Object(),
-      widget.pixels,
-      page.size,
-      page.paper,
-      page.paperRgb,
-      page.infiniteCanvas,
-    );
-    if (_key == key) return;
-    _key = key;
-    _image?.dispose();
-    _image = _cached(key);
-    if (_image != null) return;
-    // Queue one page at a time. Skip tiles discarded during a scroll before
-    // constructing paths or sending work to the raster thread.
-    _pending = _pending.then((_) async {
-      if (!mounted || key != _key || _image != null) return;
+  static _TileKey _keyFor(PageThumbnail page, Size pixels) => (
+    _tokens[page.strokes] ??= Object(),
+    pixels,
+    page.size,
+    page.paper,
+    page.paperRgb,
+    page.infiniteCanvas,
+  );
+
+  static Future<void> warm(PageThumbnail page, Size pixels) {
+    final key = _keyFor(page, pixels);
+    if (_cache.containsKey(key)) return Future.value();
+    return _enqueue(page, pixels, key, () => true);
+  }
+
+  static Future<void> _enqueue(
+    PageThumbnail page,
+    Size pixels,
+    _TileKey key,
+    bool Function() needed,
+  ) {
+    return _pending = _pending.then((_) async {
+      if (!needed() || _cache.containsKey(key)) return;
       try {
-        final image = _cached(key) ?? await _render(widget.page, widget.pixels);
-        if (!mounted || key != _key) {
-          image.dispose();
-          return;
+        final image = await _render(page, pixels);
+        _cache[key] = image;
+        _bytes += image.width * image.height * 4;
+        while (_bytes > 24 * 1024 * 1024) {
+          final oldest = _cache.remove(_cache.keys.first)!;
+          _bytes -= oldest.width * oldest.height * 4;
+          oldest.dispose();
         }
-        if (!_cache.containsKey(key)) {
-          _cache[key] = image.clone();
-          _bytes += image.width * image.height * 4;
-          while (_bytes > 24 * 1024 * 1024) {
-            final oldest = _cache.remove(_cache.keys.first)!;
-            _bytes -= oldest.width * oldest.height * 4;
-            oldest.dispose();
-          }
-        }
-        setState(() => _image = image);
       } catch (error, stack) {
         developer.log(
           'Unable to render preview',
@@ -116,6 +127,19 @@ class _TileImageState extends State<_TileImage> {
           stackTrace: stack,
         );
       }
+    });
+  }
+
+  void _load() {
+    final key = _keyFor(widget.page, widget.pixels);
+    if (_key == key) return;
+    _key = key;
+    _image?.dispose();
+    _image = _cached(key);
+    if (_image != null) return;
+    bool needed() => mounted && key == _key && _image == null;
+    _enqueue(widget.page, widget.pixels, key, needed).then((_) {
+      if (needed()) setState(() => _image = _cached(key));
     });
   }
 

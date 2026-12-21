@@ -94,29 +94,77 @@ void main() {
     expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
   });
 
-  testWidgets('Pages opens within 80 ms while previews are loading', (
+  testWidgets('Pages reveals ready thumbnails together and reuses them', (
     tester,
   ) async {
     final preview = Completer<PagePreview>();
+    var calls = 0;
     final controller = EditorController(
       page: _blankPage,
       commitStroke: (_) => fail('unexpected stroke'),
       reopenPage: () async => _blankPage,
-      loadPagePreview: (_) => preview.future,
+      loadPagePreview: (_) {
+        calls++;
+        return preview.future;
+      },
     );
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(home: EditorScreen(controller: controller)),
     );
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 1);
     await tester.tap(find.byTooltip('Pages'));
     await tester.pump();
-    final browser = tester.element(find.byType(PageBrowser));
-    final route = ModalRoute.of(browser)!;
     await tester.pump(const Duration(milliseconds: 80));
-    expect(route.animation!.value, 1.0);
-    Navigator.of(browser).pop();
-    await tester.pumpAndSettle();
     expect(find.byType(PageBrowser), findsNothing);
+    preview.complete(
+      const PagePreview(
+        width: 768,
+        height: 1024,
+        paper: PagePaper.blank,
+        strokes: [],
+      ),
+    );
+    final browser = find.byType(PageBrowser);
+    for (var i = 0; i < 30 && browser.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    void expectReady() {
+      expect(browser, findsOneWidget);
+      final tile = find.descendant(
+        of: browser,
+        matching: find.byType(RawImage),
+      );
+      expect(tester.widget<RawImage>(tile).image, isNotNull);
+      expect(
+        find.descendant(
+          of: browser,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+    }
+
+    expectReady();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close pages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pumpAndSettle();
+    expectReady();
+    expect(calls, 1);
+
+    await tester.tap(find.byTooltip('Close pages'));
+    await tester.pumpAndSettle();
+    controller.committed.value = [
+      InkPath(id: 1, rgb: 0, opacity: 1)..add(const Offset(50, 50), 2),
+    ];
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 2);
   });
 
   testWidgets('page range survives format switches and blocks empty exports', (

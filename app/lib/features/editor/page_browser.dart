@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -8,9 +10,61 @@ import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
 
+/// Scoped to one editor so reopening Pages can use its first frame immediately.
+class PageBrowserPreviews {
+  PageBrowserPreviews(this.controller);
+
+  final EditorController controller;
+  final _cache = PreviewCache<(int, int), PagePreview>(
+    24,
+    (page) => page.strokes,
+  );
+
+  void invalidateCurrent() =>
+      _cache.remove((controller.page.id, controller.paperRevision));
+
+  PagePreview? peek(int id) => _cache.peek((id, controller.paperRevision));
+
+  Future<PagePreview> load(int id) {
+    final key = (id, controller.paperRevision);
+    return _cache.get(key, () => controller.loadPagePreview!(id));
+  }
+
+  static double edge(BuildContext context) =>
+      math.min(768.0, 314 * MediaQuery.devicePixelRatioOf(context));
+
+  Future<void> prepare(BuildContext context, bool Function() active) async {
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final width = math.min(1040.0, size.width - padding.horizontal - 40);
+    final height = (size.height - padding.vertical - 40) * .78;
+    final layout = _PageGridLayout(width: width, height: height, rtl: false);
+    // The header occupies at least one standard ListTile and a divider.
+    final rows = math.max(
+      1,
+      ((height - 57 - _PageGridLayout.padding) / layout._rowStride).ceil(),
+    );
+    final count = math.min(controller.pageCount, rows * layout.columns);
+    final pixels = edge(context);
+    final revision = controller.paperRevision;
+    for (var index = 0; index < count; index++) {
+      if (!active() || controller.paperRevision != revision) return;
+      final id = controller.pageIdAt(index);
+      try {
+        final page = await load(id);
+        if (!active() || controller.paperRevision != revision) return;
+        await PageThumbnail.sheet(page, pixels).warm();
+      } on Exception {
+        // The tile retries and displays the normal unavailable state on failure.
+      }
+    }
+  }
+}
+
 class PageBrowser extends StatefulWidget {
   const PageBrowser({
     required this.controller,
+    this.previews,
     required this.label,
     required this.onSelect,
     required this.onClose,
@@ -18,6 +72,7 @@ class PageBrowser extends StatefulWidget {
   });
 
   final EditorController controller;
+  final PageBrowserPreviews? previews;
   final EditorLabel label;
   final ValueChanged<int> onSelect;
   final VoidCallback onClose;
@@ -32,10 +87,16 @@ class _PageBrowserState extends State<PageBrowser> {
 
   bool _selecting = false;
   final _selected = <int>{};
-  final _previews = PreviewCache<(int, int, Object?, PagePaper?), PagePreview>(
-    24,
-    (page) => page.strokes,
-  );
+  late final _previews = widget.previews ?? PageBrowserPreviews(controller);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.previews == null) {
+      controller.committed.addListener(_previews.invalidateCurrent);
+    }
+  }
+
   List<int> _dragged = const [];
   List<int> _original = const [];
   int? _dragSource;
@@ -64,11 +125,13 @@ class _PageBrowserState extends State<PageBrowser> {
     id == controller.page.id ? controller.paper : null,
   );
 
-  Future<PagePreview> _loadPreview(int id) =>
-      _previews.get(_previewKey(id), () => controller.loadPagePreview!(id));
+  Future<PagePreview> _loadPreview(int id) => _previews.load(id);
 
   @override
   void dispose() {
+    if (widget.previews == null) {
+      controller.committed.removeListener(_previews.invalidateCurrent);
+    }
     _autoScroller?.stopAutoScroll();
     super.dispose();
   }
@@ -462,6 +525,8 @@ class _PageBrowserState extends State<PageBrowser> {
       selectable: _selecting,
       keepAlive: _dragSource == id,
       load: () => _loadPreview(id),
+      initial: _previews.peek(id),
+      rasterEdge: PageBrowserPreviews.edge(context),
       number: number,
       name: switch ((_selecting, selected)) {
         (false, _) => label('Open page $number', 'פתיחת עמוד $number'),
@@ -732,6 +797,8 @@ class _MovingPageTileState extends State<_MovingPageTile>
 class PageTile extends StatefulWidget {
   const PageTile({
     this.selectable = false,
+    this.initial,
+    this.rasterEdge,
     required this.load,
     required this.number,
     required this.name,
@@ -742,6 +809,8 @@ class PageTile extends StatefulWidget {
     super.key,
   });
 
+  final PagePreview? initial;
+  final double? rasterEdge;
   final bool selectable;
   final Future<PagePreview> Function() load;
   final int number;
@@ -789,6 +858,7 @@ class _PageTileState extends State<PageTile>
                 child: DeferredPreview(
                   builder: (_) => FutureBuilder<PagePreview>(
                     future: _preview,
+                    initialData: widget.initial,
                     builder: (context, snapshot) {
                       final page = snapshot.data;
                       return AspectRatio(
@@ -801,12 +871,7 @@ class _PageTileState extends State<PageTile>
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: page != null
-                                  ? PageThumbnail(
-                                      size: Size(page.width, page.height),
-                                      strokes: page.strokes,
-                                      paper: page.paper,
-                                      paperRgb: page.paperRgb,
-                                    )
+                                  ? PageThumbnail.sheet(page, widget.rasterEdge)
                                   : Center(
                                       child: snapshot.hasError
                                           ? Text(
