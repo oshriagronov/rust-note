@@ -462,6 +462,10 @@ The annotated-tag workflow builds the ARM64 APK and ad hoc iPad IPA from the sam
 
 Host checks built two Android release APKs with the same disposable key, validated the package ID and `0.12.0+15` metadata, and rejected a mismatched certificate fingerprint. The local Android device packaging script also built and zip-tested its profile APK. Missing signing settings failed for both platforms, and malformed Apple signing input was rejected. Local Git and mocked GitHub API fixtures verified rejection of lightweight, mismatched, off-main and documentation-only tags, recovery after an interrupted draft upload, and preservation of existing release assets.
 
+Xcode 27.3 built the unsigned device archive for `org.rustnote.rustNote` at `0.12.0+15`. Build settings with a fixture confirmed that Xcode selects the manual signing configuration for device release builds. The local signed device package command stopped because the Mac had no valid Apple signing identity.
+
+All 30 integration tests passed on each tablet target. Android used the API 35 tablet emulator and `scripts/test-android-device.sh` with the isolated package. iPad used the 11-inch iPad Air (M4) simulator on iPadOS 27.0.
+
 A production-signed iPad export, physical-device installation, and a live tagged release with both attached assets remain pending release signing setup and an approved app release.
 
 ## Updating the roadmap
