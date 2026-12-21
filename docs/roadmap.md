@@ -474,7 +474,7 @@ Both downloaded release assets matched their GitHub SHA-256 digests. The ARM64 A
 
 The [public SideStore source](https://github.com/oshriagronov/rust-note/releases/latest/download/sidestore.json) resolves to the published `v0.12.1` release. The host checked the JSON against SideStore's source fields, loaded its icon and downloaded the IPA. The IPA's bundle ID `org.rustnote.rustNote`, version `0.12.1+16`, minimum iPadOS `15.0`, camera and photo library descriptions, file size of 13,259,464 bytes and SHA-256 matched the listing. A fixture exercised generating a subsequent release source from an IPA and reusing its asset on a publication retry.
 
-The [installation instructions](../CONTRIBUTING.md#install-and-update-with-sidestore) cover a free Apple Account, initial SideStore setup, installs, updates and refresh. Adding the source, signing and installing on a physical iPad, and updating in place with existing notebooks are pending device validation.
+The [illustrated installation guide](install-ipad.md) covers initial SideStore and VPN setup, adding the source, installation, updates and refresh with a free Apple Account. Adding the source, signing and installing on a physical iPad, and updating in place with existing notebooks are pending device validation.
 
 ## Updating the roadmap
 

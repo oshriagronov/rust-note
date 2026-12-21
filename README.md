@@ -4,26 +4,27 @@
 
 Rust Note is a free, open-source handwriting notebook for Android tablets and iPad. Use an S Pen, Apple Pencil, or your finger to take notes, sketch on an infinite canvas, or annotate a PDF. Your notebooks are saved on your device and available offline.
 
-## How do I install it?
-
-Check [GitHub Releases](https://github.com/oshriagronov/rust-note/releases) for a signed ARM64 Android APK and an unsigned iPad IPA. Sign and provision the IPA before installing it. See [release installation](CONTRIBUTING.md#install-release-packages) for both packages.
-
-To build from source, clone or download this repository and follow the [toolchain setup](CONTRIBUTING.md#toolchain) for your platform.
-
-### Android tablet
-
-Enable USB debugging on your tablet and connect it to your computer. From the repository root, build the APK and install it with ADB.
-
-```sh
-./scripts/build-device.sh android
-adb install -r dist/device-tests/rust-note-android-arm64.apk
-```
+## Guides
 
 ### iPad
 
-Use [Rust Note’s SideStore source](https://github.com/oshriagronov/rust-note/releases/latest/download/sidestore.json) to install and update with a free Apple Account. Follow the [SideStore setup and update steps](CONTRIBUTING.md#install-and-update-with-sidestore).
+Start with the [illustrated iPad installation guide](docs/install-ipad.md) to install and update Rust Note with a free Apple Account.
 
-For a source build, follow the [Xcode Personal Team signing setup](CONTRIBUTING.md#set-up-ipad-signing-once) and run the app from Flutter with your iPad connected.
+- [Install SideStore](docs/install-ipad.md#1-install-sidestore-from-your-mac)
+- [Add the Rust Note source and install](docs/install-ipad.md#4-add-rust-note-and-install-it)
+- [Update and refresh Rust Note](docs/install-ipad.md#keep-rust-note-working)
+
+### Android tablet
+
+Download the signed APK from [GitHub Releases](https://github.com/oshriagronov/rust-note/releases) and follow the [Android installation steps](CONTRIBUTING.md#install-release-packages).
+
+### Development
+
+- [Set up the development tools](CONTRIBUTING.md#toolchain)
+- [Build Android and iPad test packages](CONTRIBUTING.md#test-packages-for-real-devices)
+- [Set up Xcode Personal Team signing for iPad](CONTRIBUTING.md#set-up-ipad-signing-once)
+- [Run checks and verify builds](CONTRIBUTING.md#checks-and-builds)
+- [Build and sign a release](CONTRIBUTING.md#release-packages)
 
 ## Questions and answers
 

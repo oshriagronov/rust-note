@@ -142,16 +142,7 @@ On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encod
 
 ### Install and update with SideStore
 
-1. Connect your iPad to your Mac by USB for initial setup. Follow the [official SideStore installation guide](https://docs.sidestore.io/docs/installation/install) to install SideStore using iLoader, enable Developer Mode and sign in with your free Apple Account.
-2. Connect the iPad to Wi-Fi and enable **LocalDevVPN**. In SideStore, open **Browse → Sources → +**, paste the source URL below, and add **Rust Note**. Select **Rust Note** and install it.
-
-```text
-https://github.com/oshriagronov/rust-note/releases/latest/download/sidestore.json
-```
-
-When an update appears, use **SideStore → My Apps → Update** for Rust Note and leave the existing app installed. Keep the same Apple Account so SideStore can update your installation in place. If you are switching from a separately signed Rust Note installation, export your notebooks as `.rustnote` backups first.
-
-Use **My Apps → Refresh All** before the seven-day signing period expires. Keep Wi-Fi and LocalDevVPN active for installs, updates and refreshes. SideStore counts toward the three active apps available with a free Apple Account. [SideStore requirements](https://docs.sidestore.io/docs/installation/prerequisites) · [SideStore FAQ](https://docs.sidestore.io/docs/faq)
+The [illustrated iPad installation guide](docs/install-ipad.md) covers setting up SideStore and the VPN, adding the Rust Note source, and installing, updating and refreshing the app with a free Apple Account.
 
 The release workflow derives the listing’s app ID, version, build, minimum iPadOS, privacy descriptions, file size and checksum from the IPA. If Rust Note adds custom app entitlements, update the source’s entitlement declarations before publishing that release. The source URL follows the latest published app release.
 
