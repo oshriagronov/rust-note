@@ -21,7 +21,9 @@ adb install -r dist/device-tests/rust-note-android-arm64.apk
 
 ### iPad
 
-Use a Mac with Xcode and connect your iPad. Follow the [iPad signing setup](CONTRIBUTING.md#set-up-ipad-signing-once), then run the app from Flutter as described in that guide. A free Apple Account with an Xcode Personal Team works for a personal iPad.
+Use [Rust Note’s SideStore source](https://github.com/oshriagronov/rust-note/releases/latest/download/sidestore.json) to install and update with a free Apple Account. Follow the [SideStore setup and update steps](CONTRIBUTING.md#install-and-update-with-sidestore).
+
+For a source build, follow the [Xcode Personal Team signing setup](CONTRIBUTING.md#set-up-ipad-signing-once) and run the app from Flutter with your iPad connected.
 
 ## Questions and answers
 

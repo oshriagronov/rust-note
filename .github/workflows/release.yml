@@ -95,7 +95,7 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish release with both packages
+    name: Publish release with both packages and SideStore source
     needs: [tag, android, ios]
     runs-on: ubuntu-24.04
     permissions:
@@ -110,7 +110,7 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: ${{ runner.temp }}/packages
-      - name: Attach and publish verified packages
+      - name: Attach packages and SideStore source, then publish
         working-directory: ${{ runner.temp }}/packages
         env:
           GH_TOKEN: ${{ github.token }}
