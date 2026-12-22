@@ -42,6 +42,7 @@ typedef _SelectionTap = ({
   PointerDownEvent down,
   DocumentView document,
   WritingTool tool,
+  int? pastePageIndex,
   ({int pageIndex, InkPath mark})? media,
 });
 
@@ -254,7 +255,7 @@ class WritingCanvasState extends State<WritingCanvas>
       (_selectionTool ?? WritingTool.lasso) == _controller.tool;
   bool get _textTool => _controller.tool == WritingTool.text;
   bool get _fingerEdits =>
-      _controller.fingerDrawing || _usingLasso || _textTool;
+      !_usingLasso && (_controller.fingerDrawing || _textTool);
 
   ({int pageId, Offset center})? get photoPlacement {
     final document = _document;
@@ -768,7 +769,9 @@ class WritingCanvasState extends State<WritingCanvas>
                   tail: _controller.laserTail,
                 ),
           WritingTool.lasso =>
-            penOrTouch && isPage && _startLassoTrace(position, view),
+            event.kind == PointerDeviceKind.stylus &&
+                isPage &&
+                _startLassoTrace(position, view),
           WritingTool.text => isPage && penOrTouch && _controller.canReopen,
           _ => isPage && _controller.start(event, position, scale: view.scale),
         };
@@ -796,11 +799,15 @@ class WritingCanvasState extends State<WritingCanvas>
           .firstOrNull;
       if (mark != null) media = (pageIndex: index, mark: mark);
     }
-    if (media == null && !canDismiss) return;
+    final pastePageIndex = _usingLasso && _controller.hasSelectionClipboard
+        ? index
+        : null;
+    if (media == null && !canDismiss && pastePageIndex == null) return;
     _selectionTap = (
       down: event,
       document: document,
       tool: _controller.tool,
+      pastePageIndex: pastePageIndex,
       media: media,
     );
   }
@@ -1040,15 +1047,21 @@ class WritingCanvasState extends State<WritingCanvas>
     if (media != null && !_pageMarks(media.pageIndex).contains(media.mark)) {
       return false;
     }
-    if (media == null && _usingLasso && _ink?.pointer == tap.down.pointer) {
-      // Lasso tracks outside taps for the double-tap Paste menu.
-      return false;
-    }
     if (_ink?.pointer == tap.down.pointer) _cancelInk();
     if (media == null) {
+      final index = tap.pastePageIndex;
+      final pasteTap =
+          index != null &&
+          event.timeStamp - tap.down.timeStamp <= kDoubleTapTimeout &&
+          _controller.canReopen &&
+          _controller.activatePage(_controller.pageIdAt(index));
       setState(() {
         _resetSelection();
-        _lastLassoTap = null;
+        if (pasteTap) {
+          _recordLassoTap(event, inside: false);
+        } else {
+          _lastLassoTap = null;
+        }
       });
       return true;
     }
