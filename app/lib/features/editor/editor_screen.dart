@@ -451,6 +451,13 @@ class _EditorScreenState extends State<EditorScreen> {
                               onContact: _closePresets,
                               onFocus: () => setState(() => _focus = !_focus),
                               onOptions: () => _tapTool(controller.tool),
+                              onAddPage:
+                                  controller.addPage != null &&
+                                      controller.canReopen &&
+                                      !_exporting &&
+                                      !_inserting
+                                  ? controller.createPage
+                                  : null,
                               onInsertText: (position) =>
                                   _enterText(position, label),
                               accessibilityLabel: controller.infiniteCanvas

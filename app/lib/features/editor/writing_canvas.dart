@@ -54,6 +54,7 @@ class WritingCanvas extends StatefulWidget {
     required this.onContact,
     this.onFocus,
     this.onOptions,
+    this.onAddPage,
     required this.onInsertText,
     super.key,
   });
@@ -63,6 +64,9 @@ class WritingCanvas extends StatefulWidget {
   final String accessibilityLabel;
   final VoidCallback onContact;
   final VoidCallback? onFocus, onOptions;
+
+  /// Appends a page. Null while the notebook cannot take one.
+  final Future<void> Function()? onAddPage;
   final ValueChanged<Offset> onInsertText;
 
   @override
@@ -180,6 +184,8 @@ class WritingCanvasState extends State<WritingCanvas>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
     _motion.stop();
+    _swipe = null;
+    _dropPull();
     _eraserTip.value = null;
     if (_ink != null) _cancelInk();
     _hold = null;
@@ -220,6 +226,8 @@ class WritingCanvasState extends State<WritingCanvas>
     _zoomPause?.cancel();
     _zoomBadge?.cancel();
     _motion.dispose();
+    _pullPause?.cancel();
+    _pull.dispose();
     _eraserTip.dispose();
     _laser.dispose();
     super.dispose();
@@ -309,6 +317,93 @@ class WritingCanvasState extends State<WritingCanvas>
   double _carry = 0;
   Duration? _carryFrom;
 
+  // Finger travel in logical pixels past the end of the last page. The page
+  // layers shift by [pullStretch] of it while the document stays clamped.
+  late final _pull = AnimationController.unbounded(vsync: this);
+  bool _pullArmed = false;
+  Timer? _pullPause;
+
+  /// Takes the part of a single-finger drag that belongs to the stretch and
+  /// returns the vertical travel left for scrolling.
+  double _relaxPull(double dy) {
+    if (dy <= 0 || _pull.value == 0) return dy;
+    final used = math.min(dy, _pull.value);
+    _pull.value -= used;
+    return dy - used;
+  }
+
+  void _extendPull(double excess) {
+    // Ignore rounding left over from ordinary scrolling.
+    if (excess > .01 &&
+        widget.onAddPage != null &&
+        !_controller.infiniteCanvas) {
+      _pull.value += excess;
+    }
+    _updatePullCue();
+  }
+
+  /// A page is added only when the finger has slowed below flick speed, so
+  /// a flick that runs into the end of the notebook just stretches it.
+  bool get _pullReady {
+    final swipe = _swipe;
+    return swipe != null &&
+        widget.onAddPage != null &&
+        _pull.value >= pullThreshold &&
+        swipe.getVelocity().pixelsPerSecond.distance <= _flickSpeed;
+  }
+
+  void _updatePullCue() {
+    _pullPause?.cancel();
+    _pullPause = null;
+    final armed = _pullReady;
+    if (armed != _pullArmed) setState(() => _pullArmed = armed);
+    // A finger that stops sends no more moves, so check again once the
+    // velocity tracker treats it as still.
+    if (!armed && _swipe != null && _pull.value >= pullThreshold) {
+      _pullPause = Timer(const Duration(milliseconds: 60), _updatePullCue);
+    }
+  }
+
+  void _dropPull() {
+    _pullPause?.cancel();
+    _pullPause = null;
+    _pull.value = 0;
+    if (_pullArmed) setState(() => _pullArmed = false);
+  }
+
+  void _springBack() {
+    if (_pull.value == 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) return _dropPull();
+    _pullPause?.cancel();
+    _pullPause = null;
+    if (_pullArmed) setState(() => _pullArmed = false);
+    _pull.animateTo(
+      0,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _addPulledPage(Future<void> Function() add) async {
+    _pullPause?.cancel();
+    _pullPause = null;
+    final count = _controller.pageCount;
+    await add();
+    if (!mounted) return;
+    if (_controller.pageCount != count + 1) return _springBack();
+    // Wait for the layout that includes the new page, then turn the stretch
+    // into scroll travel so the view moves on without a jump.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final view = _document!;
+    if (view.layout.pages.length != count + 1) return _springBack();
+    final shift = pullStretch(_pull.value);
+    _dropPull();
+    if (_ink != null || _selecting || _fingers.isNotEmpty) return;
+    _document = view.zoomAndPan(Offset.zero, Offset(0, -shift), 1, count);
+    _settle(_document!.jumpTo(count));
+  }
+
   void _settle(
     DocumentView target, {
     int milliseconds = 240,
@@ -352,7 +447,7 @@ class WritingCanvasState extends State<WritingCanvas>
     if (view.layout.infiniteCanvas ||
         view.layout.pages.length < 2 ||
         vertical <= velocity.dx.abs() ||
-        vertical <= 600) {
+        vertical <= _flickSpeed) {
       _scroll(view, delta);
       return;
     }
@@ -668,6 +763,11 @@ class WritingCanvasState extends State<WritingCanvas>
     _motion.stop();
     _momentum = null;
     _swipe = null;
+    if (event.kind == PointerDeviceKind.touch && _fingers.isNotEmpty) {
+      _springBack();
+    } else {
+      _dropPull();
+    }
     if (_ink == null) _eraserTip.value = null;
     widget.onContact();
     _readButtons(event);
@@ -872,6 +972,13 @@ class WritingCanvasState extends State<WritingCanvas>
     _fingers[event.pointer] = event.localPosition;
     if (_ink != null || (_fingerEdits && !_navigating)) return;
     final next = _touchMetrics();
+    if (_swipe != null) {
+      final dy = _relaxPull(next.center.dy - old.center.dy);
+      final to = Offset(next.center.dx, old.center.dy + dy);
+      _navigate(document, old.center, to, 1);
+      _extendPull(_document!.offset.dy - document.offset.dy - dy);
+      return;
+    }
     final factor = old.span >= 1 ? next.span / old.span : 1.0;
     _navigate(
       document,
@@ -946,6 +1053,11 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _end(PointerEvent event, DocumentView document) {
     final swipe = _swipe;
+    final touch = event.kind == PointerDeviceKind.touch;
+    final pulled = touch && _pull.value > 0;
+    final add = event is PointerUpEvent && touch && _pullReady
+        ? widget.onAddPage
+        : null;
     _swipe = null;
     _finishPointer(event, document);
     if (event.kind == PointerDeviceKind.touch &&
@@ -958,7 +1070,11 @@ class WritingCanvasState extends State<WritingCanvas>
         ),
       );
     }
-    if (swipe != null &&
+    if (add != null) {
+      unawaited(_addPulledPage(add));
+    } else if (pulled) {
+      _springBack();
+    } else if (swipe != null &&
         event is PointerUpEvent &&
         event.kind == PointerDeviceKind.touch &&
         !MediaQuery.disableAnimationsOf(context)) {
@@ -1177,13 +1293,11 @@ class WritingCanvasState extends State<WritingCanvas>
         final reset = revised || previous?.viewport != viewport;
         final jumped = _lastJump != _controller.pageJump;
         _lastJump = _controller.pageJump;
-        if (reset ||
-            jumped ||
-            changedPages ||
-            previous != _document ||
-            MediaQuery.disableAnimationsOf(context)) {
-          _motion.stop();
+        final moved = reset || jumped || changedPages || previous != _document;
+        if (moved || MediaQuery.disableAnimationsOf(context)) _motion.stop();
+        if (moved && _swipe != null) {
           _swipe = null;
+          _pullArmed = false;
         }
         final document = _document = reset
             ? layout.infiniteCanvas && previous != null
@@ -1264,60 +1378,83 @@ class WritingCanvasState extends State<WritingCanvas>
                     event.localPosition + event.panDelta,
                     1,
                   ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      for (final visibleIndex in document.visible)
-                        _pageLayer(
-                          document,
-                          visibleIndex,
-                          active: visibleIndex == index,
-                          selecting: frame != null,
-                        ),
-                      if (document.visible.contains(index))
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _InkPainter(
-                              view,
-                              preview: _controller.preview,
-                            ),
-                            willChange: true,
+                  child: AnimatedBuilder(
+                    animation: _pull,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(0, -pullStretch(_pull.value)),
+                      child: child,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (final visibleIndex in document.visible)
+                          _pageLayer(
+                            document,
+                            visibleIndex,
+                            active: visibleIndex == index,
+                            selecting: frame != null,
                           ),
-                        ),
-                      if (_controller.tool == WritingTool.eraser)
-                        MouseRegion(
-                          opaque: false,
-                          onExit: (_) => _endHover(),
-                          child: RepaintBoundary(
+                        if (document.visible.contains(index))
+                          RepaintBoundary(
                             child: CustomPaint(
-                              key: const ValueKey('eraser-tip'),
-                              painter: _EraserTipPainter(
-                                _eraserTip,
-                                _controller.width * document.scale,
+                              painter: _InkPainter(
+                                view,
+                                preview: _controller.preview,
+                              ),
+                              willChange: true,
+                            ),
+                          ),
+                        if (_controller.tool == WritingTool.eraser)
+                          MouseRegion(
+                            opaque: false,
+                            onExit: (_) => _endHover(),
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                key: const ValueKey('eraser-tip'),
+                                painter: _EraserTipPainter(
+                                  _eraserTip,
+                                  _controller.width * document.scale,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      if (_controller.tool == WritingTool.laser)
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: LaserPainter(
-                              _laser,
-                              _controller.page.id,
-                              view,
+                        if (_controller.tool == WritingTool.laser)
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: LaserPainter(
+                                _laser,
+                                _controller.page.id,
+                                view,
+                              ),
                             ),
                           ),
-                        ),
-                      if ((_usingLasso && _outline.isNotEmpty) || frame != null)
-                        LassoOverlay(
-                          trace: _outline.map(view.toScreen).toList(),
-                          frame: frame,
-                          rotateLabel: widget.label(
-                            'Rotate selection',
-                            'סיבוב הבחירה',
+                        if ((_usingLasso && _outline.isNotEmpty) ||
+                            frame != null)
+                          LassoOverlay(
+                            trace: _outline.map(view.toScreen).toList(),
+                            frame: frame,
+                            rotateLabel: widget.label(
+                              'Rotate selection',
+                              'סיבוב הבחירה',
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: _PullCue(
+                    pull: _pull,
+                    armed: _pullArmed,
+                    text: _pullArmed
+                        ? widget.label(
+                            'Release to add a page',
+                            'שחררו להוספת עמוד',
+                          )
+                        : widget.label(
+                            'Pull to add a page',
+                            'משכו להוספת עמוד',
+                          ),
                   ),
                 ),
                 IgnorePointer(
@@ -1659,6 +1796,68 @@ class _PaperPainter extends CustomPainter {
       oldDelegate.paperRgb != paperRgb ||
       oldDelegate.paper != paper ||
       oldDelegate.view != view;
+}
+
+/// Release speed in logical pixels per second above which a swipe is a flick.
+const _flickSpeed = 600.0;
+
+/// Finger travel past the last page that adds a page on release.
+@visibleForTesting
+const pullThreshold = 160.0;
+
+/// Screen distance the pages shift for a [pull], with growing resistance.
+@visibleForTesting
+double pullStretch(double pull) => 160 * (1 - math.exp(-pull / 320));
+
+class _PullCue extends StatelessWidget {
+  const _PullCue({required this.pull, required this.armed, required this.text});
+
+  final Animation<double> pull;
+  final bool armed;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = armed ? colors.onPrimary : colors.onSurface;
+    return AnimatedBuilder(
+      animation: pull,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: const StadiumBorder(),
+          color: armed ? colors.primary : colors.surfaceContainerHighest,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.note_add_outlined, size: 20, color: foreground),
+              const SizedBox(width: 8),
+              Text(text, style: TextStyle(color: foreground)),
+            ],
+          ),
+        ),
+      ),
+      builder: (context, child) {
+        if (pull.value <= 0) return const SizedBox.shrink();
+        // Rise with the stretch until centered in the space it opens.
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionalTranslation(
+            translation: const Offset(0, .5),
+            child: Transform.translate(
+              offset: Offset(0, -pullStretch(pull.value) / 2),
+              child: Opacity(
+                opacity: (pull.value / pullThreshold).clamp(0.0, 1.0),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Screen distance a vertical page flick travels for a release [speed] in

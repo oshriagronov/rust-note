@@ -2,7 +2,9 @@
 
 ## Current focus
 
-**Ready** · RN-214 pull to add a page, RN-215 library deletion, RN-217 theme palette review, RN-225 folder navigation, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
+**In progress** · RN-214 pull to add a page.
+
+**Ready** · RN-215 library deletion, RN-217 theme palette review, RN-225 folder navigation, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
 ## Verification policy
 
@@ -14,7 +16,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-214 | Ready | Add a page by pulling past the end of the last page in continuous pages. A single-finger swipe that keeps scrolling down beyond the last page shows a stretch with an add-page cue, and releasing past a threshold appends a page below and scrolls to it, like the Add page action. Builds on RN-213 momentum flicking. | On the Android tablet emulator and iPad simulator, a deliberate pull past the threshold adds exactly one page that reopens, backs up, restores and exports to PDF; a short pull springs back without adding one. Verify that momentum flicks reaching the end never add pages, stylus and pinch input never trigger it, single-page and infinite-canvas notebooks are unchanged, the added page can be deleted with page actions, and the cue works in portrait, landscape and Hebrew RTL. |
+| RN-214 | In progress | Add a page by pulling past the end of the last page in continuous pages. A single-finger swipe that keeps scrolling down beyond the last page shows a stretch with an add-page cue, and releasing past a threshold appends a page below and scrolls to it, like the Add page action. Builds on RN-213 momentum flicking. | On the Android tablet emulator and iPad simulator, a deliberate pull past the threshold adds exactly one page that reopens, backs up, restores and exports to PDF; a short pull springs back without adding one. Verify that momentum flicks reaching the end never add pages, stylus and pinch input never trigger it, a one-page notebook can be pulled to add its second page, infinite-canvas notebooks are unchanged, the added page can be deleted with page actions, and the cue works in portrait, landscape and Hebrew RTL. [Verification](#rn-214-pull-to-add-a-page) |
 | RN-224 | Done | Reopen each paged notebook on the page the user last viewed before leaving it. Remember the location independently for each notebook and keep it associated with the page when pages are reordered. Preserve existing infinite-canvas reopening behavior. | On the Android tablet emulator and iPad simulator, navigate to different pages in two notebooks, exit and reopen each, and verify each returns to its own last viewed page, including after an app restart and when navigating through the page grid or scrolling. Reorder the remembered page and verify it still opens; if it has been deleted, open a valid remaining page. Check new and existing notebooks without a saved page, single-page notebooks, portrait and landscape, and infinite canvases. Add regression coverage. [Verification](#rn-224-last-viewed-page) |
 | RN-227 | Ready | Remove the word “Page” from the note editor page counter while retaining the page numbers. | On the Android tablet emulator and iPad simulator, verify the counter shows the correct page numbers without the word “Page” as navigation and page counts change. Check portrait, landscape and Hebrew RTL. |
 | RN-231 | Done | When Lasso is selected, only the pen can draw a freehand or box selection. Finger input must not draw a lasso. Preserve finger navigation and existing selection actions. | On the Android tablet emulator and iPad simulator, verify stylus selection in both lasso modes and that finger drags do not create a selection, including when finger drawing is enabled. Check finger scrolling, pinch-to-zoom and existing selection actions in portrait and landscape. [Verification](#rn-231-pen-only-lasso) |
@@ -384,6 +386,13 @@ The hover ring now clears when the stylus leaves detection range. All 63 host te
 ### RN-213 momentum page flicking
 
 On the Android tablet emulator and iPad simulator, a fast flick in a 12-page notebook advanced at least three pages at 100% zoom and again when zoomed out. A reverse flick returned to page one in each case. The same test checked reduced motion. Host tests covered gentle swipes, chained flicks, both document edges and interruption by touch or simulated stylus in English landscape and Hebrew RTL portrait.
+
+### RN-214 pull to add a page
+
+Android emulator and iPad simulator acceptance is pending.
+
+- All 81 Flutter host tests passed on Linux. They covered short and reversed pulls, one page per completed pull, flicks at the end, stylus, second-finger and canceled contacts, a failed save with retry, reduced motion, English landscape, Hebrew portrait, a one-page notebook, and an unchanged infinite canvas. Flutter analysis and formatting passed.
+- The new integration cases passed in Flutter's host test shell with the Rust library in English landscape and Hebrew portrait. The added page reopened, survived backup and restore, exported to PDF and could be deleted.
 
 ### RN-216 Settings and notebook recovery
 

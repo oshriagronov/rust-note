@@ -808,6 +808,180 @@ void main() {
     });
   }
 
+  for (final (rtl, reduced) in [(false, false), (true, false), (false, true)]) {
+    testWidgets('pulling past the last page adds one page '
+        '(RTL $rtl, reduced motion $reduced)', (tester) async {
+      final pull = await _pullEditor(tester, rtl: rtl, reduced: reduced);
+      final (:controller, :state, :surface, :added) = pull;
+      final idle = rtl ? 'משכו להוספת עמוד' : 'Pull to add a page';
+      final armed = rtl ? 'שחררו להוספת עמוד' : 'Release to add a page';
+      expect(state.photoPlacement!.pageId, 2);
+      final end = state.photoPlacement!;
+
+      // A short pull stretches the page, then springs back.
+      var finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(const Offset(0, -100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(idle), findsOneWidget);
+      expect(find.text(armed), findsNothing);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.text(idle), findsNothing);
+      expect(state.photoPlacement, end);
+
+      // Pulling far enough and then backing off cancels too.
+      finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(const Offset(0, -200));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(armed), findsOneWidget);
+      await finger.moveBy(const Offset(0, 80));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(armed), findsNothing);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(added, isEmpty);
+      expect(state.photoPlacement, end);
+
+      // The cue sits inside the space that the stretch opens.
+      finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(const Offset(0, -200));
+      await tester.pump(const Duration(milliseconds: 100));
+      final screen = tester.getRect(surface);
+      final cue = tester.getRect(find.text(armed));
+      expect(cue.bottom, lessThan(screen.bottom));
+      expect(cue.top, greaterThan(screen.bottom - pullStretch(200)));
+      expect(cue.center.dx, closeTo(screen.center.dx, 30));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(added, [3]);
+      expect(controller.pageCount, 3);
+      expect(controller.pageNumber, 3);
+      expect(state.photoPlacement!.pageId, 3);
+      expect(find.text(armed), findsNothing);
+      expect(find.text(idle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('flicks, stylus, pinches and cancels never add a page', (
+    tester,
+  ) async {
+    final pull = await _pullEditor(tester);
+    final (:controller, :state, :surface, :added) = pull;
+    final center = tester.getCenter(surface);
+    final end = state.photoPlacement!;
+
+    for (final speed in [900.0, 3000.0, 9000.0]) {
+      await tester.fling(surface, const Offset(0, -280), speed);
+      await tester.pumpAndSettle();
+      expect(state.photoPlacement, end);
+    }
+
+    // Momentum that carries the view into the end stops there.
+    await tester.fling(surface, const Offset(0, 160), 9000);
+    await tester.pumpAndSettle();
+    expect(state.photoPlacement!.pageId, 1);
+    await tester.fling(surface, const Offset(0, -160), 9000);
+    await tester.pumpAndSettle();
+    expect(state.photoPlacement, end);
+
+    controller.selectTool(WritingTool.lasso);
+    final pen = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveBy(const Offset(0, -250));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Release to add a page'), findsNothing);
+    await pen.cancel();
+    controller.selectTool(WritingTool.pen);
+    await tester.pumpAndSettle();
+
+    // A second finger turns the pull into navigation for good.
+    final first = await tester.startGesture(center);
+    await first.moveBy(const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Release to add a page'), findsOneWidget);
+    final second = await tester.startGesture(center + const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Release to add a page'), findsNothing);
+    await second.moveBy(const Offset(0, -200));
+    await second.up();
+    await first.moveBy(const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 100));
+    await first.up();
+    await tester.pumpAndSettle();
+
+    final cancelled = await tester.startGesture(center);
+    await cancelled.moveBy(const Offset(0, -250));
+    await tester.pump(const Duration(milliseconds: 100));
+    await cancelled.cancel();
+    await tester.pumpAndSettle();
+
+    expect(added, isEmpty);
+    expect(controller.pageCount, 2);
+    expect(state.photoPlacement!.pageId, 2);
+  });
+
+  testWidgets('a pull that fails to save springs back and can be retried', (
+    tester,
+  ) async {
+    var fail = true;
+    final pull = await _pullEditor(tester, failAdd: () => fail);
+    final (:controller, :state, :surface, :added) = pull;
+    Future<void> drag() async {
+      final finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(const Offset(0, -220));
+      await tester.pump(const Duration(milliseconds: 100));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await drag();
+    expect(controller.pageCount, 2);
+    expect(controller.pageError, isNotNull);
+    expect(find.text('Pull to add a page'), findsNothing);
+    fail = false;
+    await drag();
+    expect(added, [3]);
+    expect(state.photoPlacement!.pageId, 3);
+  });
+
+  testWidgets('a single page can be pulled to add the second', (tester) async {
+    final pull = await _pullEditor(tester, count: 1);
+    final (:controller, :state, :surface, :added) = pull;
+    Future<void> drag(double distance) async {
+      final finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(Offset(0, -distance));
+      await tester.pump(const Duration(milliseconds: 100));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await drag(100);
+    await tester.fling(surface, const Offset(0, -280), 3000);
+    await tester.pumpAndSettle();
+    expect(added, isEmpty);
+    await drag(200);
+    expect(added, [2]);
+    expect(controller.pageCount, 2);
+    expect(state.photoPlacement!.pageId, 2);
+  });
+
+  testWidgets('an infinite canvas does not stretch', (tester) async {
+    final pull = await _pullEditor(tester, count: 1, canvas: true);
+    final finger = await tester.startGesture(tester.getCenter(pull.surface));
+    for (var i = 0; i < 6; i++) {
+      await finger.moveBy(const Offset(0, -250));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Pull to add a page'), findsNothing);
+    expect(find.text('Release to add a page'), findsNothing);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(pull.added, isEmpty);
+  });
+
   for (final canvas in [false, true]) {
     testWidgets(
       '100% pinch stop and single haptic in ${canvas ? "canvas" : "pages"}',
@@ -2166,6 +2340,87 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+/// Opens a notebook that can take new pages, scrolled to the end.
+Future<
+  ({
+    EditorController controller,
+    WritingCanvasState state,
+    Finder surface,
+    List<int> added,
+  })
+>
+_pullEditor(
+  WidgetTester tester, {
+  int count = 2,
+  bool canvas = false,
+  bool rtl = false,
+  bool reduced = false,
+  bool Function()? failAdd,
+}) async {
+  final added = <int>[];
+  final side = canvas ? 32768.0 : null;
+  PageSnapshot snapshot(int id) => PageSnapshot(
+    infiniteCanvas: canvas,
+    paper: PagePaper.blank,
+    canUndo: false,
+    canRedo: false,
+    notebookId: 'test-notebook',
+    title: 'Test notebook',
+    pageId: id,
+    width: side ?? 768,
+    height: side ?? 1024,
+    maxStrokeSamples: 16_384,
+    strokes: const [],
+  );
+  final controller = EditorController(
+    page: snapshot(1),
+    pages: [
+      for (var id = 1; id <= count; id++)
+        PageSize(id: id, width: side ?? 768, height: side ?? 1024),
+    ],
+    commitStroke: (_) => fail('unexpected stroke'),
+    reopenPage: () async => snapshot(1),
+    loadPage: (id) async => snapshot(id),
+    addPage: () async {
+      if (failAdd?.call() ?? false) throw StateError('disk full');
+      final id = count + added.length + 1;
+      added.add(id);
+      return AddedPage(page: snapshot(id), durable: true);
+    },
+  );
+  addTearDown(controller.dispose);
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = rtl ? const Size(600, 800) : const Size(800, 600);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: Locale(rtl ? 'he' : 'en'),
+      supportedLocales: const [Locale('en'), Locale('he')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+          child: EditorScreen(controller: controller),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  final surface = find.byKey(writingSurfaceKey);
+  final state = tester.state<WritingCanvasState>(find.byType(WritingCanvas));
+  if (!canvas) {
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(surface),
+        scrollDelta: const Offset(0, 9000),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+  return (controller: controller, state: state, surface: surface, added: added);
 }
 
 StrokeUpdate _update(StrokeInput input, int id) => StrokeUpdate(
