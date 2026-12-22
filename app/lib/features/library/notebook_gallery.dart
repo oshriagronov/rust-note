@@ -1,15 +1,14 @@
-import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
-import '../../rendering/artwork_images.dart';
-import '../../rendering/ink_path.dart';
+import '../../rendering/deferred_preview.dart';
+import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum NotebookAction { favorite, move, rename, backup }
+enum NotebookAction { favorite, move, rename, backup, delete }
 
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
@@ -49,7 +48,7 @@ class NotebookGallery extends StatelessWidget {
         grid: grid,
         headerHeight: headerHeight,
         footerHeight: footerHeight,
-        thumbnail: thumbnail(book),
+        thumbnail: () => thumbnail(book),
         onOpen: interactive ? () => onOpen(book) : null,
         onAction: interactive
             ? (action, origin) => onAction(book, action, origin)
@@ -115,7 +114,7 @@ class _NotebookTile extends StatelessWidget {
   final bool grid;
   final double headerHeight;
   final double footerHeight;
-  final Future<NotebookThumbnail> thumbnail;
+  final Future<NotebookThumbnail> Function() thumbnail;
   final VoidCallback? onOpen;
   final void Function(NotebookAction, Rect)? onAction;
 
@@ -181,13 +180,24 @@ class _NotebookTile extends StatelessWidget {
                   Icons.file_download_outlined,
                   label('Export notebook backup', 'ייצוא גיבוי מחברת'),
                 ),
+                (
+                  NotebookAction.delete,
+                  Icons.delete_outline,
+                  label('Delete notebook', 'מחיקת מחברת'),
+                ),
               ]) ...[
                 if (action == NotebookAction.backup) const PopupMenuDivider(),
                 PopupMenuItem(
                   value: action,
                   child: Row(
                     children: [
-                      Icon(icon, size: 21, color: colors.primary),
+                      Icon(
+                        icon,
+                        size: 21,
+                        color: action == NotebookAction.delete
+                            ? colors.error
+                            : colors.primary,
+                      ),
                       const SizedBox(width: 12),
                       Flexible(child: Text(name)),
                     ],
@@ -228,9 +238,9 @@ class _NotebookTile extends StatelessWidget {
           ),
       ],
     );
-    final preview = _Preview(
-      thumbnail: thumbnail,
-      infiniteCanvas: book.infiniteCanvas,
+    final preview = DeferredPreview(
+      builder: (_) =>
+          _Preview(thumbnail: thumbnail(), infiniteCanvas: book.infiniteCanvas),
     );
     return Card(
       margin: EdgeInsets.zero,
@@ -311,55 +321,19 @@ class _Preview extends StatelessWidget {
           future: thumbnail,
           builder: (context, snapshot) {
             final preview = snapshot.data;
-            if (preview == null || preview.strokes.isEmpty) {
+            if (preview == null) {
               return const SizedBox.expand();
             }
-            final marks = preview.strokes.map(InkPath.committed).toList();
-            return ArtworkImages(
-              key: ObjectKey(preview),
-              marks: marks,
-              builder: (images) => CustomPaint(
-                painter: _ThumbnailInk(preview, marks, images, infiniteCanvas),
-                child: const SizedBox.expand(),
-              ),
+            return PageThumbnail(
+              size: Size(preview.width, preview.height),
+              strokes: preview.strokes,
+              paper: preview.paper,
+              paperRgb: preview.paperRgb,
+              infiniteCanvas: infiniteCanvas,
             );
           },
         ),
       ),
     );
   }
-}
-
-class _ThumbnailInk extends CustomPainter {
-  _ThumbnailInk(this.preview, this.strokes, this.images, this.infiniteCanvas);
-  final bool infiniteCanvas;
-
-  final NotebookThumbnail preview;
-  final List<InkPath> strokes;
-  final Map<int, ui.Image> images;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final area = infiniteCanvas
-        ? strokes
-              .map((mark) => mark.bounds)
-              .reduce((a, b) => a.expandToInclude(b))
-              .inflate(48)
-        : Rect.fromLTWH(0, 0, preview.width, preview.height);
-    final scale = math.min(size.width / area.width, size.height / area.height);
-    canvas.save();
-    canvas.translate(
-      size.width / 2 - area.center.dx * scale,
-      size.height / 2 - area.center.dy * scale,
-    );
-    canvas.scale(scale);
-    for (final stroke in strokes) {
-      stroke.draw(canvas, images);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ThumbnailInk oldDelegate) =>
-      oldDelegate.preview != preview || oldDelegate.images != images;
 }

@@ -1,7 +1,7 @@
 //! Vector PDF export of the committed notebook, using page units as PDF points.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     io::{self, BufWriter, Write},
 };
 
@@ -18,13 +18,17 @@ const MAX_EXPORT_BYTES: usize = 128 * 1024 * 1024;
 const CIRCLE_CONTROL: f64 = 0.552_284_749_830_793_6;
 
 pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError> {
+    export_pages(store, page_id.as_slice())
+}
+
+pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     let manifest = store.notebook().manifest();
     let pages: Vec<_> = manifest
         .pages
         .iter()
-        .filter(|page| page_id.is_none_or(|id| id == page.id))
+        .filter(|page| ids.is_empty() || ids.contains(&page.id))
         .collect();
-    if pages.is_empty() {
+    if pages.is_empty() || (!ids.is_empty() && pages.len() != ids.len()) {
         return Err(StoreError::PageNotFound);
     }
 
@@ -41,12 +45,12 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
     pdf.object(info, format!("<</Title <{title}> /Creator (Rust Note)>>"));
 
     let mut children = Vec::new();
-    let mut graphite = None;
+    let mut grain_masks = None;
     let mut opacity_objects = BTreeMap::new();
     let mut font = PdfFont::default();
     for page in pages {
         let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
-        let (width, height) = if manifest.infinite_canvas {
+        let (width, height, scale, origin) = if manifest.infinite_canvas {
             let crop = canvas_crop(store, page)?;
             // Keep the longest edge within the standard PDF page limit.
             let scale = (14400.0 / crop.width.max(crop.height)).min(1.0);
@@ -58,33 +62,51 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
                 crop.width,
                 crop.height,
                 store.edit_state(page.id)?.0,
+                page.background.rgb(),
             )?;
             writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
-            (width, height)
+            (
+                width,
+                height,
+                scale,
+                [-crop.x * scale, height + crop.y * scale],
+            )
         } else {
             let (width, height) = (page.width, page.height);
             writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
-            write_paper(&mut content, width, height, store.edit_state(page.id)?.0)?;
-            (width, height)
+            write_paper(
+                &mut content,
+                width,
+                height,
+                store.edit_state(page.id)?.0,
+                page.background.rgb(),
+            )?;
+            (width, height, 1., [0., height])
         };
         let mut resources = BTreeSet::new();
         let mut images = Vec::new();
         let mut has_text = false;
+        let mut patterns = BTreeMap::new();
         for stroke in store.visible_strokes(page.id)? {
             match &stroke.media {
-                Some(Media::Text { bounds, text, size }) => {
+                Some(Media::Text {
+                    bounds,
+                    text,
+                    size,
+                    format,
+                }) => {
                     let transform = store.stroke_transform(page.id, stroke.id)?;
                     font.write_text(
                         &mut content,
                         transform,
                         *bounds,
                         text,
-                        *size,
+                        (*size, *format),
                         stroke.style.rgb,
                     )?;
                     has_text = true;
                 }
-                Some(Media::Image { bounds, png }) => {
+                Some(Media::Image { bounds, png, .. }) => {
                     let transform = store.stroke_transform(page.id, stroke.id)?;
                     let id = write_image(&mut pdf, png)?;
                     images.push(format!("/I{id} {id} 0 R"));
@@ -100,14 +122,28 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
                     let opacity = stroke.style.opacity;
                     let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
                         let id = pdf.reserve();
-                        pdf.object(id, format!("<</Type /ExtGState /ca {opacity:.6}>>"));
+                        pdf.object(
+                            id,
+                            format!("<</Type /ExtGState /ca {opacity:.6} /CA {opacity:.6}>>"),
+                        );
                         id
                     });
                     resources.insert(state);
-                    if stroke.style.brush == Brush::Pencil {
-                        graphite.get_or_insert_with(|| graphite_patterns(&mut pdf));
-                    }
-                    write_ink(&mut content, &stroke, state)?;
+                    let graphite = if stroke.style.brush == Brush::Pencil {
+                        let masks = match grain_masks {
+                            Some(masks) => masks,
+                            None => *grain_masks.insert(graphite_masks(&mut pdf)?),
+                        };
+                        let rgb = stroke.style.rgb;
+                        Some(*match patterns.entry(rgb) {
+                            Entry::Occupied(tiles) => tiles.into_mut(),
+                            Entry::Vacant(entry) => entry
+                                .insert(graphite_patterns(&mut pdf, masks, rgb, scale, origin)?),
+                        })
+                    } else {
+                        None
+                    };
+                    write_ink(&mut content, &stroke, state, graphite)?;
                 }
             }
             if content.get_ref().get_ref().len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
@@ -134,11 +170,16 @@ pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError
         } else {
             String::new()
         };
-        let patterns = graphite.as_deref().unwrap_or_default();
+        let pattern_resources = patterns
+            .values()
+            .flatten()
+            .map(|id| format!("/G{id} {id} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" ");
         pdf.object(
             id,
             format!(
-                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource} {patterns}>>>>",
+                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource} /Pattern <<{pattern_resources}>>>>>>",
                 states.join(" "), images.join(" "),
             ),
         );
@@ -200,11 +241,28 @@ fn canvas_crop(store: &Store, page: &crate::document::Page) -> Result<Bounds, St
     })
 }
 
-fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) -> io::Result<()> {
-    writeln!(
-        content,
-        "1 .996078 .980392 rg 0 0 {width:.3} {height:.3} re f"
-    )?;
+fn write_paper(
+    content: &mut impl Write,
+    width: f64,
+    height: f64,
+    paper: Paper,
+    rgb: Option<u32>,
+) -> io::Result<()> {
+    if let Some(rgb) = rgb {
+        let [_, r, g, b] = rgb.to_be_bytes();
+        writeln!(
+            content,
+            "{:.6} {:.6} {:.6} rg 0 0 {width:.3} {height:.3} re f",
+            f64::from(r) / 255.,
+            f64::from(g) / 255.,
+            f64::from(b) / 255.
+        )?;
+    } else {
+        writeln!(
+            content,
+            "1 .996078 .980392 rg 0 0 {width:.3} {height:.3} re f"
+        )?;
+    }
     if paper == Paper::Blank {
         return Ok(());
     }
@@ -239,25 +297,28 @@ fn write_paper(content: &mut impl Write, width: f64, height: f64, paper: Paper) 
     content.write_all(b"S\n")
 }
 
-fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) -> io::Result<()> {
-    let [_, red, green, blue] = stroke.style.rgb.to_be_bytes();
-    let rgb = [red, green, blue].map(|color| f64::from(color) / 255.0);
-    writeln!(
-        content,
-        "q /A{state} gs {:.6} {:.6} {:.6} rg",
-        rgb[0], rgb[1], rgb[2]
-    )?;
-    if stroke.style.brush == Brush::Pencil {
-        content.write_all(b"/Graphite cs\n")?;
-        for (i, scale) in [1., 0.91, 0.82, 0.71, 0.55].into_iter().enumerate() {
+fn write_ink(
+    content: &mut impl Write,
+    stroke: &StrokeGeometry,
+    state: usize,
+    graphite: Option<[usize; 5]>,
+) -> io::Result<()> {
+    if let Some(patterns) = graphite {
+        write_graphite(content, stroke, state, patterns)?;
+    } else {
+        let [red, green, blue] = pdf_rgb(stroke.style.rgb);
+        if stroke.style.brush == Brush::Pen
+            && let Some(radius) = round_radius(stroke)
+        {
             writeln!(
                 content,
-                "{:.6} {:.6} {:.6} /G{i} scn",
-                rgb[0], rgb[1], rgb[2]
+                "q /A{state} gs {red:.6} {green:.6} {blue:.6} RG 1 J 1 j"
             )?;
-            write_outline(content, stroke, scale)?;
+            writeln!(content, "{:.6} w", 2.0 * radius)?;
+            write_centerlines(content, stroke)?;
+            return content.write_all(b"Q\n");
         }
-    } else {
+        writeln!(content, "q /A{state} gs {red:.6} {green:.6} {blue:.6} rg")?;
         write_outline(
             content,
             stroke,
@@ -269,6 +330,60 @@ fn write_ink(content: &mut impl Write, stroke: &StrokeGeometry, state: usize) ->
         )?;
     }
     content.write_all(b"Q\n")
+}
+
+fn write_graphite(
+    content: &mut impl Write,
+    stroke: &StrokeGeometry,
+    state: usize,
+    patterns: [usize; 5],
+) -> io::Result<()> {
+    let layers = patterns.into_iter().zip([1., 0.91, 0.82, 0.71, 0.55]);
+    if let Some(radius) = round_radius(stroke) {
+        writeln!(content, "q /A{state} gs 1 J 1 j /Pattern CS")?;
+        for (id, scale) in layers {
+            writeln!(
+                content,
+                "/G{id} SCN {width:.6} w",
+                width = 2.0 * radius * scale
+            )?;
+            write_centerlines(content, stroke)?;
+        }
+    } else {
+        writeln!(content, "q /A{state} gs /Pattern cs")?;
+        for (id, scale) in layers {
+            writeln!(content, "/G{id} scn")?;
+            write_outline(content, stroke, scale)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_centerlines(content: &mut impl Write, stroke: &StrokeGeometry) -> io::Result<()> {
+    for path in &stroke.paths {
+        let first = path[0];
+        writeln!(content, "{:.6} {:.6} m", first.x, first.y)?;
+        for point in &path[1..] {
+            writeln!(content, "{:.6} {:.6} l", point.x, point.y)?;
+        }
+    }
+    content.write_all(b"S\n")
+}
+
+// A round PDF stroke covers the same strips and disks as the editor for a
+// constant radius. Keep the fill for pressure changes and standalone dots.
+fn round_radius(stroke: &StrokeGeometry) -> Option<f64> {
+    let radius = stroke.paths.first()?.first()?.radius;
+    stroke
+        .paths
+        .iter()
+        .all(|path| {
+            path.iter().all(|point| point.radius == radius)
+                && path
+                    .windows(2)
+                    .any(|pair| pair[0].x != pair[1].x || pair[0].y != pair[1].y)
+        })
+        .then_some(radius)
 }
 
 fn write_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) -> io::Result<()> {
@@ -352,27 +467,54 @@ fn write_nib(out: &mut impl Write, path: &[InkPoint]) -> io::Result<()> {
     Ok(())
 }
 
-// Uncolored stencil tiles share the Flutter grain pitch and density.
-// Each PDF embeds them once, independent of the length or number of marks.
-fn graphite_patterns(pdf: &mut Pdf) -> String {
-    let mut entries = String::new();
+// Each shared grayscale mask supplies interpolated coverage directly to a
+// color tile, so PDF viewers can paint the grain without a transparency group.
+fn graphite_masks(pdf: &mut Pdf) -> io::Result<[usize; 5]> {
+    let mut masks = [0; 5];
     for (index, density) in [33, 64, 92, 100, 69].into_iter().enumerate() {
         let mut seed = 17 + index as u32;
-        let mut data = b"128 0 0 128 0 0 cm BI /W 128 /H 128 /IM true /BPC 1 /F /AHx ID\n".to_vec();
-        for _ in 0..128 * 128 / 8 {
-            let mut byte = 0u8;
-            for _ in 0..8 {
+        let coverage = (0..128 * 128)
+            .map(|_| {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                // A zero bit deposits the current ink color.
-                byte = (byte << 1) | u8::from(seed >> 24 >= density);
-            }
-            write!(data, "{byte:02X}").unwrap();
-        }
-        data.extend_from_slice(b">\nEI\n");
-        let id=pdf.stream("/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 128 128] /XStep 128 /YStep 128 /Matrix [.2 0 0 .2 0 0] /Resources <<>>",&data);
-        entries.push_str(&format!("/G{index} {id} 0 R "));
+                if seed >> 24 < density { 255 } else { 0 }
+            })
+            .collect::<Vec<_>>();
+        let gray = "/Type /XObject /Subtype /Image /Width 128 /Height 128 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Interpolate true";
+        masks[index] = pdf.stream(gray, &compress(&coverage)?);
     }
-    format!("/ColorSpace <</Graphite [/Pattern /DeviceRGB]>> /Pattern <<{entries}>>")
+    Ok(masks)
+}
+
+fn pdf_rgb(rgb: u32) -> [f64; 3] {
+    let [_, red, green, blue] = rgb.to_be_bytes();
+    [red, green, blue].map(|color| f64::from(color) / 255.0)
+}
+
+// Store the tint inside the pattern so PDF engines render it consistently.
+// The matrix places every tile in notebook coordinates, even on a cropped canvas.
+fn graphite_patterns(
+    pdf: &mut Pdf,
+    masks: [usize; 5],
+    rgb: u32,
+    scale: f64,
+    origin: [f64; 2],
+) -> io::Result<[usize; 5]> {
+    let pitch = 0.2 * scale;
+    let [x, y] = origin;
+    let [_, red, green, blue] = rgb.to_be_bytes();
+    let data = compress(&[red, green, blue].repeat(128 * 128))?;
+    let mut patterns = [0; 5];
+    for (index, mask) in masks.into_iter().enumerate() {
+        let tile = pdf.stream(
+            &format!("/Type /XObject /Subtype /Image /Width 128 /Height 128 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Interpolate true /SMask {mask} 0 R"),
+            &data,
+        );
+        patterns[index] = pdf.stream(
+            &format!("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 2 /BBox [0 0 128 128] /XStep 128 /YStep 128 /Matrix [{pitch:.10} 0 0 {pitch:.10} {x:.6} {y:.6}] /Resources <</XObject <</Grain {tile} 0 R>>>>"),
+            b"128 0 0 128 0 0 cm /Grain Do",
+        );
+    }
+    Ok(patterns)
 }
 
 fn write_circle(content: &mut impl Write, point: InkPoint) -> io::Result<()> {
@@ -510,7 +652,7 @@ impl PdfFont {
         transform: Transform,
         bounds: Bounds,
         text: &str,
-        size: f64,
+        (size, format): (f64, media::TextFormat),
         rgb: u32,
     ) -> Result<(), StoreError> {
         begin_media(out, transform, bounds)?;
@@ -522,7 +664,18 @@ impl PdfFont {
             f64::from(green) / 255.0,
             f64::from(blue) / 255.0
         )?;
-        for line in media::layout_text(text, size, bounds.width).lines {
+        let slant = if format.italic { "0.18" } else { "0" };
+        for line in media::layout_text(text, size, bounds.width, format).lines {
+            if format.underline {
+                writeln!(
+                    out,
+                    "ET {:.6} {:.6} {:.6} {:.6} re f BT /T {size:.6} Tf",
+                    line.left,
+                    line.baseline + size * 0.1,
+                    line.width,
+                    size * 0.05
+                )?;
+            }
             for glyph in line.glyphs {
                 let next = self.cids.len() + 1;
                 let cid = match self.cids.entry((glyph.id.0, glyph.source.to_owned())) {
@@ -534,9 +687,17 @@ impl PdfFont {
                 // The page coordinate space points down, but font coordinates point up.
                 writeln!(
                     out,
-                    "1 0 0 -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
+                    "1 0 {slant} -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
                     glyph.x, glyph.y
                 )?;
+                if format.bold {
+                    writeln!(
+                        out,
+                        "1 0 {slant} -1 {:.6} {:.6} Tm <{cid:04X}> Tj",
+                        glyph.x + size * 0.035,
+                        glyph.y
+                    )?;
+                }
             }
         }
         out.write_all(b"ET Q\n")?;

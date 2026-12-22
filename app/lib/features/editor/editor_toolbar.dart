@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -5,6 +6,8 @@ import '../../platform/photo_picker.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
+
+part 'preset_popover.dart';
 
 typedef EditorLabel = String Function(String english, String hebrew);
 
@@ -27,6 +30,7 @@ class EditorToolbar extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.showLibrary,
+    required this.sample,
     required this.showPresets,
     required this.onToolTap,
     required this.onPhotoSelected,
@@ -35,6 +39,7 @@ class EditorToolbar extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
+  final Future<int?> Function(Offset) sample;
   final bool showLibrary;
   final bool showPresets;
   final ValueChanged<WritingTool> onToolTap;
@@ -57,8 +62,40 @@ class EditorToolbar extends StatelessWidget {
           )
         : const SizedBox.shrink();
     final tools = EditorPalette(
+      footer: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        switchInCurve: Curves.easeOutCubic,
+        layoutBuilder: (current, outgoing) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            for (final old in outgoing)
+              ExcludeSemantics(child: IgnorePointer(child: old)),
+            ?current,
+          ],
+        ),
+        transitionBuilder: _presetTransition,
+        child: showPresets && controller.tool.hasPresets
+            ? Column(
+                key: ValueKey(controller.tool),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Divider(height: 1, color: colors.outlineVariant),
+                  if (controller.tool == WritingTool.lasso)
+                    _LassoOptions(controller: controller, label: label)
+                  else
+                    _Presets(
+                      controller: controller,
+                      label: label,
+                      sample: sample,
+                    ),
+                ],
+              )
+            : null,
+      ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           for (final (tool, name) in [
             (WritingTool.pen, label('Pen', 'עט')),
@@ -178,27 +215,6 @@ class EditorToolbar extends StatelessWidget {
                 child: tools,
               ),
             ],
-            AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              switchInCurve: Curves.easeOutCubic,
-              layoutBuilder: (current, outgoing) => Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  for (final old in outgoing)
-                    ExcludeSemantics(child: IgnorePointer(child: old)),
-                  ?current,
-                ],
-              ),
-              transitionBuilder: _presetTransition,
-              child: showPresets && controller.tool.hasPresets
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: _Presets(controller: controller, label: label),
-                    )
-                  : null,
-            ),
           ],
         );
       },
@@ -207,15 +223,10 @@ class EditorToolbar extends StatelessWidget {
 }
 
 Widget _presetTransition(Widget child, Animation<double> animation) =>
-    FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween(
-          begin: const Offset(0, -.08),
-          end: Offset.zero,
-        ).animate(animation),
-        child: child,
-      ),
+    SizeTransition(
+      sizeFactor: animation,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(opacity: animation, child: child),
     );
 
 AnimationStyle _popupMotion(BuildContext context) =>
@@ -230,9 +241,8 @@ class EditorActions extends StatelessWidget {
   const EditorActions({
     required this.controller,
     required this.label,
-    required this.showPages,
     required this.onFitCanvas,
-    required this.onTogglePages,
+    required this.onOpenPages,
     required this.exporting,
     required this.onExport,
     required this.inserting,
@@ -241,9 +251,8 @@ class EditorActions extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
-  final bool showPages;
   final VoidCallback onFitCanvas;
-  final VoidCallback onTogglePages;
+  final VoidCallback onOpenPages;
   final bool exporting;
   final bool inserting;
   final ValueChanged<Rect> onExport;
@@ -258,6 +267,31 @@ class EditorActions extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          IconButton(
+            style: controller.setPaper != null ? pageStyle : null,
+            tooltip: label('Paper template', 'תבנית נייר'),
+            icon: const Icon(Icons.description_outlined),
+            onPressed:
+                !exporting &&
+                    !inserting &&
+                    controller.canReopen &&
+                    controller.pageReady &&
+                    controller.setPaper != null
+                ? () async {
+                    final paper = await showDialog<PagePaper>(
+                      context: context,
+                      builder: (_) => TemplateDialog(
+                        current: controller.paper,
+                        canvas: controller.infiniteCanvas,
+                        label: label,
+                      ),
+                    );
+                    if (context.mounted && paper != null) {
+                      await controller.changePaper(paper);
+                    }
+                  }
+                : null,
+          ),
           if (controller.infiniteCanvas)
             IconButton(
               style: stable,
@@ -271,15 +305,10 @@ class EditorActions extends StatelessWidget {
             IconButton(
               style: stable,
               tooltip: label('Pages', 'עמודים'),
-              isSelected: showPages,
-              onPressed:
-                  !exporting &&
-                      !inserting &&
-                      (showPages || controller.canReopen)
-                  ? onTogglePages
+              onPressed: !exporting && !inserting && controller.canReopen
+                  ? onOpenPages
                   : null,
               icon: const Icon(Icons.content_copy_outlined),
-              selectedIcon: const Icon(Icons.content_copy),
             ),
           if (!controller.infiniteCanvas && controller.addPage != null)
             IconButton(
@@ -345,31 +374,6 @@ class EditorActions extends StatelessWidget {
                     : null,
               ),
             ),
-          IconButton(
-            style: controller.setPaper != null ? pageStyle : null,
-            tooltip: label('Paper template', 'תבנית נייר'),
-            icon: const Icon(Icons.description_outlined),
-            onPressed:
-                !exporting &&
-                    !inserting &&
-                    controller.canReopen &&
-                    controller.pageReady &&
-                    controller.setPaper != null
-                ? () async {
-                    final paper = await showDialog<PagePaper>(
-                      context: context,
-                      builder: (_) => TemplateDialog(
-                        current: controller.paper,
-                        canvas: controller.infiniteCanvas,
-                        label: label,
-                      ),
-                    );
-                    if (context.mounted && paper != null) {
-                      await controller.changePaper(paper);
-                    }
-                  }
-                : null,
-          ),
         ],
       ),
     );
@@ -377,7 +381,8 @@ class EditorActions extends StatelessWidget {
 }
 
 class EditorPalette extends StatelessWidget {
-  const EditorPalette({required this.child, super.key});
+  const EditorPalette({required this.child, this.footer, super.key});
+  final Widget? footer;
 
   final Widget child;
 
@@ -392,13 +397,132 @@ class EditorPalette extends StatelessWidget {
         borderRadius: BorderRadius.circular(17),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
       ),
-      child: Padding(padding: const EdgeInsets.all(2), child: child),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: footer == null
+            ? child
+            : SizedBox(
+                width: 464,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [child, footer!],
+                ),
+              ),
+      ),
     );
   }
 }
 
+class _LassoOptions extends StatelessWidget {
+  const _LassoOptions({required this.controller, required this.label});
+  final EditorController controller;
+  final EditorLabel label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final ink = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final box in [true, false])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Semantics(
+                selected: controller.boxSelection == box,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: ink,
+                    backgroundColor: dark
+                        ? const Color(0xff20242b)
+                        : theme.colorScheme.surfaceContainerHigh,
+                    minimumSize: const Size(82, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: const StadiumBorder(),
+                    side: BorderSide(
+                      width: 1.6,
+                      color: controller.boxSelection == box
+                          ? (dark
+                                ? const Color(0xff64affb)
+                                : const Color(0xff287bce))
+                          : Colors.transparent,
+                    ),
+                  ),
+                  icon: CustomPaint(
+                    size: const Size(24, 16),
+                    painter: _LassoShape(box, ink),
+                  ),
+                  label: Text(
+                    box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
+                  ),
+                  onPressed: () => controller.selectBox(box),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+void _dashedOutline(Canvas canvas, Path path, Paint paint, double period) {
+  for (final metric in path.computeMetrics()) {
+    final step = metric.length / (metric.length / period).round();
+    for (var d = 0.0; d < metric.length - step / 2; d += step) {
+      canvas.drawPath(metric.extractPath(d, d + step * .5), paint);
+    }
+  }
+}
+
+class _LassoShape extends CustomPainter {
+  const _LassoShape(this.box, this.color);
+  final bool box;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = Path();
+    if (box) {
+      outline.addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(1, 1, 22, 14),
+          const Radius.circular(1.5),
+        ),
+      );
+    } else {
+      outline
+        ..moveTo(2, 4)
+        ..cubicTo(6, -2, 10, 3, 16, 3)
+        ..cubicTo(24, 3, 26, 13, 18, 14)
+        ..cubicTo(10, 16, -2, 13, 2, 4)
+        ..close();
+    }
+    _dashedOutline(
+      canvas,
+      outline,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round,
+      6.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LassoShape old) => old.box != box || old.color != color;
+}
+
 class _Presets extends StatelessWidget {
-  const _Presets({required this.controller, required this.label});
+  final Future<int?> Function(Offset) sample;
+  const _Presets({
+    required this.controller,
+    required this.label,
+    required this.sample,
+  });
 
   final EditorController controller;
   final EditorLabel label;
@@ -409,11 +533,7 @@ class _Presets extends StatelessWidget {
     final laser = controller.tool == WritingTool.laser;
     final highlighter = controller.tool == WritingTool.highlighter;
     final eraser = controller.tool == WritingTool.eraser;
-    final widths = eraser
-        ? [8.0, 16.0, 32.0]
-        : highlighter
-        ? [10.0, 18.0, 28.0]
-        : [1.6, 3.2, 6.0];
+    final widths = controller.widths;
     final names = [
       label('Fine width', 'דק'),
       label('Medium width', 'בינוני'),
@@ -442,118 +562,109 @@ class _Presets extends StatelessWidget {
       (0x956447, label('Brown ink', 'חום')),
       if (!laser) (0xf1be49, label('Yellow', 'צהוב')),
     ];
-    final custom = otherColors.where(
-      (color) =>
-          color.$1 == controller.color &&
-          !baseColors.any((preset) => preset.$1 == color.$1),
-    );
-    final swatches = [...baseColors, ...custom];
-    return EditorPalette(
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    final labels = {
+      for (final (rgb, name) in [...baseColors, ...otherColors]) rgb: name,
+    };
+    final swatches = controller.swatches;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final discFill = dark ? const Color(0xff2b2b2e) : const Color(0xffdedfe2);
+    final discInk = dark ? const Color(0xffdedfe2) : const Color(0xff465162);
+    return SizedBox(
+      height: 54,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (!eraser) ...[
-            for (final (rgb, name) in swatches) _swatch(context, rgb, name),
-            MenuAnchor(
-              builder: (context, menu, _) => IconButton(
-                tooltip: label('More colors', 'צבעים נוספים'),
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-              ),
-              menuChildren: [
-                for (final (rgb, name) in otherColors)
-                  if (!baseColors.any((preset) => preset.$1 == rgb))
-                    MenuItemButton(
-                      leadingIcon: Icon(
-                        Icons.circle,
-                        color: Color(0xff000000 | rgb),
-                      ),
-                      onPressed: () => controller.selectColor(rgb),
-                      child: Text(name),
-                    ),
+            _SwatchStrip(
+              selected: swatches.indexOf(controller.color),
+              children: [
+                for (final rgb in swatches)
+                  Builder(
+                    key: ValueKey(rgb),
+                    builder: (ctx) =>
+                        _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
+                  ),
               ],
+            ),
+            Builder(
+              builder: (ctx) => IconButton(
+                tooltip: label('More colors', 'צבעים נוספים'),
+                icon: _disc(
+                  Icon(Icons.add, size: 20, color: discInk),
+                  false,
+                  fill: discFill,
+                ),
+                onPressed: swatches.length >= 64
+                    ? null
+                    : () => _pickColor(ctx, labels, original: null),
+              ),
             ),
             const _PresetDivider(),
           ],
-          if (laser)
-            PopupMenuButton<double>(
-              popUpAnimationStyle: _popupMotion(context),
-              tooltip: label('Pointer size', 'גודל המצביע'),
-              initialValue: controller.width,
-              onSelected: controller.selectWidth,
-              icon: Icon(Icons.circle, size: controller.width * 4),
-              style: IconButton.styleFrom(
-                side: BorderSide(color: colors.primary, width: 2),
-              ),
-              itemBuilder: (_) => [
-                for (final (i, size) in [2.0, 3.0, 5.0].indexed)
-                  PopupMenuItem(
-                    value: size,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 32,
-                          child: Icon(Icons.circle, size: size * 4),
-                        ),
-                        Text(names[i]),
-                      ],
+          for (final (index, width) in widths.indexed)
+            Builder(
+              builder: (ctx) {
+                final selected = controller.widthSlot == index;
+                void adjust() => _editWidth(ctx, index, names[index]);
+                return IconButton(
+                  tooltip: names[index],
+                  isSelected: selected,
+                  onPressed: selected
+                      ? adjust
+                      : () => controller.selectSlot(index),
+                  onLongPress: adjust,
+                  icon: _disc(
+                    Icon(
+                      Icons.circle,
+                      color: discInk,
+                      size: (width * (eraser || highlighter ? 0.9 : 3.5))
+                          .clamp(4, 22)
+                          .toDouble(),
                     ),
+                    selected,
+                    fill: discFill,
                   ),
-              ],
-            )
-          else
-            for (final (index, width) in widths.indexed)
-              IconButton(
-                tooltip: names[index],
-                isSelected: controller.width == width,
-                style: IconButton.styleFrom(
-                  backgroundColor: controller.width == width
-                      ? colors.primaryContainer
-                      : null,
-                ),
-                onPressed: () => controller.selectWidth(width),
-                icon: SizedBox.square(
-                  dimension: 24,
-                  child: Center(
-                    child: Container(
-                      width: 5.0 + index * 5,
-                      height: 5.0 + index * 5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+                );
+              },
+            ),
           const _PresetDivider(),
           if (laser)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final tail in [true, false])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      showCheckmark: false,
-                      shape: const StadiumBorder(),
-                      avatar: tail
-                          ? const Icon(Icons.gesture, size: 18)
-                          : const Icon(Icons.circle, size: 14),
-                      label: Text(
-                        tail
-                            ? label('Tail', 'שובל')
-                            : label('No Tail', 'ללא שובל'),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final tail in [true, false])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          padding: EdgeInsets.zero,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                          ),
+                          label: Text(
+                            tail
+                                ? label('Tail', 'שובל')
+                                : label('No Tail', 'ללא שובל'),
+                          ),
+                          selected: controller.laserTail == tail,
+                          selectedColor: colors.surfaceContainerHigh,
+                          backgroundColor: colors.surfaceContainerHigh,
+                          side: BorderSide(
+                            color: controller.laserTail == tail
+                                ? _blue
+                                : Colors.transparent,
+                            width: 1.5,
+                          ),
+                          onSelected: (_) => controller.selectLaserTail(tail),
+                        ),
                       ),
-                      selected: controller.laserTail == tail,
-                      side: controller.laserTail == tail
-                          ? BorderSide(color: colors.primary, width: 2)
-                          : BorderSide.none,
-                      onSelected: (_) => controller.selectLaserTail(tail),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             )
           else if (eraser)
             for (final (partial, title, icon) in [
@@ -568,16 +679,32 @@ class _Presets extends StatelessWidget {
                 Icons.content_cut_rounded,
               ),
             ])
-              IconButton(
-                tooltip: title,
-                isSelected: controller.partialEraser == partial,
-                style: IconButton.styleFrom(
-                  backgroundColor: controller.partialEraser == partial
-                      ? colors.primaryContainer
-                      : null,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Tooltip(
+                  message: title,
+                  child: ChoiceChip(
+                    selected: controller.partialEraser == partial,
+                    selectedColor: colors.surfaceContainerHigh,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    side: BorderSide(
+                      color: controller.partialEraser == partial
+                          ? _blue
+                          : Colors.transparent,
+                      width: 1.5,
+                    ),
+                    avatar: Icon(icon, size: 18),
+                    label: Text(
+                      partial
+                          ? label('Partial', 'חלקי')
+                          : label('Whole', 'שלם'),
+                    ),
+                    onSelected: (_) =>
+                        controller.selectEraserMode(partial: partial),
+                  ),
                 ),
-                icon: Icon(icon),
-                onPressed: () => controller.selectEraserMode(partial: partial),
               )
           else
             _LinePicker(controller: controller, label: label),
@@ -586,33 +713,266 @@ class _Presets extends StatelessWidget {
     );
   }
 
-  Widget _swatch(BuildContext context, int rgb, String name) {
+  String _hex(int rgb) =>
+      '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  Future<void> _editWidth(BuildContext context, int index, String name) async {
+    final tool = controller.tool;
+    final initial = controller.widths[index];
+    var width = initial;
+    // Reserve most of the rail for everyday sizes and keep the full ink range.
+    final typical =
+        tool == WritingTool.eraser || tool == WritingTool.highlighter
+        ? 48.0
+        : 12.0;
+    double position(double w) => w <= typical
+        ? (w - .3) / (typical - .3) * .9
+        : .9 + (w - typical) / (128 - typical) * .1;
+    double size(double t) => t <= .9
+        ? 0.3 + t / .9 * (typical - .3)
+        : typical + (t - .9) * 10 * (128 - typical);
+    await _popover<void>(
+      context,
+      StatefulBuilder(
+        builder: (ctx, update) {
+          final rtl = Directionality.of(ctx) == TextDirection.rtl;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "${label('Width', 'עובי')}: ${width.toStringAsFixed(width == width.round() ? 0 : 1)}",
+                style: Theme.of(ctx).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              CustomPaint(
+                painter: _WidthTrack(position(width), rtl),
+                child: Opacity(
+                  opacity: 0,
+                  alwaysIncludeSemantics: true,
+                  child: Slider(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
+                    value: position(width).clamp(0, 1),
+                    semanticFormatterCallback: (_) => '$name $width',
+                    onChanged: (t) =>
+                        update(() => width = (size(t) * 10).round() / 10),
+                    onChangeEnd: (_) {
+                      if (context.mounted && controller.tool == tool) {
+                        controller.customizeWidth(index, width);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (context.mounted &&
+        controller.tool == tool &&
+        width != initial &&
+        controller.widths[index] != width) {
+      controller.customizeWidth(index, width);
+    }
+  }
+
+  Future<void> _pickColor(
+    BuildContext context,
+    Map<int, String> labels, {
+    required int? original,
+  }) async {
+    void applyColor(int rgb) {
+      if (original == null) {
+        controller.addColor(rgb);
+      } else {
+        controller.replaceColor(original, rgb);
+      }
+    }
+
+    final tool = controller.tool;
+    final action = await _popover<int>(
+      context,
+      _ColorGrid(controller, label, labels),
+    );
+    if (!context.mounted || action == null || controller.tool != tool) return;
+    if (action >= 0) {
+      applyColor(action);
+    } else if (action == -1) {
+      final point = await showDialog<Offset>(
+        context: context,
+        barrierColor: Colors.transparent,
+        useSafeArea: false,
+        builder: (ctx) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (e) => Navigator.pop(ctx, e.globalPosition),
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Material(
+                borderRadius: BorderRadius.circular(20),
+                child: TextButton.icon(
+                  icon: const Icon(Icons.close),
+                  label: Text(
+                    label(
+                      'Tap the page to sample a color',
+                      'הקישו על הדף לדגימת צבע',
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (point == null || !context.mounted) return;
+      final rgb = await sample(point);
+      if (context.mounted && controller.tool == tool && rgb != null) {
+        applyColor(rgb);
+      }
+    }
+  }
+
+  Future<void> _deleteMenu(BuildContext context, int rgb) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final point = box.localToGlobal(
+      Offset(0, box.size.height + 10),
+      ancestor: overlay,
+    );
+    final theme = Theme.of(context);
+    final remove = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        point & Size(box.size.width, 0),
+        Offset.zero & overlay.size,
+      ),
+      popUpAnimationStyle: _popupMotion(context),
+      color: theme.brightness == Brightness.dark
+          ? const Color(0xff20252b)
+          : theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: theme.colorScheme.outline),
+      ),
+      items: [
+        PopupMenuItem(
+          value: true,
+          child: Row(
+            children: [
+              const Icon(Icons.delete_outline),
+              const SizedBox(width: 12),
+              Text(label('Delete color', 'מחיקת צבע')),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (context.mounted && remove == true) controller.removeColor(rgb);
+  }
+
+  Widget _swatch(
+    BuildContext context,
+    int rgb,
+    String name,
+    Map<int, String> labels,
+  ) {
     final selected = controller.color == rgb;
-    final colors = Theme.of(context).colorScheme;
+    final fill = Color(0xff000000 | rgb);
     return IconButton(
       tooltip: name,
+      onLongPress: controller.swatches.length > 1
+          ? () => _deleteMenu(context, rgb)
+          : null,
       isSelected: selected,
-      onPressed: () => controller.selectColor(rgb),
-      icon: Container(
-        width: 26,
-        height: 26,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? colors.primary : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Color(0xff000000 | rgb),
-          ),
-        ),
+      onPressed: selected
+          ? () => _pickColor(context, labels, original: rgb)
+          : () => controller.selectColor(rgb),
+      icon: _disc(
+        selected
+            ? Icon(
+                Icons.keyboard_arrow_down,
+                size: 17,
+                color: fill.computeLuminance() > .45
+                    ? Colors.black
+                    : Colors.white,
+              )
+            : const SizedBox.shrink(),
+        selected,
+        fill: fill,
       ),
     );
   }
+}
+
+class _SwatchStrip extends StatefulWidget {
+  const _SwatchStrip({required this.selected, required this.children});
+  final int selected;
+  final List<Widget> children;
+
+  @override
+  State<_SwatchStrip> createState() => _SwatchStripState();
+}
+
+class _SwatchStripState extends State<_SwatchStrip> {
+  static const _slot = 48.0;
+  static const _visible = 3;
+  late final _scroll = ScrollController(
+    keepScrollOffset: false,
+    initialScrollOffset:
+        (widget.selected - _visible + 1).clamp(0, widget.children.length) *
+        _slot,
+  );
+
+  @override
+  void didUpdateWidget(_SwatchStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected == widget.selected &&
+        old.children.length == widget.children.length) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || widget.selected < 0) return;
+      final left = widget.selected * _slot;
+      final target = _scroll.offset.clamp(left - (_visible - 1) * _slot, left);
+      if (target == _scroll.offset) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(target);
+      } else {
+        _scroll.animateTo(
+          target,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _visible * _slot,
+    child: SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final child in widget.children)
+            SizedBox(width: _slot, child: child),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PresetDivider extends StatelessWidget {
@@ -621,8 +981,8 @@ class _PresetDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: 1,
-    height: 28,
-    margin: const EdgeInsets.symmetric(horizontal: 4),
+    height: 54,
+    margin: const EdgeInsets.symmetric(horizontal: 6),
     color: Theme.of(context).colorScheme.outlineVariant,
   );
 }
@@ -649,6 +1009,7 @@ class _LinePicker extends StatelessWidget {
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           style: TextButton.styleFrom(
             backgroundColor: colors.surfaceContainerHigh,
+            shape: const StadiumBorder(),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -841,16 +1202,13 @@ class _ToolPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final fill = fillColor == null ? null : (Paint()..color = fillColor!);
-    if (fill != null) {
+    if (fill != null && tool != WritingTool.lasso) {
       final thickness = switch (tool) {
         WritingTool.fountain => 1.5,
         WritingTool.highlighter => 4.0,
         _ => 2.5,
       };
-      final original =
-          tool == WritingTool.lasso ||
-          tool == WritingTool.text ||
-          tool == WritingTool.laser;
+      final original = tool == WritingTool.text || tool == WritingTool.laser;
       final center = original ? 31.25 : 31.0;
       final underline = RRect.fromLTRBR(
         1,
@@ -980,16 +1338,29 @@ class _ToolPainter extends CustomPainter {
         _shade(canvas, marker, line);
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
-        final rope = Path()
-          ..moveTo(10, 29)
-          ..cubicTo(-5, 22, 8, 6, 26, 4)
-          ..cubicTo(47, 1, 53, 19, 33, 28)
-          ..quadraticBezierTo(25, 32, 18, 31)
-          ..moveTo(11, 35)
-          ..cubicTo(3, 45, 18, 49, 28, 41)
-          ..quadraticBezierTo(36, 35, 43, 39);
-        canvas.drawPath(rope, line);
-        canvas.drawCircle(const Offset(14, 31), 4.5, line);
+        const square = Rect.fromLTWH(5, 5, 38, 38);
+        const blue = Color(0xff60acf5);
+        canvas.drawRect(
+          square,
+          Paint()..color = blue.withValues(alpha: fill == null ? 0.12 : .62),
+        );
+        _dashedOutline(canvas, Path()..addRect(square), line, 9.5);
+        for (final corner in [
+          square.topLeft,
+          square.topRight,
+          square.bottomLeft,
+          square.bottomRight,
+        ]) {
+          final handle = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: corner, width: 8, height: 8),
+            const Radius.circular(1.5),
+          );
+          canvas.drawRRect(
+            handle,
+            Paint()..color = fill == null ? color : blue,
+          );
+          canvas.drawRRect(handle, line);
+        }
       case WritingTool.eraser:
         final eraser = Path()
           ..moveTo(3, 29)

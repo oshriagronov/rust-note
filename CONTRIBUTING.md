@@ -4,7 +4,11 @@
 
 Choose one feature from the [roadmap](docs/roadmap.md). Before starting, pull the latest changes into `main` and check local and remote branches for an existing branch for that feature. Continue on the existing branch if one exists; otherwise, create a branch from the updated `main` named exactly after the roadmap ID, such as `RN-103`, and push it immediately so others can see the work is underway. Use a different branch for each feature.
 
-When the feature is complete and its acceptance checks pass, commit the feature and its roadmap update together, then push the branch. Before merging, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run regression tests for affected features already on `main`, along with the other relevant checks. Merge the verified branch into `main` and push `main` only after those checks pass and the user approves the feature as done.
+Commit and push feature work as it progresses. Use quick host checks as needed, such as formatting, static analysis, or a focused unit or widget test. For documentation-only changes, use `git diff --check`.
+
+Once development is finished and the feature is ready to merge, pull the latest `main` changes into the feature branch and resolve conflicts without losing existing functionality. Then run the applicable roadmap acceptance checks and regressions for affected features already on `main`. Reserve full test suites, benchmarks, device builds, and Android emulator and iPad simulator runs for this pre-merge stage.
+
+When acceptance checks pass, commit the roadmap completion update with any final feature changes and push the feature branch. Merge into `main` and push `main` only after verification passes and the user approves the feature as done.
 
 Bump the app version in `app/pubspec.yaml` only when app changes are merged into `main` or committed directly to `main`. Choose the major, minor, or patch increment according to the changes, and increment the build number after `+` for each bump. Include the bump in the merge or direct commit, not in feature-branch commits. Documentation-only, Markdown-only, and other changes that do not affect the app do not need a version bump.
 
@@ -28,7 +32,7 @@ flutter pub get --enforce-lockfile
 
 ## Checks and builds
 
-Run the Rust commands from the repository root and the Flutter commands from `app/`.
+Choose the commands relevant to the change and its stage in the [feature workflow](#feature-workflow). Run the Rust commands from the repository root and the Flutter commands from `app/`.
 
 ```sh
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -80,7 +84,9 @@ Run from the repository root. The script uses Flutter from PATH or the local SDK
 ./scripts/build-device.sh
 ```
 
-The Android command builds `dist/device-tests/rust-note-android-arm64.apk` in Flutter profile mode and signs it with the local debug key. Install on the Galaxy Tab S9 after enabling USB debugging. If multiple devices are connected, select the tablet with `adb -s <serial>`.
+The Android command writes `dist/device-tests/rust-note-android-arm64.apk`. With release signing configured, it builds a release APK and verifies its certificate. On the project Mac it uses `~/RustNoteSigning/rust-note-release.p12` and the **Rust Note Android release keystore** password in macOS Keychain. On other setups, supply the five [Android signing settings](#configure-android-release-signing) as environment variables.
+
+With no release key available, the command builds a profile APK signed with the local debug key. Use a release-signed build with the same or a newer app build to update a copy installed from GitHub. Enable USB debugging before installing. If multiple devices are connected, select the tablet with `adb -s <serial>`.
 
 ```sh
 adb install -r dist/device-tests/rust-note-android-arm64.apk
@@ -102,11 +108,51 @@ xcrun devicectl device install app --device <ipad-device-id> "$ipa_install_dir/P
 rm -rf "$ipa_install_dir"
 ```
 
+## Release packages
+
+After an approved app merge with a version and build bump, push `main` first. Create an annotated tag on the final merge commit and push that tag, for example `v0.12.1` for `version: 0.12.1+16`.
+
+```sh
+git tag -a v0.12.1 -m "Rust Note 0.12.1" <final-merge-commit>
+git push origin refs/tags/v0.12.1
+```
+
+The [release packaging workflow](.github/workflows/release.yml) builds both packages from the tagged commit and prefixes the tag with `rust-note-` for the GitHub release title. For example, tag `v0.12.1` produces the title `rust-note-v0.12.1`. The workflow checks the tag against the first-parent history of `main` and requires an app change and a version and build bump. Push app release tags individually. Documentation and maintenance merges do not create a tag or release.
+
+Under **Actions → Release packages**, check that both build jobs verified the version and build and that Android verified its signing certificate. Open the matching release under **Releases** for the signed APK and unsigned IPA, for example `rust-note-v0.12.1.apk` and `rust-note-v0.12.1.ipa`. The workflow generates `sidestore.json` from the same IPA, uploads all three files to a draft, checks the uploaded digests and then publishes the release. If signing or an upload fails, fix the cause and use **Re-run failed jobs** to reuse successful builds. A matching uploaded asset can be reused. A conflicting or incomplete asset stops publication and requires inspection of the draft. The workflow never clobbers release assets or moves tags.
+
+### Configure Android release signing
+
+In the GitHub repository, go to **Settings → Environments** and create `android-release`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add a tag rule for `v*`. Add the values below under **Environment secrets** or **Environment variables**. Keep the signing workflow and `main` under trusted write access, and use repository tag rules to restrict who can create or move release tags. GitHub Actions can use the keystore during an authorized release build. Anyone can download the resulting signed APK. [GitHub guidance on workflow secrets](https://docs.github.com/en/actions/reference/security/secure-use)
+
+| Environment | Setting | Value |
+| --- | --- | --- |
+| `android-release` | Secret `ANDROID_KEYSTORE_BASE64` | Base64 of the release keystore with its private key |
+| `android-release` | Secret `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `android-release` | Secret `ANDROID_KEY_ALIAS` | Release key alias |
+| `android-release` | Secret `ANDROID_KEY_PASSWORD` | Release key password |
+| `android-release` | Variable `ANDROID_CERT_SHA256` | SHA-256 fingerprint of the release key's certificate, available from `keytool -list -v -keystore <file> -alias <alias>` |
+
+If Rust Note has no Android release key yet, create it outside the checkout with `keytool -genkeypair -keystore <private-path>/rust-note-release.p12 -alias rust-note-release -keyalg RSA -keysize 2048 -validity 10000`. For this PKCS#12 keystore, use its password for both password secrets. Use the same key and pinned fingerprint for every Android release so Android accepts in-place updates. Keep a secure backup of the keystore and passwords. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encoded keystore and paste it directly into `ANDROID_KEYSTORE_BASE64` in GitHub's secret editor. Keep the signing files and passwords outside the checkout.
+
+### Install release packages
+
+- **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-v0.12.1.apk` also works for release `v0.12.1`. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
+- **iPad**. Install the release through [SideStore](#install-and-update-with-sidestore), which signs the IPA using your free Apple Account. For a direct install from source, use the [free Personal Team setup](#set-up-ipad-signing-once).
+
+### Install and update with SideStore
+
+The [illustrated iPad installation guide](docs/install-ipad.md) covers setting up SideStore and the VPN, adding the Rust Note source, and installing, updating and refreshing the app with a free Apple Account.
+
+The release workflow derives the listing’s app ID, version, build, minimum iPadOS, privacy descriptions, file size and checksum from the IPA. If Rust Note adds custom app entitlements, update the source’s entitlement declarations before publishing that release. The source URL follows the latest published app release.
+
 ## Device verification
 
 ### Required emulator and simulator checks
 
-Boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
+For pre-merge app acceptance, boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
 
 ```sh
 adb devices -l
@@ -130,6 +176,17 @@ test -n "$ipad_fixture" && RN_ANDROID_PROFILE=1 RN204_FIXTURE="$ipad_fixture" ./
 
 The dense-page test prints one `RN102_BASELINE` JSON record. It records the p95 of 180 Rust bridge commits after 20 warmup strokes, Flutter's reported p95 build and raster times during 24 simulated strokes on the 200-stroke page, and the process resident memory after drawing. The test uses a 1200 × 800 Flutter view at device pixel ratio 1. Use the same build mode and host conditions for comparisons. Treat the integration runner's near-zero raster readings as uninformative. The optional hardware checks cover physical pen latency, pressure, and palm rejection.
 
+To measure RN-223 grid scrolling, prefix the Android test script with `RN_GRID_BENCH=true` or append `--dart-define=RN_GRID_BENCH=true` to the iPad test command. This seeds 32 notebooks and 32 pages with a scanned-page image and 175 simulated strokes per preview. Compare `RN_GRID_BENCH` frame timings on the same device and build mode. The wait metric measures visible preview widget availability. Image decoding can finish later.
+
+To compare RN-212 eraser previews, run `RN_ERASER_BENCH=1 RN_ANDROID_PROFILE=1 ./scripts/test-android-device.sh <emulator-serial>`. Each `RN212_ERASE` line measures three 115-event sweeps on the same 200-stroke fixture. The input timer covers controller processing, excluding rendering and disk writes. Each sweep is cancelled to keep the fixture identical. The 8.33 ms count is a reference for 120 Hz, not a dropped-frame count. Check frame build times separately and use hardware for end-to-end latency.
+
+To measure RN-211 opening time, run the optional benchmark separately from the integration suite. Compare the median of three `RN211_OPEN` readings per format on the same device and build mode. The benchmark simulates incoming files with the library already open and measures through editor mount.
+
+```sh
+RN_DOCUMENT_BENCH=1 RN_ANDROID_PROFILE=1 ./scripts/test-android-device.sh <emulator-serial>
+(cd app && flutter test integration_test/notebook_test.dart -d <ipad-simulator-id> --dart-define=RN_DOCUMENT_BENCH=true)
+```
+
 ### Optional Galaxy Tab S9 checks
 
 Enable USB debugging and authorize this Mac on the tablet. For a wireless connection, enable **Wireless debugging** and pair the Mac from **Pair device with pairing code**. Use `adb pair <ip>:<pairing-port>` and, if needed, connect with the separate address shown on the Wireless debugging screen using `adb connect <ip>:<connection-port>`. Pass the tablet serial to `scripts/test-android-device.sh` for an isolated integration run. [Android device setup](https://developer.android.com/studio/run/device)
@@ -137,7 +194,7 @@ Enable USB debugging and authorize this Mac on the tablet. For a wireless connec
 1. Enable Developer options and USB debugging. Connect the tablet, authorize the Mac, and check `adb devices -l`. Run `flutter run -d <device-id>` from `app/`, or install the Android arm64 debug APK.
 2. In portrait and landscape, draw dots, slow curves, fast diagonals, crosshatching and strokes with light-to-heavy pressure. Rest a palm on the display before and during S Pen contact. Try touch with **Draw with finger** off, then on.
 3. Draw overlapping pen and highlighter strokes. Add a page, navigate back, then reopen from the toolbar and compare position, widths and opacity. With the save complete, force-stop and relaunch the app. Repeat in airplane mode. Use temporary test notes when intentionally killing the app mid-save.
-4. In the library, create a nested folder, move a notebook into it and open it from that folder. After relaunch, check folder membership, page order and the saved library preferences. Repeat in portrait, landscape, dark appearance and Hebrew. Toggle the writing hand in Settings and check that the page controls move to the chosen side while the writing tools stay centered. Pinch and pan before and after writing, and check that ink stays aligned. Repeat the pinch with finger drawing enabled and confirm that it does not leave a stroke.
+4. In the library, create a nested folder, move a notebook into it and open it from that folder. After relaunch, check folder membership, page order and the saved library preferences. Repeat in portrait, landscape, dark appearance and Hebrew. Toggle **Hold to draw shapes** under **Settings → Note editor → Handwriting & drawing** and check that the choice persists without moving the page controls. Pinch and pan before and after writing, and check that ink stays aligned. Repeat the pinch with finger drawing enabled and confirm that it does not leave a stroke.
 5. For measurements use `flutter run --profile -d <device-id>`. Record model, OS, refresh mode, Flutter version and commit. From DevTools record p50/p95/p99 build and raster frame times, memory after warming up and reopening a dense page, and the `Commit notebook stroke` timeline spans. Record pen-tip-to-ink with a high-speed external camera, measuring both median and p95 over at least 30 comparable strokes. At 120 Hz each frame is 8.33 ms and at 60 Hz it is 16.67 ms. The Rust benchmark measures core processing and filesystem costs on the machine running it.
 
 ### Optional iPad Air checks

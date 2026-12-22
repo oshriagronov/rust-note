@@ -3,7 +3,19 @@ package org.rustnote.rust_note
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.View
+import android.os.ParcelFileDescriptor
 import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -17,16 +29,85 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val SAVE_BACKUP_REQUEST = 3407
 
 class MainActivity : FlutterActivity() {
     private var pendingBackup: Pair<File, MethodChannel.Result>? = null
 
+    private val incoming = ArrayDeque<Pair<Uri, String>>()
+    private lateinit var inbox: MethodChannel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            receive(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun receive(intent: Intent) {
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return
+        if (uri.scheme != "content") return
+        val extension = when (intent.type) {
+            "application/pdf" -> "pdf"
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+            else -> return
+        }
+        incoming.addLast(uri to extension)
+        inbox.invokeMethod("available", null)
+    }
+
+    private fun takeDocument(directory: File, result: MethodChannel.Result) {
+        val (uri, ext) = incoming.removeFirstOrNull() ?: return result.success(null)
+        Thread {
+            try {
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                val file = File(directory, "source.$ext")
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val size = input.read(buffer)
+                            if (size < 0) break
+                            total += size
+                            require(total <= 64L * 1024 * 1024)
+                            output.write(buffer, 0, size)
+                        }
+                    }
+                }
+                result.success(mapOf("path" to file.path, "name" to (name ?: file.name)))
+            } catch (error: Exception) {
+                result.error("open_failed", error.message, null)
+            }
+        }.start()
+    }
+
     private var stylus: MethodChannel? = null
 
-    // Flutter forwards the button mask on contact but skips standalone presses.
+    // Flutter forwards hover moves and contact button masks, but skips hover exit and standalone presses.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT &&
+            event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+        ) {
+            stylus?.invokeMethod("hoverExit", null)
+        }
         if ((event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
                 event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
             event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY
@@ -38,6 +119,47 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        inbox = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/inbox")
+        inbox.setMethodCallHandler { call, result ->
+            if (call.method == "take") takeDocument(File(call.arguments as String), result)
+            else result.notImplemented()
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/document")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "renderPdf") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val source = call.argument<String>("source")
+                val directory = call.argument<String>("directory")
+                val remaining = call.argument<Int>("remaining")
+                val boxes = call.argument<List<List<Double>?>>("boxes")
+                if (source == null || directory == null || remaining == null) {
+                    result.error("invalid_pdf", null, null)
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    try {
+                        result.success(renderPdf(File(source), File(directory), remaining, boxes))
+                    } catch (error: Exception) {
+                        result.error("invalid_pdf", error.message, null)
+                    }
+                }.start()
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/note_view")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "configure") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val awake = call.argument<Boolean>("awake") == true
+                val status = call.argument<Boolean>("status") == true
+                val navigation = call.argument<Boolean>("navigation") == true
+                if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                applyNoteBars(status, navigation)
+                result.success(null)
+            }
         stylus = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/stylus")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/haptics")
             .setMethodCallHandler { call, result ->
@@ -74,11 +196,17 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
                 try {
-                    val uri = FileProvider.getUriForFile(this, "$packageName.shares", File(path))
-                    val send = Intent(Intent.ACTION_SEND).apply {
+                    val paths = call.argument<List<String>>("paths") ?: listOf(path)
+                    val uris = paths.mapTo(ArrayList()) {
+                        FileProvider.getUriForFile(this, "$packageName.shares", File(it))
+                    }
+                    val send = Intent(if (uris.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).apply {
                         type = mimeType
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri(File(path).name, uri)
+                        if (uris.size > 1) putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        else putExtra(Intent.EXTRA_STREAM, uris.first())
+                        clipData = ClipData.newRawUri(File(path).name, uris.first()).apply {
+                            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                        }
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(send, null))
@@ -87,6 +215,95 @@ class MainActivity : FlutterActivity() {
                     result.error("share_failed", error.message, null)
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyNoteBars(status: Boolean, navigation: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let { controller ->
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (status) controller.hide(WindowInsets.Type.statusBars())
+                else controller.show(WindowInsets.Type.statusBars())
+                if (navigation) controller.hide(WindowInsets.Type.navigationBars())
+                else controller.show(WindowInsets.Type.navigationBars())
+            }
+        } else {
+            val mask = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            var visibility = window.decorView.systemUiVisibility and mask.inv()
+            if (status) visibility = visibility or View.SYSTEM_UI_FLAG_FULLSCREEN
+            if (navigation) visibility = visibility or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            if (status || navigation) visibility = visibility or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            window.decorView.systemUiVisibility = visibility
+        }
+    }
+
+    private fun renderPdf(
+        source: File,
+        directory: File,
+        remaining: Int,
+        boxes: List<List<Double>?>?
+    ): List<List<Double>> {
+        ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            PdfRenderer(descriptor).use { pdf ->
+                require(pdf.pageCount in 1..remaining)
+                // PdfRenderer opens one page at a time. Encode completed pages
+                // independently, keeping at most two full-size bitmaps alive.
+                val dimensions = mutableListOf<List<Double>>()
+                val preciseBoxes = boxes?.takeIf { it.size == pdf.pageCount }
+                val encoders = Executors.newFixedThreadPool(2)
+                val pending = ArrayDeque<Future<*>>()
+                try {
+                    for (i in 0 until pdf.pageCount) {
+                        if (pending.size == 2) pending.removeFirst().get()
+                        pdf.openPage(i).use { page ->
+                            // Use the exact page box when it agrees with PdfRenderer's integer
+                            // point dimensions. Keep native import working for PDFs only it can read.
+                            val box = preciseBoxes?.get(i)?.takeIf {
+                                it.size == 2 && abs(it[0] - page.width) <= 1.0 &&
+                                    abs(it[1] - page.height) <= 1.0
+                            }
+                            val width = box?.get(0) ?: page.width.toDouble()
+                            val height = box?.get(1) ?: page.height.toDouble()
+                            require(width > 0 && height > 0)
+                            dimensions.add(listOf(width, height))
+                            val scale = 1600.0 / maxOf(width, height)
+                            val bitmap = Bitmap.createBitmap(
+                                (width * scale).roundToInt().coerceAtLeast(1),
+                                (height * scale).roundToInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                val transform = box?.let {
+                                    Matrix().apply { setScale(scale.toFloat(), scale.toFloat()) }
+                                }
+                                page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                pending.addLast(encoders.submit {
+                                    try {
+                                        File(directory, "$i.png").outputStream().use {
+                                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                                        }
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                })
+                            } catch (error: Exception) {
+                                bitmap.recycle()
+                                throw error
+                            }
+                        }
+                    }
+                    pending.forEach { it.get() }
+                } finally {
+                    // Dart deletes the staging directory as soon as we return.
+                    encoders.shutdown()
+                    encoders.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
+                }
+                return dimensions
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

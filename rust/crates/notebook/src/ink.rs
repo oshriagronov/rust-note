@@ -7,7 +7,7 @@ pub const MAX_STROKE_SAMPLES: usize = 16_384;
 pub(crate) const MAX_RENDER_POINTS: usize = 65_536;
 const MAX_PATTERN_REPEATS: f64 = 4096.0;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LineStyle {
     #[default]
@@ -68,6 +68,8 @@ pub enum Shape {
 #[serde(deny_unknown_fields)]
 pub struct Stroke {
     pub id: u32,
+    #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
+    pub history_sequence: u64,
     pub style: Style,
     pub samples: Vec<Sample>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,12 +99,22 @@ pub enum InkError {
 }
 
 impl Stroke {
-    pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
+    pub(crate) fn is_document_page(&self, page: &Page) -> bool {
+        self.media
+            .as_ref()
+            .is_some_and(|media| media.is_document_page(page))
+    }
+
+    pub(crate) fn validate(
+        &self,
+        page: &Page,
+        images: crate::media::ImageValidation,
+    ) -> Result<(), InkError> {
         if let Some(media) = &self.media {
             if self.shape.is_some() || !self.samples.is_empty() {
                 return Err(InkError::MediaBounds);
             }
-            media.validate(page)?;
+            media.validate(page, images)?;
         } else if self.samples.is_empty() || self.samples.len() > MAX_STROKE_SAMPLES {
             return Err(InkError::SampleCount);
         }
@@ -302,6 +314,7 @@ pub struct StrokeGeometry {
     pub style: Style,
     pub paths: InkPaths,
     pub media: Option<(Media, Transform)>,
+    pub fixed_media: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -339,6 +352,7 @@ mod tests {
     #[test]
     fn smoothing_keeps_endpoints_and_limits_motion() {
         let stroke = Stroke {
+            history_sequence: 0,
             shape: None,
             media: None,
             id: 1,
@@ -393,6 +407,7 @@ mod tests {
     #[test]
     fn a_single_highlighter_sample_keeps_its_full_width() {
         let stroke = Stroke {
+            history_sequence: 0,
             shape: None,
             media: None,
             id: 1,

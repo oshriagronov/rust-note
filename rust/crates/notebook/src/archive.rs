@@ -45,16 +45,20 @@ pub(crate) fn write(
     file: &mut File,
     notebook: &Notebook,
     histories: &[History],
+    mut manifest: Manifest,
 ) -> Result<(), StoreError> {
-    let mut manifest = notebook.manifest.clone();
     manifest.format_version = FORMAT_VERSION;
+    let indices: Vec<_> = manifest
+        .pages
+        .iter()
+        .map(|p| notebook.page_index(p.id).unwrap())
+        .collect();
     let header = Header {
         archive_version: ARCHIVE_VERSION,
         manifest,
-        journals: notebook
-            .page_strokes
+        journals: indices
             .iter()
-            .zip(histories)
+            .map(|&i| (&notebook.page_strokes[i], &histories[i]))
             .map(|(strokes, history)| PageJournal {
                 strokes: strokes.len() as u32,
                 edits: history.archive_journal().is_some(),
@@ -66,7 +70,9 @@ pub(crate) fn write(
     let mut record = Vec::new();
     write_line(&mut encoder, &mut record, &header, MAX_HEADER_BYTES)?;
     let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
-    for (index, (strokes, history)) in notebook.page_strokes.iter().zip(histories).enumerate() {
+    for index in indices {
+        let strokes = &notebook.page_strokes[index];
+        let history = &histories[index];
         let mut next = 0;
         while let Some(stroke) = strokes.get(next) {
             let limit = MAX_STROKE_BYTES.min(remaining_stroke_bytes);
@@ -162,7 +168,13 @@ pub(crate) fn stage(
             let kind: RecordKind = serde_json::from_slice(&record)?;
             let page_id = notebook.manifest.file_page(page);
             let is_paste = kind.paste.is_some();
-            replay_record(&mut notebook, index, &record, is_paste)?;
+            replay_record(
+                &mut notebook,
+                index,
+                &record,
+                is_paste,
+                crate::media::ImageValidation::Full,
+            )?;
             let name = if is_paste {
                 paste_name(page_id, id)
             } else {
@@ -183,8 +195,7 @@ pub(crate) fn stage(
         History::read(
             directory,
             &notebook.manifest.pages[index],
-            journal.strokes,
-            Some(&notebook.page_strokes[index]),
+            &notebook.page_strokes[index],
             &notebook.page_pastes[index],
         )?;
         notebook.page_strokes[index] = Vec::new();

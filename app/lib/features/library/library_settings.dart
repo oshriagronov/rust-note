@@ -1,6 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
+import 'editor_settings.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
     Localizations.localeOf(context).languageCode == 'he' ? hebrew : english;
@@ -17,27 +20,91 @@ String sortLabel(BuildContext context, NotebookSort sort) => switch (sort) {
 
 extension PreferenceChanges on LocalPreferences {
   LocalPreferences withChanges({
+    EditorDefaults? editor,
     AppearanceMode? appearance,
     NotebookView? view,
     NotebookSort? sortBy,
     bool? ascending,
-    bool? leftHanded,
     bool? fingerDrawing,
+    List<ToolPresets>? presets,
+    List<ToolSelection>? toolSelections,
   }) => LocalPreferences(
+    editor: editor ?? this.editor,
     appearance: appearance ?? this.appearance,
     view: view ?? this.view,
     sortBy: sortBy ?? this.sortBy,
     ascending: ascending ?? this.ascending,
-    leftHanded: leftHanded ?? this.leftHanded,
+    leftHanded: leftHanded,
+    presets: presets ?? this.presets,
+    toolSelections: toolSelections ?? this.toolSelections,
     fingerDrawing: fingerDrawing ?? this.fingerDrawing,
   );
 }
 
-class LibrarySettings extends StatefulWidget {
-  const LibrarySettings({required this.initial, required this.save, super.key});
+Future<bool> confirmNotebookDeletion(
+  BuildContext context,
+  String title, {
+  bool permanent = false,
+}) async {
+  String label(String en, String he) => libraryLabel(context, en, he);
+  return await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(
+            permanent
+                ? label(
+                    'Permanently delete “$title”?',
+                    'למחוק את ״$title״ לצמיתות?',
+                  )
+                : label('Delete “$title”?', 'למחוק את ״$title״?'),
+          ),
+          content: Text(
+            permanent
+                ? label('This cannot be undone.', 'לא ניתן לבטל פעולה זו.')
+                : label(
+                    'You can recover this notebook in Settings under Recently deleted.',
+                    'ניתן לשחזר את המחברת בהגדרות תחת ״נמחקו לאחרונה״.',
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(label('Cancel', 'ביטול')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                permanent
+                    ? label('Delete permanently', 'מחיקה לצמיתות')
+                    : label('Delete', 'מחיקה'),
+              ),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
 
+enum _Subject { appearance, editor, about, deleted }
+
+class LibrarySettings extends StatefulWidget {
+  const LibrarySettings({
+    required this.initial,
+    required this.save,
+    required this.library,
+    required this.onChanged,
+    required this.warnDurability,
+    super.key,
+  });
   final LocalPreferences initial;
   final Future<void> Function(LocalPreferences) save;
+  final NotebookLibrary library;
+  final ValueChanged<WorkspaceState> onChanged;
+  final VoidCallback warnDurability;
 
   @override
   State<LibrarySettings> createState() => _LibrarySettingsState();
@@ -45,109 +112,249 @@ class LibrarySettings extends StatefulWidget {
 
 class _LibrarySettingsState extends State<LibrarySettings> {
   late var _preferences = widget.initial;
+  var _subject = _Subject.appearance;
+  bool _busy = false;
+  EditorSection? _section;
   bool _saving = false;
-  Object? _error;
+  late var _saved = widget.initial;
 
-  Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
+  // Coalesce rapid edits without letting an older write finish last.
+  Future<void> _change(LocalPreferences next) async {
+    setState(() => _preferences = next);
+    if (_saving) return;
+    setState(() => _saving = true);
     try {
-      await widget.save(_preferences);
-      if (mounted) Navigator.pop(context);
+      while (mounted && !identical(_saved, _preferences)) {
+        final snapshot = _preferences;
+        await widget.save(snapshot);
+        _saved = snapshot;
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (!mounted) return;
+      final retry = _preferences;
+      final failedAt = _saved;
+      setState(() => _preferences = _saved);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            label('Could not save settings', 'לא ניתן לשמור את ההגדרות'),
+          ),
+          action: SnackBarAction(
+            label: label('Retry', 'ניסיון חוזר'),
+            onPressed: () {
+              if (mounted &&
+                  identical(_saved, _preferences) &&
+                  identical(_saved, failedAt)) {
+                _change(retry);
+              }
+            },
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  Future<List<LibraryEntry>>? _deleted;
+
+  String label(String en, String he) => libraryLabel(context, en, he);
+
+  Future<void> _run(Future<void> Function() action, String failure) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$failure\n$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _refreshDeleted() {
+    final request = widget.library.recentlyDeleted();
+    setState(() {
+      _deleted = request;
+    });
+  }
+
+  Future<void> _changeDeleted(
+    LibraryEntry book, {
+    required bool permanent,
+  }) async {
+    if (permanent &&
+        !await confirmNotebookDeletion(context, book.title, permanent: true)) {
+      return;
+    }
+    if (!mounted) return;
+    await _run(() async {
+      final library = widget.library;
+      try {
+        final durable = permanent
+            ? await library.purgeDeleted(id: book.id)
+            : await library.recoverDeleted(id: book.id);
+        if (!mounted) return;
+        if (!durable) widget.warnDurability();
+        if (!permanent) {
+          final workspace = await library.workspace();
+          if (mounted) widget.onChanged(workspace);
+        }
+      } finally {
+        if (mounted) _refreshDeleted();
+      }
+    }, label('Could not update the library', 'לא ניתן לעדכן את הספרייה'));
+  }
+
   @override
   Widget build(BuildContext context) {
-    String label(String en, String he) => libraryLabel(context, en, he);
+    final dark = switch (_preferences.appearance) {
+      AppearanceMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      AppearanceMode.dark => true,
+      AppearanceMode.light => false,
+    };
+    final ink = dark ? Colors.white : const Color(0xff19191b);
+    final surface = dark ? const Color(0xff202022) : Colors.white;
+    final background = dark ? const Color(0xff111113) : const Color(0xfff5f5f7);
+    final colors = ColorScheme.fromSeed(
+      seedColor: Colors.grey,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+      brightness: dark ? Brightness.dark : Brightness.light,
+    ).copyWith(primary: ink, onPrimary: surface, surface: surface);
+    final subjects = {
+      _Subject.appearance: (
+        Icons.contrast_rounded,
+        label('Appearance', 'מראה'),
+      ),
+      _Subject.editor: (
+        Icons.edit_note_rounded,
+        label('Note editor', 'עורך המחברות'),
+      ),
+      _Subject.about: (Icons.info_outline_rounded, label('About', 'אודות')),
+      _Subject.deleted: (
+        Icons.delete_outline_rounded,
+        label('Recently deleted', 'נמחקו לאחרונה'),
+      ),
+    };
+    final narrow = MediaQuery.sizeOf(context).width < 640;
     return PopScope(
-      canPop: !_saving,
-      child: Scaffold(
-        appBar: AppBar(title: Text(label('Settings', 'הגדרות'))),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: ListView(
-                padding: const EdgeInsetsDirectional.fromSTEB(24, 16, 24, 24),
-                children: [
-                  _option(
-                    label('Appearance', 'מראה'),
-                    _preferences.appearance,
-                    {
-                      AppearanceMode.system: label('System', 'לפי המערכת'),
-                      AppearanceMode.light: label('Light', 'בהיר'),
-                      AppearanceMode.dark: label('Dark', 'כהה'),
-                    },
-                    (value) => _preferences.withChanges(appearance: value),
-                  ),
-                  _option(
-                    label('Library view', 'תצוגת ספרייה'),
-                    _preferences.view,
-                    {
-                      NotebookView.grid: label('Grid', 'רשת'),
-                      NotebookView.list: label('List', 'רשימה'),
-                    },
-                    (value) => _preferences.withChanges(view: value),
-                  ),
-                  _option(label('Sort by', 'מיון לפי'), _preferences.sortBy, {
-                    for (final sort in NotebookSort.values)
-                      sort: sortLabel(context, sort),
-                  }, (value) => _preferences.withChanges(sortBy: value)),
-                  _option(
-                    label('Sort order', 'סדר מיון'),
-                    _preferences.ascending,
-                    {
-                      true: label('Ascending', 'עולה'),
-                      false: label('Descending', 'יורד'),
-                    },
-                    (value) => _preferences.withChanges(ascending: value),
-                  ),
-                  const Divider(height: 24),
-                  _option(
-                    label('Writing hand', 'יד כותבת'),
-                    _preferences.leftHanded,
-                    {
-                      false: label('Right', 'ימין'),
-                      true: label('Left', 'שמאל'),
-                    },
-                    (value) => _preferences.withChanges(leftHanded: value),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(label('Draw with finger', 'כתיבה באצבע')),
-                    value: _preferences.fingerDrawing,
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(() {
-                            _preferences = _preferences.withChanges(
-                              fingerDrawing: value,
-                            );
-                          }),
-                  ),
-                  if (_error case final error?)
-                    Text(
-                      '${label('Could not save settings', 'לא ניתן לשמור את ההגדרות')}\n$error',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+      canPop: !_busy && !_saving && _section == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _section != null) setState(() => _section = null);
+      },
+      child: Theme(
+        data: ThemeData(colorScheme: colors),
+        child: Scaffold(
+          backgroundColor: background,
+          body: SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 10, 20, 10),
+                  child: Row(
+                    children: [
+                      BackButton(
+                        onPressed: () {
+                          if (_section != null) {
+                            setState(() => _section = null);
+                          } else if (!_busy && !_saving) {
+                            Navigator.pop(context);
+                          }
+                        },
                       ),
-                    ),
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: Text(label('Save settings', 'שמירת הגדרות')),
-                    ),
+                      Expanded(
+                        child: Text(
+                          label('Settings', 'הגדרות'),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                Divider(height: 1, color: ink.withValues(alpha: .10)),
+                Expanded(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: narrow
+                            ? 72
+                            : MediaQuery.sizeOf(context).width
+                                      .clamp(720, 1000) *
+                                  .27,
+                        child: ListView(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: narrow ? 8 : 14,
+                            vertical: 24,
+                          ),
+                          children: [
+                            for (final entry in subjects.entries)
+                              _menuItem(
+                                entry.key,
+                                entry.value.$1,
+                                entry.value.$2,
+                                narrow,
+                                ink,
+                              ),
+                          ],
+                        ),
+                      ),
+                      VerticalDivider(
+                        width: 1,
+                        color: ink.withValues(alpha: .10),
+                      ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            child: ListView(
+                              key: ValueKey((_subject, _section)),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: narrow ? 12 : 28,
+                                vertical: 28,
+                              ),
+                              children: [
+                                if (_section != null)
+                                  Text(
+                                    _section!.nameFor(label),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    subjects[_subject]!.$2,
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -.5,
+                                    ),
+                                  ),
+                                const SizedBox(height: 24),
+                                ...switch (_subject) {
+                                  _Subject.appearance => _appearance(),
+                                  _Subject.editor => _editor(),
+                                  _Subject.about => _about(),
+                                  _Subject.deleted => [_recentlyDeleted()],
+                                },
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -155,25 +362,411 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     );
   }
 
+  Widget _menuItem(
+    _Subject subject,
+    IconData icon,
+    String name,
+    bool narrow,
+    Color ink,
+  ) {
+    final selected = subject == _subject;
+    void select() => setState(() {
+      _subject = subject;
+      _section = null;
+      if (subject == _Subject.deleted) {
+        _deleted = widget.library.recentlyDeleted();
+      }
+    });
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? ink.withValues(alpha: .10) : Colors.transparent,
+          borderRadius: BorderRadius.circular(13),
+          clipBehavior: Clip.antiAlias,
+          child: narrow
+              ? IconButton(
+                  tooltip: name,
+                  onPressed: _busy ? null : select,
+                  icon: Icon(icon),
+                )
+              : InkWell(
+                  onTap: _busy ? null : select,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 15,
+                      horizontal: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 22),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _themeChoice(AppearanceMode mode, String name, IconData icon) {
+    final selected = _preferences.appearance == mode;
+    return Expanded(
+      child: Builder(
+        builder: (context) {
+          final scheme = Theme.of(context).colorScheme;
+          final foreground = selected ? scheme.onPrimary : scheme.onSurface;
+          return Semantics(
+            selected: selected,
+            button: true,
+            child: Material(
+              color: selected ? scheme.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _busy
+                    ? null
+                    : () => _change(_preferences.withChanges(appearance: mode)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Column(
+                    children: [
+                      Icon(icon, color: foreground),
+                      const SizedBox(height: 6),
+                      Text(
+                        name,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: foreground,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _group(String title, List<Widget> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+        child: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+      ),
+      Material(
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (index, row) in rows.indexed) ...[
+              if (index > 0)
+                const Divider(height: 1, indent: 16, endIndent: 16),
+              row,
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 26),
+    ],
+  );
+
+  Widget _appearanceSwitch(
+    String en,
+    String he,
+    bool value,
+    EditorDefaults Function(EditorDefaults, bool) update,
+  ) => SwitchListTile(
+    title: Text(label(en, he)),
+    value: value,
+    onChanged: _busy
+        ? null
+        : (enabled) => _change(
+            _preferences.withChanges(
+              editor: update(_preferences.editor ?? defaultEditor, enabled),
+            ),
+          ),
+  );
+
+  List<Widget> _appearance() {
+    final d = _preferences.editor ?? defaultEditor;
+    return [
+      _group(label('Theme', 'ערכת נושא'), [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              _themeChoice(
+                AppearanceMode.system,
+                label('System', 'לפי המערכת'),
+                Icons.brightness_auto_outlined,
+              ),
+              _themeChoice(
+                AppearanceMode.light,
+                label('Light', 'בהיר'),
+                Icons.light_mode_outlined,
+              ),
+              _themeChoice(
+                AppearanceMode.dark,
+                label('Dark', 'כהה'),
+                Icons.dark_mode_outlined,
+              ),
+            ],
+          ),
+        ),
+      ]),
+      _group(label('Note view', 'תצוגת המחברת'), [
+        _appearanceSwitch(
+          'Content matches theme',
+          'תוכן בהתאם לערכת הנושא',
+          d.contentMatchesTheme,
+          (d, v) => d.copyWith(contentMatchesTheme: v),
+        ),
+        _appearanceSwitch(
+          'Keep device awake',
+          'השארת המכשיר ער',
+          d.keepDeviceAwake,
+          (d, v) => d.copyWith(keepDeviceAwake: v),
+        ),
+        _appearanceSwitch(
+          'Hide status bar in note view',
+          'הסתרת שורת המצב בתצוגת המחברת',
+          d.hideStatusBar,
+          (d, v) => d.copyWith(hideStatusBar: v),
+        ),
+        _appearanceSwitch(
+          'Hide navigation bar in note view',
+          'הסתרת סרגל הניווט בתצוגת המחברת',
+          d.hideNavigationBar,
+          (d, v) => d.copyWith(hideNavigationBar: v),
+        ),
+      ]),
+      _group(label('Library', 'ספרייה'), [
+        _option(label('Library view', 'תצוגת ספרייה'), _preferences.view, {
+          NotebookView.grid: label('Grid', 'רשת'),
+          NotebookView.list: label('List', 'רשימה'),
+        }, (value) => _preferences.withChanges(view: value)),
+        _option(label('Sort by', 'מיון לפי'), _preferences.sortBy, {
+          for (final sort in NotebookSort.values)
+            sort: sortLabel(context, sort),
+        }, (value) => _preferences.withChanges(sortBy: value)),
+        _option(label('Sort order', 'סדר מיון'), _preferences.ascending, {
+          true: label('Ascending', 'עולה'),
+          false: label('Descending', 'יורד'),
+        }, (value) => _preferences.withChanges(ascending: value)),
+      ]),
+    ];
+  }
+
+  List<Widget> _editor() {
+    final defaults = _preferences.editor ?? defaultEditor;
+    if (_section case final section?) {
+      return [
+        EditorSettings(
+          section: section,
+          defaults: defaults,
+          fingerDrawing: _preferences.fingerDrawing,
+          onChanged: (value) =>
+              _change(_preferences.withChanges(editor: value)),
+          onFinger: (value) =>
+              _change(_preferences.withChanges(fingerDrawing: value)),
+        ),
+      ];
+    }
+    Widget link(EditorSection section, {String? value}) => ListTile(
+      title: Text(section.nameFor(label)),
+      subtitle: value == null
+          ? null
+          : Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => setState(() => _section = section),
+    );
+    return [
+      _group(label('Document defaults', 'ברירות מחדל למסמכים'), [
+        link(EditorSection.template, value: paperName(defaults.paper, label)),
+        link(EditorSection.title, value: defaults.noteTitle(context)),
+      ]),
+      _group(label('More options', 'אפשרויות נוספות'), [
+        link(EditorSection.typing),
+        link(EditorSection.handwriting),
+        link(EditorSection.gestures),
+      ]),
+    ];
+  }
+
+  static const _repositoryUrl = 'https://github.com/oshriagronov/rust-note';
+
+  Future<void> _openRepository() async {
+    try {
+      if (await launchUrl(
+        Uri.parse(_repositoryUrl),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } on PlatformException {
+      // Keep the address visible if the system cannot open a browser.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          label(
+            'Could not open the GitHub repository.',
+            'לא ניתן לפתוח את מאגר הקוד ב-GitHub.',
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _about() => [
+    _group('Rust Note', [
+      ListTile(
+        title: Text(
+          label(
+            'An open-source notebook for handwriting on tablets.',
+            'מחברת בקוד פתוח לכתיבה ביד בטאבלט.',
+          ),
+        ),
+        subtitle: Text(
+          label(
+            'Your notebooks stay on this device. Export backups to keep a separate copy.',
+            'המחברות נשמרות במכשיר הזה. מומלץ לייצא גיבויים כדי לשמור עותק נוסף.',
+          ),
+        ),
+      ),
+      ListTile(
+        title: Text(label('GitHub repository', 'מאגר הקוד ב-GitHub')),
+        subtitle: const Text(
+          'github.com/oshriagronov/rust-note',
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.start,
+        ),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: _openRepository,
+      ),
+      Builder(
+        builder: (context) => ListTile(
+          title: Text(label('Open-source licenses', 'רישיונות קוד פתוח')),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () =>
+              showLicensePage(context: context, applicationName: 'Rust Note'),
+        ),
+      ),
+    ]),
+  ];
+
+  Widget _recentlyDeleted() => FutureBuilder(
+    future: _deleted,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: _refreshDeleted,
+          child: Text(
+            label(
+              'Could not load notebooks. Try again',
+              'טעינת המחברות נכשלה. נסו שוב',
+            ),
+          ),
+        );
+      }
+      final books = snapshot.requireData;
+      if (books.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 64),
+          child: Column(
+            children: [
+              const Icon(Icons.delete_outline_rounded, size: 48),
+              const SizedBox(height: 12),
+              Text(
+                label(
+                  'No recently deleted notebooks',
+                  'אין מחברות שנמחקו לאחרונה',
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return _group(label('Notebooks', 'מחברות'), [
+        for (final book in books)
+          ListTile(
+            key: ValueKey(book.id),
+            title: Text(book.title),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: label('Recover', 'שחזור'),
+                  onPressed: _busy
+                      ? null
+                      : () => _changeDeleted(book, permanent: false),
+                  icon: const Icon(Icons.restore),
+                ),
+                IconButton(
+                  tooltip: label('Delete permanently', 'מחיקה לצמיתות'),
+                  onPressed: _busy
+                      ? null
+                      : () => _changeDeleted(book, permanent: true),
+                  icon: Icon(
+                    Icons.delete_forever_outlined,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ]);
+    },
+  );
+
   Widget _option<T>(
     String title,
     T selected,
     Map<T, String> options,
     LocalPreferences Function(T) update,
   ) => ListTile(
-    contentPadding: EdgeInsets.zero,
     title: Text(title),
-    trailing: DropdownButton<T>(
-      value: selected,
-      items: [
-        for (final entry in options.entries)
-          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-      ],
-      onChanged: _saving
-          ? null
-          : (value) {
-              if (value != null) setState(() => _preferences = update(value));
-            },
+    trailing: DropdownButtonHideUnderline(
+      child: DropdownButton<T>(
+        value: selected,
+        icon: const Icon(Icons.unfold_more_rounded, size: 20),
+        items: [
+          for (final entry in options.entries)
+            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+        ],
+        onChanged: _busy
+            ? null
+            : (value) {
+                if (value != null) _change(update(value));
+              },
+      ),
     ),
   );
 }

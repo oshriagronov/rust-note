@@ -1,7 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show FrameTiming;
+import 'dart:typed_data';
+import 'dart:ui' show FrameTiming, PictureRecorder;
+
+// ignore: implementation_imports
+import 'package:flutter_office/src/drawingml/style.dart' show SolidFill;
+// ignore: implementation_imports
+import 'package:flutter_office/src/pptx/model.dart' as ppt;
+// ignore: implementation_imports
+import 'package:flutter_office/src/pptx/write.dart' show writePptx;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/gestures.dart';
@@ -15,12 +23,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/platform/document_import.dart';
+import 'package:rust_note/rendering/ink_path.dart';
+
+import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
+import 'grid_scroll.dart';
 
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
@@ -72,6 +87,81 @@ void main() {
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
 
+  if (const bool.fromEnvironment('RN_GRID_BENCH')) {
+    registerGridScrollBenchmark();
+    return;
+  }
+
+  if (const bool.fromEnvironment('RN_DOCUMENT_BENCH')) {
+    testWidgets('measures external document opening', (tester) async {
+      const count = 12;
+      final root = await _scratch();
+      final library = await openLibraryIn(root.path);
+      final source = await library.create(title: 'Source');
+      final book = await library.openNotebook(id: source.entry.id);
+      for (int i = 1; i < count; i++) {
+        await book.addPage();
+      }
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      final pdf = await book.exportPdf();
+      book.dispose();
+      library.dispose();
+      final deck = writePptx(
+        ppt.Presentation(
+          slides: [
+            for (int i = 0; i < count; i++)
+              ppt.Slide(
+                id: ppt.SlideId(256 + i),
+                background: ppt.FillBackground(
+                  SolidFill(ppt.ColorRef.rgb(ppt.Rgba(i * 18, 80, 120))),
+                ),
+              ),
+          ],
+        ),
+      );
+      const channel = MethodChannel('org.rustnote/inbox');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? pending;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final name = pending;
+        pending = null;
+        if (name == null) return null;
+        final file = await File('${call.arguments}/$name')
+            .writeAsBytes(name.endsWith('pdf') ? pdf : deck);
+        return {'path': file.path, 'name': name};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (int run = 0; run < 3; run++) {
+        for (final ext in ['pdf', 'pptx']) {
+          await _launch(tester, _app(await _scratch()));
+          pending = 'sample.$ext';
+          final timer = Stopwatch()..start();
+          await messenger.handlePlatformMessage(
+            channel.name,
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('available'),
+            ),
+            (_) {},
+          );
+          await _waitUntil(
+            tester,
+            () => _editor.evaluate().isNotEmpty,
+            attempts: 3000,
+          );
+          timer.stop();
+          final editor = tester.widget<EditorScreen>(_editor).controller;
+          expect(editor.pageCount, count);
+          expect(editor.committed.value, hasLength(1));
+          debugPrint('RN211_OPEN $ext $count ${timer.elapsedMilliseconds} ms');
+          await tester.pumpAndSettle();
+          await _returnToLibrary(tester);
+          await _unmount(tester);
+        }
+      }
+    });
+    return;
+  }
+
   testWidgets('keeps dense-page stroke bursts in order across reopen', (
     tester,
   ) async {
@@ -110,6 +200,16 @@ void main() {
       expect(update.stroke.id, stroke + 1);
       expect(update.durable, isTrue);
     }
+    final pageGrid = await session.previewPage(pageId: 1);
+    final cover = await library.thumbnail(id: book.entry.id);
+    final expectedIds = List.generate(seedCount, (i) => i + 1);
+    for (final marks in [pageGrid.strokes, cover.strokes]) {
+      expect(marks.map((mark) => mark.id), expectedIds);
+      expect(
+        marks.last.points,
+        (await session.loadPage(pageId: 1)).strokes.last.points,
+      );
+    }
     session.dispose();
     library.dispose();
 
@@ -126,6 +226,59 @@ void main() {
     await _waitFor(tester, _canvas);
     final controller = tester.widget<EditorScreen>(_editor).controller;
     expect(controller.committed.value, hasLength(seedCount));
+    if (const bool.fromEnvironment('RN_ERASER_BENCH')) {
+      controller.selectTool(WritingTool.eraser);
+      for (final partial in [false, true]) {
+        controller.selectEraserMode(partial: partial);
+        await tester.pumpAndSettle();
+        final samples = <int>[];
+        final frames = <FrameTiming>[];
+        final callback = frames.addAll;
+        await Future<void>.delayed(const Duration(seconds: 2));
+        binding.addTimingsCallback(callback);
+        try {
+          for (var column = 0; column < 3; column++) {
+            final x = 60.0 + 88 * column;
+            final timer = Stopwatch()..start();
+            expect(
+              controller.start(
+                const PointerDownEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36),
+              ),
+              isTrue,
+            );
+            samples.add(timer.elapsedMicroseconds);
+            await tester.pump();
+            for (var i = 1; i <= 114; i++) {
+              timer.reset();
+              controller.move(
+                const PointerMoveEvent(
+                  pointer: 99,
+                  kind: PointerDeviceKind.stylus,
+                ),
+                Offset(x, 36.0 + 4 * i),
+              );
+              samples.add(timer.elapsedMicroseconds);
+              await tester.pump();
+            }
+            controller.cancel(99);
+            await tester.pumpAndSettle();
+          }
+          await Future<void>.delayed(const Duration(seconds: 2));
+        } finally {
+          binding.removeTimingsCallback(callback);
+        }
+        debugPrint(
+          'RN212_ERASE ${jsonEncode({'partial': partial, 'samples': samples.length, 'input_p95_us': _p95(samples), 'max_us': samples.reduce(math.max), 'over_8ms': samples.where((t) => t > 8333).length, 'frames': frames.length, 'build_p95_us': _p95(frames.map((f) => f.buildDuration.inMicroseconds)), 'raster_p95_us': _p95(frames.map((f) => f.rasterDuration.inMicroseconds))})}',
+        );
+      }
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      return;
+    }
     final anchor = tester.getCenter(_canvas);
 
     // Flutter can deliver frame timings in one-second batches.
@@ -189,6 +342,10 @@ void main() {
     };
     debugPrint('RN102_BASELINE ${jsonEncode(baseline)}');
   });
+
+  if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
+
+  registerThumbnailGridTests();
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -340,6 +497,26 @@ void main() {
         kind: PointerDeviceKind.stylus,
       );
       await tester.pump();
+      final laserLayer = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is LaserPainter,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      await tester.dragFrom(
+        tester.getCenter(_canvas),
+        const Offset(-65, 30),
+        kind: PointerDeviceKind.stylus,
+      );
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      await tester.pump();
+      expect(
+        laserLayer,
+        paints
+          ..path()
+          ..path(),
+      );
+      await tester.pumpAndSettle();
+      expect(laserLayer, isNot(paints..path()));
       expect(editor.preview.value, isEmpty);
       expect(editor.committed.value.single.id, 1);
       expect((editor.canUndo, editor.canRedo), history);
@@ -422,6 +599,115 @@ void main() {
       expect(await damaged.readAsString(), '{damaged');
     },
   );
+
+  testWidgets('reopens each notebook on its own last viewed page', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final first = (await library.create(title: 'Field journal')).entry;
+    final second = (await library.create(title: 'Lab notes')).entry;
+    for (final book in [first, second]) {
+      final session = await library.openNotebook(id: book.id);
+      await session.addPage();
+      await session.addPage();
+      session.dispose();
+    }
+    await library.create(title: 'Single sheet');
+    await library.createCanvas(title: 'Sketch canvas');
+
+    final app = _app(scratch);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _launch(tester, app);
+
+    Future<void> open(String title, int page, int count) async {
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      if (count > 1) {
+        await _waitFor(tester, find.text('Page $page of $count'));
+      }
+    }
+
+    await open(first.title, 1, 3);
+    await _tap(tester, find.byTooltip('Pages'));
+    await _tap(tester, find.bySemanticsLabel('Open page 3'));
+    await _waitFor(tester, find.text('Page 3 of 3'));
+    await _returnToLibrary(tester);
+
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpAndSettle();
+    await open(second.title, 1, 3);
+    await _scrollPages(tester, 1);
+    await _waitFor(tester, find.text('Page 2 of 3'));
+    // Save even when the app goes to the background with the editor open.
+    final workspaceFile = File('${scratch.path}/notebooks-v1/.workspace.json');
+    Future<int?> savedPage() async {
+      // Read the atomically replaced record without taking the writer lock.
+      final workspace = jsonDecode(await workspaceFile.readAsString());
+      return workspace['notebooks'][second.id]['last_viewed_page'] as int?;
+    }
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    try {
+      for (var attempt = 0; attempt < 50 && await savedPage() != 2; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      expect(await savedPage(), 2);
+    } finally {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    await _returnToLibrary(tester);
+    await open(first.title, 3, 3);
+    await _returnToLibrary(tester);
+
+    final reordered = await library.openNotebook(id: first.id);
+    await reordered.movePages(
+      pageIds: Uint32List.fromList([3]),
+      destination: 1,
+    );
+    reordered.dispose();
+    await _restart(tester, app);
+    await open(first.title, 2, 3);
+    expect(tester.widget<EditorScreen>(_editor).controller.page.id, 3);
+    final surface = tester.state<WritingCanvasState>(
+      find.byType(WritingCanvas),
+    );
+    expect(surface.photoPlacement?.pageId, 3);
+    await _returnToLibrary(tester);
+    await open(second.title, 2, 3);
+    await _returnToLibrary(tester);
+
+    final deleted = await library.openNotebook(id: first.id);
+    await deleted.deletePages(pageIds: Uint32List.fromList([3]));
+    deleted.dispose();
+    await _restart(tester, app);
+    await open(first.title, 1, 2);
+    await _returnToLibrary(tester);
+    await open('Single sheet', 1, 1);
+    final single = tester.widget<EditorScreen>(_editor).controller;
+    expect(single.pageCount, 1);
+    expect(single.page.id, 1);
+    await _returnToLibrary(tester);
+    await open('Sketch canvas', 1, 1);
+    expect(
+      tester.widget<EditorScreen>(_editor).controller.infiniteCanvas,
+      true,
+    );
+    await _returnToLibrary(tester);
+    expect(
+      (await library.workspace()).notebooks
+          .singleWhere((book) => book.infiniteCanvas)
+          .lastViewedPage,
+      isNull,
+    );
+    await _unmount(tester);
+  });
 
   testWidgets('editor glides only when motion is enabled', (tester) async {
     final scratch = await _scratch();
@@ -524,6 +810,12 @@ void main() {
           Offset(rect.left + rect.width * fraction, rect.center.dy),
           kind: PointerDeviceKind.stylus,
         );
+        if (controller.tool == WritingTool.eraser) {
+          await tester.pump();
+          final first = controller.committed.value.first;
+          expect(controller.eraserPreview.hidden(first), isTrue);
+          expect(controller.committed.value, hasLength(2));
+        }
         await gesture.moveBy(const Offset(22, 12));
         await gesture.up();
         await _waitUntil(tester, () => controller.canReopen);
@@ -747,6 +1039,8 @@ void main() {
     final book = await library.create(title: 'Zoom notebook');
     await library.setPreferences(
       preferences: const LocalPreferences(
+        presets: [],
+        toolSelections: [],
         appearance: AppearanceMode.system,
         view: NotebookView.grid,
         sortBy: NotebookSort.modified,
@@ -1051,6 +1345,421 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('tool selections are independent and shared across notebooks', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Tool settings A');
+    await library.create(title: 'Tool settings B');
+    await library.setPreferences(
+      preferences: LocalPreferences(
+        appearance: AppearanceMode.system,
+        view: NotebookView.grid,
+        sortBy: NotebookSort.name,
+        ascending: true,
+        leftHanded: false,
+        fingerDrawing: false,
+        presets: [
+          ToolPresets(
+            tool: 'pen',
+            widthsTenths: Uint32List.fromList([16, 32, 74]),
+            colors: Uint32List.fromList([0x292842, 0x3364c2, 0xa15bc5]),
+          ),
+        ],
+        toolSelections: const [],
+      ),
+    );
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+
+    Future<void> open(String notebook) async {
+      await _tap(tester, find.text('Tool settings $notebook'));
+      await _waitFor(tester, _canvas);
+    }
+
+    final tooltip = find.byTooltip;
+    Future<void> selectStyle(String name) async {
+      await _tap(tester, tooltip('Line style'));
+      await _tap(tester, find.text(name));
+    }
+
+    Future<void> verifySettings({required bool updatedPen}) async {
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      await _tap(tester, tooltip('Highlighter'));
+      expect(editor.widthSlot, 0);
+      expect(editor.width, 10);
+      expect(editor.color, 0xc04968);
+      expect(editor.line, StrokeLine.dotted);
+      await _tap(tester, tooltip('Eraser'));
+      expect(editor.width, 32);
+      expect(editor.partialEraser, isTrue);
+      await _tap(tester, tooltip('Laser pointer'));
+      expect(editor.width, 2);
+      expect(editor.color, 0x2089df);
+      expect(editor.laserTail, isFalse);
+      await _tap(tester, tooltip('Lasso'));
+      expect(editor.boxSelection, isTrue);
+      await _tap(tester, tooltip('Fountain pen'));
+      expect(editor.width, 3.2);
+      expect(editor.line, StrokeLine.variable);
+      await _tap(tester, tooltip('Pen'));
+      expect(editor.widths, [1.6, 3.2, 7.4]);
+      expect(editor.swatches, [0x292842, 0x3364c2, 0xa15bc5]);
+      expect(editor.widthSlot, updatedPen ? 0 : 2);
+      expect(editor.width, updatedPen ? 1.6 : 7.4);
+      expect(editor.color, updatedPen ? 0xa15bc5 : 0x3364c2);
+      expect(editor.line, updatedPen ? StrokeLine.fixed : StrokeLine.dashed);
+    }
+
+    Future<void> drawWithRestoredSettings(
+      int rgb,
+      double width,
+      InkBrush brush,
+      bool patterned,
+    ) async {
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      final count = editor.committed.value.length;
+      final pen = await tester.startGesture(
+        tester.getCenter(_canvas) - const Offset(70, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await pen.moveBy(const Offset(140, 0));
+      await pen.up();
+      await _waitUntil(
+        tester,
+        () => editor.committed.value.length == count + 1,
+      );
+      final page = await editor.loadPage!(editor.page.id);
+      final stroke = page.strokes.last;
+      expect(stroke.rgb, rgb);
+      expect(stroke.brush, brush);
+      expect(stroke.points.first.radius, closeTo(width / 2, .01));
+      expect(
+        stroke.points.skip(1).any((point) => point.breakBefore),
+        patterned,
+      );
+    }
+
+    await open('A');
+    await _tap(tester, tooltip('Pen'));
+    await _tap(tester, tooltip('Wide width'));
+    await _tap(tester, tooltip('Blue ink'));
+    await selectStyle('Dashed');
+    await _tap(tester, tooltip('Highlighter'));
+    await _tap(tester, tooltip('Highlighter'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Pink ink'));
+    await selectStyle('Dotted');
+    await _tap(tester, tooltip('Eraser'));
+    await _tap(tester, tooltip('Eraser'));
+    await _tap(tester, tooltip('Wide width'));
+    await _tap(tester, tooltip('Partial erase'));
+    await _tap(tester, tooltip('Laser pointer'));
+    await _tap(tester, tooltip('Laser pointer'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Blue'));
+    await _tap(tester, find.text('No Tail'));
+    await _tap(tester, tooltip('Lasso'));
+    await _tap(tester, tooltip('Lasso'));
+    await _tap(tester, find.text('Box'));
+    await verifySettings(updatedPen: false);
+    await _returnToLibrary(tester);
+
+    await open('A');
+    await verifySettings(updatedPen: false);
+    await drawWithRestoredSettings(0x3364c2, 7.4, InkBrush.pen, true);
+    await _returnToLibrary(tester);
+
+    await open('B');
+    await verifySettings(updatedPen: false);
+    await _tap(tester, tooltip('Pen'));
+    await _tap(tester, tooltip('Fine width'));
+    await _tap(tester, tooltip('Purple ink'));
+    await selectStyle('Fixed');
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+
+    await open('A');
+    await verifySettings(updatedPen: true);
+    await drawWithRestoredSettings(0xa15bc5, 1.6, InkBrush.pen, false);
+    await _tap(tester, tooltip('Highlighter'));
+    await drawWithRestoredSettings(0xc04968, 10, InkBrush.highlighter, true);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
+  testWidgets('tool presets survive reopening and support RTL menus', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Presets');
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    for (final name in [
+      'Pen',
+      'Fountain pen',
+      'Pencil',
+      'Highlighter',
+      'Eraser',
+      'Laser pointer',
+    ]) {
+      if (name != 'Pen') await _tap(tester, find.byTooltip(name));
+      await _tap(tester, find.byTooltip(name));
+      final defaults = editor.widths;
+      for (final (i, slot) in [
+        'Fine width',
+        'Medium width',
+        'Wide width',
+      ].indexed) {
+        await _tap(tester, find.byTooltip(slot));
+        await _tap(tester, find.byTooltip(slot));
+        final track = tester.getRect(find.byType(Slider));
+        await tester.tapAt(
+          track.centerLeft + Offset(track.width * [.24, .10, .75][i], 0),
+        );
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(_canvas));
+        await tester.pumpAndSettle();
+        expect(
+          editor.width,
+          i == 1 ? lessThan(defaults[i]) : greaterThan(defaults[i]),
+        );
+      }
+      if (name == 'Eraser') {
+        final ring = find.byKey(const ValueKey('eraser-tip'));
+        Future<void> exitHover() async {
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'org.rustnote/stylus',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('hoverExit'),
+            ),
+            (_) {},
+          );
+          await tester.pump();
+        }
+
+        final hover = await tester.createGesture(
+          kind: PointerDeviceKind.stylus,
+        );
+        final center = tester.getCenter(_canvas);
+        await hover.addPointer(location: center);
+        await hover.moveTo(center + const Offset(10, 0));
+        await tester.pump();
+        expect(ring, paints..circle());
+        await exitHover();
+        expect(ring, isNot(paints..circle()));
+        await hover.removePointer();
+        final pen = await tester.startGesture(
+          tester.getCenter(_canvas),
+          kind: PointerDeviceKind.stylus,
+        );
+        await pen.moveBy(const Offset(20, 20));
+        await exitHover();
+        expect(
+          ring,
+          paints
+            ..circle()
+            ..circle(),
+        );
+        expect(editor.preview.value, isEmpty);
+        await pen.up();
+        await tester.pump();
+        expect(ring, isNot(paints..circle()));
+        await _waitUntil(tester, () => editor.canReopen);
+      }
+    }
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('Pen'));
+    await _tap(tester, find.byTooltip('More colors'));
+    await _tap(tester, find.byTooltip('Purple ink'));
+    final penWidths = editor.widths;
+    expect(editor.color, 0xa15bc5);
+    final before = editor.swatches.toList();
+    await _tap(tester, find.byTooltip('Pink ink'));
+    await _tap(tester, find.byTooltip('Pink ink'));
+    await _tap(tester, find.byTooltip('Sample from page'));
+    await tester.tapAt(tester.getCenter(_canvas));
+    await _waitUntil(tester, () => editor.color != 0xc04968);
+    final sampled = editor.color;
+    await tester.pumpAndSettle();
+    expect(editor.committed.value, isEmpty);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Presets'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.widths, penWidths);
+    expect(reopened.widthSlot, 2);
+    expect(reopened.swatches, before..[before.indexOf(0xc04968)] = sampled);
+    tester.view.physicalSize = const Size(800, 1200);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('עט'));
+    await tester.drag(find.byTooltip('כחול'), const Offset(90, 0));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byTooltip('סגול'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('מחיקת צבע'));
+    expect(reopened.swatches, isNot(contains(0xa15bc5)));
+    await _tap(tester, find.byTooltip('רחב'));
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tapAt(tester.getCenter(_canvas));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('צבעים נוספים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
+    await _tap(tester, find.byTooltip('חזרה לצבעים'));
+    await _tap(tester, find.byTooltip('צבע מותאם אישית'));
+    await tester.enterText(find.byType(TextField), '1724CB');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('אישור צבע'));
+    expect(reopened.color, 0x1724cb);
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.byTooltip('לאסו'));
+    await _tap(tester, find.text('מלבן'));
+    expect(reopened.boxSelection, isTrue);
+    await _tap(tester, find.text('חופשי'));
+    expect(reopened.boxSelection, isFalse);
+    await _unmount(tester);
+  });
+
+  for (final (size, fingerDrawing) in [
+    (const Size(800, 1200), false),
+    (const Size(1200, 800), true),
+  ]) {
+    testWidgets(
+      'lasso traces are pen only at $size with finger drawing $fingerDrawing',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        tester.view.padding = const FakeViewPadding();
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        final scratch = await _scratch();
+        final library = await openLibraryIn(scratch.path);
+        const title = 'Pen-only lasso';
+        final book = await library.create(title: title);
+        final session = await library.openNotebook(id: book.entry.id);
+        await session.addPage();
+        session.dispose();
+        await library.setPreferences(
+          preferences: LocalPreferences(
+            presets: [],
+            toolSelections: [],
+            appearance: AppearanceMode.system,
+            view: NotebookView.grid,
+            sortBy: NotebookSort.modified,
+            ascending: false,
+            leftHanded: false,
+            fingerDrawing: fingerDrawing,
+          ),
+        );
+        library.dispose();
+        await _launch(tester, _app(scratch));
+        await _tap(tester, find.text(title));
+        await _waitFor(tester, _canvas);
+
+        final controller = tester.widget<EditorScreen>(_editor).controller;
+        expect(controller.fingerDrawing, fingerDrawing);
+        final center = tester.getCenter(_canvas);
+        final rect = Rect.fromCenter(center: center, width: 140, height: 100);
+        final selection = find.byKey(lassoSelectionKey);
+        final outline = find.byType(LassoOverlay);
+        await tester.dragFrom(
+          center - const Offset(40, 0),
+          const Offset(80, 0),
+          kind: PointerDeviceKind.stylus,
+        );
+        await _waitUntil(tester, () => controller.canReopen);
+
+        Future<void> trace(PointerDeviceKind kind) async {
+          final gesture = await tester.startGesture(
+            rect.bottomLeft,
+            kind: kind,
+          );
+          if (!controller.boxSelection) {
+            await gesture.moveTo(rect.topLeft);
+          }
+          await gesture.moveTo(rect.topRight);
+          if (!controller.boxSelection) await gesture.moveTo(rect.bottomRight);
+          await tester.pump();
+          expect(
+            outline,
+            kind == PointerDeviceKind.stylus ? findsOneWidget : findsNothing,
+          );
+          await gesture.up();
+          await tester.pumpAndSettle();
+        }
+
+        await _tap(tester, find.byTooltip('Lasso'));
+        for (final mode in ['Free', 'Box']) {
+          await _tap(tester, find.byTooltip('Lasso'));
+          await _tap(tester, find.text(mode).hitTestable());
+          await trace(PointerDeviceKind.stylus);
+          await _waitFor(tester, selection);
+
+          // Close the selection before trying the same trace with a finger.
+          await tester.tapAt(center + const Offset(0, 130));
+          await tester.pumpAndSettle();
+          expect(selection, findsNothing);
+          await trace(PointerDeviceKind.touch);
+          expect(selection, findsNothing);
+
+          // Recenter on page 1 after the finger trace pans the document.
+          await _tap(tester, find.byTooltip('Pages'));
+          await _tap(tester, find.bySemanticsLabel('Open page 1'));
+        }
+
+        await trace(PointerDeviceKind.stylus);
+        await _waitFor(tester, selection);
+        double selectionWidth() {
+          final left = find.byKey(const ValueKey(SelectionHandle.topLeft));
+          final right = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+          return tester.getCenter(right).dx - tester.getCenter(left).dx;
+        }
+
+        final beforeZoom = selectionWidth();
+        final left = await tester.startGesture(center - const Offset(130, 0));
+        final right = await tester.startGesture(center + const Offset(130, 0));
+        await left.moveBy(const Offset(-75, 0));
+        await right.moveBy(const Offset(75, 0));
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+        expect(selectionWidth(), greaterThan(beforeZoom));
+        expect(controller.committed.value, hasLength(1));
+
+        for (var i = 0; i < 5 && controller.pageNumber == 1; i++) {
+          final swipe = await tester.startGesture(
+            center + Offset(0, size.height / 3),
+          );
+          await swipe.moveBy(Offset(0, -size.height * .7));
+          await swipe.up();
+          await tester.pumpAndSettle();
+        }
+        await _waitUntil(tester, () => controller.pageNumber == 2);
+        expect(selection, findsNothing);
+        await _returnToLibrary(tester);
+        await _unmount(tester);
+      },
+    );
+  }
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -1078,11 +1787,13 @@ void main() {
     final second = original.last.path.getBounds();
 
     await _tap(tester, find.byTooltip('Lasso'));
-    final lasso = await tester.startGesture(center + const Offset(-115, -50));
-    await lasso.moveTo(center + const Offset(-25, -50));
-    await lasso.moveTo(center + const Offset(-25, 0));
-    await lasso.moveTo(center + const Offset(-115, 0));
-    await lasso.up();
+    await _tap(tester, find.byTooltip('Lasso'));
+    await _tap(tester, find.text('Box'));
+    await tester.dragFrom(
+      center + const Offset(-25, 0),
+      const Offset(-90, -50),
+      kind: PointerDeviceKind.stylus,
+    );
     await _waitFor(tester, find.byKey(lassoSelectionKey));
     await tester.dragFrom(
       center + const Offset(-74, -22),
@@ -1185,7 +1896,10 @@ void main() {
       final original = bounds();
 
       Future<void> traceRect(Rect rect) async {
-        final lasso = await tester.startGesture(rect.topLeft);
+        final lasso = await tester.startGesture(
+          rect.topLeft,
+          kind: PointerDeviceKind.stylus,
+        );
         await lasso.moveTo(rect.topRight);
         await lasso.moveTo(rect.bottomRight);
         await lasso.moveTo(rect.bottomLeft);
@@ -1404,6 +2118,12 @@ void main() {
     expect(controller.tool, WritingTool.eraser);
     expect(controller.width, 32);
     await eraser.moveTo(center + const Offset(0, 35));
+    await tester.pump();
+    final cut = controller.eraserPreview.cut(ink)!;
+    expect(cut.contains(midpoint), isTrue);
+    expect(cut.getBounds().width, greaterThan(0));
+    expect(ink.path.contains(midpoint), isTrue);
+    expect(controller.preview.value, isEmpty);
     await eraser.up();
     expect(controller.tool, WritingTool.eraser);
     await hold(false);
@@ -1439,6 +2159,126 @@ void main() {
     );
     session.dispose();
     check.dispose();
+  });
+
+  testWidgets('undo and redo follow notebook order across pages and previews', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final entry = (await library.create(title: 'Notebook history')).entry;
+    final session = await library.openNotebook(id: entry.id);
+    await session.addPage();
+    await session.addPage();
+    const stroke = StrokeInput(
+      width: 8,
+      rgb: 0,
+      opacity: 1,
+      brush: InkBrush.pen,
+      line: StrokeLine.fixed,
+      samples: [PointerSample(x: 90, y: 120, pressure: 1, timeMs: 0)],
+    );
+    for (final id in [1, 2, 1]) {
+      await session.commitPageStroke(pageId: id, input: stroke);
+    }
+    await session.setPaper(pageId: 1, paper: PagePaper.grid);
+    session.dispose();
+    library.dispose();
+
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Notebook history'));
+    await _waitFor(tester, _canvas);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    await controller.changePages(
+      2,
+      PageAction.setTemplate,
+      template: PagePaper.dots,
+    );
+    await controller.goToPage(3);
+    await tester.pumpAndSettle();
+
+    Future<List<(int, PagePaper)>> previews() async {
+      await _tap(tester, find.byTooltip('Pages'));
+      await _waitFor(tester, find.byType(PageTile));
+      final tiles = tester.widgetList<PageTile>(find.byType(PageTile)).toList()
+        ..sort((first, second) => first.number.compareTo(second.number));
+      final result = [
+        for (final tile in tiles)
+          await tile.load().then((page) => (page.strokes.length, page.paper)),
+      ];
+      await _tap(tester, find.byTooltip('Close pages'));
+      return result;
+    }
+
+    Future<void> step(String label) async {
+      await _tap(tester, find.byTooltip(label));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.pageNumber, 3);
+      expect(controller.committed.value, isEmpty);
+    }
+
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.dots),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.grid),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    expect(controller.paper, PagePaper.blank);
+    await step('Undo');
+    expect(await previews(), [
+      (1, PagePaper.blank),
+      (1, PagePaper.blank),
+      (0, PagePaper.blank),
+    ]);
+    await step('Undo');
+    expect(await previews(), [
+      (1, PagePaper.blank),
+      (0, PagePaper.blank),
+      (0, PagePaper.blank),
+    ]);
+    await step('Undo');
+    expect(controller.canUndo, isFalse);
+    expect(controller.canRedo, isTrue);
+    for (var count = 0; count < 5; count++) {
+      await step('Redo');
+    }
+    expect(controller.canRedo, isFalse);
+    expect(await previews(), [
+      (2, PagePaper.grid),
+      (1, PagePaper.dots),
+      (0, PagePaper.grid),
+    ]);
+    await step('Undo');
+    await step('Undo');
+    expect(controller.canRedo, isTrue);
+    expect(
+      await controller.insertText(const Offset(160, 200), 'New edit', 24),
+      isTrue,
+    );
+    expect(controller.canRedo, isFalse);
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Notebook history'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.pageNumber, 3);
+    await reopened.goToPage(1);
+    await tester.pumpAndSettle();
+    expect(reopened.canRedo, isFalse);
+    await _tap(tester, find.byTooltip('Undo'));
+    await _waitUntil(tester, () => reopened.canReopen && reopened.canRedo);
+    expect(reopened.pageNumber, 1);
+    expect(reopened.committed.value, hasLength(2));
+    expect((await reopened.loadPagePreview!(3)).strokes, isEmpty);
+    await _returnToLibrary(tester);
+    await _unmount(tester);
   });
 
   testWidgets('page menu edits one sheet and preserves order on reopen', (
@@ -1489,17 +2329,9 @@ void main() {
     await menu('Add page');
     await ready();
     expect(editor.pageIdAt(1), 4);
-    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
-    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
-    final drag = await tester.startGesture(first);
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    for (var step = 1; step <= 10; step++) {
-      await drag.moveTo(Offset.lerp(first, second, step / 10)!);
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await drag.up();
-    await tester.pumpAndSettle();
+    await menu('Move page');
+    await _tap(tester, find.text('Before page 3'));
+    await _tap(tester, find.text('Move'));
     await ready();
     expect(editor.pageNumber, 2);
     await _tap(tester, find.byTooltip('Close pages'));
@@ -1513,140 +2345,1241 @@ void main() {
     check.dispose();
   });
 
-  testWidgets('shares PDF scopes, an editable note and current page images', (
+  testWidgets('page grid moves and deletes selections across layouts', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    final created = await library.create(title: 'Page grid');
+    final session = await library.openNotebook(id: created.entry.id);
+    final pdfByPage = <int, List<int>>{};
+    for (var id = 1; id <= 6; id++) {
+      if (id > 1) await session.addPage();
+      await session.commitPageStroke(
+        pageId: id,
+        input: StrokeInput(
+          width: 5,
+          rgb: 0x102030 + id,
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: [
+            PointerSample(x: 100, y: id * 50, pressure: 1, timeMs: 0),
+            PointerSample(x: 200, y: id * 50, pressure: 1, timeMs: 10),
+          ],
+        ),
+      );
+      pdfByPage[id] = await session.exportPdf(pageId: id);
+    }
+    session.dispose();
+    library.dispose();
+
+    await _launch(tester, _app(scratch));
+    await _tap(tester, find.text('Page grid'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    List<int> pageIds() => List.generate(editor.pageCount, editor.pageIdAt);
+    Finder tile(int number) => find.bySemanticsLabel('Open page $number');
+    Finder select(int number) => find.bySemanticsLabel('Select page $number');
+    Offset center(int number) => tester.getCenter(tile(number));
+    Finder selected(int number) =>
+        find.bySemanticsLabel('Deselect page $number');
+    final feedback = find.byKey(const ValueKey('page-drag-feedback'));
+
+    void expectFeedback(List<int> numbers) {
+      final thumbnails = find.descendant(
+        of: feedback,
+        matching: find.byType(PageTile),
+      );
+      expect(
+        tester.widgetList<PageTile>(thumbnails).map((tile) => tile.number),
+        unorderedEquals(numbers),
+      );
+    }
+
+    Future<void> dragPage(
+      Finder source,
+      Offset destination, {
+      VoidCallback? whileDragging,
+      Offset? cancelAt,
+    }) async {
+      final start = tester.getCenter(source);
+      final drag = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 650));
+      for (var step = 1; step <= 12; step++) {
+        await drag.moveTo(Offset.lerp(start, destination, step / 12)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      if (whileDragging != null) {
+        await tester.pumpAndSettle();
+        whileDragging();
+      }
+      if (cancelAt != null) {
+        await drag.moveTo(cancelAt);
+        await tester.pumpAndSettle();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(feedback, findsNothing);
+    }
+
+    Future<void> tapTile(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await _tap(tester, finder);
+    }
+
+    final pagesButton = find.byTooltip('Pages');
+    final templateButton = find.byTooltip('Paper template');
+    expect(
+      tester.getCenter(templateButton).dy,
+      lessThan(tester.getCenter(pagesButton).dy),
+    );
+    await _tap(tester, templateButton);
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    final dialogSurface = find
+        .descendant(of: dialog, matching: find.byType(Material))
+        .first;
+    final templateBounds = tester.getRect(dialogSurface);
+    await _tap(tester, find.byType(CloseButton));
+
+    await tester.tap(pagesButton);
+    await _waitFor(tester, find.byType(PageTile));
+    // Inspect the first grid frame, before waiting for the transition to finish.
+    final previews = find.descendant(
+      of: find.byType(PageTile),
+      matching: find.byType(RawImage),
+    );
+    expect(previews, findsNWidgets(6));
+    expect(
+      tester
+          .widgetList<RawImage>(previews)
+          .every((image) => image.image != null),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    final pageBounds = tester.getRect(dialogSurface);
+    expect(pageBounds.center.dx, closeTo(templateBounds.center.dx, 1));
+    expect(pageBounds.center.dy, closeTo(templateBounds.center.dy, 1));
+    expect(pageBounds.left, greaterThanOrEqualTo(20));
+    expect(pageBounds.width, lessThan(800));
+    expect(pageBounds.height, lessThan(1200));
+    expect(center(1).dy, center(3).dy);
+    expect(center(4).dy, greaterThan(center(1).dy));
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpAndSettle();
+    expect(center(1).dy, center(4).dy);
+    expect(tester.getSize(dialogSurface).width, lessThanOrEqualTo(1040));
+
+    final secondPosition = center(2);
+    final thirdPosition = center(3);
+    await dragPage(
+      tile(2),
+      thirdPosition + const Offset(25, 0),
+      whileDragging: () {
+        expectFeedback([2]);
+        expect(tester.getCenter(feedback).dx, greaterThan(secondPosition.dx));
+        expect(center(3).dx, closeTo(secondPosition.dx, 1));
+        expect(pageIds(), [1, 2, 3, 4, 5, 6]);
+      },
+    );
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(1) == 3);
+    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+
+    await _tap(tester, find.byTooltip('Select pages'));
+    // Select out of order to verify that dragging follows document order.
+    await _tap(tester, select(4));
+    await _tap(tester, select(3));
+    expect(find.text('Move'), findsNothing);
+    final firstPosition = tester.getCenter(select(1));
+    final positions = [
+      for (var number = 1; number <= 4; number++)
+        tester.getCenter(number < 3 ? select(number) : selected(number)),
+    ];
+    final groupDestination = firstPosition - const Offset(25, 0);
+    void expectGroupPreview() {
+      expectFeedback([3, 4]);
+      expect(tester.getCenter(selected(3)).dx, closeTo(positions[0].dx, 1));
+      expect(tester.getCenter(selected(4)).dx, closeTo(positions[1].dx, 1));
+      expect(tester.getCenter(select(1)).dx, closeTo(positions[2].dx, 1));
+      expect(tester.getCenter(select(2)).dx, closeTo(positions[3].dx, 1));
+      expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    }
+
+    await dragPage(
+      selected(4),
+      groupDestination,
+      whileDragging: expectGroupPreview,
+      cancelAt: Offset(tester.getRect(dialog).center.dx, 8),
+    );
+    expect(pageIds(), [1, 3, 2, 4, 5, 6]);
+    expect(tester.getCenter(selected(3)).dx, closeTo(positions[2].dx, 1));
+    expect(tester.getCenter(selected(4)).dx, closeTo(positions[3].dx, 1));
+
+    await dragPage(
+      selected(4),
+      groupDestination,
+      whileDragging: expectGroupPreview,
+    );
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(0) == 2);
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    expect(editor.page.id, 1);
+
+    expect(find.byTooltip('Cancel selection'), findsNothing);
+    await _tap(tester, find.byTooltip('Select pages'));
+    for (var number = 1; number <= 6; number++) {
+      await tapTile(select(number));
+    }
+    final deleteButton = find.ancestor(
+      of: find.text('Delete'),
+      matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+    );
+    expect(tester.widget<OutlinedButton>(deleteButton).onPressed, isNull);
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    for (final number in [6, 5, 3, 1]) {
+      await tapTile(selected(number));
+    }
+    await _tap(tester, find.text('Delete'));
+    await _waitFor(tester, find.text('Delete 2 pages?'));
+    await _tap(tester, find.text('Cancel'));
+    expect(pageIds(), [2, 4, 1, 3, 5, 6]);
+    await _tap(tester, find.text('Delete'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    await _waitUntil(tester, () => editor.canReopen && editor.pageCount == 4);
+    expect(pageIds(), [2, 1, 5, 6]);
+    await _tap(tester, find.byTooltip('Close pages'));
+
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    tester.view.physicalSize = const Size(800, 1200);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('עמודים'));
+    final first = find.bySemanticsLabel('פתיחת עמוד 1');
+    final second = find.bySemanticsLabel('פתיחת עמוד 2');
+    final third = find.bySemanticsLabel('פתיחת עמוד 3');
+    expect(Directionality.of(tester.element(first)), TextDirection.rtl);
+    expect(
+      tester.getCenter(first).dx,
+      greaterThan(tester.getCenter(second).dx),
+    );
+    await dragPage(third, tester.getCenter(second) + const Offset(25, 0));
+    await _waitUntil(tester, () => editor.canReopen && editor.pageIdAt(1) == 5);
+    const remaining = [2, 5, 1, 6];
+    expect(pageIds(), remaining);
+    await _tap(tester, second);
+    await _waitUntil(tester, () => editor.canReopen && editor.page.id == 5);
+    await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
+    await _unmount(tester);
+
+    final check = await openLibraryIn(scratch.path);
+    final reopened = await check.openNotebook(id: created.entry.id);
+    expect(await reopened.pageIds(), remaining);
+    for (final id in remaining) {
+      expect(await reopened.exportPdf(pageId: id), pdfByPage[id]);
+    }
+    final backup = File('${scratch.path}/grid.rustnote');
+    await reopened.exportNote(destination: backup.path);
+    final lines = const LineSplitter()
+        .convert(utf8.decode(gzip.decode(await backup.readAsBytes())))
+        .map(jsonDecode)
+        .toList();
+    final pages = lines.first['manifest']['pages'] as List<dynamic>;
+    expect(pages.map((page) => page['id']), remaining);
+    expect(lines.skip(1).map((stroke) => stroke['style']['rgb']), [
+      for (final id in remaining) 0x102030 + id,
+    ]);
+    reopened.dispose();
+    check.dispose();
+  });
+
+  testWidgets(
+    'opening a document creates an independent notebook on launch and while editing',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final source = await library.create(title: 'Source');
+      final book = await library.openNotebook(id: source.entry.id);
+      await book.addPage();
+      final pdf = await book.exportPdf();
+      book.dispose();
+      library.dispose();
+      const channel = MethodChannel('org.rustnote/inbox');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? incoming = 'Lecture.pdf';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final name = incoming;
+        if (name == null) return null;
+        incoming = null;
+        final file = await File('${call.arguments}/source.pdf')
+            .writeAsBytes(pdf);
+        return {'name': name, 'path': file.path};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(_app(scratch));
+      await _waitUntil(
+        tester,
+        () => _editor.evaluate().isNotEmpty,
+        attempts: 800,
+      );
+      await tester.pumpAndSettle();
+      final first = tester.widget<EditorScreen>(_editor).controller;
+      expect(first.page.title, 'Lecture');
+      expect(first.pageCount, 2);
+      expect(first.committed.value, hasLength(1));
+      first.selectColor(0x3364c2);
+      incoming = 'Second.PDF';
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('available'),
+        ),
+        (_) {},
+      );
+      await _waitUntil(
+        tester,
+        () => tester
+            .widgetList<EditorScreen>(_editor)
+            .any((w) => w.controller.page.title == 'Second'),
+        attempts: 800,
+      );
+      await tester.pumpAndSettle();
+      final second = tester.widget<EditorScreen>(_editor).controller;
+      expect(second.color, 0x3364c2);
+      second.selectColor(0xc04968);
+      second.selectSlot(2);
+      await _tap(tester, find.byTooltip('Back'));
+      expect(tester.widget<EditorScreen>(_editor).controller, same(first));
+      expect(first.color, 0xc04968);
+      expect(first.width, 6);
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      final reopened = await openLibraryIn(scratch.path);
+      expect(
+        (await reopened.workspace()).notebooks.map((b) => b.title),
+        unorderedEquals(['Source', 'Lecture', 'Second']),
+      );
+      reopened.dispose();
+    },
+  );
+
+  testWidgets(
+    'imports slides and PDF pages, annotates and restores selected pages',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final created = await library.create(title: 'Import sample');
+      final book = await library.openNotebook(id: created.entry.id);
+      await book.addPage();
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      await book.commitPageStroke(
+        pageId: 1,
+        input: const StrokeInput(
+          width: 24,
+          rgb: 0xff0000,
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: [
+            PointerSample(x: 680, y: 975, pressure: 1, timeMs: 0),
+            PointerSample(x: 750, y: 975, pressure: 1, timeMs: 10),
+          ],
+        ),
+      );
+      final pdf = await File('${scratch.path}/sample.pdf')
+          .writeAsBytes(await book.exportPdf());
+      final pptx = await File('${scratch.path}/sample.pptx').writeAsBytes(
+        writePptx(
+          ppt.Presentation(
+            slides: [
+              for (final i in [1, 2])
+                ppt.Slide(
+                  id: ppt.SlideId(255 + i),
+                  background: ppt.FillBackground(
+                    SolidFill(ppt.ColorRef.rgb(ppt.Rgba(100 * i, 50, 100))),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      // Exercise the renderer and archive together without a toolbar picker.
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      Future<void> append(File file, {bool damaged = false}) async {
+        final context = tester.element(find.byType(Scaffold));
+        var done = false;
+        final render = renderDocument(context, XFile(file.path), 256, (
+          paths,
+        ) async {
+          await book.importPages(paths: paths);
+        });
+        final checked = expectLater(
+          render,
+          damaged ? throwsA(anything) : completes,
+        ).whenComplete(() => done = true);
+        await _waitUntil(tester, () => done, attempts: 1000);
+        await checked;
+      }
+
+      await append(
+        await File('${scratch.path}/bad.pptx').writeAsString('broken'),
+        damaged: true,
+      );
+      expect(await book.pageIds(), [1, 2]);
+      await append(pdf);
+      await append(pptx);
+      book.dispose();
+      library.dispose();
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text('Import sample'));
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      await editor.goToPage(3);
+      await tester.pumpAndSettle();
+      expect(editor.pageNumber, 3);
+      expect(editor.page.size.aspectRatio, closeTo(.75, .01));
+      expect(
+        await editor.insertText(const Offset(100, 100), 'PDF ink', 20),
+        isTrue,
+      );
+      await editor.goToPage(5);
+      await tester.pumpAndSettle();
+      expect(editor.pageNumber, 5);
+      expect(editor.page.size.aspectRatio, greaterThan(1));
+      expect(
+        await editor.insertText(const Offset(100, 100), 'Slide ink', 20),
+        isTrue,
+      );
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+      final check = await openLibraryIn(scratch.path);
+      final reopened = await check.openNotebook(id: created.entry.id);
+      expect(await reopened.pageIds(), [1, 2, 3, 4, 5, 6]);
+      Future<List<int>> pixel(int id, double x, double y) async {
+        final page = await reopened.loadPage(pageId: id);
+        final media = page.strokes.first.media!;
+        expect(media.width, page.width);
+        expect(media.height, page.height);
+        final image = await decodeImageFromList(media.png!);
+        try {
+          final data = (await image.toByteData())!;
+          final offset =
+              ((image.height * y).floor() * image.width +
+                  (image.width * x).floor()) *
+              4;
+          return [for (var i = 0; i < 3; i++) data.getUint8(offset + i)];
+        } finally {
+          image.dispose();
+        }
+      }
+
+      final bottom = await pixel(3, 715 / 768, 975 / 1024);
+      expect(bottom.first, greaterThan(220));
+      expect(bottom[1], lessThan(40));
+      for (final i in [1, 2]) {
+        final color = await pixel(4 + i, .5, .5);
+        expect(color.first, closeTo(100 * i, 2));
+      }
+      final path = '${scratch.path}/selected.rustnote';
+      await reopened.shareNote(destination: path, ids: [6, 3, 5]);
+      final restored = await check.openNotebook(
+        id: (await check.restoreBackup(source: path)).entry.id,
+      );
+      expect(await restored.pageIds(), [3, 5, 6]);
+      for (final id in [3, 5, 6]) {
+        expect(
+          (await restored.loadPage(pageId: id)).strokes,
+          hasLength(id == 6 ? 1 : 2),
+        );
+      }
+      expect(
+        await restored.exportPdf(),
+        orderedEquals(await reopened.sharePdf(ids: [3, 5, 6])),
+      );
+      restored.dispose();
+      reopened.dispose();
+      check.dispose();
+    },
+  );
+
+  testWidgets(
+    'imported PDF pages stay fixed while lasso transforms their overlays',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final source = await library.create(title: 'Source pages');
+      final book = await library.openNotebook(id: source.entry.id);
+      await book.addPage();
+      const colors = [0xff0000, 0x0000ff];
+      for (final (index, color) in colors.indexed) {
+        await book.commitPageStroke(
+          pageId: index + 1,
+          input: StrokeInput(
+            width: 40,
+            rgb: color,
+            opacity: 1,
+            brush: InkBrush.pen,
+            line: StrokeLine.fixed,
+            samples: const [
+              PointerSample(x: 50, y: 128, pressure: 1, timeMs: 0),
+              PointerSample(x: 180, y: 128, pressure: 1, timeMs: 10),
+            ],
+          ),
+        );
+      }
+      final sourcePdf = await File('${scratch.path}/source.pdf')
+          .writeAsBytes(await book.exportPdf());
+      book.dispose();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final context = tester.element(find.byType(Scaffold));
+      late ImportedDocument imported;
+      await renderDocument(context, XFile(sourcePdf.path), 2, (paths) async {
+        imported = await library.importDocument(
+          title: 'Fixed pages',
+          paths: paths,
+        );
+      });
+      final ids = await imported.session.pageIds();
+      final original = [
+        for (final id in ids)
+          (await imported.session.loadPage(pageId: id)).strokes.single.media!,
+      ];
+      imported.session.dispose();
+      library.dispose();
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      final selection = find.byKey(lassoSelectionKey);
+      Offset getCenter() => tester.getCenter(_canvas);
+      Future<void> open() async {
+        await _tap(tester, find.text('Fixed pages'));
+        await _waitFor(tester, _canvas);
+      }
+
+      Future<void> trace(Rect rect, {required bool box}) async {
+        final pen = await tester.startGesture(
+          rect.topLeft,
+          kind: PointerDeviceKind.stylus,
+        );
+        if (!box) {
+          await pen.moveTo(rect.topRight);
+          await pen.moveTo(rect.bottomRight);
+        }
+        await pen.moveTo(box ? rect.bottomRight : rect.bottomLeft);
+        await pen.up();
+        await tester.pump();
+        await _waitUntil(
+          tester,
+          () =>
+              find.byType(LassoOverlay).evaluate().isEmpty ||
+              selection.evaluate().isNotEmpty,
+        );
+      }
+
+      Future<void> checkFixedPage() async {
+        await tester.tapAt(getCenter());
+        await tester.pumpAndSettle();
+        expect(selection, findsNothing);
+        await _tap(tester, find.byTooltip('Lasso'));
+        for (final mode in ['Free', 'Box']) {
+          await _tap(tester, find.byTooltip('Lasso'));
+          await _tap(tester, find.text(mode).hitTestable());
+          final controller = tester.widget<EditorScreen>(_editor).controller;
+          expect(controller.boxSelection, mode == 'Box');
+          await trace(
+            Rect.fromCenter(center: getCenter(), width: 120, height: 90),
+            box: mode == 'Box',
+          );
+          expect(selection, findsNothing);
+          expect(find.byIcon(Icons.rotate_right), findsNothing);
+        }
+      }
+
+      await _launch(tester, app);
+      await open();
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      await checkFixedPage();
+      expect(editor.canUndo, isFalse);
+      expect(editor.canRedo, isFalse);
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      expect(editor.pageNumber, 2);
+      await _tap(tester, find.byTooltip('Pen'));
+      await checkFixedPage();
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(editor.pageNumber, 1);
+      await _tap(tester, find.byTooltip('Pen'));
+
+      final center = getCenter();
+      await tester.dragFrom(
+        center + const Offset(-170, -40),
+        const Offset(35, 20),
+        kind: PointerDeviceKind.stylus,
+      );
+      await _waitUntil(tester, () => editor.committed.value.length == 2);
+      // History belongs to the notebook: undo the page-one overlay while
+      // page two remains visible, then redo it without moving the viewport.
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      expect(editor.canUndo, isTrue);
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => editor.canReopen && editor.canRedo);
+      expect(editor.canUndo, isFalse);
+      expect(editor.pageNumber, 2);
+      expect(editor.committed.value.single.media?.fixed, isTrue);
+      expect(editor.canRedo, isTrue);
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(editor.committed.value, hasLength(1));
+      await editor.goToPage(2);
+      await tester.pumpAndSettle();
+      expect(editor.canRedo, isTrue);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => editor.canReopen && !editor.canRedo);
+      expect(editor.pageNumber, 2);
+      expect(editor.committed.value.single.media?.fixed, isTrue);
+      await editor.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(editor.committed.value, hasLength(2));
+      final placement = tester
+          .state<WritingCanvasState>(find.byType(WritingCanvas))
+          .photoPlacement!;
+      await editor.insertImage(placement.center, original[1].png!);
+      await _waitUntil(tester, () => editor.committed.value.length == 3);
+      expect(editor.committed.value.last.media?.fixed, isFalse);
+      await tester.pumpAndSettle();
+      await tester.tapAt(center);
+      await _waitFor(tester, selection);
+      await tester.tapAt(center + const Offset(195, 90));
+      await tester.pumpAndSettle();
+      expect(selection, findsNothing);
+
+      final rect = (center + const Offset(130, 35)) & const Size(54, 32);
+      final pen = await tester.startGesture(
+        rect.topLeft,
+        kind: PointerDeviceKind.stylus,
+      );
+      for (final corner in [
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+        rect.topLeft,
+      ]) {
+        await pen.moveTo(corner);
+      }
+      await _waitUntil(
+        tester,
+        () => editor.preview.value.single.paint.style == PaintingStyle.stroke,
+      );
+      await pen.up();
+      await _waitUntil(tester, () => editor.committed.value.length == 4);
+      final overlays = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+
+      await _tap(tester, find.byTooltip('Lasso'));
+      await trace(
+        Rect.fromCenter(center: center, width: 410, height: 245),
+        box: true,
+      );
+      await _waitFor(tester, selection);
+      final resize = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+      final rotate = find.byKey(const ValueKey(SelectionHandle.rotate));
+      await tester.dragFrom(tester.getCenter(resize), const Offset(25, 20));
+      await _waitUntil(tester, () => editor.canReopen);
+      final resized = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+      for (var i = 0; i < overlays.length; i++) {
+        expect(resized[i].width, greaterThan(overlays[i].width));
+      }
+      final topLeft = find.byKey(const ValueKey(SelectionHandle.topLeft));
+      final pivot = (tester.getCenter(topLeft) + tester.getCenter(resize)) / 2;
+      final arm = tester.getCenter(rotate) - pivot;
+      await tester.dragFrom(
+        tester.getCenter(rotate),
+        Offset(-arm.dy, arm.dx) - arm,
+      );
+      await _waitUntil(tester, () => editor.canReopen);
+      final rotated = editor.committed.value
+          .skip(1)
+          .map((mark) => mark.bounds)
+          .toList();
+      for (var i = 0; i < overlays.length; i++) {
+        expect(rotated[i].height, closeTo(resized[i].width, .05));
+      }
+
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await open();
+      final reopened = tester.widget<EditorScreen>(_editor).controller;
+      expect(
+        reopened.committed.value.skip(1).map((mark) => mark.bounds),
+        rotated,
+      );
+      await reopened.goToPage(2);
+      await tester.pumpAndSettle();
+      await checkFixedPage();
+      // Reopened source images remain visible after exhausting all overlay edits.
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canUndo, isTrue);
+        await _tap(tester, find.byTooltip('Undo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+        expect(reopened.pageNumber, 2);
+        expect(reopened.committed.value.single.media?.fixed, isTrue);
+      }
+      expect(reopened.canUndo, isFalse);
+      expect(
+        (await reopened.loadPagePreview!(ids.first))
+            .strokes
+            .single
+            .media
+            ?.fixed,
+        isTrue,
+      );
+      for (var count = 0; count < 5; count++) {
+        expect(reopened.canRedo, isTrue);
+        await _tap(tester, find.byTooltip('Redo'));
+        await _waitUntil(tester, () => reopened.canReopen);
+      }
+      expect(reopened.canRedo, isFalse);
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+
+      final check = await openLibraryIn(scratch.path);
+      final saved = await check.openNotebook(id: imported.id);
+      expect(await saved.pageIds(), ids);
+      for (final (index, id) in ids.indexed) {
+        final media = (await saved.loadPage(pageId: id)).strokes.first.media!;
+        expect(media.transform, original[index].transform);
+        expect(media.png, orderedEquals(original[index].png!));
+      }
+      final exported = await File('${scratch.path}/exported.pdf')
+          .writeAsBytes(await saved.exportPdf());
+      saved.dispose();
+      check.dispose();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await renderDocument(
+        tester.element(find.byType(Scaffold)),
+        XFile(exported.path),
+        2,
+        (paths) async {
+          expect(paths, hasLength(2));
+          for (final (index, path) in paths.indexed) {
+            final image = await decodeImageFromList(
+              await File(path.path).readAsBytes(),
+            );
+            try {
+              final pixels = (await image.toByteData())!;
+              final offset =
+                  ((image.height ~/ 8) * image.width +
+                      (image.width * 120 ~/ 768)) *
+                  4;
+              expect(pixels.getUint8(offset), closeTo(colors[index] >> 16, 5));
+              expect(
+                pixels.getUint8(offset + 2),
+                closeTo(colors[index] & 255, 5),
+              );
+            } finally {
+              image.dispose();
+            }
+          }
+        },
+      );
+      await _unmount(tester);
+    },
+  );
+
+  testWidgets('preserves mixed PDF sheets through annotation and restore', (
     tester,
   ) async {
     final scratch = await _scratch();
+    // All three sheets contain the same square. The last also exercises /Rotate.
+    const content = '0 0 1 rg 30 30 60 60 re f\n';
+    final objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>',
+      for (final box in [
+        '/MediaBox [0 0 300 450]',
+        '/MediaBox [0 0 612 920] /CropBox [5 10 605.5 910.25]',
+        '/MediaBox [0 0 240 360] /Rotate 90',
+      ])
+        '<< /Type /Page /Parent 2 0 R $box /Resources << >> /Contents 6 0 R >>',
+      '<< /Length ${content.length} >>\nstream\n${content}endstream',
+    ];
+    final pdf = StringBuffer('%PDF-1.4\n');
+    final offsets = [0];
+    for (final (index, object) in objects.indexed) {
+      offsets.add(pdf.length);
+      pdf.write('${index + 1} 0 obj\n$object\nendobj\n');
+    }
+    final start = pdf.length;
+    pdf.write('xref\n0 ${offsets.length}\n0000000000 65535 f \n');
+    for (final offset in offsets.skip(1)) {
+      pdf.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+    }
+    pdf.write(
+      'trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n',
+    );
+    final file = await File('${scratch.path}/sizes.pdf')
+        .writeAsString(pdf.toString());
     final library = await openLibraryIn(scratch.path);
-    final created = await library.create(title: 'PDF sample');
-    final book = await library.openNotebook(id: created.entry.id);
-    final second = await book.addPage();
-    await book.setPaper(pageId: 1, paper: PagePaper.grid);
-    await book.setPaper(pageId: second.page.pageId, paper: PagePaper.lined);
+    addTearDown(library.dispose);
+    final staged = await renderPdfPages(file, scratch, 3);
+    final imported = await library.importDocument(
+      title: 'PDF sizes',
+      paths: staged,
+    );
+    final ids = await imported.session.pageIds();
+    const sizes = [Size(300, 450), Size(600.5, 900.25), Size(360, 240)];
+    await imported.session.commitPageStroke(
+      pageId: ids.last,
+      input: StrokeInput(
+        width: 2,
+        rgb: 0x009900,
+        opacity: 1,
+        brush: InkBrush.pen,
+        line: StrokeLine.fixed,
+        samples: const [PointerSample(x: 140, y: 120, pressure: 1, timeMs: 0)],
+      ),
+    );
+    final archive = '${scratch.path}/mixed.rustnote';
+    await imported.session.shareNote(destination: archive, ids: ids);
+    imported.session.dispose();
+    final restored = await library.restoreBackup(source: archive);
+    for (final id in [imported.id, restored.entry.id]) {
+      final book = await library.openNotebook(id: id);
+      for (final (index, pageId) in (await book.pageIds()).indexed) {
+        final page = await book.loadPage(pageId: pageId);
+        final preview = await book.previewPage(pageId: pageId);
+        expect(Size(page.width, page.height), sizes[index]);
+        expect(Size(preview.width, preview.height), sizes[index]);
+        expect(preview.strokes.length, index == 2 ? 2 : 1);
+        final image = page.strokes.first.media!;
+        expect(image.fixed, isTrue);
+        expect(Size(image.width, image.height), sizes[index]);
+      }
+      final exported = await File('${scratch.path}/roundtrip.pdf')
+          .writeAsBytes(await book.exportPdf());
+      final rendered = await renderPdfPages(exported, scratch, 3);
+      for (final (index, raster) in rendered.indexed) {
+        expect(Size(raster.points!.width, raster.points!.height), sizes[index]);
+        final image = await decodeImageFromList(
+          await File(raster.path).readAsBytes(),
+        );
+        try {
+          final pixels = (await image.toByteData())!;
+          var minX = image.width, maxX = -1, minY = image.height, maxY = -1;
+          for (var y = 0; y < image.height; y += 3) {
+            for (var x = 0; x < image.width; x += 3) {
+              final offset = 4 * (image.width * y + x);
+              if (pixels.getUint8(offset) < 30 &&
+                  pixels.getUint8(offset + 2) > 225) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          expect(
+            (maxX - minX) * sizes[index].width / image.width,
+            closeTo(60, 3),
+          );
+          expect(
+            (maxY - minY) * sizes[index].height / image.height,
+            closeTo(60, 3),
+          );
+        } finally {
+          image.dispose();
+        }
+      }
+      book.dispose();
+    }
+  });
 
-    Future<void> draw(int page, int color, bool highlighter, double y) async {
-      await book.commitPageStroke(
-        pageId: page,
+  testWidgets('matches committed ink in native PDF rendering', (tester) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final entry = await library.create(title: 'Ink comparison source');
+    final source = await library.openNotebook(id: entry.entry.id);
+    await source.addPage();
+    await source.addPage();
+    final ids = await source.pageIds();
+    for (final (index, id) in ids.indexed) {
+      await source.commitText(
+        pageId: id,
+        position: const EraserPoint(x: 32, y: 16),
+        text: 'Source page ${index + 1}',
+        size: 14,
+        rgb: 0x141414,
+      );
+      await source.commitPageStroke(
+        pageId: id,
         input: StrokeInput(
-          width: highlighter ? 38 : 13,
-          rgb: color,
-          opacity: highlighter ? .45 : 1,
-          brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
-          line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
-          samples: [
-            PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
-            PointerSample(x: 370, y: y + 60, pressure: 1, timeMs: 10),
-            PointerSample(x: 650, y: y - 20, pressure: 1, timeMs: 20),
-          ],
+          width: 12,
+          rgb: [0xec2340, 0x1ba438, 0x2016d6][index],
+          opacity: 1,
+          brush: InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: const [PointerSample(x: 200, y: 24, pressure: 1, timeMs: 0)],
         ),
       );
     }
 
-    await draw(1, 0x3364c2, false, 230);
-    await draw(1, 0xd53ab1, true, 265);
-    await draw(second.page.pageId, 0x298262, false, 420);
-    book.dispose();
-    library.dispose();
+    Future<List<DocumentPageInput>> rasterize(Uint8List pdf) async {
+      final directory = await scratch.createTemp('rn219-');
+      final file = await File('${directory.path}/sample.pdf').writeAsBytes(pdf);
+      return renderPdfPages(file, directory, 3);
+    }
 
-    final exports = <MethodCall>[];
-    const channel = MethodChannel('org.rustnote/file_share');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      exports.add(call);
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
+    final imported = await library.importDocument(
+      title: 'Ink comparison',
+      paths: await rasterize(await source.exportPdf()),
+    );
+    source.dispose();
+    final book = imported.session;
+    addTearDown(book.dispose);
+    final pages = await book.pageIds();
+    final annotationPage = pages.last;
+    final rows = [
+      (InkBrush.pen, StrokeLine.fixed, .7, 0x1537ba, 1.0),
+      (InkBrush.pen, StrokeLine.variable, 2.4, 0xa11932, 1.0),
+      (InkBrush.fountain, StrokeLine.fixed, 4.5, 0x11623d, 1.0),
+      (InkBrush.pencil, StrokeLine.fixed, 6.0, 0xe52b95, .65),
+      (InkBrush.highlighter, StrokeLine.fixed, 10.0, 0xc335ac, .4),
+      (InkBrush.pen, StrokeLine.dotted, 1.25, 0x1537ba, 1.0),
+      (InkBrush.pencil, StrokeLine.variable, 5.0, 0x6235c7, .55),
+      (InkBrush.pencil, StrokeLine.dotted, 4.0, 0x176a39, .65),
+    ];
+    for (final (index, (brush, line, width, rgb, opacity)) in rows.indexed) {
+      await book.commitPageStroke(
+        pageId: annotationPage,
+        input: StrokeInput(
+          width: width,
+          rgb: rgb,
+          opacity: opacity,
+          brush: brush,
+          line: line,
+          samples: [
+            for (var i = 0; i <= 192; i++)
+              PointerSample(
+                x: 24 + i * .96 + 6 * math.sin(i / 8),
+                y: 47 + 27.0 * index + 8 * math.sin(i / 5),
+                pressure: .5 + .5 * math.sin(i / 9),
+                timeMs: 5 * i,
+              ),
+          ],
+        ),
+      );
+    }
+    final snapshot = await book.loadPage(pageId: annotationPage);
+    final marks = snapshot.strokes.map(InkPath.committed).toList();
+    final current = await book.exportPdf(pageId: annotationPage);
+    final selected = await rasterize(
+      await book.sharePdf(ids: [pages.last, pages.first]),
+    );
+    final all = await rasterize(await book.exportPdf());
+    final single = await rasterize(current);
+    expect(selected, hasLength(2));
+    expect(all, hasLength(3));
+    expect(single, hasLength(1));
+    for (final (path, index) in [
+      (selected.first, 0),
+      (selected.last, 2),
+      for (final (i, path) in all.indexed) (path, i),
+    ]) {
+      final image = await decodeImageFromList(
+        await File(path.path).readAsBytes(),
+      );
+      final pixels = (await image.toByteData())!;
+      final offset =
+          ((24 * image.height ~/ 1024) * image.width +
+              200 * image.width ~/ 768) *
+          4;
+      const colors = [0xec2340, 0x1ba438, 0x2016d6];
+      for (var channel = 0; channel < 3; channel++) {
+        expect(
+          pixels.getUint8(offset + channel),
+          closeTo(colors[index] >> (16 - 8 * channel) & 255, 4),
+        );
+      }
+      image.dispose();
+    }
+    expect(
+      await File(selected.last.path).readAsBytes(),
+      await File(single.single.path).readAsBytes(),
+    );
+    expect(
+      await File(all.last.path).readAsBytes(),
+      await File(single.single.path).readAsBytes(),
+    );
+
+    // Keep PDF object offsets intact while asking both native PDF engines
+    // to render the top-left 256 × 256 points at higher magnification.
+    final box =
+        '/MediaBox [0 0 ${snapshot.width.toStringAsFixed(3)} '
+        '${snapshot.height.toStringAsFixed(3)}]';
+    final enlarged = Uint8List.fromList(current);
+    final boxStart = latin1.decode(current).indexOf(box);
+    expect(boxStart, greaterThan(0));
+    enlarged.setRange(
+      boxStart,
+      boxStart + box.length,
+      ascii.encode(
+        '/MediaBox [0 ${snapshot.height - 256} 256 ${snapshot.height}]'
+            .padRight(box.length),
       ),
     );
-    await _launch(tester, _app(scratch));
-    await _tap(tester, find.text('PDF sample'));
-    await _waitFor(tester, _canvas);
-    final pages = find.byTooltip('Pages');
-    final share = find.byTooltip('Share');
-    expect(tester.getCenter(pages).dx, closeTo(tester.getCenter(share).dx, 1));
-    expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
-    await _tap(tester, pages);
-    await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
-    await _tap(tester, find.bySemanticsLabel('Open page 2'));
-    await _waitFor(tester, find.text('Page 2 of 2'));
 
-    await _tap(tester, share);
-    expect(find.text('Share “PDF sample”'), findsOneWidget);
-    expect(find.text('Link'), findsNothing);
-    expect(find.text('Gallery'), findsNothing);
-    await _tap(tester, find.text('Cancel'));
-    expect(exports, isEmpty);
-
-    for (final (index, (scope, filename)) in [
-      ('Current page', 'PDF sample - Page 2.pdf'),
-      ('Entire notebook', 'PDF sample.pdf'),
-    ].indexed) {
-      await _tap(tester, share);
-      if (index == 0) await _tap(tester, find.text(scope));
-      await _tap(tester, find.text('Share PDF'));
-      await _waitUntil(tester, () => exports.length == index + 1);
-      await tester.pumpAndSettle();
-      final call = exports.last;
-      expect(call.method, 'shareFile');
-      expect(call.arguments['mimeType'], 'application/pdf');
-      expect(call.arguments['width'], greaterThan(0));
-      expect(call.arguments['height'], greaterThan(0));
-      final file = File(call.arguments['path'] as String);
-      expect(file.uri.pathSegments.last, filename);
-      final pdf = latin1.decode(await file.readAsBytes());
-      expect(pdf, startsWith('%PDF-1.7'));
-      expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
-      expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
-    }
-    for (final (format, mime) in [
-      ('Note', 'application/octet-stream'),
-      ('JPG', 'image/jpeg'),
-      ('PNG', 'image/png'),
-    ]) {
-      final count = exports.length;
-      await _tap(tester, share);
-      await _tap(tester, find.widgetWithText(ChoiceChip, format));
-      await _tap(tester, find.text('Share $format'));
-      await _waitUntil(tester, () => exports.length > count, attempts: 600);
-      await tester.pumpAndSettle();
-      final call = exports.last;
-      expect(call.method, 'shareFile');
-      expect(call.arguments['mimeType'], mime);
-      final file = File(call.arguments['path'] as String);
-      if (format == 'Note') {
-        expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
-        final target = await openLibraryIn((await _scratch()).path);
-        final copy = await target.restoreBackup(source: file.path);
-        final restored = await target.openNotebook(id: copy.entry.id);
-        expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
-        expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
-        restored.dispose();
-        target.dispose();
-      } else {
-        expect(
-          file.uri.pathSegments.last,
-          'PDF sample - Page 2.${format.toLowerCase()}',
+    final backdrop = await decodeImageFromList(marks.first.png!);
+    try {
+      for (final (path, pageWidth, pageHeight) in [
+        (single.single, snapshot.width, snapshot.height),
+        ((await rasterize(enlarged)).single, 256.0, 256.0),
+      ]) {
+        final rendered = await decodeImageFromList(
+          await File(path.path).readAsBytes(),
         );
-        final bytes = await file.readAsBytes();
-        expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
-        final image = await decodeImageFromList(bytes);
-        expect((image.width, image.height), (1536, 2048));
-        final pixels = (await image.toByteData())!;
-        final offset = (840 * image.width + 200) * 4;
-        expect(
-          pixels.getUint8(offset + 1),
-          greaterThan(pixels.getUint8(offset)),
+        final recorder = PictureRecorder();
+        final scale = rendered.height / pageHeight;
+        final canvas = Canvas(recorder)
+          ..scale(rendered.width / pageWidth, scale);
+        marks.first.draw(canvas, {marks.first.id!: backdrop});
+        for (final mark in marks.skip(1)) {
+          mark.draw(canvas, const {});
+        }
+        final picture = recorder.endRecording();
+        final reference = await picture.toImage(
+          rendered.width,
+          rendered.height,
         );
-        image.dispose();
+        final actual = (await rendered.toByteData())!;
+        final expected = (await reference.toByteData())!;
+        final isEnlarged = pageHeight == 256.0;
+        for (final (index, (brush, line, _, rgb, _)) in rows.indexed) {
+          final y = 47 + 27 * index;
+          final channel = [
+            rgb >> 16,
+            (rgb >> 8) & 255,
+            rgb & 255,
+          ].indexed.reduce((a, b) => a.$2 < b.$2 ? a : b).$1;
+          final actualInk = [0, 0, 0];
+          final expectedInk = [0, 0, 0];
+          var difference = 0;
+          for (
+            var py = ((y - 14) * scale).ceil();
+            py < (y + 14) * scale;
+            py++
+          ) {
+            for (var px = (14 * scale).ceil(); px < 224 * scale; px++) {
+              final offset = (py * rendered.width + px) * 4;
+              for (var c = 0; c < 3; c++) {
+                final a = 255 - actual.getUint8(offset + c);
+                final b = 255 - expected.getUint8(offset + c);
+                actualInk[c] += a;
+                expectedInk[c] += b;
+                if (c == channel) difference += (a - b).abs();
+              }
+            }
+          }
+          final ratios = [
+            for (var c = 0; c < 3; c++) actualInk[c] / expectedInk[c],
+          ];
+          final error = difference / expectedInk[channel];
+          final description =
+              '$brush $line at ${scale.toStringAsFixed(2)} px/pt';
+          debugPrint('RN219 scale=$scale row=$index ink=$ratios error=$error');
+          // Native rasterizers round and antialias subpixel edges differently.
+          // Check all channels so a darkened or untinted pencil cannot pass.
+          for (final ratio in ratios) {
+            expect(
+              ratio,
+              closeTo(1, isEnlarged ? .16 : .23),
+              reason: 'Channel coverage for $description',
+            );
+          }
+          // At normal zoom, a pencil dot spans only a few pixels and the
+          // grain is resampled differently by Flutter and native renderers.
+          final pixelTolerance = switch ((isEnlarged, brush, line)) {
+            (false, InkBrush.pencil, StrokeLine.dotted) => .39,
+            (false, _, _) => .31,
+            (true, InkBrush.pencil, _) => .18,
+            (true, _, _) => .085,
+          };
+          expect(
+            error,
+            lessThan(pixelTolerance),
+            reason: 'Pixel error for $description',
+          );
+        }
+        picture.dispose();
+        reference.dispose();
+        rendered.dispose();
       }
+    } finally {
+      backdrop.dispose();
     }
-    await _returnToLibrary(tester);
-    await _unmount(tester);
   });
+
+  testWidgets(
+    'shares selected PDF pages, an editable note and multiple images',
+    (tester) async {
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final created = await library.create(title: 'PDF sample');
+      final book = await library.openNotebook(id: created.entry.id);
+      final second = await book.addPage();
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      await book.setPaper(pageId: second.page.pageId, paper: PagePaper.lined);
+
+      Future<void> draw(int page, int color, bool highlighter, double y) async {
+        await book.commitPageStroke(
+          pageId: page,
+          input: StrokeInput(
+            width: highlighter ? 38 : 13,
+            rgb: color,
+            opacity: highlighter ? .45 : 1,
+            brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
+            line: highlighter ? StrokeLine.fixed : StrokeLine.dashed,
+            samples: [
+              PointerSample(x: 100, y: y, pressure: 1, timeMs: 0),
+              PointerSample(x: 370, y: y + 60, pressure: 1, timeMs: 10),
+              PointerSample(x: 650, y: y - 20, pressure: 1, timeMs: 20),
+            ],
+          ),
+        );
+      }
+
+      await draw(1, 0x3364c2, false, 230);
+      await draw(1, 0xd53ab1, true, 265);
+      await draw(second.page.pageId, 0x298262, false, 420);
+      book.dispose();
+      library.dispose();
+
+      final exports = <MethodCall>[];
+      const channel = MethodChannel('org.rustnote/file_share');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        exports.add(call);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text('PDF sample'));
+      await _waitFor(tester, _canvas);
+      final pages = find.byTooltip('Pages');
+      final share = find.byTooltip('Share');
+      expect(
+        tester.getCenter(pages).dx,
+        closeTo(tester.getCenter(share).dx, 1),
+      );
+      expect(tester.getCenter(pages).dy, lessThan(tester.getCenter(share).dy));
+      await _tap(tester, pages);
+      await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
+      await _tap(tester, find.bySemanticsLabel('Open page 2'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
+
+      await _tap(tester, share);
+      expect(find.text('Share “PDF sample”'), findsOneWidget);
+      expect(find.text('Link'), findsNothing);
+      expect(find.text('Gallery'), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      expect(exports, isEmpty);
+
+      for (final (index, filename) in [
+        'PDF sample - Page 2.pdf',
+        'PDF sample.pdf',
+      ].indexed) {
+        await _tap(tester, share);
+        expect(find.text('All'), findsOneWidget);
+        if (index == 0) {
+          await _tap(tester, find.text('Page range'));
+          await _tap(tester, find.bySemanticsLabel('Select page 1'));
+          await _tap(tester, find.byType(BackButton).last);
+        }
+        await _tap(tester, find.text('Share PDF'));
+        await _waitUntil(tester, () => exports.length == index + 1);
+        await tester.pumpAndSettle();
+        final call = exports.last;
+        expect(call.method, 'shareFile');
+        expect(call.arguments['mimeType'], 'application/pdf');
+        expect(call.arguments['width'], greaterThan(0));
+        expect(call.arguments['height'], greaterThan(0));
+        final file = File(call.arguments['path'] as String);
+        expect(file.uri.pathSegments.last, filename);
+        final pdf = latin1.decode(await file.readAsBytes());
+        expect(pdf, startsWith('%PDF-1.7'));
+        expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
+        expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
+      }
+      for (final (format, mime) in [
+        ('Note', 'application/octet-stream'),
+        ('JPG', 'image/jpeg'),
+        ('PNG', 'image/png'),
+      ]) {
+        final count = exports.length;
+        await _tap(tester, share);
+        await _tap(tester, find.widgetWithText(ChoiceChip, format));
+        await _tap(tester, find.text('Share $format'));
+        await _waitUntil(tester, () => exports.length > count, attempts: 600);
+        await tester.pumpAndSettle();
+        final call = exports.last;
+        expect(call.method, 'shareFile');
+        expect(call.arguments['mimeType'], mime);
+        final file = File(call.arguments['path'] as String);
+        if (format == 'Note') {
+          expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+          final target = await openLibraryIn((await _scratch()).path);
+          final copy = await target.restoreBackup(source: file.path);
+          final restored = await target.openNotebook(id: copy.entry.id);
+          expect((await restored.loadPage(pageId: 1)).strokes, hasLength(2));
+          expect((await restored.loadPage(pageId: 2)).strokes, hasLength(1));
+          restored.dispose();
+          target.dispose();
+        } else {
+          expect(
+            file.uri.pathSegments.last,
+            'PDF sample - Page 1.${format.toLowerCase()}',
+          );
+          final paths = call.arguments['paths'] as List;
+          expect(paths, hasLength(2));
+          final bytes = await File(paths.last as String).readAsBytes();
+          expect(bytes.take(2), format == 'PNG' ? [137, 80] : [255, 216]);
+          final image = await decodeImageFromList(bytes);
+          expect((image.width, image.height), (1536, 2048));
+          final pixels = (await image.toByteData())!;
+          final offset = (840 * image.width + 200) * 4;
+          expect(
+            pixels.getUint8(offset + 1),
+            greaterThan(pixels.getUint8(offset)),
+          );
+          image.dispose();
+        }
+      }
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    },
+  );
 
   testWidgets(
     'inserts mixed media and scrolls a dense notebook in both orientations',
@@ -1892,6 +3825,7 @@ void main() {
       FileSelectorPlatform.instance = files;
       addTearDown(() => FileSelectorPlatform.instance = originalFiles);
       await _tap(tester, find.byTooltip('Add photo'));
+      expect(find.text('Import PDF or PowerPoint'), findsNothing);
       await _tap(tester, find.text('From your files'));
       expect(controller.committed.value, hasLength(101));
       files.selection = photo;
@@ -1920,8 +3854,10 @@ void main() {
       tester.view.physicalSize = const Size(800, 1200);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
-      await _waitFor(tester, find.text('Page 1 of 7'));
+      await _waitFor(tester, find.text('Page 7 of 7'));
       final reopen = tester.widget<EditorScreen>(_editor).controller;
+      await reopen.goToPage(1);
+      await tester.pumpAndSettle();
       expect(reopen.committed.value.skip(100).map((mark) => mark.id), [
         101,
         102,
@@ -2077,6 +4013,69 @@ void main() {
       );
     },
   );
+
+  testWidgets('settings recover and permanently remove deleted notebooks', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    await _seedLegacy(scratch);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    Future<void> remove() async {
+      await _tap(tester, find.byTooltip('Notebook options'));
+      await _tap(tester, _menuItem('Delete notebook'));
+      await _tap(tester, find.text('Delete'));
+      await _waitFor(tester, _enabledNewNotebook());
+    }
+
+    await _tap(tester, find.byTooltip('Notebook options'));
+    await _tap(tester, _menuItem('Delete notebook'));
+    await _tap(tester, find.text('Cancel'));
+    await remove();
+    await _restart(tester, app);
+    expect(find.byTooltip('Notebook options'), findsNothing);
+    await _tap(tester, find.text('Settings'));
+    await _tap(tester, find.text('Light'));
+    await _tap(tester, find.text('About'));
+    expect(find.text('Open-source licenses'), findsOneWidget);
+    expect(find.text('GitHub repository').hitTestable(), findsOneWidget);
+    await _tap(tester, find.text('Recently deleted'));
+    await _tap(tester, find.byTooltip('Recover'));
+    await _waitFor(tester, find.text('No recently deleted notebooks'));
+    expect(find.byType(SnackBar), findsNothing);
+    await _tap(tester, find.byType(BackButton));
+    await _waitFor(tester, find.byTooltip('Notebook options'));
+    await remove();
+    await _tap(tester, find.text('Settings'));
+    tester.view.physicalSize = const Size(800, 1200);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('עורך המחברות'));
+    expect(find.text('מחוות'), findsOneWidget);
+    await _tap(tester, find.text('אודות'));
+    expect(find.text('רישיונות קוד פתוח'), findsOneWidget);
+    await _tap(tester, find.text('מראה'));
+    expect(
+      tester.getCenter(find.text('אודות')).dx,
+      greaterThan(tester.getCenter(find.text('בהיר')).dx),
+    );
+    await _tap(tester, find.text('נמחקו לאחרונה'));
+    await _tap(tester, find.byTooltip('מחיקה לצמיתות'));
+    await _tap(tester, find.text('ביטול'));
+    await _tap(tester, find.byTooltip('מחיקה לצמיתות'));
+    await _tap(tester, find.text('מחיקה לצמיתות'));
+    await _waitFor(tester, find.text('אין מחברות שנמחקו לאחרונה'));
+    expect(find.byType(SnackBar), findsNothing);
+    final check = await openLibraryIn(scratch.path);
+    expect(await check.recentlyDeleted(), isEmpty);
+    expect((await check.workspace()).notebooks, isEmpty);
+    check.dispose();
+  });
 
   testWidgets(
     'organizes ink, searches, sorts and restores settings in Hebrew RTL',
@@ -2256,12 +4255,35 @@ void main() {
       expect(find.text('Physics'), findsOneWidget);
 
       await _tap(tester, find.text('Settings'));
-      await _selectSetting(tester, 'Appearance', 'Dark');
+      await _tap(tester, find.text('Dark'));
       await _selectSetting(tester, 'Library view', 'List');
       await _selectSetting(tester, 'Sort by', 'Date created');
-      await _selectSetting(tester, 'Writing hand', 'Left');
-      await _tap(tester, find.text('Draw with finger'));
-      await _tap(tester, find.text('Save settings'));
+      await _tap(tester, find.text('Note editor'));
+      expect(find.text('Save settings'), findsNothing);
+      await _tap(tester, find.text('Template'));
+      await _tap(tester, find.text('Ruled'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Note title'));
+      await tester.enterText(find.byType(TextField), 'Journal');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await _selectSetting(tester, 'Include date', 'None');
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Typing'));
+      await _tap(tester, find.byTooltip('Bold'));
+      await _tap(tester, find.byTooltip('Increase size'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Handwriting & drawing'));
+      expect(find.text('Writing hand'), findsNothing);
+      await _tap(tester, find.text('Shape detection'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.text('Gestures'));
+      await _tap(tester, find.text('2 finger double tap'));
+      await tester.ensureVisible(find.text('Draw with fingers'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Draw with fingers'));
+      await _tap(tester, find.byType(BackButton));
+      await _tap(tester, find.byType(BackButton));
       await _waitFor(tester, find.byTooltip('Switch to grid view'));
 
       await _restart(tester, app);
@@ -2276,6 +4298,22 @@ void main() {
       expect(restored.preferences.ascending, isTrue);
       expect(restored.preferences.sortBy.name, 'created');
       expect(restored.preferences.fingerDrawing, isTrue);
+      final defaults = restored.preferences.editor!;
+      expect(defaults.historyGesture, 1);
+      expect(defaults.shapeHold, isFalse);
+      expect(defaults.bold, isTrue);
+      expect(defaults.fontSize, 15);
+      expect(defaults.title, 'Journal');
+      await _tap(tester, _enabledNewNotebook());
+      expect(find.text('Journal'), findsOneWidget);
+      await _tap(tester, find.text('Create'));
+      await _waitFor(tester, find.text('Journal'));
+      final created = (await check.workspace()).notebooks.singleWhere(
+        (book) => book.title == 'Journal',
+      );
+      final session = await check.openNotebook(id: created.id);
+      expect((await session.loadSnapshot()).paper, PagePaper.lined);
+      session.dispose();
       expect(
         restored.folders.singleWhere((folder) => folder.name == 'School').color,
         0x7155a6,
@@ -2294,10 +4332,10 @@ void main() {
         tester,
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
       );
-      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _waitFor(tester, find.text('Page 2 of 2'));
       expect(
         tester.widget<EditorScreen>(_editor).controller.leftHanded,
-        isTrue,
+        isFalse,
       );
       expect(
         tester.widget<EditorScreen>(_editor).controller.fingerDrawing,
@@ -2305,16 +4343,16 @@ void main() {
       );
       expect(
         tester.getCenter(find.byTooltip('Add page')).dx,
-        lessThan(rightToolbarX),
+        equals(rightToolbarX),
       );
       expect(find.byTooltip('Eraser').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Paper template').hitTestable(), findsOneWidget);
       final reopened = tester.widget<EditorScreen>(_editor).controller;
-      expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
-
-      await _scrollPages(tester, 1);
-      await _waitFor(tester, find.text('Page 2 of 2'));
       expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
+
+      await _scrollPages(tester, -1);
+      await _waitFor(tester, find.text('Page 1 of 2'));
+      expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
       await _returnToLibrary(tester);
       expect(tester.widget<Text>(_libraryLocation).data, 'Science');
 

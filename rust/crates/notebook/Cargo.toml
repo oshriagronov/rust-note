@@ -13,6 +13,7 @@ unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 unicode-segmentation = "1"
 flate2 = { version = "1", default-features = false, features = ["miniz_oxide"] }
+hayro-syntax = { version = "0.10", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"

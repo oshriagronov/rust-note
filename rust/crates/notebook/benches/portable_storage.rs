@@ -167,6 +167,7 @@ fn sample_stroke(page: u32, id: u32, max_samples: u32) -> Stroke {
     let row = f64::from(id % 32);
     let column = f64::from(id % 5);
     Stroke {
+        history_sequence: 0,
         shape: None,
         media: None,
         id,

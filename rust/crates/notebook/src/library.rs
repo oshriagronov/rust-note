@@ -23,6 +23,8 @@ const LIBRARY_LOCK: &str = ".library.lock";
 const CREATE_PREFIX: &str = ".creating-";
 const DELETED_PREFIX: &str = ".deleted-";
 
+const PURGING_PREFIX: &str = ".deleted-purging-";
+
 pub struct Library {
     directory: PathBuf,
 }
@@ -69,6 +71,19 @@ impl Library {
 
         let _lock = library.lock()?;
         library.migrate_legacy(support)?;
+        // Finish only removals already confirmed and staged before interruption.
+        for child in fs::read_dir(&library.directory)? {
+            let child = child?;
+            if child
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_prefix(PURGING_PREFIX))
+                .is_some_and(|id| validate_id(id).is_ok())
+                && child.file_type()?.is_dir()
+            {
+                let _ = fs::remove_dir_all(child.path());
+            }
+        }
         // Confirm both directory entries after migration, including a retry.
         File::open(&library.directory)?.sync_all()?;
         File::open(support)?.sync_all()?;
@@ -111,16 +126,19 @@ impl Library {
         })
     }
 
-    pub fn thumbnail(&self, id: &str) -> Result<(Page, Vec<StrokeGeometry>), StoreError> {
+    pub fn thumbnail(
+        &self,
+        id: &str,
+    ) -> Result<(Page, Vec<StrokeGeometry>, crate::edit::Paper), StoreError> {
         let path = self.active_path(id)?;
         let manifest = manifest_for_id(&path, id)?;
-        let strokes = preview(&path, &manifest)?;
+        let (strokes, paper) = preview(&path, &manifest)?;
         let page = manifest
             .pages
             .into_iter()
             .next()
             .ok_or(StoreError::InvalidManifest)?;
-        Ok((page, strokes))
+        Ok((page, strokes, paper))
     }
 
     pub fn create_folder(
@@ -189,6 +207,18 @@ impl Library {
         })
     }
 
+    pub fn remember_page(&self, id: &str, page_id: u32) -> Result<bool, StoreError> {
+        self.update_workspace(|workspace| {
+            self.active_path(id)?;
+            workspace
+                .notebooks
+                .entry(id.to_owned())
+                .or_default()
+                .last_viewed_page = Some(page_id);
+            Ok(())
+        })
+    }
+
     pub fn set_preferences(&self, preferences: Preferences) -> Result<bool, StoreError> {
         self.update_workspace(|workspace| {
             workspace.preferences = preferences;
@@ -210,7 +240,7 @@ impl Library {
         let mut workspace = Workspace::read(&self.directory)?;
         let mut stale = Vec::new();
         for id in workspace.notebooks.keys() {
-            if !path_exists(&self.path_for_id(id)?)? {
+            if !path_exists(&self.path_for_id(id)?)? && !path_exists(&self.deleted_path(id)?)? {
                 stale.push(id.clone());
             }
         }
@@ -244,6 +274,27 @@ impl Library {
             entry: entry_from_manifest(store.notebook().manifest()),
             durable,
         })
+    }
+
+    /// Publish only after every source page has been imported successfully.
+    pub fn import_document(
+        &self,
+        title: &str,
+        paths: Vec<crate::media::StagedPage>,
+    ) -> Result<(Store, bool), StoreError> {
+        let _lock = self.lock()?;
+        let (id, path) = self.new_notebook_path()?;
+        let temporary = Builder::new()
+            .prefix(CREATE_PREFIX)
+            .tempdir_in(&self.directory)?;
+        let manifest = Manifest::new(id, title.into());
+        let mut store = Store::create(temporary.path(), &manifest)?;
+        store.stage_pages(paths, true)?;
+        File::open(temporary.path())?.sync_all()?;
+        store.relocate(&path)?;
+        // Keep the validated pages and writer lock for the editor instead of
+        // replaying the entire newly published journal from disk.
+        Ok((store, sync_directory(&self.directory)))
     }
 
     pub fn open_default(&self) -> Result<Store, StoreError> {
@@ -322,6 +373,69 @@ impl Library {
         Ok(sync_directory(&self.directory))
     }
 
+    fn deleted_path(&self, id: &str) -> Result<PathBuf, StoreError> {
+        validate_id(id)?;
+        Ok(self.directory.join(format!("{DELETED_PREFIX}{id}")))
+    }
+
+    pub fn recently_deleted(&self) -> Result<Vec<NotebookEntry>, StoreError> {
+        let _lock = self.lock()?;
+        let mut entries = Vec::new();
+        for child in fs::read_dir(&self.directory)? {
+            let child = child?;
+            let name = child.file_name();
+            let Some(id) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(DELETED_PREFIX))
+            else {
+                continue;
+            };
+            if validate_id(id).is_err() || !child.file_type()?.is_dir() {
+                continue;
+            }
+            match manifest_for_id(&child.path(), id) {
+                Ok(manifest) => entries.push(entry_from_manifest(&manifest)),
+                Err(error) if unreadable_manifest(&error) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        entries.sort_by(|a, b| (&a.title, &a.id).cmp(&(&b.title, &b.id)));
+        Ok(entries)
+    }
+
+    pub fn recover_deleted(&self, id: &str) -> Result<bool, StoreError> {
+        let _lock = self.lock()?;
+        let path = self.checked_deleted_path(id)?;
+        let _writer = lock_notebook(&path)?;
+        manifest_for_id(&path, id)?;
+        read_notebook(&path)?;
+        fs::rename(path, self.path_for_id(id)?)?;
+        Ok(sync_directory(&self.directory))
+    }
+
+    pub fn purge_deleted(&self, id: &str) -> Result<bool, StoreError> {
+        let _lock = self.lock()?;
+        let path = self.checked_deleted_path(id)?;
+        let _writer = lock_notebook(&path)?;
+        manifest_for_id(&path, id)?;
+        let staged = self.directory.join(format!("{PURGING_PREFIX}{id}"));
+        if path_exists(&staged)? {
+            return Err(StoreError::Incomplete);
+        }
+        fs::rename(path, &staged)?;
+        File::open(&self.directory)?.sync_all()?;
+        fs::remove_dir_all(staged)?;
+        Ok(sync_directory(&self.directory))
+    }
+
+    fn checked_deleted_path(&self, id: &str) -> Result<PathBuf, StoreError> {
+        let deleted = self.deleted_path(id)?;
+        if path_exists(&self.path_for_id(id)?)? || !fs::symlink_metadata(&deleted)?.is_dir() {
+            return Err(StoreError::Incomplete);
+        }
+        Ok(deleted)
+    }
+
     fn lock(&self) -> Result<File, StoreError> {
         lock_directory(&self.directory, LIBRARY_LOCK)
     }
@@ -393,9 +507,41 @@ impl Library {
             manifest.pages[0].width = crate::document::MAX_PAGE_DIMENSION;
             manifest.pages[0].height = crate::document::MAX_PAGE_DIMENSION;
         }
+        let mut workspace = self.live_workspace()?;
+        if let Some(d) = &workspace.preferences.editor
+            && !infinite_canvas
+        {
+            use crate::edit::Paper;
+            let page = &mut manifest.pages[0];
+            (page.width, page.height) = match d.page_size {
+                1 => (768., 994.),
+                2 => (768., 1086.),
+                _ => (768., 1024.),
+            };
+            if d.landscape {
+                std::mem::swap(&mut page.width, &mut page.height);
+            }
+            if d.paper_rgb != 0xfffefa {
+                page.background = crate::document::Background::Tint(d.paper_rgb);
+            }
+            if d.paper != 0 {
+                let paper = [
+                    Paper::Blank,
+                    Paper::Lined,
+                    Paper::Grid,
+                    Paper::Dots,
+                    Paper::DenseGrid,
+                ][d.paper as usize];
+                manifest.layout = Some(crate::document::PageLayout {
+                    original: 1,
+                    last_id: 1,
+                    history_floor: 0,
+                    retained_template: Some((1, paper)),
+                });
+            }
+        }
         let mut store = Store::create(temporary.path(), &manifest)?;
         let organization_durable = if let Some(folder_id) = folder_id {
-            let mut workspace = self.live_workspace()?;
             workspace.check_folder(Some(folder_id))?;
             // Publish membership first. Without an active directory an interrupted
             // creation is invisible and its unused metadata can be pruned on retry.

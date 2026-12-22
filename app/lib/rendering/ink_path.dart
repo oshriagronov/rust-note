@@ -15,7 +15,7 @@ class InkPath {
   }) : paint = (Paint()
          ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
 
-  factory InkPath.committed(RenderedStroke stroke) {
+  factory InkPath.committed(RenderedStroke stroke, {bool trackSamples = true}) {
     final ink = InkPath(
       brush: stroke.brush,
       rgb: stroke.rgb,
@@ -23,6 +23,7 @@ class InkPath {
       id: stroke.id,
       media: stroke.media,
     );
+    ink._trackSamples = trackSamples;
     if (stroke.media?.outline case final commands?) {
       for (var i = 0; i < commands.length;) {
         final opcode = commands[i++].toInt();
@@ -41,6 +42,9 @@ class InkPath {
         }
       }
     }
+    if (trackSamples && stroke.points.isNotEmpty) {
+      ink._samples = Float32List(stroke.points.length * 3);
+    }
     for (final point in stroke.points) {
       if (point.breakBefore) ink.startSegment();
       ink.add(Offset(point.x, point.y), point.radius);
@@ -53,19 +57,21 @@ class InkPath {
   final RenderedMedia? media;
   Uint8List? get png => media?.png;
 
+  Rect? _inkBounds;
   Rect get bounds {
     final item = media;
     if (item == null) {
-      return path.getBounds();
+      return id == null ? path.getBounds() : (_inkBounds ??= path.getBounds());
     }
     return boundsOf(
       rectCorners(item.localBounds).map(item.transform.apply).toList(),
     );
   }
 
-  bool containsMedia(Offset pagePosition) {
+  bool hitsEditableMedia(Offset pagePosition) {
     final item = media;
     return item != null &&
+        !item.fixed &&
         item.localBounds.contains(item.transform.inverseApply(pagePosition));
   }
 
@@ -171,7 +177,66 @@ class InkPath {
     return shader;
   }
 
+  // Packed x, y, radius triples for fast swept-circle tests on committed
+  // ink. A negative radius starts a new fragment (including dotted lines).
+  bool _trackSamples = true;
+  Float32List? _samples;
+  int _used = 0;
+
+  bool touches(Offset a, Offset b, double radius) {
+    final points = _samples;
+    if (points == null) return false;
+    final left = math.min(a.dx, b.dx), right = math.max(a.dx, b.dx);
+    final top = math.min(a.dy, b.dy), bottom = math.max(a.dy, b.dy);
+    for (var i = 0; i < _used; i += 3) {
+      final j = points[i + 2] < 0 || i == 0 ? i : i - 3;
+      final r = radius + math.max(points[i + 2].abs(), points[j + 2].abs());
+      final x = points[i], y = points[i + 1], u = points[j], v = points[j + 1];
+      if (math.min(x, u) > right + r ||
+          math.max(x, u) < left - r ||
+          math.min(y, v) > bottom + r ||
+          math.max(y, v) < top - r) {
+        continue;
+      }
+      final c = Offset(x, y), d = Offset(u, v);
+      if (_near(a, c, d, r) ||
+          _near(b, c, d, r) ||
+          _near(c, a, b, r) ||
+          _near(d, a, b, r) ||
+          (_side(a, b, c) * _side(a, b, d) < 0 &&
+              _side(c, d, a) * _side(c, d, b) < 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static double _side(Offset a, Offset b, Offset p) =>
+      (b.dx - a.dx) * (p.dy - a.dy) - (b.dy - a.dy) * (p.dx - a.dx);
+
+  static bool _near(Offset p, Offset a, Offset b, double radius) {
+    final delta = b - a;
+    final length = delta.distanceSquared;
+    final v = p - a;
+    final t = length == 0
+        ? 0.0
+        : ((v.dx * delta.dx + v.dy * delta.dy) / length).clamp(0.0, 1.0);
+    return (v - delta * t).distanceSquared <= radius * radius;
+  }
+
   void add(Offset point, double radius) {
+    if (id != null && media == null) {
+      _inkBounds = null;
+    }
+    if (_trackSamples && id != null && media == null) {
+      var points = _samples ??= Float32List(12);
+      if (_used == points.length) {
+        points = _samples = Float32List(_used * 2)..setAll(0, points);
+      }
+      points[_used++] = point.dx;
+      points[_used++] = point.dy;
+      points[_used++] = _previous == null ? -radius : radius;
+    }
     if (brush == InkBrush.fountain) {
       // Sweep the long edge of a slanted nib. Keep winding clockwise.
       const axis = Offset(.8660254, -.5);

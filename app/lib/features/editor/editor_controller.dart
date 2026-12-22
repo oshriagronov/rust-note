@@ -1,3 +1,4 @@
+import 'dart:typed_data' show Uint32List;
 import 'dart:async';
 import 'dart:collection';
 import 'dart:developer';
@@ -9,18 +10,22 @@ import 'package:flutter/foundation.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import 'eraser_preview.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
+import 'text_line_snap.dart';
+import '../../platform/zoom_haptics.dart';
 
-typedef PageArtwork = ({PagePaper paper, List<InkPath> ink});
-typedef _CachedPage = ({
-  PageDetails details,
-  PageArtwork artwork,
-  bool canUndo,
-  bool canRedo,
+typedef PageArtwork = ({int? paperRgb, PagePaper paper, List<InkPath> ink});
+typedef _CachedPage = ({PageDetails details, PageArtwork artwork});
+
+typedef PageDetails = ({
+  String title,
+  int id,
+  Size size,
+  int maxStrokeSamples,
+  int? paperRgb,
 });
-
-typedef PageDetails = ({String title, int id, Size size, int maxStrokeSamples});
 
 class EditorController extends ChangeNotifier {
   EditorController({
@@ -32,6 +37,7 @@ class EditorController extends ChangeNotifier {
     this.loadPagePreview,
     this.exportPdf,
     this.exportNote,
+    this.sharePdf,
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
@@ -46,10 +52,18 @@ class EditorController extends ChangeNotifier {
     this.stepHistory,
     this.addPage,
     this.managePage,
+    this.movePages,
+    this.deletePages,
     this.loadSizes,
     this.leftHanded = false,
     this.fingerDrawing = false,
-  }) : infiniteCanvas = page.infiniteCanvas,
+    this.editorDefaults,
+    List<ToolPresets> presets = const [],
+    List<ToolSelection> toolSelections = const [],
+    this.onToolPreferencesChanged,
+  }) : _presets = {for (final p in presets) p.tool: p},
+       _toolSelections = {for (final s in toolSelections) s.tool: s},
+       infiniteCanvas = page.infiniteCanvas,
        _pages = [
          ...(pages ??
              [
@@ -71,7 +85,8 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<PagePreview> Function(int)? loadPagePreview;
   final Future<Uint8List> Function(int?)? exportPdf;
-  final Future<void> Function(String)? exportNote;
+  final Future<void> Function(String, List<int>)? exportNote;
+  final Future<Uint8List> Function(List<int>)? sharePdf;
 
   final Future<AddedPage> Function()? addPage;
   final Future<List<PageSize>> Function()? loadSizes;
@@ -82,6 +97,8 @@ class EditorController extends ChangeNotifier {
     PagePaper? paper,
   })?
   managePage;
+  final Future<bool> Function(List<int>, int)? movePages;
+  final Future<bool> Function(List<int>)? deletePages;
   int layoutRevision = 0;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
@@ -107,6 +124,7 @@ class EditorController extends ChangeNotifier {
   bool _loadingNearby = false;
   int? _viewportTarget;
   int pageJump = 0;
+  final eraserPreview = EraserPreview();
   final ValueNotifier<List<InkPath>> committed;
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
@@ -131,43 +149,139 @@ class EditorController extends ChangeNotifier {
     );
   }
 
-  final Map<WritingTool, int> _colors = {};
   final Map<WritingTool, double> _widths = {};
-  final Map<WritingTool, StrokeLine> _lines = {};
-  bool laserTail = true;
+  final void Function(ToolSelection, ToolPresets?)? onToolPreferencesChanged;
+  final Map<String, ToolPresets> _presets;
+  final Map<String, ToolSelection> _toolSelections;
 
-  void selectLaserTail(bool enabled) {
-    laserTail = enabled;
+  void applyToolPreferences(ToolSelection selection, ToolPresets? preset) {
+    _toolSelections[selection.tool] = selection;
+    if (preset != null) _presets[preset.tool] = preset;
     notifyListeners();
   }
 
-  bool partialEraser = false;
+  ToolSelection? get _selection => _toolSelections[tool.name];
+  int get widthSlot =>
+      _selection?.widthSlot ?? (tool == WritingTool.pencil ? 2 : 1);
+  List<double> get widths =>
+      _presets[tool.name]?.widthsTenths.map((w) => w / 10).toList() ??
+      switch (tool) {
+        WritingTool.eraser => [8, 16, 32],
+        WritingTool.highlighter => [10, 18, 28],
+        WritingTool.laser => [2, 3, 5],
+        _ => [1.6, 3.2, 6],
+      };
+  List<int> get swatches =>
+      _presets[tool.name]?.colors ??
+      (tool == WritingTool.laser
+          ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
+          : [tool.rgb, 0x3364c2, 0xc04968]);
+
+  void _updatePresets({List<double>? sizes, List<int>? colors}) {
+    _presets[tool.name] = ToolPresets(
+      tool: tool.name,
+      widthsTenths: Uint32List.fromList(
+        (sizes ?? widths).map((w) => (w * 10).round()).toList(),
+      ),
+      colors: Uint32List.fromList(colors ?? swatches),
+    );
+  }
+
+  void _changeToolSelection(
+    WritingTool target, {
+    int? widthSlot,
+    int? color,
+    StrokeLine? line,
+    bool? alternateMode,
+  }) {
+    final old = _toolSelections[target.name];
+    final selection = ToolSelection(
+      tool: target.name,
+      widthSlot: widthSlot ?? old?.widthSlot,
+      color: color ?? old?.color,
+      line: line ?? old?.line,
+      alternateMode: alternateMode ?? old?.alternateMode,
+    );
+    _toolSelections[target.name] = selection;
+    onToolPreferencesChanged?.call(selection, _presets[target.name]);
+    notifyListeners();
+  }
+
+  void customizeWidth(int index, double size) {
+    _updatePresets(sizes: widths.toList()..[index] = size);
+    selectSlot(index);
+  }
+
+  void selectSlot(int index) {
+    _widths.remove(tool);
+    _changeToolSelection(tool, widthSlot: index);
+  }
+
+  void addColor(int rgb) {
+    if (!swatches.contains(rgb)) _updatePresets(colors: [...swatches, rgb]);
+    selectColor(rgb);
+  }
+
+  void replaceColor(int original, int rgb) {
+    final next = swatches.toList();
+    final index = next.indexOf(original);
+    if (index < 0 || original == rgb) return;
+    // Swap existing colors to keep every slot and avoid duplicate swatches.
+    final other = next.indexOf(rgb);
+    if (other >= 0) next[other] = original;
+    next[index] = rgb;
+    _updatePresets(colors: next);
+    selectColor(rgb);
+  }
+
+  void removeColor(int rgb) {
+    if (swatches.length <= 1) return;
+    final next = swatches.toList()..remove(rgb);
+    final selected = color;
+    _updatePresets(colors: next);
+    selectColor(selected == rgb ? next.first : selected);
+  }
+
+  bool _alternateMode(WritingTool target) =>
+      _toolSelections[target.name]?.alternateMode ?? false;
+  bool get laserTail => !_alternateMode(WritingTool.laser);
+  bool get boxSelection => _alternateMode(WritingTool.lasso);
+  bool get partialEraser => _alternateMode(WritingTool.eraser);
+
+  void selectLaserTail(bool enabled) =>
+      _changeToolSelection(WritingTool.laser, alternateMode: !enabled);
+  void selectBox(bool box) =>
+      _changeToolSelection(WritingTool.lasso, alternateMode: box);
+  void selectEraserMode({required bool partial}) =>
+      _changeToolSelection(WritingTool.eraser, alternateMode: partial);
 
   StrokeLine get line =>
-      _lines[tool] ??
+      _selection?.line ??
       ((tool == WritingTool.pen ||
               tool == WritingTool.fountain ||
               tool == WritingTool.pencil)
           ? StrokeLine.variable
           : StrokeLine.fixed);
 
-  void selectLine(StrokeLine value) {
-    _lines[tool] = value;
-    notifyListeners();
-  }
+  void selectLine(StrokeLine value) => _changeToolSelection(tool, line: value);
 
-  void selectEraserMode({required bool partial}) {
-    partialEraser = partial;
-    notifyListeners();
-  }
+  int get color => _selection?.color ?? swatches.first;
+  double get width =>
+      _widths[tool] ??
+      (tool.hasPresets && tool != WritingTool.lasso
+          ? widths[widthSlot]
+          : tool.width);
+  int get penColor =>
+      _toolSelections['pen']?.color ??
+      _presets['pen']?.colors.first ??
+      WritingTool.pen.rgb;
 
-  int get color => _colors[tool] ?? tool.rgb;
-  double get width => _widths[tool] ?? tool.width;
-  int get penColor => _colors[WritingTool.pen] ?? WritingTool.pen.rgb;
-
+  final recentColors = <int>[];
   void selectColor(int value) {
-    _colors[tool] = value;
-    notifyListeners();
+    recentColors.remove(value);
+    recentColors.insert(0, value);
+    if (recentColors.length > 6) recentColors.removeLast();
+    _changeToolSelection(tool, color: value);
   }
 
   void selectWidth(double value) {
@@ -181,6 +295,7 @@ class EditorController extends ChangeNotifier {
   bool editing = false;
   Object? editError;
   final bool fingerDrawing;
+  final EditorDefaults? editorDefaults;
   bool pageDurabilityWarning = false;
   bool saving = false;
   bool reopening = false;
@@ -193,6 +308,7 @@ class EditorController extends ChangeNotifier {
   bool get canReopen =>
       _active == null && _pending.isEmpty && !reopening && !editing;
   bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
+  int get viewedPageId => _viewportTarget ?? page.id;
   int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
   final bool infiniteCanvas;
   int get pageCount => _pages.length;
@@ -202,11 +318,16 @@ class EditorController extends ChangeNotifier {
   // load cannot replace newer paper with an older snapshot.
   final _papers = <int, PagePaper>{};
   int paperRevision = 0;
+  int _artworkRevision = 0;
 
   PageArtwork? artworkAt(int id) {
     final artwork = _cachedPages[id]?.artwork;
     if (artwork == null) return null;
-    return (paper: _papers[id] ?? artwork.paper, ink: artwork.ink);
+    return (
+      paperRgb: artwork.paperRgb,
+      paper: _papers[id] ?? artwork.paper,
+      ink: artwork.ink,
+    );
   }
 
   void syncViewport(Set<int> nearby, int primary) {
@@ -260,8 +381,12 @@ class EditorController extends ChangeNotifier {
         if (next == null) return;
         try {
           final revision = layoutRevision;
+          final artworkRevision = _artworkRevision;
           final snapshot = await load(next);
-          if (revision != layoutRevision) continue;
+          if (revision != layoutRevision ||
+              artworkRevision != _artworkRevision) {
+            continue;
+          }
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
             _cachedPages[next] = _cache(snapshot);
@@ -298,23 +423,39 @@ class EditorController extends ChangeNotifier {
     PagePaper? template,
   }) async {
     final command = managePage;
-    if (!canReopen || command == null || infiniteCanvas) return;
-    editing = true;
-    pageError = null;
-    notifyListeners();
-    try {
-      final durable = await command(
+    if (command == null) return;
+    await _updatePageLayout(
+      () => command(
         pageId: id,
         action: action,
         destination: destination,
         paper: template,
-      );
+      ),
+    );
+  }
+
+  Future<bool> changeSelectedPages(List<int> ids, {int? destination}) async {
+    final move = movePages;
+    final delete = deletePages;
+    if (ids.isEmpty || move == null || delete == null) return false;
+    return _updatePageLayout(
+      () => destination == null ? delete(ids) : move(ids, destination),
+    );
+  }
+
+  Future<bool> _updatePageLayout(Future<bool> Function() command) async {
+    if (!canReopen || infiniteCanvas) return false;
+    editing = true;
+    pageError = null;
+    notifyListeners();
+    try {
+      final durable = await command();
       final sizes = await loadSizes!();
       final target = sizes.any((p) => p.id == page.id)
           ? page.id
           : sizes[(pageNumber - 1).clamp(0, sizes.length - 1)].id;
       final snapshot = await loadPage!(target);
-      if (_disposed) return;
+      if (_disposed) return false;
       _pages
         ..clear()
         ..addAll(sizes);
@@ -327,9 +468,13 @@ class EditorController extends ChangeNotifier {
       paperRevision++;
       pageJump++;
       _usePage(_cache(snapshot));
+      canUndo = snapshot.canUndo;
+      canRedo = snapshot.canRedo;
       pageDurabilityWarning = !durable;
+      return true;
     } catch (error) {
       pageError = error;
+      return false;
     } finally {
       editing = false;
       if (!_disposed) notifyListeners();
@@ -358,7 +503,9 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  WritingTool previousTool = WritingTool.pen;
   void selectTool(WritingTool value) {
+    if (value != _selectedTool) previousTool = _selectedTool;
     if (value != WritingTool.eraser) _lastNonEraser = value;
     _selectedTool = value;
     notifyListeners();
@@ -397,10 +544,25 @@ class EditorController extends ChangeNotifier {
       line: line,
       partialEraser: partialEraser,
     );
-    _updatePreview();
+    _scheduleHold(_active!, pagePosition);
+    if (tool == WritingTool.eraser) {
+      _extendEraser(_active!);
+    } else {
+      _updatePreview();
+    }
     // In a burst the controls are already locked by the pending save.
     if (updateControls) notifyListeners();
     return true;
+  }
+
+  void _extendEraser(StrokeCapture stroke) {
+    final point = stroke.lastSample;
+    eraserPreview.extend(
+      committed.value,
+      Offset(point.x, point.y),
+      stroke.width,
+      stroke.partialEraser,
+    );
   }
 
   Timer? _hold;
@@ -416,23 +578,82 @@ class EditorController extends ChangeNotifier {
     // Once corrected, even lift-off drift must leave the fitted geometry intact.
     if (stroke.correction != null) return;
     final added = stroke.add(event, pagePosition);
-    if (stroke.tool != WritingTool.eraser &&
-        commitShape != null &&
-        _moved(event)) {
+    if (stroke.tool == WritingTool.eraser) {
+      if (added) _extendEraser(stroke);
+      return;
+    }
+    if (_moved(event)) {
       _anchor = event.localPosition;
+      _recognitionRequest++;
       _hold?.cancel();
-      if (added) {
-        _hold = Timer(const Duration(milliseconds: 500), () {
-          final shape = recognizeShape(stroke.finish(), _scale);
-          if (shape == null) return;
-          stroke.correction = shape;
-          stroke.correctedPreview = shapePreview(shape);
-          _updatePreview();
-        });
-      }
+      if (added) _scheduleHold(stroke, pagePosition);
     }
     _updatePreview();
   }
+
+  void _scheduleHold(StrokeCapture stroke, Offset position) {
+    if (commitShape == null ||
+        !stroke.tool.usesStrokeCapture ||
+        stroke.tool == WritingTool.eraser) {
+      return;
+    }
+    final defaults = editorDefaults;
+    final lines = defaults?.straightLines ?? defaults?.shapeHold ?? true;
+    final shapes = defaults?.shapeHold ?? true;
+    final smart =
+        stroke.tool == WritingTool.highlighter &&
+        defaults?.smartHighlighter == true;
+    if (!lines && !shapes && !smart) return;
+    _hold?.cancel();
+    _hold = Timer(const Duration(milliseconds: 500), () async {
+      final input = stroke.finish();
+      final capture = ++_recognitionRequest;
+      ShapeInput? shape;
+      final start = input.samples.first;
+      if (smart &&
+          (position - Offset(start.x, start.y)).distance * _scale < 12) {
+        final artwork = committed.value
+            .where(
+              (item) =>
+                  item.png != null &&
+                  item.bounds.topLeft.distance < 1 &&
+                  (item.bounds.width - page.size.width).abs() < 1 &&
+                  (item.bounds.height - page.size.height).abs() < 1 &&
+                  item.bounds.contains(position),
+            )
+            .firstOrNull;
+        if (artwork != null) {
+          try {
+            final band = await snapDocumentLine(artwork, position);
+            if (band != null) {
+              shape = ShapeInput(
+                kind: ShapeKind.line,
+                start: EraserPoint(x: band.left, y: band.center.dy),
+                end: EraserPoint(x: band.right, y: band.center.dy),
+                width: band.height.clamp(1.0, 128.0),
+                brush: input.brush,
+                opacity: input.opacity,
+                rgb: input.rgb,
+              );
+            }
+          } catch (_) {
+            // Unavailable image data leaves the original freehand stroke intact.
+          }
+        }
+      }
+      if (_disposed || _active != stroke || capture != _recognitionRequest) {
+        return;
+      }
+      shape ??= recognizeShape(input, _scale, lines: lines, shapes: shapes);
+      if (shape == null) return;
+      stroke.correction = shape;
+      stroke.correctedPreview = shapePreview(shape);
+      _updatePreview();
+      if (defaults?.canvasHaptics == true) unawaited(vibrateZoomStop());
+    });
+  }
+
+  int _recognitionRequest = 0;
 
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
@@ -447,6 +668,7 @@ class EditorController extends ChangeNotifier {
     if (stroke == null || pointer != stroke.pointer) return;
     _hold?.cancel();
     if (stroke.tool == WritingTool.eraser) {
+      _extendEraser(stroke);
       _active = null;
       final points = stroke
           .finish()
@@ -454,10 +676,7 @@ class EditorController extends ChangeNotifier {
           .map((sample) => EraserPoint(x: sample.x, y: sample.y))
           .toList();
       unawaited(
-        _applyEdit(
-          () => erase!(points, stroke.width, stroke.partialEraser),
-          eraserPreview: stroke.preview,
-        ),
+        _applyEdit(() => erase!(points, stroke.width, stroke.partialEraser)),
       );
       return;
     }
@@ -469,6 +688,7 @@ class EditorController extends ChangeNotifier {
 
   void cancel(int pointer) {
     if (_active?.pointer != pointer) return;
+    eraserPreview.clear();
     _hold?.cancel();
     _active = null;
     _updatePreview();
@@ -573,7 +793,7 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        penColor,
+        editorDefaults?.fontRgb ?? penColor,
       ),
     );
     return editError == null;
@@ -600,34 +820,58 @@ class EditorController extends ChangeNotifier {
   }
 
   void _applyUpdate(EditorUpdate update) {
-    if (update.removed.isNotEmpty || update.restored.isNotEmpty) {
+    final affectsCurrentPage = update.pageId == page.id;
+    final changesArtwork =
+        update.removed.isNotEmpty || update.restored.isNotEmpty;
+    if (changesArtwork) {
       final removed = update.removed.toSet();
-      committed.value = [
-        ...committed.value.where((ink) => !removed.contains(ink.id)),
+      List<InkPath> applyArtwork(List<InkPath> ink) => [
+        ...ink.where((mark) => !removed.contains(mark.id)),
         ...update.restored.map(InkPath.committed),
       ]..sort((first, second) => first.id!.compareTo(second.id!));
+
+      if (affectsCurrentPage) {
+        committed.value = applyArtwork(committed.value);
+      } else {
+        _artworkRevision++;
+        if (_cachedPages[update.pageId] case final cached?) {
+          _cachedPages[update.pageId] = (
+            details: cached.details,
+            artwork: (
+              paperRgb: cached.artwork.paperRgb,
+              paper: update.paper,
+              ink: applyArtwork(cached.artwork.ink),
+            ),
+          );
+        }
+        _failedPages.remove(update.pageId);
+        unawaited(_loadNearby());
+      }
     }
+
     if (update.pagePapers case final papers?) {
       for (var i = 0; i < papers.length; i++) {
         _papers[_pages[i].id] = papers[i];
       }
       paperRevision++;
+      paper = _papers[page.id] ?? paper;
+    } else if (!affectsCurrentPage || update.paper != paper) {
+      paperRevision++;
     }
-    _papers[page.id] = update.paper;
-    paper = update.paper;
+    _papers[update.pageId] = update.paper;
+    if (affectsCurrentPage) paper = update.paper;
     canUndo = update.canUndo;
     canRedo = update.canRedo;
     durabilityWarning = !update.durable;
   }
 
   Future<EditorUpdate?> _applyEdit(
-    Future<EditorUpdate?> Function() command, {
-    InkPath? eraserPreview,
-  }) async {
+    Future<EditorUpdate?> Function() command,
+  ) async {
     if (!canReopen) return null;
     editing = true;
     editError = null;
-    preview.value = [?eraserPreview];
+    preview.value = const [];
     notifyListeners();
     try {
       final update = await command();
@@ -640,6 +884,7 @@ class EditorController extends ChangeNotifier {
     } finally {
       editing = false;
       if (!_disposed) {
+        eraserPreview.clear();
         _updatePreview();
         notifyListeners();
       }
@@ -681,6 +926,8 @@ class EditorController extends ChangeNotifier {
       if (fromDisk) {
         _papers.clear();
         _cachedPages.clear();
+        _failedPages.clear();
+        _artworkRevision++;
         paperRevision++;
         unawaited(_loadNearby());
       }
@@ -690,6 +937,8 @@ class EditorController extends ChangeNotifier {
       _viewportTarget = snapshot.pageId;
       _cachedPages.remove(snapshot.pageId);
       _usePage(_cache(snapshot));
+      canUndo = snapshot.canUndo;
+      canRedo = snapshot.canRedo;
       if (fromDisk) pageDurabilityWarning = false;
     } catch (error) {
       if (fromDisk) {
@@ -705,27 +954,22 @@ class EditorController extends ChangeNotifier {
 
   _CachedPage _currentPage() => (
     details: page,
-    artwork: (paper: paper, ink: committed.value),
-    canUndo: canUndo,
-    canRedo: canRedo,
+    artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
   );
 
   static _CachedPage _cache(PageSnapshot page) => (
     details: _pageDetails(page),
     artwork: (
+      paperRgb: page.paperRgb,
       paper: page.paper,
       ink: page.strokes.map(InkPath.committed).toList(),
     ),
-    canUndo: page.canUndo,
-    canRedo: page.canRedo,
   );
 
   void _usePage(_CachedPage cached) {
     page = cached.details;
     paper = _papers[page.id] ?? cached.artwork.paper;
     committed.value = cached.artwork.ink;
-    canUndo = cached.canUndo;
-    canRedo = cached.canRedo;
     editError = null;
     pageError = null;
   }
@@ -735,6 +979,7 @@ class EditorController extends ChangeNotifier {
   }
 
   static PageDetails _pageDetails(PageSnapshot page) => (
+    paperRgb: page.paperRgb,
     title: page.title,
     id: page.pageId,
     size: Size(page.width, page.height),
@@ -744,7 +989,8 @@ class EditorController extends ChangeNotifier {
   void _updatePreview() {
     preview.value = [
       for (final pending in _pending) pending.visiblePreview,
-      if (_active case final active?) active.visiblePreview,
+      if (_active case final active? when active.tool != WritingTool.eraser)
+        active.visiblePreview,
     ];
   }
 
@@ -752,6 +998,7 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _hold?.cancel();
     _disposed = true;
+    eraserPreview.dispose();
     committed.dispose();
     preview.dispose();
     super.dispose();

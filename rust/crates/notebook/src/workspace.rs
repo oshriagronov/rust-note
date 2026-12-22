@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    ink::LineStyle,
     library::validate_id,
     storage::{StoreError, publish, read_limited},
 };
@@ -42,24 +43,97 @@ pub enum SortBy {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct ToolPresets {
+    pub tool: String,
+    pub widths_tenths: Vec<u32>,
+    pub colors: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ToolSelection {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_slot: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<LineStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_mode: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EditorDefaults {
+    pub title: String,
+    pub date_position: u8,
+    pub time_position: u8,
+    pub paper: u8,
+    pub page_size: u8,
+    pub landscape: bool,
+    pub paper_rgb: u32,
+    pub font_size: u8,
+    pub font_rgb: u32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+    pub shape_hold: bool,
+    #[serde(default)]
+    pub straight_lines: Option<bool>,
+    #[serde(default = "enabled")]
+    pub smart_highlighter: bool,
+    #[serde(default = "enabled")]
+    pub canvas_haptics: bool,
+    #[serde(default)]
+    pub content_matches_theme: bool,
+    #[serde(default)]
+    pub keep_device_awake: bool,
+    #[serde(default)]
+    pub hide_status_bar: bool,
+    #[serde(default)]
+    pub hide_navigation_bar: bool,
+
+    pub history_gesture: u8,
+    pub focus_tap: bool,
+    pub stylus_action: u8,
+    pub tap_anywhere: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Preferences {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorDefaults>,
     pub appearance: Appearance,
     pub view: LibraryView,
     pub sort_by: SortBy,
     pub ascending: bool,
     pub left_handed: bool,
     pub finger_drawing: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<ToolPresets>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_selections: Vec<ToolSelection>,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            editor: None,
             appearance: Appearance::System,
             view: LibraryView::Grid,
             sort_by: SortBy::Modified,
             ascending: false,
             left_handed: false,
             finger_drawing: false,
+            presets: vec![],
+            tool_selections: vec![],
         }
     }
 }
@@ -79,6 +153,8 @@ pub struct Organization {
     pub folder_id: Option<String>,
     pub favorite: bool,
     pub opened_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_viewed_page: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -144,6 +220,61 @@ impl Workspace {
     }
 
     fn validate(&self) -> Result<(), StoreError> {
+        if let Some(d) = &self.preferences.editor
+            && (d.title.chars().count() > 160
+                || d.title.chars().any(char::is_control)
+                || d.date_position > 2
+                || d.time_position > 2
+                || d.paper > 4
+                || d.page_size > 2
+                || d.paper_rgb > 0xffffff
+                || d.font_rgb > 0xffffff
+                || !(8..=72).contains(&d.font_size)
+                || !matches!(d.spacing, 10 | 12 | 15 | 20)
+                || d.history_gesture > 3
+                || d.stylus_action > 4)
+        {
+            return Err(StoreError::InvalidWorkspace);
+        }
+        let presets = &self.preferences.presets;
+        for (i, p) in presets.iter().enumerate() {
+            if !matches!(
+                p.tool.as_str(),
+                "pen" | "fountain" | "pencil" | "highlighter" | "eraser" | "laser"
+            ) || presets[..i].iter().any(|other| other.tool == p.tool)
+                || p.widths_tenths.len() != 3
+                || p.widths_tenths.iter().any(|w| !(3..=1280).contains(w))
+                || p.colors.is_empty()
+                || p.colors.len() > 64
+                || p.colors
+                    .iter()
+                    .enumerate()
+                    .any(|(j, c)| *c > 0xff_ffff || p.colors[..j].contains(c))
+            {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
+        let selections = &self.preferences.tool_selections;
+        for (i, selection) in selections.iter().enumerate() {
+            let tool = selection.tool.as_str();
+            let ink = matches!(tool, "pen" | "fountain" | "pencil" | "highlighter");
+            let mode = matches!(tool, "eraser" | "laser" | "lasso");
+            if !(ink || mode)
+                || selections[..i].iter().any(|other| other.tool == tool)
+                || selection
+                    .width_slot
+                    .is_some_and(|slot| slot > 2 || tool == "lasso")
+                || selection
+                    .color
+                    .is_some_and(|color| color > 0xff_ffff || !(ink || tool == "laser"))
+                || selection
+                    .line
+                    .is_some_and(|line| !ink || line == LineStyle::Legacy)
+                || (selection.alternate_mode.is_some() && !mode)
+            {
+                return Err(StoreError::InvalidWorkspace);
+            }
+        }
         if self.version != WORKSPACE_VERSION {
             return Err(StoreError::InvalidWorkspace);
         }

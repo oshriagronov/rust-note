@@ -35,6 +35,8 @@ pub struct Manifest {
 pub struct PageLayout {
     pub original: u32,
     pub last_id: u32,
+    #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
+    pub history_floor: u64,
     pub retained_template: Option<(u64, crate::edit::Paper)>,
 }
 
@@ -95,6 +97,15 @@ pub struct Page {
 #[serde(rename_all = "snake_case")]
 pub enum Background {
     Blank,
+    Tint(u32),
+}
+impl Background {
+    pub fn rgb(self) -> Option<u32> {
+        match self {
+            Self::Blank => None,
+            Self::Tint(rgb) => Some(rgb),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

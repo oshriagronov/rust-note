@@ -32,7 +32,7 @@ enum WritingTool {
     highlighter => InkBrush.highlighter,
     _ => InkBrush.pen,
   };
-  bool get hasPresets => this == laser || usesStrokeCapture;
+  bool get hasPresets => this == lasso || this == laser || usesStrokeCapture;
   bool get usesStrokeCapture =>
       this == pen ||
       this == fountain ||
@@ -87,6 +87,8 @@ class StrokeCapture {
   bool _patternDrawing = false;
   int _patternTransitions = 0;
 
+  PointerSample get lastSample => _samples.last;
+
   bool add(PointerEvent event, Offset pagePosition) {
     if (_samples.length >= maxSamples) return false;
 
@@ -120,6 +122,7 @@ class StrokeCapture {
             : null,
       ),
     );
+    if (tool == WritingTool.eraser) return true;
     final point = Offset(x, y);
     if (line == StrokeLine.dashed || line == StrokeLine.dotted) {
       _appendPattern(point, last);

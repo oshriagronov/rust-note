@@ -1,14 +1,23 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
+import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
 import 'library_dialogs.dart';
 import 'library_settings.dart';
+import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 
@@ -30,10 +39,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _search = TextEditingController();
   final _expanded = <String>{};
-  final _thumbnails = <String, (double, Future<NotebookThumbnail>)>{};
+  final _thumbnails = PreviewCache<(String, double), NotebookThumbnail>(
+    80,
+    (book) => book.strokes,
+  );
   NotebookLibrary? _library;
   WorkspaceState? _workspace;
   LocalPreferences? _preferences;
+  Future<void> _workspaceSaves = Future.value();
+  final _openEditors = <EditorController>{};
+  final _viewedPages = <_ViewedPageSave>{};
+  late final AppLifecycleListener _lifecycle;
   LibraryFilter _filter = LibraryFilter.all;
   LibraryFolder? _folder;
   Object? _loadError;
@@ -42,6 +58,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        for (final location in _viewedPages) {
+          unawaited(location.flush());
+        }
+      },
+    );
+    _inbox.setMethodCallHandler((call) async {
+      if (call.method == 'available') _checkInbox();
+    });
     _search.addListener(_searchChanged);
     _open();
   }
@@ -58,6 +84,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _library = opened;
       opened = null;
       _showWorkspace(workspace);
+      _checkInbox();
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
     } finally {
@@ -76,8 +103,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _workspace = workspace;
       _preferences = workspace.preferences;
     });
-    final ids = workspace.notebooks.map((book) => book.id).toSet();
-    _thumbnails.removeWhere((id, _) => !ids.contains(id));
+    final revisions = workspace.notebooks
+        .map((book) => (book.id, book.modifiedMs))
+        .toSet();
+    _thumbnails.removeWhere((key) => !revisions.contains(key));
     widget.onPreferences(workspace.preferences);
   }
 
@@ -103,12 +132,60 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _savePreferences(LocalPreferences preferences) async {
+  Future<void> _savePreferences(LocalPreferences preferences) =>
+      _updatePreferences(
+        (current) => preferences.withChanges(
+          presets: current.presets,
+          toolSelections: current.toolSelections,
+        ),
+      );
+
+  Future<void> _updatePreferences(
+    LocalPreferences Function(LocalPreferences) update,
+  ) => _queueWorkspaceSave(() async {
+    final preferences = update(_preferences!);
     final durable = await _library!.setPreferences(preferences: preferences);
     if (!mounted) return;
     setState(() => _preferences = preferences);
     widget.onPreferences(preferences);
     if (!durable) _warnDurability();
+  });
+
+  Future<void> _queueWorkspaceSave(Future<void> Function() write) {
+    final save = _workspaceSaves.then((_) => write());
+    _workspaceSaves = save.catchError((Object _) {});
+    return save;
+  }
+
+  Future<void> _saveToolPreferences(
+    ToolSelection selection,
+    ToolPresets? preset,
+  ) async {
+    try {
+      await _updatePreferences(
+        (current) => current.withChanges(
+          toolSelections: [
+            for (final saved in current.toolSelections)
+              if (saved.tool != selection.tool) saved,
+            selection,
+          ],
+          presets: preset == null
+              ? null
+              : [
+                  for (final saved in current.presets)
+                    if (saved.tool != preset.tool) saved,
+                  preset,
+                ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _message(
+          _label('Could not save tool settings', 'לא ניתן לשמור הגדרות כלים'),
+          error,
+        );
+      }
+    }
   }
 
   Future<void> _changePreferences(LocalPreferences preferences) async {
@@ -130,7 +207,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _newNotebook() async {
     final folder = _folder;
-    final edit = await notebookTitleDialog(context);
+    final edit = await notebookTitleDialog(
+      context,
+      suggestedTitle: (_preferences?.editor ?? defaultEditor).noteTitle(
+        context,
+      ),
+    );
     if (edit == null || !mounted) return;
     final title = edit.name;
     await _change((library) async {
@@ -208,6 +290,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 (await library.rename(id: book.id, title: title)).durable,
           );
         }
+      case NotebookAction.delete:
+        if (await confirmNotebookDeletion(context, book.title) && mounted) {
+          await _change((library) => library.delete(id: book.id));
+        }
       case NotebookAction.backup:
         await _exportBackup(book, shareOrigin);
     }
@@ -223,7 +309,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         saveBackup: true,
         title: book.title,
         origin: origin,
-        write: (file) =>
+        write: (file, _) =>
             library.exportBackup(id: book.id, destination: file.path),
       );
     } catch (error) {
@@ -285,31 +371,134 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  static const _inbox = MethodChannel('org.rustnote/inbox');
+  bool _reading = false;
+  bool _pending = false;
+
+  void _checkInbox() {
+    if (_library == null) return;
+    _pending = true;
+    if (!_reading) unawaited(_drainInbox());
+  }
+
+  Future<void> _drainInbox() async {
+    _reading = true;
+    try {
+      while (mounted && _pending) {
+        _pending = false;
+        Directory? directory;
+        try {
+          directory = await (await getTemporaryDirectory()).createTemp(
+            'rn-open-',
+          );
+          if (!mounted) return;
+          final source = await _inbox.invokeMapMethod<String, String>(
+            'take',
+            directory.path,
+          );
+          if (source == null || !mounted) continue;
+          _pending = true;
+          final file = XFile(source['path']!);
+          final name = source['name']!
+              .replaceFirst(RegExp(r'\.(pdf|pptx)$', caseSensitive: false), '')
+              .trim();
+          final title = name.isEmpty
+              ? _label('Imported document', 'מסמך מיובא')
+              : String.fromCharCodes(name.runes.take(250));
+          ImportedDocument? created;
+          await renderDocument(context, file, 256, (paths) async {
+            created = await _library!.importDocument(
+              title: title,
+              paths: paths,
+            );
+          });
+          final imported = created;
+          if (imported == null) return;
+          if (!mounted) {
+            imported.session.dispose();
+            return;
+          }
+          if (!imported.durable) _warnDurability();
+          unawaited(_showBook(imported.id, imported.session));
+        } on MissingPluginException {
+          return;
+        } catch (error) {
+          if (mounted) {
+            _message(
+              _label('Cannot open this document', 'לא ניתן לפתוח את המסמך'),
+            );
+          }
+        } finally {
+          try {
+            await directory?.delete(recursive: true);
+          } on FileSystemException {
+            // The system can reclaim temporary files.
+          }
+        }
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
   Future<void> _openBook(WorkspaceBook book) async {
-    final library = _library;
-    final preferences = _preferences;
-    if (library == null || preferences == null || _busy) return;
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (_busy) return;
     setState(() => _busy = true);
+    try {
+      await _showBook(book.id);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showBook(String id, [NotebookSession? imported]) async {
+    await _workspaceSaves;
+    final library = _library;
+    if (!mounted || library == null || _preferences == null) {
+      imported?.dispose();
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+
     Object? recentError;
     try {
-      final session = await library.openNotebook(id: book.id);
+      final session = imported ?? await library.openNotebook(id: id);
       EditorController? editor;
       try {
-        final page = await session.loadSnapshot();
         final pages = await session.pageSizes();
+        final remembered = _workspace?.notebooks
+            .where((book) => book.id == id)
+            .firstOrNull
+            ?.lastViewedPage;
+        final page = remembered != null && pages.any((p) => p.id == remembered)
+            ? await session.loadPage(pageId: remembered)
+            : await session.loadSnapshot();
         final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted) return;
         try {
-          if (!await library.markOpened(id: book.id) && mounted) {
+          if (!await library.markOpened(id: id) && mounted) {
             _warnDurability();
           }
         } catch (error) {
           recentError = error;
         }
+        await _workspaceSaves;
         if (!mounted) return;
+        final preferences = _preferences!;
         late final EditorController controller;
+        final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
+          editorDefaults: defaults,
+          presets: preferences.presets,
+          toolSelections: preferences.toolSelections,
+          onToolPreferencesChanged: (selection, preset) {
+            for (final other in _openEditors) {
+              if (other != controller) {
+                other.applyToolPreferences(selection, preset);
+              }
+            }
+            unawaited(_saveToolPreferences(selection, preset));
+          },
           page: page,
           pages: pages,
           hasSelectionClipboard: hasSelectionClipboard,
@@ -321,9 +510,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
           loadPage: (id) => session.loadPage(pageId: id),
           loadPagePreview: (id) => session.previewPage(pageId: id),
           exportPdf: (id) => session.exportPdf(pageId: id),
-          exportNote: (path) => session.exportNote(destination: path),
+          exportNote: (path, ids) => ids.length == controller.pageCount
+              ? session.exportNote(destination: path)
+              : session.shareNote(destination: path, ids: ids),
+          sharePdf: (ids) => session.sharePdf(ids: ids),
           addPage: session.addPage,
           managePage: session.managePage,
+          movePages: (ids, destination) =>
+              session.movePages(pageIds: ids, destination: destination),
+          deletePages: (ids) => session.deletePages(pageIds: ids),
           loadSizes: session.pageSizes,
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,
@@ -354,6 +549,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           commitShape: (input) =>
               session.commitShape(pageId: controller.page.id, input: input),
           commitText: (position, text, size, rgb) => session.commitText(
+            format: FontFormat(
+              bold: defaults.bold,
+              italic: defaults.italic,
+              underline: defaults.underline,
+              spacing: defaults.spacing,
+            ),
             pageId: controller.page.id,
             position: position,
             text: text,
@@ -373,18 +574,56 @@ class _LibraryScreenState extends State<LibraryScreen> {
           fingerDrawing: preferences.fingerDrawing,
         );
         editor = controller;
+        _openEditors.add(controller);
         final route = MaterialPageRoute<void>(
           builder: (_) =>
               EditorScreen(controller: controller, showLibrary: true),
         );
-        await Navigator.of(context).push(route);
-        await route.completed;
+        final location = controller.infiniteCanvas
+            ? null
+            : _ViewedPageSave(
+                controller,
+                (pageId) => _queueWorkspaceSave(() async {
+                  if (!mounted) return;
+                  final durable = await library.rememberPage(
+                    id: id,
+                    pageId: pageId,
+                  );
+                  if (!durable && mounted) _warnDurability();
+                }),
+              );
+        if (location != null) _viewedPages.add(location);
+        try {
+          await Navigator.of(context).push(route);
+          if (location != null && mounted) {
+            final saved = location.flush();
+            _viewedPages.remove(location);
+            location.dispose();
+            await saved;
+            if (mounted && location.error != null) {
+              _message(
+                _label(
+                  'Could not save the last viewed page',
+                  'לא ניתן לשמור את העמוד האחרון שנצפה',
+                ),
+                location.error,
+              );
+            }
+          }
+          await route.completed;
+        } finally {
+          if (location != null && _viewedPages.remove(location)) {
+            location.dispose();
+          }
+        }
+        await _workspaceSaves;
       } finally {
+        _openEditors.remove(editor);
         editor?.dispose();
         session.dispose();
       }
       if (!mounted) return;
-      _thumbnails.remove(book.id);
+      _thumbnails.removeWhere((key) => key.$1 == id);
       final workspace = await library.workspace();
       if (!mounted) return;
       _showWorkspace(workspace);
@@ -404,8 +643,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           error,
         );
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -415,8 +652,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _scaffold.currentState?.closeDrawer();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            LibrarySettings(initial: preferences, save: _savePreferences),
+        builder: (_) => LibrarySettings(
+          initial: preferences,
+          save: _savePreferences,
+          library: _library!,
+          onChanged: _showWorkspace,
+          warnDurability: _warnDurability,
+        ),
       ),
     );
   }
@@ -436,15 +678,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  Future<NotebookThumbnail> _thumbnail(WorkspaceBook book) {
-    final cached = _thumbnails[book.id];
-    if (cached != null && cached.$1 == book.modifiedMs) return cached.$2;
-    final future = _library!.thumbnail(id: book.id);
-    _thumbnails[book.id] = (book.modifiedMs, future);
-    // Keep previews for recently visible cards bounded as the library grows.
-    if (_thumbnails.length > 80) _thumbnails.remove(_thumbnails.keys.first);
-    return future;
-  }
+  Future<NotebookThumbnail> _thumbnail(WorkspaceBook book) => _thumbnails.get((
+    book.id,
+    book.modifiedMs,
+  ), () => _library!.thumbnail(id: book.id));
 
   List<WorkspaceBook> _visibleBooks(
     WorkspaceState workspace,
@@ -483,6 +720,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    for (final location in _viewedPages) {
+      location.dispose();
+    }
+    _viewedPages.clear();
+    _inbox.setMethodCallHandler(null);
     _search.dispose();
     _library?.dispose();
     super.dispose();
@@ -804,5 +1047,53 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
       ),
     );
+  }
+}
+
+class _ViewedPageSave {
+  _ViewedPageSave(this.controller, this.save)
+    : _viewed = controller.viewedPageId,
+      _saved = controller.viewedPageId {
+    controller.addListener(_onChange);
+  }
+
+  final EditorController controller;
+  final Future<void> Function(int) save;
+  int _viewed;
+  int _saved;
+  Timer? _timer;
+  Future<void> _writes = Future.value();
+  Object? error;
+
+  void _onChange() {
+    final page = controller.viewedPageId;
+    if (page == _viewed) return;
+    _viewed = page;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 500), flush);
+  }
+
+  Future<void> flush() {
+    _timer?.cancel();
+    final page = _viewed;
+    _writes = _writes.then((_) async {
+      if (page == _saved) {
+        error = null;
+        return;
+      }
+      try {
+        await save(page);
+        _saved = page;
+        error = null;
+      } catch (failure) {
+        error = failure;
+      }
+    });
+    return _writes;
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    controller.removeListener(_onChange);
   }
 }

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +13,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/library/editor_settings.dart';
+import 'package:rust_note/features/editor/eraser_preview.dart';
 import 'package:rust_note/features/editor/laser.dart';
+import 'package:rust_note/features/editor/share_sheet.dart';
 import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
@@ -49,75 +53,277 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
-  testWidgets('holding a thumbnail moves the page without opening it', (
+  testWidgets('note view applies and releases system preferences', (
     tester,
   ) async {
-    final pages = [
-      for (var id = 1; id <= 3; id++)
-        PageSize(id: id, width: 768, height: 1024),
-    ];
+    const channel = MethodChannel('org.rustnote/note_view');
+    final calls = <Map<Object?, Object?>>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'configure');
+      calls.add(call.arguments as Map<Object?, Object?>);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final controller = EditorController(
       page: _blankPage,
-      pages: pages,
+      commitStroke: (_) async => throw StateError('Unexpected stroke'),
+      reopenPage: () async => _blankPage,
+      editorDefaults: defaultEditor.copyWith(
+        contentMatchesTheme: true,
+        keepDeviceAwake: true,
+        hideStatusBar: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: EditorScreen(controller: controller),
+      ),
+    );
+    expect(
+      find.ancestor(
+        of: find.byKey(writingSurfaceKey),
+        matching: find.byType(ColorFiltered),
+      ),
+      findsOneWidget,
+    );
+    expect(calls.single, {'awake': true, 'status': true, 'navigation': false});
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
+  });
+
+  testWidgets('Pages reveals ready thumbnails together and reuses them', (
+    tester,
+  ) async {
+    final preview = Completer<PagePreview>();
+    var calls = 0;
+    final controller = EditorController(
+      page: _blankPage,
       commitStroke: (_) => fail('unexpected stroke'),
       reopenPage: () async => _blankPage,
-      loadPage: (_) async => _blankPage,
-      loadSizes: () async => pages,
-      managePage:
-          ({required pageId, required action, destination, paper}) async {
-            expect(action, PageAction.move);
-            expect(pageId, 1);
-            pages.insert(destination!, pages.removeAt(0));
-            return true;
-          },
-      loadPagePreview: (_) async => const PagePreview(
+      loadPagePreview: (_) {
+        calls++;
+        return preview.future;
+      },
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 1);
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byType(PageBrowser), findsNothing);
+    preview.complete(
+      const PagePreview(
         width: 768,
         height: 1024,
         paper: PagePaper.blank,
         strokes: [],
       ),
     );
+    final browser = find.byType(PageBrowser);
+    for (var i = 0; i < 30 && browser.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    void expectReady() {
+      expect(browser, findsOneWidget);
+      final tile = find.descendant(
+        of: browser,
+        matching: find.byType(RawImage),
+      );
+      expect(tester.widget<RawImage>(tile).image, isNotNull);
+      expect(
+        find.descendant(
+          of: browser,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+    }
+
+    expectReady();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close pages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pumpAndSettle();
+    expectReady();
+    expect(calls, 1);
+
+    await tester.tap(find.byTooltip('Close pages'));
+    await tester.pumpAndSettle();
+    controller.committed.value = [
+      InkPath(id: 1, rgb: 0, opacity: 1)..add(const Offset(50, 50), 2),
+    ];
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 2);
+  });
+
+  testWidgets('page range survives format switches and blocks empty exports', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('stroke'),
+      reopenPage: () async => _blankPage,
+      pages: [
+        for (final id in [1, 7, 4]) PageSize(id: id, width: 768, height: 1024),
+      ],
+      loadPagePreview: (_) async => const PagePreview(
+        width: 1024,
+        height: 768,
+        paper: PagePaper.blank,
+        strokes: [],
+      ),
+    );
     addTearDown(controller.dispose);
+    ShareChoice? result;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SizedBox(
-            width: 180,
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (_, _) => PageBrowser(
-                controller: controller,
-                label: (en, he) => en,
-                onSelect: (_) => fail('opened instead of moving'),
-                onClose: () {},
-              ),
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showModalBottomSheet<ShareChoice>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => ShareSheet(
+                    controller: controller,
+                    title: 'Test',
+                    canvas: false,
+                    allowNote: true,
+                    label: (en, _) => en,
+                  ),
+                );
+              },
+              child: const Text('Open'),
             ),
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    final first = tester.getCenter(find.bySemanticsLabel('Open page 1'));
-    final second = tester.getCenter(find.bySemanticsLabel('Open page 2'));
-    final drag = await tester.startGesture(first);
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    for (var step = 1; step <= 12; step++) {
-      await drag.moveTo(
-        Offset.lerp(first, second + const Offset(0, 25), step / 12)!,
-      );
-      await tester.pump(const Duration(milliseconds: 30));
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
     }
-    await tester.pump(const Duration(milliseconds: 350));
-    await drag.up();
-    await tester.pumpAndSettle();
-    expect(controller.pageNumber, 2);
-    expect(controller.pageIdAt(0), 2);
+
+    await tap(find.text('Open'));
+    expect(find.text('All'), findsOneWidget);
+    await tap(find.text('Page range'));
+    await tap(find.text('Deselect All'));
+    expect(find.text('0 of 3 selected'), findsOneWidget);
+    await tap(find.byType(BackButton));
+    await tap(find.text('Share PDF'));
+    expect(find.text('Page range'), findsOneWidget);
+    await tap(find.text('Page range'));
+    await tap(find.text('Select All'));
+    await tap(find.bySemanticsLabel('Select page 2'));
+    await tap(find.byType(BackButton));
+    for (final type in ['JPG', 'PNG', 'Note']) {
+      await tap(find.widgetWithText(ChoiceChip, type));
+      expect(find.text('2 of 3 selected'), findsOneWidget);
+    }
+    await tap(find.text('Share Note'));
+    expect(result?.numbers, [1, 3]);
   });
+
+  testWidgets(
+    'holding and dragging a thumbnail reorders it without opening it',
+    (tester) async {
+      final pages = [
+        for (var id = 1; id <= 15; id++)
+          PageSize(id: id, width: 768, height: 1024),
+      ];
+      final controller = EditorController(
+        page: _blankPage,
+        pages: pages,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        loadPage: (_) async => _blankPage,
+        loadSizes: () async => pages,
+        movePages: (ids, destination) async {
+          expect(ids, [1]);
+          final from = pages.indexWhere((page) => page.id == 1);
+          pages.insert(destination, pages.removeAt(from));
+          return true;
+        },
+        deletePages: (_) => fail('unexpected deletion'),
+        loadPagePreview: (_) async => const PagePreview(
+          width: 768,
+          height: 1024,
+          paper: PagePaper.blank,
+          strokes: [],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => PageBrowser(
+                controller: controller,
+                label: (en, he) => en,
+                onSelect: (_) => fail('opened instead of selecting'),
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final start = tester.getCenter(find.bySemanticsLabel('Open page 1'));
+      final target = tester.getCenter(find.bySemanticsLabel('Open page 2'));
+      final drag = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 650));
+      await drag.moveTo(target + const Offset(25, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      final neighbor = find.byWidgetPredicate(
+        (widget) => widget is PageTile && widget.name == 'Open page 2',
+      );
+      final movingNeighbor = tester.getCenter(neighbor);
+      expect(movingNeighbor.dx, inExclusiveRange(start.dx, target.dx));
+      expect(controller.pageIdAt(0), 1);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(neighbor), start);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(controller.pageNumber, 2);
+      expect(controller.pageIdAt(0), 2);
+
+      final grid = find.byType(GridView);
+      final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+      final acrossRows = await tester.startGesture(target);
+      await tester.pump(const Duration(milliseconds: 650));
+      await acrossRows.moveTo(
+        Offset(target.dx, tester.getBottomLeft(grid).dy - 8),
+      );
+      for (var frame = 0; frame < 80; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(scrollable.position.extentAfter, 0);
+      final last = tester.getCenter(find.bySemanticsLabel('Open page 15'));
+      await acrossRows.moveTo(last + const Offset(25, 0));
+      await tester.pump();
+      await acrossRows.up();
+      await tester.pumpAndSettle();
+      expect(controller.pageNumber, 15);
+    },
+  );
 
   test('late page loads preserve the notebook template and undo restores mixed paper', () async {
     final pending = Completer<PageSnapshot>();
     EditorUpdate papers(PagePaper first, PagePaper second) => EditorUpdate(
+      pageId: 1,
       removed: Uint32List(0),
       restored: [],
       paper: first,
@@ -241,14 +447,46 @@ void main() {
       controller.selectTool(WritingTool.lasso);
       await tester.pumpAndSettle();
       final after = await renderIcon('Lasso');
-      const bodyBytes = 96 * 112 * 4;
-      expect(
-        Uint8List.sublistView(after, 0, bodyBytes),
-        Uint8List.sublistView(before, 0, bodyBytes),
-      );
-      expect(pixel(after, 48, 124), isNot(0));
+      expect(pixel(after, 48, 56) & 0xff, 158);
+      expect(pixel(before, 48, 56), isNot(pixel(after, 48, 56)));
+      expect(pixel(after, 10, 18), 0x60acf5ff);
     },
   );
+
+  testWidgets('lasso modes share the toolbar and switch without closing', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      hitTestLasso: (_) async => Uint32List(0),
+      transformSelection: (_, _) => fail('unexpected transform'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: EditorScreen(controller: controller),
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('Lasso'));
+      await tester.pumpAndSettle();
+    }
+    final box = find.text('Box'), free = find.text('Free');
+    expect(tester.getCenter(box).dx, lessThan(tester.getCenter(free).dx));
+    expect(
+      tester.getCenter(box).dy,
+      greaterThan(tester.getCenter(find.byTooltip('Lasso')).dy),
+    );
+    await tester.tap(box);
+    await tester.pumpAndSettle();
+    expect(controller.boxSelection, isTrue);
+    await tester.tap(free);
+    await tester.pumpAndSettle();
+    expect(controller.boxSelection, isFalse);
+  });
 
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
@@ -293,6 +531,7 @@ void main() {
       erase: (points, width, partial) async {
         erased.add(points);
         return EditorUpdate(
+          pageId: 1,
           removed: Uint32List(0),
           restored: [],
           paper: PagePaper.blank,
@@ -753,12 +992,17 @@ void main() {
   );
 
   testWidgets(
-    'highlighter locks only lines and ignores displaced lift coordinates',
+    'highlighter locks only lines with shape detection off and ignores lift drift',
     (tester) async {
       final shapes = <ShapeInput>[];
       final controller =
           EditorController(
               page: _blankPage,
+              editorDefaults: defaultEditor.copyWith(
+                shapeHold: false,
+                straightLines: true,
+                canvasHaptics: false,
+              ),
               reopenPage: () async => _blankPage,
               commitShape: (shape) async {
                 shapes.add(shape);
@@ -1064,6 +1308,7 @@ void main() {
         if (erasing) {
           erase.complete(
             EditorUpdate(
+              pageId: 1,
               removed: Uint32List(0),
               restored: [],
               paper: PagePaper.blank,
@@ -1104,8 +1349,7 @@ void main() {
       expect(find.text('Tail'), findsNothing);
       await tap(laser);
       await tap(find.byTooltip('Blue'));
-      await tap(find.byTooltip('Pointer size'));
-      await tap(find.text('Wide width'));
+      await tap(find.byTooltip('Wide width'));
       await tap(find.widgetWithText(ChoiceChip, 'No Tail'));
       final layer = find.byWidgetPredicate(
         (w) => w is CustomPaint && w.painter is LaserPainter,
@@ -1142,6 +1386,395 @@ void main() {
       expect(controller.color, 0x2089df);
     },
   );
+
+  testWidgets('custom slots capture the chosen width and color per brush', (
+    tester,
+  ) async {
+    final saved = <StrokeInput>[];
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (input) async {
+        saved.add(input);
+        return _update(input, saved.length);
+      },
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    for (final tool in [
+      WritingTool.pen,
+      WritingTool.fountain,
+      WritingTool.pencil,
+      WritingTool.highlighter,
+    ]) {
+      controller.selectTool(tool);
+      final rgb = 0x123450 + tool.index;
+      controller.addColor(rgb);
+      controller.addColor(rgb);
+      expect(controller.swatches, hasLength(4));
+      for (var i = 0; i < 3; i++) {
+        controller.customizeWidth(i, 2.5 + i + tool.index);
+      }
+      for (var i = 0; i < 3; i++) {
+        controller.selectSlot(i);
+        await tester.drag(
+          find.byKey(writingSurfaceKey),
+          const Offset(55, 18),
+          kind: PointerDeviceKind.stylus,
+        );
+        await tester.pumpAndSettle();
+        expect(saved.last.width, 2.5 + i + tool.index);
+        expect(saved.last.rgb, rgb);
+        expect(saved.last.brush, tool.brush);
+      }
+      controller.removeColor(rgb);
+      expect(controller.color, tool.rgb);
+    }
+    expect(saved, hasLength(12));
+  });
+
+  test('eraser respects breaks, fast crossings and long canvas strokes', () {
+    final eraser = EraserPreview();
+    addTearDown(eraser.dispose);
+    final fragmented = InkPath(id: 1, rgb: 0, opacity: 1)
+      ..add(const Offset(20, 100), 2)
+      ..add(const Offset(50, 100), 2)
+      ..startSegment()
+      ..add(const Offset(150, 100), 2)
+      ..add(const Offset(180, 100), 2);
+    final long = InkPath(id: 2, rgb: 0, opacity: 1)
+      ..add(const Offset(0, 100), 1)
+      ..add(const Offset(30000, 100), 1);
+    final marks = [fragmented, long];
+    eraser.extend(marks, const Offset(100, 20), 8, false);
+    eraser.extend(marks, const Offset(100, 180), 8, false);
+    expect(eraser.hidden(fragmented), isFalse);
+    expect(eraser.hidden(long), isTrue);
+    eraser.extend(marks, const Offset(0, 20), 8, false);
+    expect(eraser.hidden(fragmented), isTrue);
+    eraser.clear();
+    eraser.extend(marks, const Offset(30, 100), 8, true);
+    eraser.extend(marks, const Offset(30, 50), 8, true);
+    eraser.extend(marks, const Offset(160, 50), 8, true);
+    eraser.extend(marks, const Offset(160, 100), 8, true);
+    final mask = eraser.cut(fragmented)!;
+    expect(mask.contains(const Offset(30, 100)), isTrue);
+    expect(mask.contains(const Offset(160, 100)), isTrue);
+    expect(mask.contains(const Offset(100, 50)), isFalse);
+  });
+
+  testWidgets('dense erasing repaints only touched groups', (tester) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final marks = List.generate(200, (i) => _CountedMark(i + 1));
+    final target = InkPath(id: 1, rgb: 0, opacity: 1)
+      ..add(const Offset(200, 200), 2);
+    controller.committed.value = [target, ...marks.skip(1)];
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    controller.start(
+      const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(200, 180),
+    );
+    await tester.pumpAndSettle();
+    final before = marks.last.draws;
+    final adjacent = marks[1].draws;
+    controller.move(
+      const PointerMoveEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(200, 210),
+    );
+    await tester.pump();
+    expect(controller.eraserPreview.hidden(target), isTrue);
+    expect(marks[1].draws, greaterThan(adjacent));
+    expect(marks.last.draws, before);
+    controller.cancel(1);
+  });
+
+  testWidgets(
+    'partial mask clears only the swept ink pixels until cancellation',
+    (tester) async {
+      final controller =
+          EditorController(
+              page: _blankPage,
+              commitStroke: (_) => fail('ink'),
+              reopenPage: () async => _blankPage,
+              erase: (_, _, _) async => fail('cancelled'),
+            )
+            ..selectTool(WritingTool.eraser)
+            ..selectEraserMode(partial: true);
+      addTearDown(controller.dispose);
+      controller.committed.value = [
+        InkPath(id: 1, rgb: 0x112233, opacity: 1)
+          ..add(const Offset(280, 288), 6)
+          ..add(const Offset(480, 288), 6),
+      ];
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: key,
+            child: EditorScreen(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<int> center() async {
+        final surface =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = surface.toImageSync();
+        final bytes = await tester.runAsync(() => image.toByteData());
+        image.dispose();
+        int pixel(int x) => bytes!.getUint32((300 * 800 + x) * 4);
+        expect(pixel(360), 0x112233ff);
+        return pixel(400);
+      }
+
+      expect(await center(), 0x112233ff);
+      controller.start(
+        const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+        const Offset(384, 288),
+      );
+      await tester.pump();
+      expect(await center(), 0xfffefaff);
+      controller.cancel(1);
+      await tester.pump();
+      expect(await center(), 0x112233ff);
+    },
+  );
+
+  testWidgets('whole erase stops painting touched ink before lift', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final first = _CountedMark(1);
+    final other = _CountedMark(2);
+    other.path.reset();
+    other.startSegment();
+    other.add(const Offset(200, 100), 2);
+    controller.committed.value = [first, other];
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    final before = first.draws;
+    final neighbor = other.draws;
+    expect(before, greaterThan(0));
+    controller.start(
+      const PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(100, 100),
+    );
+    await tester.pump();
+    expect(first.draws, before);
+    expect(other.draws, greaterThan(neighbor));
+    controller.move(
+      const PointerMoveEvent(pointer: 1, kind: PointerDeviceKind.stylus),
+      const Offset(250, 100),
+    );
+    final after = other.draws;
+    await tester.pump();
+    expect(other.draws, after);
+    controller.cancel(1);
+    await tester.pump();
+    expect(first.draws, greaterThan(before));
+    expect(other.draws, greaterThan(after));
+  });
+
+  testWidgets('live erase rolls back on cancel and a failed write', (
+    tester,
+  ) async {
+    final result = Completer<EditorUpdate>();
+    var calls = 0;
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) {
+        calls++;
+        return result.future;
+      },
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    final mark = InkPath(rgb: 0, opacity: 1, id: 1)
+      ..add(const Offset(100, 100), 2)
+      ..add(const Offset(300, 100), 2);
+    controller.committed.value = [mark];
+    const down = PointerDownEvent(pointer: 1, kind: PointerDeviceKind.stylus);
+    const hit = Offset(170, 100);
+    controller.start(down, hit);
+    expect(controller.eraserPreview.hidden(mark), isTrue);
+    controller.cancel(1);
+    expect(controller.eraserPreview.hidden(mark), isFalse);
+    expect(calls, 0);
+    controller.selectEraserMode(partial: true);
+    controller.start(down, hit);
+    final preview = controller.eraserPreview.cut(mark)!;
+    expect(preview.contains(hit), isTrue);
+    expect(preview.contains(const Offset(110, 100)), isFalse);
+    controller.finishCapture(1);
+    expect(calls, 1);
+    expect(controller.eraserPreview.cut(mark), same(preview));
+    result.completeError(StateError('failed'));
+    await tester.pump();
+    expect(controller.eraserPreview.cut(mark), isNull);
+    expect(controller.committed.value.single.path.contains(hit), isTrue);
+  });
+
+  testWidgets('eraser ring follows hover and contact without a trail', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+      erase: (_, _, _) async => fail('cancelled erasure'),
+    )..selectTool(WritingTool.eraser);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final canvas = find.byKey(writingSurfaceKey);
+    final ring = find.byKey(const ValueKey('eraser-tip'));
+    final center = tester.getCenter(canvas);
+    final pen = await tester.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(30, 0));
+    await tester.pump();
+    expect(ring, paints..circle(x: tester.getSize(canvas).width / 2 + 30));
+    await pen.removePointer();
+    await tester.pump();
+    expect(ring, isNot(paints..circle()));
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(10, 0));
+    await tester.pump(const Duration(seconds: 2));
+    expect(ring, paints..circle());
+    await pen.down(center);
+    await pen.moveBy(const Offset(-32, 0));
+    await tester.pump();
+    expect(ring, paints..circle(x: tester.getSize(canvas).width / 2 - 32));
+    expect(controller.preview.value, isEmpty);
+    await pen.cancel();
+    await tester.pump();
+    expect(ring, isNot(paints..circle()));
+    await pen.removePointer();
+  });
+
+  testWidgets('color presets scroll independently of pinned tools', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.tap(find.byTooltip('Pen'));
+    await tester.pumpAndSettle();
+    List<Rect> controls() => [
+      for (final title in ['Pen', 'More colors', 'Medium width', 'Line style'])
+        tester.getRect(find.byTooltip(title)),
+    ];
+    final before = controls();
+    for (var i = 0; i < 40; i++) {
+      controller.addColor(0x110000 + i);
+    }
+    await tester.pumpAndSettle();
+    expect(controls(), before);
+    final last = find.byTooltip('#110027');
+    expect(last.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Ink black').hitTestable(), findsNothing);
+    await tester.drag(last, const Offset(2200, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Ink black').hitTestable(), findsOneWidget);
+    expect(last.hitTestable(), findsNothing);
+    expect(controls(), before);
+
+    for (var i = 40; i < 61; i++) {
+      controller.addColor(0x110000 + i);
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('#11003C'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Purple ink'));
+    await tester.pumpAndSettle();
+    expect(controller.swatches, hasLength(64));
+    expect(controller.swatches.last, 0xa15bc5);
+  });
+
+  testWidgets('selected slots open a width rail and a paged color grid', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    Future<void> tap(String name) async {
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Pen');
+    await tap('Medium width');
+    expect(find.text('Width: 3.2'), findsOneWidget);
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(controller.width, greaterThan(4));
+    await tester.tapAt(const Offset(20, 550));
+    await tester.pumpAndSettle();
+    final initial = controller.swatches.toList();
+    await tap('Ink black');
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(400, 0));
+    await tester.pumpAndSettle();
+    await tap('Purple ink');
+    expect(controller.color, 0xa15bc5);
+    expect(controller.swatches, [0xa15bc5, ...initial.skip(1)]);
+    await tap('More colors');
+    await tap('Custom color');
+    final field = find.byType(TextField);
+    final hue = find.bySemanticsLabel('Hue');
+    final square = find.bySemanticsLabel('Saturation and brightness');
+    await tester.tap(hue);
+    await tester.tap(square);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isNot('A15BC5'));
+    await tester.enterText(field, '12zz');
+    await tester.pump();
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(field, '#1724CB');
+    await tester.pump();
+    await tap('Use color');
+    expect(controller.color, 0x1724cb);
+    expect(controller.swatches, [0xa15bc5, ...initial.skip(1), 0x1724cb]);
+  });
 
   testWidgets('laser holds a dot, fades after release and never commits', (
     tester,
@@ -1362,6 +1995,7 @@ void main() {
       deleteSelection: (ids) async {
         deleted.addAll(ids);
         return EditorUpdate(
+          pageId: 1,
           removed: Uint32List.fromList(ids),
           restored: [],
           paper: PagePaper.blank,

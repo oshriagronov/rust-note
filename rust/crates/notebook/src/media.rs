@@ -11,8 +11,15 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{document::Page, ink::InkError};
 
+#[derive(Clone, Copy)]
+pub(crate) enum ImageValidation {
+    Full,
+    Preview,
+}
+
 pub const MAX_IMAGE_INPUT: usize = 16 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 800;
+const DOCUMENT_PAGE_EDGE: f64 = 1024.0;
 const MAX_TEXT_BYTES: usize = 4096;
 const MAX_TEXT_CHARS: usize = 1024;
 const MIN_FONT_SIZE: f64 = 8.0;
@@ -46,6 +53,37 @@ impl Bounds {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextFormat {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub spacing: u8,
+}
+impl Default for TextFormat {
+    fn default() -> Self {
+        Self {
+            bold: false,
+            italic: false,
+            underline: false,
+            spacing: 10,
+        }
+    }
+}
+impl TextFormat {
+    fn plain(&self) -> bool {
+        *self == Self::default()
+    }
+    fn validate(self) -> Result<(), InkError> {
+        if matches!(self.spacing, 10 | 12 | 15 | 20) {
+            Ok(())
+        } else {
+            Err(InkError::MediaBounds)
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Media {
@@ -53,15 +91,40 @@ pub enum Media {
         bounds: Bounds,
         text: String,
         size: f64,
+        #[serde(default, skip_serializing_if = "TextFormat::plain")]
+        format: TextFormat,
     },
     Image {
         bounds: Bounds,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        source_page: bool,
         #[serde(with = "image_bytes")]
         png: Vec<u8>,
     },
 }
 
+/// One raster staged by the platform importer, with optional PDF dimensions in points.
+pub struct StagedPage {
+    pub path: String,
+    pub points: Option<[f64; 2]>,
+}
+
+impl From<String> for StagedPage {
+    fn from(path: String) -> Self {
+        Self { path, points: None }
+    }
+}
+
 impl Media {
+    pub(crate) fn is_document_page(&self, page: &Page) -> bool {
+        // RN-211 source images fill a page with a 1024-unit long edge.
+        // Photos are inserted at up to 320 units. Compare saved bounds before transforms.
+        matches!(self, Self::Image { bounds, source_page, .. }
+            if bounds.x == 0. && bounds.y == 0.
+                && bounds.width == page.width && bounds.height == page.height
+                && (*source_page || (bounds.width.max(bounds.height) - DOCUMENT_PAGE_EDGE).abs() < 1e-8))
+    }
+
     pub fn bounds(&self) -> Bounds {
         match self {
             Self::Text { bounds, .. } | Self::Image { bounds, .. } => *bounds,
@@ -73,7 +136,9 @@ impl Media {
         [x, y]: [f64; 2],
         text: String,
         size: f64,
+        format: TextFormat,
     ) -> Result<Self, InkError> {
+        format.validate()?;
         let text = text
             .replace("\r\n", "\n")
             .replace('\r', "\n")
@@ -86,10 +151,15 @@ impl Media {
             .width
             .min((page.width - x).max((size * 6.0).min(320.0)))
             .min(420.0);
-        let measured = layout_text(&text, size, width);
+        let measured = layout_text(&text, size, width, format);
         let width = width.min(measured.width.ceil() + 2.0);
         let bounds = place(page, [x, y], width, measured.height)?;
-        Ok(Self::Text { bounds, text, size })
+        Ok(Self::Text {
+            bounds,
+            text,
+            size,
+            format,
+        })
     }
 
     pub(crate) fn image(page: &Page, [x, y]: [f64; 2], bytes: Vec<u8>) -> Result<Self, InkError> {
@@ -138,12 +208,68 @@ impl Media {
             .write_to(&mut png, ImageFormat::Png)
             .map_err(|_| InkError::Image)?;
         Ok(Self::Image {
+            source_page: false,
             bounds,
             png: png.into_inner(),
         })
     }
 
-    pub(crate) fn validate(&self, page: &Page) -> Result<(), InkError> {
+    pub(crate) fn document_page(
+        bytes: Vec<u8>,
+        points: Option<[f64; 2]>,
+    ) -> Result<Self, InkError> {
+        // Renderers already supply page-sized PNGs. Read only their geometry
+        // here. validate_next_stroke fully decodes the PNG before publication.
+        let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png)
+            .into_dimensions()
+            .map_err(|_| InkError::Image)?;
+        let scale = DOCUMENT_PAGE_EDGE / f64::from(width.max(height));
+        let [width, height] =
+            points.unwrap_or([f64::from(width) * scale, f64::from(height) * scale]);
+        if ![width, height]
+            .into_iter()
+            .all(|v| (1.0..=crate::document::MAX_PAGE_DIMENSION).contains(&v))
+        {
+            return Err(InkError::MediaBounds);
+        }
+        let bounds = Bounds {
+            x: 0.,
+            y: 0.,
+            width,
+            height,
+        };
+        // Leave room for Base64 expansion and metadata in the 4 MiB journal record.
+        const MAX_PAGE_PNG: usize = 3_000_000;
+        if bytes.len() <= MAX_PAGE_PNG {
+            return Ok(Self::Image {
+                bounds,
+                source_page: points.is_some(),
+                png: bytes,
+            });
+        }
+        let mut image = decode_png(&bytes)?.into_rgb8();
+        loop {
+            let mut png = Cursor::new(Vec::new());
+            image
+                .write_to(&mut png, ImageFormat::Png)
+                .map_err(|_| InkError::Image)?;
+            if png.get_ref().len() <= MAX_PAGE_PNG {
+                return Ok(Self::Image {
+                    source_page: points.is_some(),
+                    bounds,
+                    png: png.into_inner(),
+                });
+            }
+            image = image::imageops::resize(
+                &image,
+                (image.width() * 3 / 4).max(1),
+                (image.height() * 3 / 4).max(1),
+                image::imageops::FilterType::Triangle,
+            );
+        }
+    }
+
+    pub(crate) fn validate(&self, page: &Page, images: ImageValidation) -> Result<(), InkError> {
         let bounds = self.bounds();
         if bounds.width <= 0.0
             || bounds.height <= 0.0
@@ -154,16 +280,26 @@ impl Media {
             return Err(InkError::MediaBounds);
         }
         match self {
-            Self::Text { text, size, .. } => {
+            Self::Text {
+                text, size, format, ..
+            } => {
+                format.validate()?;
                 validate_text(text, *size)?;
-                let layout = layout_text(text, *size, bounds.width);
+                let layout = layout_text(text, *size, bounds.width, *format);
                 if layout.height > bounds.height + 1e-6 || layout.width > bounds.width + 1e-6 {
                     return Err(InkError::MediaBounds);
                 }
             }
-            Self::Image { png, .. } => {
-                decode_png(png)?;
-            }
+            Self::Image { png, .. } => match images {
+                ImageValidation::Full => {
+                    decode_png(png)?;
+                }
+                ImageValidation::Preview => {
+                    png_reader(png)
+                        .into_decoder()
+                        .map_err(|_| InkError::Image)?;
+                }
+            },
         }
         Ok(())
     }
@@ -194,13 +330,17 @@ fn validate_text(text: &str, size: f64) -> Result<(), InkError> {
 }
 
 pub(crate) fn decode_png(png: &[u8]) -> Result<DynamicImage, InkError> {
+    png_reader(png).decode().map_err(|_| InkError::Image)
+}
+
+fn png_reader(png: &[u8]) -> ImageReader<Cursor<&[u8]>> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_EDGE);
-    limits.max_image_height = Some(MAX_IMAGE_EDGE);
-    limits.max_alloc = Some(8 * 1024 * 1024);
+    limits.max_image_width = Some(1600);
+    limits.max_image_height = Some(1600);
+    limits.max_alloc = Some(24 * 1024 * 1024);
     reader.limits(limits);
-    reader.decode().map_err(|_| InkError::Image)
+    reader
 }
 
 pub(crate) struct Glyph<'a> {
@@ -211,6 +351,9 @@ pub(crate) struct Glyph<'a> {
 }
 
 pub(crate) struct TextLine<'a> {
+    pub left: f64,
+    pub baseline: f64,
+    pub width: f64,
     pub glyphs: Vec<Glyph<'a>>,
 }
 
@@ -220,10 +363,11 @@ pub(crate) struct TextLayout<'a> {
     pub height: f64,
 }
 
-pub(crate) fn layout_text(text: &str, size: f64, width: f64) -> TextLayout<'_> {
+pub(crate) fn layout_text(text: &str, size: f64, width: f64, format: TextFormat) -> TextLayout<'_> {
     let scale = size / f64::from(FACE.units_per_em());
     let ascent = f64::from(FACE.ascender()) * scale;
-    let line_height = (f64::from(FACE.height()) * scale).max(size * 1.2);
+    let line_height =
+        (f64::from(FACE.height()) * scale).max(size * 1.2) * f64::from(format.spacing) / 10.;
     let mut lines = Vec::new();
     let mut widest = 0.0_f64;
     for paragraph in text.split('\n') {
@@ -333,7 +477,12 @@ fn push_line<'a>(
         glyph.y += baseline;
     }
     *widest = widest.max(measured);
-    lines.push(TextLine { glyphs });
+    lines.push(TextLine {
+        glyphs,
+        left,
+        baseline,
+        width: measured,
+    });
 }
 
 fn shape_line(text: &str, base: Level, scale: f64) -> (Vec<Glyph<'_>>, f64) {
@@ -398,19 +547,33 @@ mod image_bytes {
 
 /// Path commands in local text-box units. The opcodes are move, line, quadratic,
 /// cubic, and close, followed by the corresponding coordinate pairs.
-pub fn text_outline(text: &str, size: f64, width: f64) -> Vec<f32> {
+pub fn text_outline(text: &str, size: f64, width: f64, format: TextFormat) -> Vec<f32> {
     let scale = (size / f64::from(FACE.units_per_em())) as f32;
     let mut outline = TextOutline {
         commands: Vec::new(),
         x: 0.0,
         y: 0.0,
         scale,
+        slant: if format.italic { 0.18 } else { 0. },
     };
-    for line in layout_text(text, size, width).lines {
+    for line in layout_text(text, size, width, format).lines {
+        if format.underline {
+            let left = line.left as f32;
+            let right = (line.left + line.width) as f32;
+            let top = (line.baseline + size * 0.1) as f32;
+            let bottom = top + size as f32 * 0.05;
+            outline.commands.extend([
+                0., left, top, 1., right, top, 1., right, bottom, 1., left, bottom, 4.,
+            ]);
+        }
         for glyph in line.glyphs {
             outline.x = glyph.x as f32;
             outline.y = glyph.y as f32;
             FACE.outline_glyph(glyph.id, &mut outline);
+            if format.bold {
+                outline.x += size as f32 * 0.035;
+                FACE.outline_glyph(glyph.id, &mut outline);
+            }
         }
     }
     outline.commands
@@ -421,14 +584,17 @@ struct TextOutline {
     x: f32,
     y: f32,
     scale: f32,
+    slant: f32,
 }
 
 impl TextOutline {
     fn command(&mut self, opcode: f32, points: &[[f32; 2]]) {
         self.commands.push(opcode);
         for &[x, y] in points {
-            self.commands
-                .extend([self.x + x * self.scale, self.y - y * self.scale]);
+            self.commands.extend([
+                self.x + (x + y * self.slant) * self.scale,
+                self.y - y * self.scale,
+            ]);
         }
     }
 }
@@ -449,19 +615,6 @@ impl rustybuzz::ttf_parser::OutlineBuilder for TextOutline {
     fn close(&mut self) {
         self.command(4.0, &[]);
     }
-}
-
-pub fn thumbnail_png(png: &[u8]) -> Result<Vec<u8>, InkError> {
-    let image = decode_png(png)?;
-    if image.width().max(image.height()) <= 128 {
-        return Ok(png.to_vec());
-    }
-    let mut output = Cursor::new(Vec::new());
-    image
-        .thumbnail(128, 128)
-        .write_to(&mut output, ImageFormat::Png)
-        .map_err(|_| InkError::Image)?;
-    Ok(output.into_inner())
 }
 
 /// Encode a page already composited onto opaque paper by the editor.

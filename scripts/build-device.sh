@@ -6,11 +6,11 @@ usage() {
 Usage: scripts/build-device.sh [all|android|ios]
 
   all       Build the Android APK, then the signed iPadOS IPA (default).
-  android   Build a profile APK for ARM64 Android tablets.
+  android   Build an APK for ARM64 Android tablets. Use release signing when available.
   ios       Build a signed release IPA for provisioned iPads.
 
 Packages are written to dist/device-tests/ in the repository.
-See CONTRIBUTING.md for Xcode signing and device setup.
+See CONTRIBUTING.md for signing and device setup.
 USAGE
 }
 
@@ -34,12 +34,10 @@ if [[ "$target" == ios && "$(uname -s)" != Darwin ]]; then
     fail "The iPadOS build requires macOS and Xcode."
 fi
 
-if command -v flutter >/dev/null 2>&1; then
-    flutter_bin=flutter
-elif [[ -x "$HOME/develop/flutter/bin/flutter" ]]; then
-    flutter_bin="$HOME/develop/flutter/bin/flutter"
-else
-    fail "Flutter was not found. Add its bin directory to PATH."
+if ! command -v flutter >/dev/null 2>&1; then
+    [[ -x "$HOME/develop/flutter/bin/flutter" ]] ||
+        fail "Flutter was not found. Add its bin directory to PATH."
+    export PATH="$HOME/develop/flutter/bin:$PATH"
 fi
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -48,14 +46,52 @@ mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.build.XXXXXX")"
 trap 'rm -rf -- "$staging_dir"' EXIT
 
-build_android() {
+build_android() (
     local apk="rust-note-android-arm64.apk"
-    "$flutter_bin" build apk --profile --target-platform android-arm64 --no-pub
-    cp build/app/outputs/flutter-apk/app-profile.apk "$staging_dir/$apk"
-    unzip -tq "$staging_dir/$apk"
-    mv -f "$staging_dir/$apk" "$output_dir/$apk"
+    local version_line version build package keychain_password
+    local keystore="$HOME/RustNoteSigning/rust-note-release.p12"
+    local android_studio_java="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+
+    if [[ "$(uname -s)" == Darwin ]]; then
+        if [[ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" && -d "$HOME/Library/Android/sdk" ]]; then
+            export ANDROID_HOME="$HOME/Library/Android/sdk"
+        fi
+        if [[ -z "${JAVA_HOME:-}" && -x "$android_studio_java/bin/java" ]]; then
+            export JAVA_HOME="$android_studio_java"
+        fi
+        if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" && -s "$keystore" ]] &&
+            keychain_password="$(security find-generic-password -a "$(id -un)" \
+                -s 'Rust Note Android release keystore' -w 2>/dev/null)" &&
+            [[ -n "$keychain_password" ]]; then
+            ANDROID_KEYSTORE_BASE64="$(openssl base64 -A -in "$keystore")"
+            export ANDROID_KEYSTORE_BASE64
+            export ANDROID_KEY_ALIAS=rust-note-release
+            export ANDROID_KEYSTORE_PASSWORD="$keychain_password" ANDROID_KEY_PASSWORD="$keychain_password"
+            export ANDROID_CERT_SHA256=708222a1ad5f9df7066ef5ab98fcc4251327b6d8198ee4a856155413962a86b8
+        fi
+    fi
+
+    if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+        version_line="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)"
+        [[ "$version_line" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]*)$ ]] ||
+            fail "Expected an app version and build number in app/pubspec.yaml."
+        version="${BASH_REMATCH[1]}"
+        build="${BASH_REMATCH[2]}"
+        VERSION="$version" BUILD_NUMBER="$build" "$repo_root/scripts/build-release.sh" android "$staging_dir"
+        package="$staging_dir/rust-note-v$version.apk"
+    else
+        printf 'Release signing key unavailable. Building a profile APK with the local debug key.\n'
+        unset ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD
+        flutter pub get --enforce-lockfile
+        flutter build apk --profile --target-platform android-arm64 --no-pub
+        package="$staging_dir/$apk"
+        cp build/app/outputs/flutter-apk/app-profile.apk "$package"
+    fi
+    unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD keychain_password
+    unzip -tq "$package"
+    mv -f "$package" "$output_dir/$apk"
     printf 'Created %s\n' "$output_dir/$apk"
-}
+)
 
 build_ios() {
     local app_bundle="build/ios/iphoneos/Runner.app"
@@ -65,7 +101,8 @@ build_ios() {
         fail "The iPadOS build requires macOS and Xcode."
     fi
 
-    if ! "$flutter_bin" build ios --release --no-pub; then
+    flutter pub get --enforce-lockfile
+    if ! flutter build ios --release --no-pub; then
         fail "The iPadOS build failed. For signing and provisioning setup, see CONTRIBUTING.md."
     fi
 
@@ -86,7 +123,6 @@ build_ios() {
 }
 
 cd "$repo_root/app"
-"$flutter_bin" pub get --enforce-lockfile
 
 if [[ "$target" != ios ]]; then
     build_android

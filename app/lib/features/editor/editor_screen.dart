@@ -1,4 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
 import 'dart:developer' as developer;
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+
+import '../../rendering/ink_path.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -27,9 +37,128 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
+  static const _noteView = MethodChannel('org.rustnote/note_view');
+
+  late final _pagePreviews = PageBrowserPreviews(controller);
+  Timer? _warmup;
+  bool _pagesOpen = false;
+
+  void _onArtworkChanged() {
+    _pagePreviews.invalidateCurrent();
+    _scheduleWarmup();
+  }
+
+  void _scheduleWarmup() {
+    _warmup?.cancel();
+    if (controller.loadPagePreview == null ||
+        controller.infiniteCanvas ||
+        _pagesOpen) {
+      return;
+    }
+    _warmup = Timer(const Duration(milliseconds: 400), () {
+      bool idle() =>
+          mounted &&
+          !_pagesOpen &&
+          controller.canReopen &&
+          ModalRoute.isCurrentOf(context) == true;
+      if (idle()) unawaited(_pagePreviews.prepare(context, idle));
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    controller.committed.addListener(_onArtworkChanged);
+    _scheduleWarmup();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_configureNoteView(active: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _warmup?.cancel();
+    controller.committed.removeListener(_onArtworkChanged);
+    unawaited(_configureNoteView(active: false));
+    super.dispose();
+  }
+
+  Future<void> _configureNoteView({required bool active}) async {
+    final defaults = controller.editorDefaults;
+    if (defaults == null ||
+        !(defaults.keepDeviceAwake ||
+            defaults.hideStatusBar ||
+            defaults.hideNavigationBar)) {
+      return;
+    }
+    try {
+      await _noteView.invokeMethod<void>('configure', {
+        'awake': active && defaults.keepDeviceAwake,
+        'status': active && defaults.hideStatusBar,
+        'navigation': active && defaults.hideNavigationBar,
+      });
+    } on MissingPluginException {
+      // Host previews have no mobile system bars.
+    } on PlatformException catch (error, stack) {
+      developer.log(
+        'Could not update note view',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  // Invert luminance in the live canvas while retaining hue where possible.
+  static const _darkContent = ColorFilter.matrix([
+    .5748,
+    -1.4304,
+    -.1444,
+    0,
+    255,
+    -.4252,
+    -.4304,
+    -.1444,
+    0,
+    255,
+    -.4252,
+    -1.4304,
+    .8556,
+    0,
+    255,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+
+  Widget _contentTheme(bool dark, Widget child) =>
+      dark ? ColorFiltered(colorFilter: _darkContent, child: child) : child;
+
   final _canvas = GlobalKey<WritingCanvasState>();
+  final _surface = GlobalKey();
+  Future<int?> _sample(Offset global) async {
+    final boundary =
+        _surface.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final point = boundary.globalToLocal(global);
+    if (!(Offset.zero & boundary.size).contains(point)) return null;
+    final image = await boundary.toImage();
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      return bytes == null
+          ? null
+          : bytes.getUint32(
+                  4 * (point.dy.floor() * image.width + point.dx.floor()),
+                ) >>
+                8;
+    } finally {
+      image.dispose();
+    }
+  }
+
+  bool _focus = false;
   bool _showPresets = false;
-  bool _showPages = false;
   bool _exporting = false;
   bool _inserting = false;
 
@@ -47,10 +176,83 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_showPresets) setState(() => _showPresets = false);
   }
 
-  void _togglePages() => setState(() {
-    _showPages = !_showPages;
-    _showPresets = false;
-  });
+  Future<void> _openPages(EditorLabel label) async {
+    if (_pagesOpen || !controller.canReopen || _exporting || _inserting) return;
+    _closePresets();
+    _warmup?.cancel();
+    _pagesOpen = true;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final prepared = _pagePreviews.prepare(
+      context,
+      () => mounted && _pagesOpen,
+    );
+    final number = await showGeneralDialog<int>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black54,
+      transitionDuration: reduced
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
+      transitionBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation.drive(
+          CurveTween(curve: const Interval(0, .55, curve: Curves.easeOutCubic)),
+        ),
+        child: child,
+      ),
+      pageBuilder: (context, _, _) => SafeArea(
+        child: FutureBuilder<void>(
+          future: prepared,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const SizedBox.shrink();
+            }
+            return TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 190),
+              curve: Curves.easeOutCubic,
+              builder: (_, progress, child) => Opacity(
+                opacity: (progress * 1.25).clamp(0, 1),
+                child: Transform.scale(
+                  scale: .96 + .04 * progress,
+                  child: child,
+                ),
+              ),
+              child: _pagesDialog(context, label),
+            );
+          },
+        ),
+      ),
+    ).whenComplete(() => _pagesOpen = false);
+    if (mounted && number != null) await controller.goToPage(number);
+  }
+
+  Widget _pagesDialog(BuildContext context, EditorLabel label) => Dialog(
+    insetPadding: const EdgeInsets.all(20),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    clipBehavior: Clip.antiAlias,
+    child: FractionallySizedBox(
+      heightFactor: .78,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1040),
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => PopScope(
+            canPop: controller.canReopen,
+            child: PageBrowser(
+              controller: controller,
+              previews: _pagePreviews,
+              label: label,
+              onClose: () => Navigator.pop(context),
+              onSelect: (number) => Navigator.pop(context, number),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Future<void> _enterText(Offset position, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;
@@ -60,6 +262,7 @@ class _EditorScreenState extends State<EditorScreen> {
         context: context,
         barrierDismissible: false,
         builder: (_) => _TextEntry(
+          initialSize: controller.editorDefaults?.fontSize.toDouble() ?? 24,
           label: label,
           insert: (text, size) => controller.insertText(position, text, size),
         ),
@@ -70,7 +273,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
-    if (_inserting || _exporting || _showPages || !controller.canReopen) return;
+    if (_inserting || _exporting || !controller.canReopen) return;
     final placement = _canvas.currentState?.photoPlacement;
     if (placement == null || !controller.activatePage(placement.pageId)) return;
     setState(() {
@@ -122,6 +325,7 @@ class _EditorScreenState extends State<EditorScreen> {
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => ShareSheet(
+        controller: controller,
         title: controller.page.title,
         canvas: controller.infiniteCanvas,
         allowNote: controller.exportNote != null,
@@ -129,10 +333,31 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (!mounted || choice == null || !controller.canReopen) return;
-    final current = choice.currentPage;
-    final title = current
-        ? '${controller.page.title} - ${label('Page', 'עמוד')} ${controller.pageNumber}'
+    final numbers = choice.numbers;
+    final ids = [for (final n in numbers) controller.pageIdAt(n - 1)];
+    final images =
+        choice.type == ExportFileType.jpg || choice.type == ExportFileType.png;
+    final title = !images && numbers.length == 1 && controller.pageCount > 1
+        ? '${controller.page.title} - ${label('Page', 'עמוד')} ${numbers.single}'
         : controller.page.title;
+    Future<void> image(File file, int number) async {
+      final id = controller.pageIdAt(number - 1);
+      final snapshot = id == controller.page.id
+          ? null
+          : await controller.loadPage!(id);
+      final bytes = await renderPageImage(
+        size: controller.pageSizeAt(number - 1),
+        paperRgb: snapshot?.paperRgb ?? controller.page.paperRgb,
+        paper: snapshot?.paper ?? controller.paper,
+        marks:
+            snapshot?.strokes.map(InkPath.committed).toList() ??
+            controller.committed.value,
+        infiniteCanvas: controller.infiniteCanvas,
+        jpeg: choice.type == ExportFileType.jpg,
+      );
+      await file.writeAsBytes(bytes, flush: true);
+    }
+
     setState(() {
       _exporting = true;
       _showPresets = false;
@@ -142,20 +367,17 @@ class _EditorScreenState extends State<EditorScreen> {
         type: choice.type,
         title: title,
         origin: origin,
-        write: (file) async {
+        suffixes: images && !controller.infiniteCanvas
+            ? [for (final n in numbers) " - ${label('Page', 'עמוד')} $n"]
+            : const [''],
+        write: (file, index) async {
+          if (images) return image(file, numbers[index]);
           if (choice.type == ExportFileType.backup) {
-            await controller.exportNote!(file.path);
-            return;
+            return controller.exportNote!(file.path, ids);
           }
-          final bytes = choice.type == ExportFileType.pdf
-              ? await export(current ? controller.page.id : null)
-              : await renderPageImage(
-                  size: controller.page.size,
-                  paper: controller.paper,
-                  marks: controller.committed.value,
-                  infiniteCanvas: controller.infiniteCanvas,
-                  jpeg: choice.type == ExportFileType.jpg,
-                );
+          final bytes = ids.length == controller.pageCount
+              ? await export(null)
+              : await controller.sharePdf!(ids);
           await file.writeAsBytes(bytes, flush: true);
         },
       );
@@ -184,6 +406,8 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final matchContent =
+        dark && (controller.editorDefaults?.contentMatchesTheme ?? false);
     final he = Localizations.localeOf(context).languageCode == 'he';
     String label(String english, String hebrew) => he ? hebrew : english;
 
@@ -198,11 +422,7 @@ class _EditorScreenState extends State<EditorScreen> {
         final pageCount = controller.pageCount;
         final storageError = saveError ?? reopenError ?? pageError ?? editError;
         return PopScope(
-          canPop:
-              controller.canReopen && !_exporting && !_inserting && !_showPages,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _showPages && !_exporting) _togglePages();
-          },
+          canPop: controller.canReopen && !_exporting && !_inserting,
           child: Scaffold(
             resizeToAvoidBottomInset: false,
             backgroundColor: dark
@@ -211,98 +431,98 @@ class _EditorScreenState extends State<EditorScreen> {
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {
-                  final panelWidth = _showPages
-                      ? (bounds.maxWidth * .55).clamp(0.0, 264.0)
-                      : 0.0;
                   final railOnLeft = controller.leftHanded;
-                  final narrow = bounds.maxWidth - panelWidth < 600;
+                  final narrow = bounds.maxWidth < 600;
                   final railSharesLeadingSide = railOnLeft != he;
                   final symmetricInset = !narrow && railSharesLeadingSide;
-                  final panelOnLeft = he ? panelWidth : 0.0;
-                  final panelOnRight = he ? 0.0 : panelWidth;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       AbsorbPointer(
-                        absorbing: _exporting || _inserting || _showPages,
-                        child: WritingCanvas(
-                          key: _canvas,
-                          controller: controller,
-                          label: label,
-                          onContact: _closePresets,
-                          onInsertText: (position) =>
-                              _enterText(position, label),
-                          accessibilityLabel: controller.infiniteCanvas
-                              ? label('Infinite canvas', 'קנבס אינסופי')
-                              : label(
-                                  'Writing canvas, page $pageNumber',
-                                  'אזור כתיבה, עמוד $pageNumber',
-                                ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 10,
-                        left:
-                            panelOnLeft +
-                            (symmetricInset || narrow && railOnLeft ? 62 : 10),
-                        right:
-                            panelOnRight +
-                            (symmetricInset || narrow && !railOnLeft ? 62 : 10),
-                        child: AbsorbPointer(
-                          absorbing: _inserting,
-                          child: EditorToolbar(
-                            controller: controller,
-                            label: label,
-                            showLibrary: widget.showLibrary,
-                            showPresets: _showPresets,
-                            onToolTap: _tapTool,
-                            onPhotoSelected:
-                                _showPages || _exporting || _inserting
-                                ? null
-                                : (source) => _addPhoto(source, label),
+                        absorbing: _exporting || _inserting,
+                        child: _contentTheme(
+                          matchContent,
+                          RepaintBoundary(
+                            key: _surface,
+                            child: WritingCanvas(
+                              key: _canvas,
+                              controller: controller,
+                              label: label,
+                              onContact: _closePresets,
+                              onFocus: () => setState(() => _focus = !_focus),
+                              onOptions: () => _tapTool(controller.tool),
+                              onInsertText: (position) =>
+                                  _enterText(position, label),
+                              accessibilityLabel: controller.infiniteCanvas
+                                  ? label('Infinite canvas', 'קנבס אינסופי')
+                                  : label(
+                                      'Writing canvas, page $pageNumber',
+                                      'אזור כתיבה, עמוד $pageNumber',
+                                    ),
+                            ),
                           ),
                         ),
                       ),
-                      Positioned(
-                        top: 10,
-                        bottom: 10,
-                        left: railOnLeft ? panelOnLeft + 10 : null,
-                        right: railOnLeft ? null : panelOnRight + 10,
-                        child: SingleChildScrollView(
-                          primary: false,
-                          child: EditorActions(
-                            controller: controller,
-                            label: label,
-                            showPages: _showPages,
-                            onFitCanvas: () =>
-                                _canvas.currentState?.fitCanvas(),
-                            onTogglePages: _togglePages,
-                            exporting: _exporting,
-                            inserting: _inserting,
-                            onExport: (rect) => _export(rect, label),
+                      if (!_focus)
+                        Positioned(
+                          top: 10,
+                          left: symmetricInset || narrow && railOnLeft
+                              ? 62
+                              : 10,
+                          right: symmetricInset || narrow && !railOnLeft
+                              ? 62
+                              : 10,
+                          child: AbsorbPointer(
+                            absorbing: _inserting,
+                            child: EditorToolbar(
+                              sample: _sample,
+                              controller: controller,
+                              label: label,
+                              showLibrary: widget.showLibrary,
+                              showPresets: _showPresets,
+                              onToolTap: _tapTool,
+                              onPhotoSelected: _exporting || _inserting
+                                  ? null
+                                  : (source) => _addPhoto(source, label),
+                            ),
                           ),
                         ),
-                      ),
-                      if (_showPages)
+                      if (!_focus)
+                        Positioned(
+                          top: 10,
+                          bottom: 10,
+                          left: railOnLeft ? 10 : null,
+                          right: railOnLeft ? null : 10,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: EditorActions(
+                              controller: controller,
+                              label: label,
+                              onFitCanvas: () =>
+                                  _canvas.currentState?.fitCanvas(),
+                              onOpenPages: () => _openPages(label),
+                              exporting: _exporting,
+                              inserting: _inserting,
+                              onExport: (rect) => _export(rect, label),
+                            ),
+                          ),
+                        ),
+                      if (_focus)
                         PositionedDirectional(
-                          top: 0,
-                          bottom: 0,
-                          end: 0,
-                          width: panelWidth,
-                          child: PageBrowser(
-                            controller: controller,
-                            label: label,
-                            onClose: _togglePages,
-                            onSelect: (number) {
-                              if (_exporting) return;
-                              _togglePages();
-                              controller.goToPage(number);
-                            },
+                          top: 10,
+                          end: 10,
+                          child: IconButton.filledTonal(
+                            tooltip: label(
+                              'Exit focus mode',
+                              'יציאה ממצב ריכוז',
+                            ),
+                            onPressed: () => setState(() => _focus = false),
+                            icon: const Icon(Icons.fullscreen_exit),
                           ),
                         ),
                       Positioned(
-                        left: he ? panelWidth + 10 : 10,
-                        right: he ? 10 : panelWidth + 10,
+                        left: 10,
+                        right: 10,
                         bottom: 10,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -427,7 +647,12 @@ class _StorageMessage extends StatelessWidget {
 }
 
 class _TextEntry extends StatefulWidget {
-  const _TextEntry({required this.label, required this.insert});
+  const _TextEntry({
+    required this.label,
+    required this.insert,
+    required this.initialSize,
+  });
+  final double initialSize;
 
   final EditorLabel label;
   final Future<bool> Function(String, double) insert;
@@ -438,7 +663,7 @@ class _TextEntry extends StatefulWidget {
 
 class _TextEntryState extends State<_TextEntry> {
   final _text = TextEditingController();
-  double _size = 24;
+  late double _size = widget.initialSize;
   bool _busy = false;
   bool _failed = false;
 
@@ -513,6 +738,8 @@ class _TextEntryState extends State<_TextEntry> {
                     : (size) => setState(() => _size = size!),
                 items: [
                   for (final (size, title) in [
+                    if (!const [16.0, 24.0, 36.0].contains(widget.initialSize))
+                      (widget.initialSize, '${widget.initialSize.toInt()} pt'),
                     (16.0, label('Small', 'קטן')),
                     (24.0, label('Medium', 'בינוני')),
                     (36.0, label('Large', 'גדול')),
