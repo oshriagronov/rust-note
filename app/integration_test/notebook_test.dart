@@ -491,24 +491,22 @@ void main() {
       await _tap(tester, find.widgetWithText(ChoiceChip, 'Tail'));
       expect(editor.laserTail, isTrue);
       await _tap(tester, find.byTooltip('Red'));
+      final laserLayer = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is LaserPainter,
+      );
+      // Check the marks as each gesture ends. The editor widget test uses a
+      // controlled clock to check the two-second lifetime and timer reset.
       await tester.dragFrom(
         tester.getCenter(_canvas),
         const Offset(65, 30),
         kind: PointerDeviceKind.stylus,
       );
-      await tester.pump();
-      final laserLayer = find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter is LaserPainter,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 750));
+      expect(laserLayer, paints..path());
       await tester.dragFrom(
         tester.getCenter(_canvas),
         const Offset(-65, 30),
         kind: PointerDeviceKind.stylus,
       );
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 1450));
-      await tester.pump();
       expect(
         laserLayer,
         paints
