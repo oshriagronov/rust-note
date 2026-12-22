@@ -336,8 +336,7 @@ class WritingCanvasState extends State<WritingCanvas>
     // Ignore rounding left over from ordinary scrolling.
     if (excess > .01 &&
         widget.onAddPage != null &&
-        !_controller.infiniteCanvas &&
-        _controller.pageCount > 1) {
+        !_controller.infiniteCanvas) {
       _pull.value += excess;
     }
     _updatePullCue();

@@ -947,26 +947,40 @@ void main() {
     expect(state.photoPlacement!.pageId, 3);
   });
 
-  for (final canvas in [false, true]) {
-    testWidgets(
-      '${canvas ? "an infinite canvas" : "a single page"} does not stretch',
-      (tester) async {
-        final pull = await _pullEditor(tester, count: 1, canvas: canvas);
-        final finger = await tester.startGesture(
-          tester.getCenter(pull.surface),
-        );
-        for (var i = 0; i < 6; i++) {
-          await finger.moveBy(const Offset(0, -250));
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(find.text('Pull to add a page'), findsNothing);
-        expect(find.text('Release to add a page'), findsNothing);
-        await finger.up();
-        await tester.pumpAndSettle();
-        expect(pull.added, isEmpty);
-      },
-    );
-  }
+  testWidgets('a single page can be pulled to add the second', (tester) async {
+    final pull = await _pullEditor(tester, count: 1);
+    final (:controller, :state, :surface, :added) = pull;
+    Future<void> drag(double distance) async {
+      final finger = await tester.startGesture(tester.getCenter(surface));
+      await finger.moveBy(Offset(0, -distance));
+      await tester.pump(const Duration(milliseconds: 100));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await drag(100);
+    await tester.fling(surface, const Offset(0, -280), 3000);
+    await tester.pumpAndSettle();
+    expect(added, isEmpty);
+    await drag(200);
+    expect(added, [2]);
+    expect(controller.pageCount, 2);
+    expect(state.photoPlacement!.pageId, 2);
+  });
+
+  testWidgets('an infinite canvas does not stretch', (tester) async {
+    final pull = await _pullEditor(tester, count: 1, canvas: true);
+    final finger = await tester.startGesture(tester.getCenter(pull.surface));
+    for (var i = 0; i < 6; i++) {
+      await finger.moveBy(const Offset(0, -250));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Pull to add a page'), findsNothing);
+    expect(find.text('Release to add a page'), findsNothing);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(pull.added, isEmpty);
+  });
 
   for (final canvas in [false, true]) {
     testWidgets(
