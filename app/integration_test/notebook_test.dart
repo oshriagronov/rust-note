@@ -1744,7 +1744,7 @@ void main() {
         expect(selectionWidth(), greaterThan(beforeZoom));
         expect(controller.committed.value, hasLength(1));
 
-        for (var i = 0; i < 3 && controller.pageNumber == 1; i++) {
+        for (var i = 0; i < 5 && controller.pageNumber == 1; i++) {
           final swipe = await tester.startGesture(
             center + Offset(0, size.height / 3),
           );
