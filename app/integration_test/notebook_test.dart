@@ -1637,6 +1637,129 @@ void main() {
     await _unmount(tester);
   });
 
+  for (final (size, fingerDrawing) in [
+    (const Size(800, 1200), false),
+    (const Size(1200, 800), true),
+  ]) {
+    testWidgets(
+      'lasso traces are pen only at $size with finger drawing $fingerDrawing',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        tester.view.padding = const FakeViewPadding();
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        final scratch = await _scratch();
+        final library = await openLibraryIn(scratch.path);
+        const title = 'Pen-only lasso';
+        final book = await library.create(title: title);
+        final session = await library.openNotebook(id: book.entry.id);
+        await session.addPage();
+        session.dispose();
+        await library.setPreferences(
+          preferences: LocalPreferences(
+            presets: [],
+            toolSelections: [],
+            appearance: AppearanceMode.system,
+            view: NotebookView.grid,
+            sortBy: NotebookSort.modified,
+            ascending: false,
+            leftHanded: false,
+            fingerDrawing: fingerDrawing,
+          ),
+        );
+        library.dispose();
+        await _launch(tester, _app(scratch));
+        await _tap(tester, find.text(title));
+        await _waitFor(tester, _canvas);
+
+        final controller = tester.widget<EditorScreen>(_editor).controller;
+        expect(controller.fingerDrawing, fingerDrawing);
+        final center = tester.getCenter(_canvas);
+        final rect = Rect.fromCenter(center: center, width: 140, height: 100);
+        final selection = find.byKey(lassoSelectionKey);
+        final outline = find.byType(LassoOverlay);
+        await tester.dragFrom(
+          center - const Offset(40, 0),
+          const Offset(80, 0),
+          kind: PointerDeviceKind.stylus,
+        );
+        await _waitUntil(tester, () => controller.canReopen);
+
+        Future<void> trace(PointerDeviceKind kind) async {
+          final gesture = await tester.startGesture(
+            rect.bottomLeft,
+            kind: kind,
+          );
+          if (!controller.boxSelection) {
+            await gesture.moveTo(rect.topLeft);
+          }
+          await gesture.moveTo(rect.topRight);
+          if (!controller.boxSelection) await gesture.moveTo(rect.bottomRight);
+          await tester.pump();
+          expect(
+            outline,
+            kind == PointerDeviceKind.stylus ? findsOneWidget : findsNothing,
+          );
+          await gesture.up();
+          await tester.pumpAndSettle();
+        }
+
+        await _tap(tester, find.byTooltip('Lasso'));
+        for (final mode in ['Free', 'Box']) {
+          await _tap(tester, find.byTooltip('Lasso'));
+          await _tap(tester, find.text(mode).hitTestable());
+          await trace(PointerDeviceKind.stylus);
+          await _waitFor(tester, selection);
+
+          // Close the selection before trying the same trace with a finger.
+          await tester.tapAt(center + const Offset(0, 130));
+          await tester.pumpAndSettle();
+          expect(selection, findsNothing);
+          await trace(PointerDeviceKind.touch);
+          expect(selection, findsNothing);
+
+          // Recenter on page 1 after the finger trace pans the document.
+          await _tap(tester, find.byTooltip('Pages'));
+          await _tap(tester, find.bySemanticsLabel('Open page 1'));
+        }
+
+        await trace(PointerDeviceKind.stylus);
+        await _waitFor(tester, selection);
+        double selectionWidth() {
+          final left = find.byKey(const ValueKey(SelectionHandle.topLeft));
+          final right = find.byKey(const ValueKey(SelectionHandle.bottomRight));
+          return tester.getCenter(right).dx - tester.getCenter(left).dx;
+        }
+
+        final beforeZoom = selectionWidth();
+        final left = await tester.startGesture(center - const Offset(130, 0));
+        final right = await tester.startGesture(center + const Offset(130, 0));
+        await left.moveBy(const Offset(-75, 0));
+        await right.moveBy(const Offset(75, 0));
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+        expect(selectionWidth(), greaterThan(beforeZoom));
+        expect(controller.committed.value, hasLength(1));
+
+        for (var i = 0; i < 5 && controller.pageNumber == 1; i++) {
+          final swipe = await tester.startGesture(
+            center + Offset(0, size.height / 3),
+          );
+          await swipe.moveBy(Offset(0, -size.height * .7));
+          await swipe.up();
+          await tester.pumpAndSettle();
+        }
+        await _waitUntil(tester, () => controller.pageNumber == 2);
+        expect(selection, findsNothing);
+        await _returnToLibrary(tester);
+        await _unmount(tester);
+      },
+    );
+  }
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -1669,6 +1792,7 @@ void main() {
     await tester.dragFrom(
       center + const Offset(-25, 0),
       const Offset(-90, -50),
+      kind: PointerDeviceKind.stylus,
     );
     await _waitFor(tester, find.byKey(lassoSelectionKey));
     await tester.dragFrom(
@@ -1772,7 +1896,10 @@ void main() {
       final original = bounds();
 
       Future<void> traceRect(Rect rect) async {
-        final lasso = await tester.startGesture(rect.topLeft);
+        final lasso = await tester.startGesture(
+          rect.topLeft,
+          kind: PointerDeviceKind.stylus,
+        );
         await lasso.moveTo(rect.topRight);
         await lasso.moveTo(rect.bottomRight);
         await lasso.moveTo(rect.bottomLeft);
