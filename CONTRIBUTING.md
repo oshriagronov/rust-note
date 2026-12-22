@@ -144,7 +144,7 @@ On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encod
 
 ### Install and update with SideStore
 
-The [illustrated iPad installation guide](docs/install-ipad.md) covers setting up SideStore and the VPN, adding the Rust Note source, and installing, updating and refreshing the app with a free Apple Account.
+Follow the [official SideStore installation guide](https://docs.sidestore.io/docs/installation/install) to set up SideStore. Then follow the [Rust Note iPad guide](docs/install-ipad.md) to add the source and install the app. SideStore lists available updates in **My Apps**.
 
 The release workflow derives the listing’s app ID, version, build, minimum iPadOS, privacy descriptions, file size and checksum from the IPA. If Rust Note adds custom app entitlements, update the source’s entitlement declarations before publishing that release. The source URL follows the latest published app release.
 
