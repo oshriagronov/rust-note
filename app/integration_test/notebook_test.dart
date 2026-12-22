@@ -2281,6 +2281,99 @@ void main() {
     await _unmount(tester);
   });
 
+  for (final hebrew in [false, true]) {
+    testWidgets('pulling past the last page adds a saved page '
+        '(${hebrew ? "Hebrew portrait" : "English landscape"})', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = hebrew
+          ? const Size(800, 1200)
+          : const Size(1200, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      if (hebrew) {
+        tester.platformDispatcher.localesTestValue = const [Locale('he')];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      }
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      final created = await library.create(title: 'Pull');
+      final session = await library.openNotebook(id: created.entry.id);
+      await session.addPage();
+      session.dispose();
+      library.dispose();
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text('Pull'));
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      final armed = find.text(
+        hebrew ? 'שחררו להוספת עמוד' : 'Release to add a page',
+      );
+      Future<void> toEnd() async {
+        await _scrollPages(tester, 1);
+        await _scrollPages(tester, 1);
+        await _waitUntil(
+          tester,
+          () => editor.pageNumber == editor.pageCount && editor.canReopen,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> pull(double distance, {bool arms = false}) async {
+        final finger = await tester.startGesture(tester.getCenter(_canvas));
+        for (var i = 0; i < 10; i++) {
+          await finger.moveBy(Offset(0, -distance / 10));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await tester.pump();
+        expect(armed, arms ? findsOneWidget : findsNothing);
+        await finger.up();
+        await tester.pumpAndSettle();
+      }
+
+      await toEnd();
+      await pull(100);
+      for (var i = 0; i < 3; i++) {
+        await tester.fling(_canvas, const Offset(0, -240), 6000);
+        await tester.pumpAndSettle();
+      }
+      expect(editor.pageCount, 2);
+      await pull(240, arms: true);
+      await _waitUntil(
+        tester,
+        () => editor.pageCount == 3 && editor.pageNumber == 3,
+      );
+      await tester.pumpAndSettle();
+      expect(editor.pageError, isNull);
+      expect(armed, findsNothing);
+      final ids = [for (var i = 0; i < 3; i++) editor.pageIdAt(i)];
+      await _returnToLibrary(
+        tester,
+        newNotebook: hebrew ? 'מחברת חדשה' : 'New notebook',
+      );
+      await _unmount(tester);
+
+      final check = await openLibraryIn(scratch.path);
+      final backup = '${scratch.path}/pull.rustnote';
+      await check.exportBackup(id: created.entry.id, destination: backup);
+      final copy = await check.restoreBackup(source: backup);
+      for (final id in [created.entry.id, copy.entry.id]) {
+        final book = await check.openNotebook(id: id);
+        expect(await book.pageIds(), ids);
+        final pdf = latin1.decode(await book.exportPdf());
+        expect(RegExp(r'/Type\s*/Page\b').allMatches(pdf), hasLength(3));
+        if (id == created.entry.id) {
+          await book.deletePages(pageIds: [ids.last]);
+          expect(await book.pageIds(), ids.take(2));
+        }
+        book.dispose();
+      }
+      check.dispose();
+    });
+  }
+
   testWidgets('page menu edits one sheet and preserves order on reopen', (
     tester,
   ) async {
