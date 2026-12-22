@@ -1811,10 +1811,29 @@ void main() {
     await tester.pump();
     expect(layer, paints..path(color: red));
     expect(layer, isNot(paints..circle()));
-    await tester.pump(const Duration(milliseconds: 2400));
-    expect(layer, paints..path());
+    await tester.pump(const Duration(milliseconds: 750));
+    final secondMark = await tester.startGesture(
+      origin + const Offset(0, 40),
+      kind: PointerDeviceKind.stylus,
+    );
+    await secondMark.moveBy(const Offset(80, 20));
+    await secondMark.up();
+    await tester.pump();
+    expect(
+      layer,
+      paints
+        ..path(color: red)
+        ..path(color: red),
+    );
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(
+      layer,
+      paints
+        ..path()
+        ..path(),
+    );
     expect(layer, isNot(paints..path(color: red)));
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 520));
     await tester.pump();
     expect(layer, isNot(paints..path()));
     expect(controller.canUndo, isFalse);

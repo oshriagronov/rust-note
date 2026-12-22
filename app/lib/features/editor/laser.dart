@@ -10,7 +10,7 @@ class LaserTrail extends ChangeNotifier {
   final TickerProvider vsync;
   final _released = <_LaserMark>[];
   late final _fade =
-      AnimationController(vsync: vsync, duration: const Duration(seconds: 3))
+      AnimationController(vsync: vsync, duration: const Duration(seconds: 2))
         ..addListener(notifyListeners)
         ..addStatusListener((status) {
           if (status == AnimationStatus.completed) {
