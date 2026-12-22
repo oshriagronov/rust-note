@@ -500,14 +500,14 @@ void main() {
       final laserLayer = find.byWidgetPredicate(
         (w) => w is CustomPaint && w.painter is LaserPainter,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      await Future<void>.delayed(const Duration(milliseconds: 750));
       await tester.dragFrom(
         tester.getCenter(_canvas),
         const Offset(-65, 30),
         kind: PointerDeviceKind.stylus,
       );
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      await Future<void>.delayed(const Duration(milliseconds: 1450));
       await tester.pump();
       expect(
         laserLayer,
