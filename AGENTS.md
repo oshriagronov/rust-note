@@ -33,7 +33,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 - Put committed editing commands, IDs, validation, and serialization in Rust. Maintain typed bridge calls and transfer incremental updates for small edits.
 - Preserve the last good notebook when writes, retries, recovery, or migration fail. Test reopening data from prior supported versions before changing the schema. Update the file-format documentation in the same change.
 - Update handwritten bridge APIs before regenerating Rust and Dart bindings with `app/flutter_rust_bridge.yaml`. Keep the bridge runtime and generator versions aligned and leave generated files to the generator.
-- Keep native Swift or Kotlin code and new dependencies proportional to a measured need. Check maintenance and licensing for new dependencies. Keep account, cloud, backend, collaboration, AI, audio, web, and desktop features outside the project scope.
+- Keep native Swift or Kotlin code and new dependencies proportional to a measured need. Check maintenance and licensing for new dependencies. Keep account, cloud, backend, collaboration, AI, web, and desktop features outside the project scope. Audio features are limited to local notebook recording, editing, and offline playback.
 - Keep tablet layouts usable in portrait and landscape, with Hebrew RTL for UI and handwriting coordinates independent of writing direction.
 
 ## Verification and updates
