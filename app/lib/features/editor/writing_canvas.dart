@@ -1585,20 +1585,54 @@ class _PageLayer extends StatelessWidget {
             marks: ink,
             visible: moving.isEmpty ? view.visiblePage : null,
             builder: (images) {
-              Widget layer(int start, int end) => RepaintBoundary(
-                child: CustomPaint(
-                  painter: _InkPainter(
-                    view,
-                    marks: ink,
-                    eraser: eraser,
-                    start: start,
-                    end: end,
-                    images: images,
-                    moving: moving,
-                    transform: transform,
+              // Move retained ink with the sheet. Limit the layer size at
+              // high zoom and keep editing overlays in viewport coordinates.
+              final size = view.page * view.scale;
+              final retain =
+                  ink.length >= 128 &&
+                  eraser == null &&
+                  moving.isEmpty &&
+                  size.width <= view.viewport.width * 2 &&
+                  size.height <= view.viewport.height * 3 &&
+                  size.width * size.height <=
+                      4 * view.viewport.width * view.viewport.height;
+              final inkView = retain
+                  ? (
+                      page: view.page,
+                      viewport: size,
+                      scale: view.scale,
+                      offset: Offset.zero,
+                    )
+                  : view;
+              Widget layer(int start, int end) {
+                final boundary = RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _InkPainter(
+                      inkView,
+                      marks: ink,
+                      eraser: eraser,
+                      start: start,
+                      end: end,
+                      images: images,
+                      moving: moving,
+                      transform: transform,
+                    ),
                   ),
-                ),
-              );
+                );
+                if (!retain) return boundary;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: view.offset.dx,
+                      top: view.offset.dy,
+                      width: size.width,
+                      height: size.height,
+                      child: boundary,
+                    ),
+                  ],
+                );
+              }
 
               // While erasing, only repaint groups touched by this sample.
               if (eraser case final sweep?) {

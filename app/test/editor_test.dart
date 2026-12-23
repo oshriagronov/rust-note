@@ -22,6 +22,7 @@ import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
+import 'package:rust_note/rendering/artwork_images.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
 const _blankPage = PageSnapshot(
@@ -505,6 +506,26 @@ void main() {
     await tester.pumpAndSettle();
     final firstDraws = marks.first.draws;
     expect(firstDraws, greaterThan(0));
+    final layers = find.descendant(
+      of: find.byType(ArtworkImages),
+      matching: find.byType(RepaintBoundary),
+    );
+    expect(layers, findsNWidgets(2));
+    var origin = tester.getTopLeft(layers.first);
+    for (final delta in [40.0, 30.0, -70.0]) {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(find.byKey(writingSurfaceKey)),
+          scrollDelta: Offset(0, delta),
+        ),
+      );
+      await tester.pump();
+      expect(marks.first.draws, firstDraws);
+      expect(marks.last.draws, firstDraws);
+      origin -= Offset(0, delta);
+      expect(tester.getTopLeft(layers.first), origin);
+      expect(tester.getTopLeft(layers.last), origin);
+    }
     final next = _CountedMark(201);
     controller.committed.value = [...marks, next];
     await tester.pump();

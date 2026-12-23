@@ -547,6 +547,10 @@ The isolated Android ARM64 test APK built from `5869503` passed package and sign
 - When playing a recording, show a compact strip below the editor toolbar with 10-second back and forward buttons, a scrubber with elapsed and total time, and a More button. Use the toolbar audio control to pause and resume playback.
 - Open a Recordings popover from More. List each recording with its title, date, duration, and playback control. Provide an **Edit** action for renaming and trimming the start or end, and put **Playback speed** under playback settings.
 
+### RN-243 dense handwriting scrolling
+
+The Mac widget regression scrolls a 200-mark page by 40 and 30 logical pixels and reverses by 70. The original painter redrew ink on the first scroll. Both retained layers now move the requested distance without additional stroke draws. All 47 editor widget tests and focused Dart analysis passed. Tablet frame timing, memory and visual acceptance remain pending.
+
 ## Updating the roadmap
 
 Add work to the group that best fits its main outcome. Keep task IDs stable and list required dependencies in the task row. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.
