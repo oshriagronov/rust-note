@@ -25,6 +25,7 @@ class ArtworkImages extends StatefulWidget {
 }
 
 class _ArtworkImagesState extends State<ArtworkImages> {
+  late List<InkPath> _imageMarks;
   final _images = <int, ui.Image>{};
   final _failed = <int>{};
   bool _loading = false;
@@ -34,22 +35,30 @@ class _ArtworkImagesState extends State<ArtworkImages> {
   @override
   void initState() {
     super.initState();
+    _indexImages();
     _prepare();
   }
 
   @override
   void didUpdateWidget(ArtworkImages oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.marks != widget.marks) _indexImages();
     if (oldWidget.marks != widget.marks ||
         oldWidget.visible != widget.visible) {
       _prepare();
     }
   }
 
+  // Committed lists change on edits. Panning only needs to revisit PNGs.
+  void _indexImages() {
+    _imageMarks = widget.marks.where((mark) => mark.png != null).toList();
+  }
+
   void _prepare() {
+    if (_imageMarks.isEmpty && _wanted.isEmpty) return;
     final visible = widget.visible;
     _wanted = {
-      for (final mark in widget.marks)
+      for (final mark in _imageMarks)
         if (mark.id case final id?)
           if (mark.png case final png?
               when visible == null || visible.overlaps(mark.bounds))

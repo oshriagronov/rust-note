@@ -99,8 +99,28 @@ class DocumentView {
   Iterable<int> get visible sync* {
     final top = -offset.dy / scale;
     final bottom = (viewport.height - offset.dy) / scale;
-    for (var i = 0; i < layout.pages.length && layout.tops[i] < bottom; i++) {
-      if (layout.tops[i] + layout.pages[i].height > top) yield i;
+    // Find the first sheet whose bottom is below the viewport's top.
+    var low = 0, high = layout.pages.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (layout.tops[mid] + layout.pages[mid].height <= top) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    for (var i = low; i < layout.pages.length && layout.tops[i] < bottom; i++) {
+      yield i;
+    }
+  }
+
+  // A two-page lead in both directions lets a reverse drag reuse the
+  // previous two sheets. Prioritize immediate neighbors on cold opens.
+  Iterable<int> inkWindow(int center) sync* {
+    yield center;
+    for (var distance = 1; distance <= 2; distance++) {
+      if (center + distance < layout.pages.length) yield center + distance;
+      if (center >= distance) yield center - distance;
     }
   }
 

@@ -126,6 +126,17 @@ class EditorController extends ChangeNotifier {
   int pageJump = 0;
   final eraserPreview = EraserPreview();
   final ValueNotifier<List<InkPath>> committed;
+
+  // The canvas also receives committed lists when the viewport changes pages.
+  // Only actual edits should invalidate the Pages thumbnail.
+  final _artworkEdits = ValueNotifier(0);
+  Listenable get artworkEdits => _artworkEdits;
+
+  void _commitArtwork(List<InkPath> ink) {
+    committed.value = ink;
+    _artworkEdits.value++;
+  }
+
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
   StrokeCapture? _active;
@@ -309,7 +320,10 @@ class EditorController extends ChangeNotifier {
       _active == null && _pending.isEmpty && !reopening && !editing;
   bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
   int get viewedPageId => _viewportTarget ?? page.id;
-  int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
+  late final _pageNumbers = <int, int>{
+    for (final (index, item) in _pages.indexed) item.id: index + 1,
+  };
+  int get pageNumber => _pageNumbers[page.id] ?? 0;
   final bool infiniteCanvas;
   int get pageCount => _pages.length;
   int pageIdAt(int index) => _pages[index].id;
@@ -330,16 +344,21 @@ class EditorController extends ChangeNotifier {
     );
   }
 
+  // Background page loads only change what the canvas can paint.
+  final _nearbyRevision = ValueNotifier(0);
+  Listenable get nearbyArtwork => _nearbyRevision;
+
   void syncViewport(Set<int> nearby, int primary) {
     if (_viewportTarget == primary && setEquals(_nearby, nearby)) {
       _activateViewportPage();
       return;
     }
+    final wasReady = pageReady;
     _nearby = nearby;
     _viewportTarget = primary;
     _cachedPages.removeWhere((id, _) => !nearby.contains(id));
     _failedPages.retainAll(nearby);
-    if (!_activateViewportPage()) notifyListeners();
+    if (!_activateViewportPage() && wasReady != pageReady) notifyListeners();
     unawaited(_loadNearby());
   }
 
@@ -389,14 +408,35 @@ class EditorController extends ChangeNotifier {
           }
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
-            _cachedPages[next] = _cache(snapshot);
+            // Let navigation and pointer events run between batches of paths.
+            final ink = <InkPath>[];
+            final slice = Stopwatch()..start();
+            bool stale() =>
+                _disposed ||
+                revision != layoutRevision ||
+                artworkRevision != _artworkRevision ||
+                next == page.id ||
+                !_nearby.contains(next);
+            for (final stroke in snapshot.strokes) {
+              ink.add(InkPath.committed(stroke));
+              if (slice.elapsedMicroseconds >= 1500) {
+                await Future<void>.delayed(Duration.zero);
+                if (stale()) break;
+                slice.reset();
+              }
+            }
+            if (stale()) continue;
+            _cachedPages[next] = _cache(snapshot, ink);
+            if (!_activateViewportPage()) _nearbyRevision.value++;
           }
         } catch (error) {
           if (_disposed) return;
           _failedPages.add(next);
-          if (_viewportTarget == next) pageError = error;
+          if (_viewportTarget == next) {
+            pageError = error;
+            notifyListeners();
+          }
         }
-        if (!_activateViewportPage()) notifyListeners();
       }
     } finally {
       _loadingNearby = false;
@@ -459,6 +499,11 @@ class EditorController extends ChangeNotifier {
       _pages
         ..clear()
         ..addAll(sizes);
+      _pageNumbers
+        ..clear()
+        ..addEntries(
+          _pages.indexed.map((entry) => MapEntry(entry.$2.id, entry.$1 + 1)),
+        );
       _cachedPages.clear();
       _failedPages.clear();
       _papers.clear();
@@ -494,6 +539,7 @@ class EditorController extends ChangeNotifier {
       _pages.add(
         PageSize(id: added.pageId, width: added.width, height: added.height),
       );
+      _pageNumbers[added.pageId] = _pages.length;
       pageDurabilityWarning = !result.durable;
     } catch (error) {
       pageError = error;
@@ -716,7 +762,7 @@ class EditorController extends ChangeNotifier {
           final ink = InkPath.committed(result.stroke);
           _pending.removeFirst();
           // Both layers are updated before the next frame can paint.
-          committed.value = [...committed.value, ink];
+          _commitArtwork([...committed.value, ink]);
           _updatePreview();
           durabilityWarning = !result.durable;
           canUndo = true;
@@ -831,7 +877,7 @@ class EditorController extends ChangeNotifier {
       ]..sort((first, second) => first.id!.compareTo(second.id!));
 
       if (affectsCurrentPage) {
-        committed.value = applyArtwork(committed.value);
+        _commitArtwork(applyArtwork(committed.value));
       } else {
         _artworkRevision++;
         if (_cachedPages[update.pageId] case final cached?) {
@@ -957,12 +1003,12 @@ class EditorController extends ChangeNotifier {
     artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
   );
 
-  static _CachedPage _cache(PageSnapshot page) => (
+  static _CachedPage _cache(PageSnapshot page, [List<InkPath>? prepared]) => (
     details: _pageDetails(page),
     artwork: (
       paperRgb: page.paperRgb,
       paper: page.paper,
-      ink: page.strokes.map(InkPath.committed).toList(),
+      ink: prepared ?? page.strokes.map(InkPath.committed).toList(),
     ),
   );
 
@@ -998,7 +1044,9 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _hold?.cancel();
     _disposed = true;
+    _nearbyRevision.dispose();
     eraserPreview.dispose();
+    _artworkEdits.dispose();
     committed.dispose();
     preview.dispose();
     super.dispose();

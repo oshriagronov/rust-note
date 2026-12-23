@@ -15,6 +15,7 @@ import '../../platform/zoom_haptics.dart';
 import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
+import '../../rendering/scroll_ink.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
 import '../../popup_menu.dart';
@@ -231,6 +232,8 @@ class WritingCanvasState extends State<WritingCanvas>
     _pull.dispose();
     _eraserTip.dispose();
     _laser.dispose();
+    _scrollEnd?.cancel();
+    _scrollInk.dispose();
     super.dispose();
   }
 
@@ -1253,6 +1256,26 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
+  final _scrollInk = ScrollInkCache();
+  Timer? _scrollEnd;
+  bool get isNavigating => _scrollEnd != null || _motion.isAnimating;
+
+  void _prepareScrollInk(DocumentView document, int primary) {
+    if (document.layout.infiniteCanvas) return;
+    final nearby = <List<InkPath>, Size>{};
+    for (final i in document.inkWindow(primary)) {
+      final marks = _pageMarks(i);
+      if (marks.length >= 48) nearby[marks] = document.layout.pages[i];
+    }
+    if (_reported != document && _reported != null) {
+      _scrollEnd?.cancel();
+      _scrollEnd = Timer(const Duration(milliseconds: 110), () {
+        setState(() => _scrollEnd = null);
+      });
+    }
+    _scrollInk.prepare(nearby, scrolling: _scrollEnd != null);
+  }
+
   void _reportViewport(DocumentView document, int primary) {
     if (_reported == document) {
       if (!_controller.pageReady && _controller.canReopen) {
@@ -1265,8 +1288,9 @@ class WritingCanvasState extends State<WritingCanvas>
     _reported = document;
     final visible = document.visible.toList();
     final nearby = {
-      _controller.pageIdAt(primary),
       for (final index in visible) _controller.pageIdAt(index),
+      for (final index in document.inkWindow(primary))
+        _controller.pageIdAt(index),
       if (visible.firstOrNull case final first? when first > 0)
         _controller.pageIdAt(first - 1),
       if (visible.lastOrNull case final last?
@@ -1284,7 +1308,12 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _controller.nearbyArtwork,
+    builder: (context, _) => _buildCanvas(context),
+  );
+
+  Widget _buildCanvas(BuildContext context) {
     return LayoutBuilder(
       builder: (context, bounds) {
         if (bounds.biggest.isEmpty) return const SizedBox.shrink();
@@ -1335,10 +1364,11 @@ class WritingCanvasState extends State<WritingCanvas>
           _lastLassoTap = null;
           _lassoMenu = null;
         }
-        _reportViewport(
-          document,
-          reset || jumped || changedPages ? index : document.primary,
-        );
+        final primary = reset || jumped || changedPages
+            ? index
+            : document.primary;
+        _prepareScrollInk(document, primary);
+        _reportViewport(document, primary);
         if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
@@ -1530,6 +1560,7 @@ class WritingCanvasState extends State<WritingCanvas>
     final cached = active ? null : _controller.artworkAt(id);
     return _PageLayer(
       key: ValueKey(id),
+      scrollInk: _scrollEnd == null ? null : _scrollInk,
       view: document.pageAt(index),
       paperRgb: active ? _controller.page.paperRgb : cached?.paperRgb,
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
@@ -1548,7 +1579,9 @@ class WritingCanvasState extends State<WritingCanvas>
 }
 
 class _PageLayer extends StatelessWidget {
+  final ScrollInkCache? scrollInk;
   const _PageLayer({
+    required this.scrollInk,
     required this.view,
     required this.paper,
     this.paperRgb,
@@ -1581,24 +1614,88 @@ class _PageLayer extends StatelessWidget {
         listenable: activeMarks ?? _idle,
         builder: (context, _) {
           final ink = activeMarks?.value ?? marks;
+          final size = view.page * view.scale;
+          final cached =
+              eraser == null && moving.isEmpty && size.longestSide <= 3072
+              ? (scrollInk?[ink])
+              : null;
+          Widget positionInk(ui.Image image) => Positioned(
+            left: view.offset.dx,
+            top: view.offset.dy,
+            width: size.width,
+            height: size.height,
+            child: RawImage(
+              image: image,
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.low,
+            ),
+          );
+          // A handwriting-only sheet needs no media indexing on re-entry.
+          if (cached != null && cached.start == 0 && cached.end == ink.length) {
+            return Stack(children: [positionInk(cached.image)]);
+          }
           return ArtworkImages(
             marks: ink,
             visible: moving.isEmpty ? view.visiblePage : null,
             builder: (images) {
-              Widget layer(int start, int end) => RepaintBoundary(
-                child: CustomPaint(
-                  painter: _InkPainter(
-                    view,
-                    marks: ink,
-                    eraser: eraser,
-                    start: start,
-                    end: end,
-                    images: images,
-                    moving: moving,
-                    transform: transform,
+              // Move retained ink with the sheet. Limit the layer size at
+              // high zoom and keep editing overlays in viewport coordinates.
+              final retain =
+                  ink.length >= 128 &&
+                  eraser == null &&
+                  moving.isEmpty &&
+                  size.width <= view.viewport.width * 2 &&
+                  size.height <= view.viewport.height * 3 &&
+                  size.width * size.height <=
+                      4 * view.viewport.width * view.viewport.height;
+              final inkView = retain
+                  ? (
+                      page: view.page,
+                      viewport: size,
+                      scale: view.scale,
+                      offset: Offset.zero,
+                    )
+                  : view;
+              Widget layer(int start, int end) {
+                final boundary = RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _InkPainter(
+                      inkView,
+                      marks: ink,
+                      eraser: eraser,
+                      start: start,
+                      end: end,
+                      images: images,
+                      moving: moving,
+                      transform: transform,
+                    ),
                   ),
-                ),
-              );
+                );
+                if (!retain) return boundary;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: view.offset.dx,
+                      top: view.offset.dy,
+                      width: size.width,
+                      height: size.height,
+                      child: boundary,
+                    ),
+                  ],
+                );
+              }
+
+              if (cached != null) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (cached.start > 0) layer(0, cached.start),
+                    positionInk(cached.image),
+                    if (cached.end < ink.length) layer(cached.end, ink.length),
+                  ],
+                );
+              }
 
               // While erasing, only repaint groups touched by this sample.
               if (eraser case final sweep?) {

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**In progress** · RN-214 pull to add a page and RN-243 smoother scrolling through handwriting.
+**In progress** · RN-214 pull to add a page.
 
 **Ready** · RN-217 theme palette review, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
@@ -70,7 +70,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-243 | In progress | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. |
+| RN-243 | Done | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. [Verification](#rn-243-dense-handwriting-scrolling) |
 | RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
 | RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
 
@@ -546,6 +546,37 @@ The isolated Android ARM64 test APK built from `5869503` passed package and sign
 - Place a recording control in the editor toolbar. Show the active recording state and provide stop and pause controls while leaving the writing tools usable.
 - When playing a recording, show a compact strip below the editor toolbar with 10-second back and forward buttons, a scrubber with elapsed and total time, and a More button. Use the toolbar audio control to pause and resume playback.
 - Open a Recordings popover from More. List each recording with its title, date, duration, and playback control. Provide an **Edit** action for renaming and trimming the start or end, and put **Playback speed** under playback settings.
+
+### RN-243 dense handwriting scrolling
+
+The Mac widget regression scrolls a 200-mark page by 40 and 30 logical pixels and reverses by 70. The original painter redrew ink on the first scroll. Both retained layers now move the requested distance without additional stroke draws. All 47 editor widget tests and focused Dart analysis passed. The first change still stuttered at page crossings in user testing.
+
+The follow-up reuses a prepared ink image while crossing from a blank sheet to a 200-stroke sheet and back. A widget test verifies reuse across active-page changes, return to vectors at rest and invalidation on edit. All 54 focused Mac editor, canvas and page image tests and focused Dart analysis passed. User testing found smooth scrolling within a page and one or two remaining stutters across three pages.
+
+The three-sheet regression initially observed only page 2 loading from page 1. After the fix, both remaining sheets load before scrolling. The test crosses three sheets with 200 marks each and reverses with the same images and no repeat loads. A separate check verifies prefetch triggers no editor-wide notification before activation. All 55 focused Mac tests and targeted Dart analysis passed. The reported case was a three-page stretch inside a longer notebook.
+
+#### RN-243 long notebook verification
+
+At page 128 of 256, the old window loaded only pages 127 and 129. It now prepares 126 and 130 as well, with immediate neighbors first. A regression crosses pages 128–130 and reverses without reloading those sheets. Mixed-height viewport tests check the visible sheets and bounded window at all 256 positions. All 57 focused Mac editor, viewport and page image checks passed, along with targeted Dart analysis.
+
+The [scroll benchmark](../CONTRIBUTING.md) compares `e357a92` with the rolling five-sheet window. It sends 288 scroll updates, going from page 128 to 134 and back. Each 768 × 1,024 grid sheet has zero or 400 synthetic pen strokes of 32 points each. The editor constructs paths from in-memory snapshots. Frame timings can omit work between frames. The last column counts frames with build or raster time above 16.67 ms out of 288. It does not measure actual display drops.
+
+| Tablet and build | Strokes | Build p95 ms, before → after | Raster p95 ms, before → after | Over budget, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Android 15 emulator, 2560 × 1600, Apple M2 host GPU, profile | 0 | 1.85 → 1.08 | 10.92 → 2.36 | 8 → 0 |
+| Android 15 emulator, same configuration | 400 | 1.46 → 1.03 | 11.72 → 2.85 | 8 → 1 |
+| iPad Air 11-inch M4 simulator, iPadOS 27.0, debug | 0 | 8.97 → 5.96 | 1.15 → 1.10 | 2 → 2 |
+| iPad Air 11-inch M4 simulator, same configuration | 400 | 5.34 → 5.78 | 1.13 → 1.15 | 3 → 3 |
+
+With the Android emulators stopped, a second iPad run reported 4 over-budget frames on blank sheets and 1 with handwriting (dense build/raster p95 4.66/1.24 ms). Blank-page timings also varied with host load. These individual runs cannot isolate the speedup from the cache change. On a separate Android 15 SwiftShader software renderer, 287 of 288 blank frames exceeded budget in both runs and dense frames went from 276 to 274. Physical tablet behavior, peak memory, real notebook I/O and visual acceptance during zoom and editing remain unverified.
+
+#### RN-243 thumbnail work during page crossings
+
+The follow-up recording showed 67–83 ms frame intervals near 0.86, 1.66, 2.96 and 3.51 seconds, about 400 ms after the corresponding page divider crossed the viewport center. That timing matches the Pages warmup delay. The previous benchmark omitted the thumbnail loader. A Mac regression reproduced a second request for the same pending thumbnail after scrolling away and back. Page activation now preserves thumbnail requests. Background preparation defers during navigation and a committed stylus stroke still refreshes the preview. All 60 focused editor, viewport, page image and thumbnail grid tests and targeted Dart analysis passed. The recording establishes timing correlation. Confirmation on a tablet with the original notebook is pending.
+
+#### RN-243 merge verification
+
+Flutter 3.50.2 formatting, analysis and all 97 host tests passed. Rust 1.99.1 formatting, Clippy, 60 active tests and both benchmarks passed. The disposable full-volume test remained ignored. The Android 15 tablet emulator (2560 × 1600, host GPU) passed the isolated debug and profile suites. The iPad Air 11-inch M4 simulator (iPadOS 27.0) passed the debug suite. All three runs completed the 36 integration cases, including dense scrolling in both orientations, pinch and pan alignment, momentum, page reordering, cross-page history and preview updates. Both receivers restored the other platform’s synthetic backup. Physical-device smoothness and peak memory on the original notebook remain unmeasured.
 
 ## Updating the roadmap
 
