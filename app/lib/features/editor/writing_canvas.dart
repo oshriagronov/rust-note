@@ -730,29 +730,35 @@ class WritingCanvasState extends State<WritingCanvas>
             size);
     return Positioned.fromRect(
       rect: rect,
-      child: PopupSurface(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (action, title) in items) ...[
-                if (action == _LassoAction.delete) popupDivider,
-                Expanded(
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      padding: popupRowPadding,
-                      foregroundColor: style?.color,
-                      textStyle: style,
-                      shape: const RoundedRectangleBorder(),
-                      alignment: AlignmentDirectional.centerStart,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: popupDuration(context),
+        curve: Curves.easeOutCubic,
+        builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+        child: PopupSurface(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (action, title) in items) ...[
+                  if (action == _LassoAction.delete) popupDivider,
+                  Expanded(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: popupRowPadding,
+                        foregroundColor: style?.color,
+                        textStyle: style,
+                        shape: const RoundedRectangleBorder(),
+                        alignment: AlignmentDirectional.centerStart,
+                      ),
+                      onPressed: () => _runSelectionAction(action, view),
+                      child: Text(title),
                     ),
-                    onPressed: () => _runSelectionAction(action, view),
-                    child: Text(title),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

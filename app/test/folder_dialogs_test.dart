@@ -5,7 +5,7 @@ import 'package:rust_note/features/library/library_dialogs.dart';
 import 'package:rust_note/popup_menu.dart';
 
 const school = LibraryFolder(id: 'a', name: 'School', color: 0x7155a6);
-const lab = LibraryFolder(id: 'b', name: 'Lab', parentId: 'a', color: 0x123456);
+const lab = LibraryFolder(id: 'b', name: 'Lab', parentId: 'a', emoji: '🚀');
 const book = WorkspaceBook(
   id: 'book',
   title: 'Notes',
@@ -53,6 +53,28 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('switch an existing emoji marker to a color, RTL $rtl', (
+      tester,
+    ) async {
+      NameEdit? result;
+      await launch(
+        tester,
+        (context) => () async {
+          result = await folderDialog(context, folder: lab, nested: false);
+        },
+      );
+      expect(find.text('🚀'), findsNWidgets(2));
+      await tester.tap(find.byIcon(Icons.brush_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(rtl ? 'סגול' : 'Purple'));
+      await tester.pumpAndSettle();
+      expect(find.text('🚀'), findsNothing);
+      await tester.tap(find.byTooltip(rtl ? 'שמירה' : 'Save'));
+      await tester.pumpAndSettle();
+      expect(result?.name, 'Lab');
+      expect(result?.color, 0x7155a6);
+      expect(result?.emoji, isNull);
+    });
     testWidgets('create with a marker, clear and add emoji, RTL $rtl', (
       tester,
     ) async {
@@ -89,8 +111,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(save);
       await tester.pumpAndSettle();
-      expect(result?.name, 'Test⭐');
-      expect(result?.color, 0x7155a6);
+      expect(result?.name, 'Test');
+      expect(result?.emoji, '⭐');
+      expect(result?.color, isNull);
     });
     testWidgets(
       'move picker reveals current folder and refreshes after creation, RTL $rtl',
@@ -112,6 +135,7 @@ void main() {
           },
         );
         expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.text('🚀'), findsOneWidget);
         expect(
           (tester.getCenter(find.text('Lab')).dx -
                   tester.getCenter(find.text('School')).dx) *

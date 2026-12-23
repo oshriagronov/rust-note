@@ -85,16 +85,8 @@ class LibrarySidebar extends StatelessWidget {
       BuildContext rowContext,
       LibraryFolder folder,
     ) async {
-      final row = rowContext.findRenderObject()! as RenderBox;
-      final overlay =
-          Overlay.of(rowContext).context.findRenderObject()! as RenderBox;
-      final origin = row.localToGlobal(Offset.zero, ancestor: overlay);
-      final action = await showMenu<_FolderAction>(
+      final action = await showAppMenu<_FolderAction>(
         context: rowContext,
-        position: RelativeRect.fromRect(
-          origin & row.size,
-          Offset.zero & overlay.size,
-        ),
         items: [
           popupAction(
             _FolderAction.newFolder,

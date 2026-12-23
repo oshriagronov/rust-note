@@ -18,6 +18,19 @@ class FolderBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (folder.emoji case final marker?) {
+      final symbol = SizedBox.square(
+        dimension: diameter,
+        child: FittedBox(child: Text(marker, semanticsLabel: folder.name)),
+      );
+      return sidebar
+          ? symbol
+          : Tooltip(
+              message: folder.name,
+              excludeFromSemantics: true,
+              child: symbol,
+            );
+    }
     final rgb = folder.color;
     final accent = rgb == null ? colors.primary : Color(0xff000000 | rgb);
     final background = sidebar

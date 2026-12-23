@@ -390,7 +390,7 @@ class _PageBrowserState extends State<PageBrowser> {
     return Material(
       color: colors.surface.withValues(alpha: .92),
       shape: const CircleBorder(),
-      child: PopupMenuButton<PageAction>(
+      child: AppMenuButton<PageAction>(
         tooltip: label('Page $number options', 'אפשרויות עמוד $number'),
         enabled: controller.canReopen,
         icon: const Icon(Icons.more_vert_rounded),

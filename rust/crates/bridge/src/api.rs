@@ -65,6 +65,7 @@ pub struct LibraryFolder {
     pub name: String,
     pub parent_id: Option<String>,
     pub color: Option<u32>,
+    pub emoji: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -426,12 +427,19 @@ impl NotebookLibrary {
         name: String,
         parent_id: Option<String>,
         color: Option<u32>,
+        emoji: Option<String>,
     ) -> Result<bool> {
-        Ok(self.library.create_folder(name, parent_id, color)?)
+        Ok(self.library.create_folder(name, parent_id, color, emoji)?)
     }
 
-    pub fn edit_folder(&self, id: String, name: String, color: Option<u32>) -> Result<bool> {
-        Ok(self.library.edit_folder(&id, &name, color)?)
+    pub fn edit_folder(
+        &self,
+        id: String,
+        name: String,
+        color: Option<u32>,
+        emoji: Option<String>,
+    ) -> Result<bool> {
+        Ok(self.library.edit_folder(&id, &name, color, emoji)?)
     }
 
     pub fn delete_folder(&self, id: String, mode: FolderDeletionMode) -> Result<bool> {
@@ -1023,6 +1031,7 @@ fn library_folder(folder: Folder) -> LibraryFolder {
         name: folder.name,
         parent_id: folder.parent_id,
         color: folder.color,
+        emoji: folder.emoji,
     }
 }
 

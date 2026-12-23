@@ -96,13 +96,15 @@ Future<NameEdit?> folderDialog(
   required bool nested,
   bool renameOnly = false,
   VoidCallback? onDelete,
-}) => showDialog<NameEdit>(
+}) => showFadingPopup<NameEdit>(
   context: context,
+  dialog: true,
   builder: (context) => renameOnly
       ? _NameDialog(
           title: libraryLabel(context, 'Rename folder', 'שינוי שם התיקייה'),
           initial: folder!.name,
           initialColor: folder.color,
+          initialEmoji: folder.emoji,
           fieldLabel: libraryLabel(context, 'Folder name', 'שם התיקייה'),
         )
       : _FolderEditor(folder: folder, nested: nested, onDelete: onDelete),
@@ -126,7 +128,8 @@ class _FolderEditorState extends State<_FolderEditor> {
   late int? color = widget.folder == null
       ? _palette.first
       : widget.folder!.color;
-  bool emoji = false;
+  late String? marker = widget.folder?.emoji;
+  late bool showEmoji = marker != null;
 
   @override
   void dispose() {
@@ -140,6 +143,7 @@ class _FolderEditorState extends State<_FolderEditor> {
       Navigator.pop(context, (
         name: title,
         color: color,
+        emoji: marker,
         infiniteCanvas: false,
       ));
     }
@@ -204,12 +208,17 @@ class _FolderEditorState extends State<_FolderEditor> {
                         height: 60,
                         decoration: ShapeDecoration(shape: outline),
                         alignment: Alignment.center,
-                        child: CircleAvatar(
-                          radius: 9,
-                          backgroundColor: color == null
-                              ? Colors.grey
-                              : Color(0xff000000 | color!),
-                        ),
+                        child: marker != null
+                            ? Text(
+                                marker!,
+                                style: const TextStyle(fontSize: 24),
+                              )
+                            : CircleAvatar(
+                                radius: 9,
+                                backgroundColor: color == null
+                                    ? Colors.grey
+                                    : Color(0xff000000 | color!),
+                              ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -240,8 +249,8 @@ class _FolderEditorState extends State<_FolderEditor> {
                   ),
                   const SizedBox(height: 18),
                   ToggleButtons(
-                    isSelected: [!emoji, emoji],
-                    onPressed: (i) => setState(() => emoji = i == 1),
+                    isSelected: [!showEmoji, showEmoji],
+                    onPressed: (i) => setState(() => showEmoji = i == 1),
                     borderRadius: BorderRadius.circular(24),
                     constraints: const BoxConstraints(
                       minHeight: 42,
@@ -336,23 +345,22 @@ class _FolderEditorState extends State<_FolderEditor> {
         final columns = (bounds.maxWidth / 48).floor().clamp(1, 11);
         return Wrap(
           children: [
-            if (emoji)
+            if (showEmoji)
               for (final symbol in emojis)
                 SizedBox.square(
                   dimension: bounds.maxWidth / columns,
                   child: IconButton(
                     icon: Text(symbol, style: const TextStyle(fontSize: 22)),
-                    onPressed: () {
-                      final text = name.text + symbol;
-                      if (text.characters.length <= 256) {
-                        name.value = TextEditingValue(
-                          text: text,
-                          selection: TextSelection.collapsed(
-                            offset: text.length,
-                          ),
-                        );
-                      }
-                    },
+                    isSelected: marker == symbol,
+                    style: IconButton.styleFrom(
+                      backgroundColor: marker == symbol
+                          ? _blue(context).withValues(alpha: .22)
+                          : null,
+                    ),
+                    onPressed: () => setState(() {
+                      marker = symbol;
+                      color = null;
+                    }),
                   ),
                 )
             else
@@ -367,13 +375,16 @@ class _FolderEditorState extends State<_FolderEditor> {
                         ? l('Purple', 'סגול')
                         : '#${rgb.toRadixString(16).padLeft(6, '0')}',
                     padding: EdgeInsets.zero,
-                    onPressed: () => setState(() => color = rgb),
+                    onPressed: () => setState(() {
+                      color = rgb;
+                      marker = null;
+                    }),
                     icon: CircleAvatar(
                       radius: 17,
                       backgroundColor: rgb == null
                           ? Colors.grey
                           : Color(0xff000000 | rgb),
-                      child: rgb == color
+                      child: marker == null && rgb == color
                           ? Icon(
                               Icons.check,
                               color:
@@ -402,8 +413,9 @@ Future<({String? folder})?> moveNotebookDialog(
   WorkspaceBook book,
   List<LibraryFolder> folders, {
   required Future<List<LibraryFolder>> Function() createFolder,
-}) => showDialog<({String? folder})>(
+}) => showFadingPopup<({String? folder})>(
   context: context,
+  dialog: true,
   builder: (_) => _DestinationPicker(
     current: book.folderId,
     folders: folders,
@@ -542,12 +554,18 @@ class _DestinationPickerState extends State<_DestinationPicker> {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 8,
-                                backgroundColor: folder?.color == null
-                                    ? const Color(0xff666666)
-                                    : Color(0xff000000 | folder!.color!),
-                              ),
+                              if (folder?.emoji case final symbol?)
+                                SizedBox.square(
+                                  dimension: 16,
+                                  child: FittedBox(child: Text(symbol)),
+                                )
+                              else
+                                CircleAvatar(
+                                  radius: 8,
+                                  backgroundColor: folder?.color == null
+                                      ? const Color(0xff666666)
+                                      : Color(0xff000000 | folder!.color!),
+                                ),
                               const SizedBox(width: 24),
                               Expanded(
                                 child: Text(

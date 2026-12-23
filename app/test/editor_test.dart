@@ -2115,7 +2115,7 @@ void main() {
     expect(find.text('Dashed'), findsNothing);
     await tester.tap(find.byTooltip('Line style'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(MenuItemButton, 'Dashed'));
+    await tester.tap(find.widgetWithText(TextButton, 'Dashed'));
     await tester.pumpAndSettle();
     expect(controller.line, StrokeLine.dashed);
   });

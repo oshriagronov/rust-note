@@ -139,7 +139,7 @@ class _NotebookTile extends StatelessWidget {
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
         Builder(
-          builder: (menuContext) => PopupMenuButton<NotebookAction>(
+          builder: (menuContext) => AppMenuButton<NotebookAction>(
             enabled: onAction != null,
             position: PopupMenuPosition.under,
             icon: const Icon(Icons.more_horiz_rounded),

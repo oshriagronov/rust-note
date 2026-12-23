@@ -137,8 +137,7 @@ class EditorToolbar extends StatelessWidget {
             ),
           ],
           if (controller.commitImage != null)
-            PopupMenuButton<PhotoSource>(
-              popUpAnimationStyle: _popupMotion(context),
+            AppMenuButton<PhotoSource>(
               style: onPhotoSelected != null && controller.pageReady
                   ? stable
                   : null,
@@ -206,14 +205,6 @@ Widget _presetTransition(Widget child, Animation<double> animation) =>
       alignment: Alignment.topCenter,
       child: FadeTransition(opacity: animation, child: child),
     );
-
-AnimationStyle _popupMotion(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context)
-    ? AnimationStyle.noAnimation
-    : const AnimationStyle(
-        duration: Duration(milliseconds: 180),
-        reverseDuration: Duration(milliseconds: 120),
-      );
 
 class EditorActions extends StatelessWidget {
   const EditorActions({
@@ -817,20 +808,10 @@ class _Presets extends StatelessWidget {
   }
 
   Future<void> _deleteMenu(BuildContext context, int rgb) async {
-    final box = context.findRenderObject()! as RenderBox;
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final point = box.localToGlobal(
-      Offset(0, box.size.height + 10),
-      ancestor: overlay,
-    );
-    final remove = await showMenu<bool>(
+    final remove = await showAppMenu<bool>(
       context: context,
-      position: RelativeRect.fromRect(
-        point & Size(box.size.width, 0),
-        Offset.zero & overlay.size,
-      ),
-      popUpAnimationStyle: _popupMotion(context),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 10),
       items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
     );
     if (context.mounted && remove == true) controller.removeColor(rgb);
@@ -961,65 +942,73 @@ class _LinePicker extends StatelessWidget {
       (StrokeLine.dashed, label('Dashed', 'מקווקו')),
       (StrokeLine.dotted, label('Dotted', 'מנוקד')),
     ];
-    return MenuAnchor(
-      alignmentOffset: const Offset(0, 5),
-      builder: (context, menu, _) => Tooltip(
-        message: label('Line style', 'סגנון קו'),
-        child: TextButton(
-          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-          style: TextButton.styleFrom(
-            backgroundColor: colors.surfaceContainerHigh,
-            shape: const StadiumBorder(),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _LineSample(line: controller.line),
-              const Icon(Icons.expand_more, size: 18),
-            ],
-          ),
-        ),
-      ),
-      menuChildren: [
-        for (final (row, tiles) in styles.indexed.where(
-          (entry) => entry.$1.isEven,
-        ))
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (line, name) in [tiles, styles[row + 1]])
-                SizedBox(
-                  width: 116,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: MenuItemButton(
-                      onPressed: () => controller.selectLine(line),
-                      style: TextButton.styleFrom(
-                        backgroundColor: controller.line == line
-                            ? colors.primaryContainer
-                            : Colors.transparent,
-                        shape: const RoundedRectangleBorder(),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 8,
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: 94,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _LineSample(line: line),
-                            Text(name),
-                          ],
+    Future<void> open() async {
+      final choice = await showAppMenu<StrokeLine>(
+        context: context,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 5),
+        items: [
+          for (final (row, tiles) in styles.indexed.where(
+            (entry) => entry.$1.isEven,
+          ))
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (line, name) in [tiles, styles[row + 1]])
+                  SizedBox(
+                    width: 116,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Builder(
+                        builder: (menuContext) => TextButton(
+                          onPressed: () => Navigator.pop(menuContext, line),
+                          style: TextButton.styleFrom(
+                            backgroundColor: controller.line == line
+                                ? colors.primaryContainer
+                                : Colors.transparent,
+                            shape: const RoundedRectangleBorder(),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 8,
+                            ),
+                          ),
+                          child: SizedBox(
+                            width: 94,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _LineSample(line: line),
+                                Text(name),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-      ],
+              ],
+            ),
+        ],
+      );
+      if (context.mounted && choice != null) controller.selectLine(choice);
+    }
+
+    return Tooltip(
+      message: label('Line style', 'סגנון קו'),
+      child: TextButton(
+        onPressed: open,
+        style: TextButton.styleFrom(
+          backgroundColor: colors.surfaceContainerHigh,
+          shape: const StadiumBorder(),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _LineSample(line: controller.line),
+            const Icon(Icons.expand_more, size: 18),
+          ],
+        ),
+      ),
     );
   }
 }

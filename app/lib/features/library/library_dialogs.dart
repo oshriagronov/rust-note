@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import 'library_settings.dart';
 
 part 'folder_dialogs.dart';
 
-typedef NameEdit = ({String name, int? color, bool infiniteCanvas});
+typedef NameEdit = ({
+  String name,
+  int? color,
+  String? emoji,
+  bool infiniteCanvas,
+});
 
 Future<NameEdit?> notebookTitleDialog(
   BuildContext context, {
@@ -92,6 +98,7 @@ class _NameDialog extends StatefulWidget {
     required this.fieldLabel,
     this.showLayout = false,
     this.initialColor,
+    this.initialEmoji,
   });
 
   final String title;
@@ -99,6 +106,7 @@ class _NameDialog extends StatefulWidget {
   final String fieldLabel;
   final bool showLayout;
   final int? initialColor;
+  final String? initialEmoji;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -123,6 +131,7 @@ class _NameDialogState extends State<_NameDialog> {
         Navigator.pop(context, (
           name: name,
           color: widget.initialColor,
+          emoji: widget.initialEmoji,
           infiniteCanvas: _canvas,
         ));
       }

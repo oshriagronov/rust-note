@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show SemanticsRole;
+
 import 'package:material_ui/material_ui.dart';
 
 ThemeData appTheme(ColorScheme colors) {
@@ -23,14 +26,6 @@ ThemeData appTheme(ColorScheme colors) {
           fontSize: 16,
           fontWeight: FontWeight.w400,
         ),
-      ),
-    ),
-    menuTheme: MenuThemeData(
-      style: MenuStyle(
-        shape: const WidgetStatePropertyAll(frame),
-        backgroundColor: WidgetStatePropertyAll(surface),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(3),
       ),
     ),
   );
@@ -91,7 +86,7 @@ class PopupChoice<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Text(options[value]!, overflow: TextOverflow.ellipsis);
-    return PopupMenuButton<T>(
+    return AppMenuButton<T>(
       enabled: onChanged != null,
       onSelected: onChanged,
       position: PopupMenuPosition.under,
@@ -113,6 +108,171 @@ class PopupChoice<T> extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+Duration popupDuration(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 160);
+
+Future<T?> showFadingPopup<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool dialog = false,
+}) {
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: false,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: dialog ? Colors.black54 : Colors.transparent,
+    transitionDuration: popupDuration(context),
+    transitionBuilder: (_, animation, _, child) => FadeTransition(
+      opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+      child: child,
+    ),
+    pageBuilder: (ctx, _, _) =>
+        dialog ? SafeArea(child: Builder(builder: builder)) : builder(ctx),
+  );
+}
+
+/// Lay out the complete panel before fading it in. Flutter's default popup
+/// route animates width, height and each entry independently.
+Future<T?> showAppMenu<T>({
+  required BuildContext context,
+  required List<Widget> items,
+  PopupMenuPosition position = PopupMenuPosition.over,
+  Offset offset = Offset.zero,
+}) {
+  final box = context.findRenderObject()! as RenderBox;
+  final navigator = Navigator.of(context);
+  final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final origin = box.localToGlobal(offset, ancestor: overlay);
+  final anchor = origin & box.size;
+  final strings = MaterialLocalizations.of(context);
+  final padding =
+      PopupMenuTheme.of(context).menuPadding ??
+      const EdgeInsets.symmetric(vertical: 8);
+  return showFadingPopup<T>(
+    context: context,
+    builder: (ctx) {
+      final media = MediaQuery.of(ctx);
+      return CustomSingleChildLayout(
+        delegate: _MenuPlacement(
+          anchor,
+          position,
+          media.viewPadding + media.viewInsets + const EdgeInsets.all(8),
+        ),
+        child: themes.wrap(
+          Semantics(
+            role: SemanticsRole.menu,
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: strings.popupMenuLabel,
+            child: PopupSurface(
+              child: SingleChildScrollView(
+                padding: padding,
+                child: IntrinsicWidth(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: items,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _MenuPlacement extends SingleChildLayoutDelegate {
+  const _MenuPlacement(this.anchor, this.position, this.insets);
+  final Rect anchor;
+  final PopupMenuPosition position;
+  final EdgeInsets insets;
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints
+          .deflate(insets)
+          .loosen()
+          .enforce(const BoxConstraints(minWidth: 112, maxWidth: 280));
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final x = anchor.center.dx < size.width / 2
+        ? anchor.left
+        : anchor.right - childSize.width;
+    final bottom = size.height - insets.bottom - childSize.height;
+    var y = anchor.top;
+    if (position == PopupMenuPosition.under) {
+      y = anchor.bottom;
+      if (y > bottom && anchor.top - childSize.height >= insets.top) {
+        y = anchor.top - childSize.height;
+      }
+    }
+    final right = size.width - insets.right - childSize.width;
+    return Offset(
+      x.clamp(insets.left, math.max(insets.left, right)).toDouble(),
+      y.clamp(insets.top, math.max(insets.top, bottom)).toDouble(),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_MenuPlacement old) =>
+      anchor != old.anchor || position != old.position || insets != old.insets;
+}
+
+class AppMenuButton<T> extends StatelessWidget {
+  const AppMenuButton({
+    super.key,
+    required this.itemBuilder,
+    required this.onSelected,
+    this.enabled = true,
+    this.position = PopupMenuPosition.over,
+    this.offset = Offset.zero,
+    this.icon,
+    this.child,
+    this.style,
+    this.tooltip,
+  }) : assert((child == null) != (icon == null));
+  final PopupMenuItemBuilder<T> itemBuilder;
+  final ValueChanged<T>? onSelected;
+  final bool enabled;
+  final PopupMenuPosition position;
+  final Offset offset;
+  final Widget? icon, child;
+  final ButtonStyle? style;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    Future<void> open() async {
+      final result = await showAppMenu<T>(
+        context: context,
+        items: itemBuilder(context),
+        position: position,
+        offset: offset,
+      );
+      if (context.mounted && result != null) onSelected?.call(result);
+    }
+
+    return Semantics(
+      button: true,
+      child: child != null
+          ? InkWell(onTap: enabled ? open : null, child: child)
+          : IconButton(
+              tooltip: tooltip,
+              style: style,
+              onPressed: enabled ? open : null,
+              icon: icon!,
+            ),
     );
   }
 }

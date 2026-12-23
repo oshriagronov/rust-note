@@ -5,10 +5,8 @@ const _blue = Color(0xff4576ff);
 Future<T?> _popover<T>(BuildContext context, Widget child) {
   final button = context.findRenderObject()! as RenderBox;
   final anchor = button.localToGlobal(button.size.bottomCenter(Offset.zero));
-  return showDialog<T>(
+  return showFadingPopup<T>(
     context: context,
-    barrierColor: Colors.transparent,
-    useSafeArea: false,
     builder: (ctx) => LayoutBuilder(
       builder: (ctx, bounds) {
         final insets = MediaQuery.paddingOf(ctx);

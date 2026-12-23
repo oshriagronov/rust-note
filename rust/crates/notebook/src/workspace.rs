@@ -145,6 +145,8 @@ pub struct Folder {
     pub name: String,
     pub parent_id: Option<String>,
     pub color: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -196,6 +198,7 @@ impl Workspace {
         name: String,
         parent_id: Option<String>,
         color: Option<u32>,
+        emoji: Option<String>,
     ) -> Result<Folder, StoreError> {
         self.check_folder(parent_id.as_deref())?;
         let id = Uuid::new_v4().to_string();
@@ -204,6 +207,7 @@ impl Workspace {
             name: name.trim().to_owned(),
             parent_id,
             color,
+            emoji,
         };
         if self.folders.contains_key(&id) {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
@@ -286,6 +290,15 @@ impl Workspace {
                 || Uuid::parse_str(id).is_err()
                 || folder.name.trim().is_empty()
                 || folder.name.len() > 1024
+                || (folder.color.is_some() && folder.emoji.is_some())
+                || folder.emoji.as_deref().is_some_and(|symbol| {
+                    let base = symbol.strip_suffix('\u{fe0f}').unwrap_or(symbol);
+                    let mut chars = base.chars();
+                    !matches!(
+                        chars.next(),
+                        Some('\u{2600}'..='\u{27bf}' | '\u{1f300}'..='\u{1faff}' | '⭐')
+                    ) || chars.next().is_some()
+                })
                 || folder.color.is_some_and(|color| color > 0xff_ffff)
             {
                 return Err(StoreError::InvalidWorkspace);

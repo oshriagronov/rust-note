@@ -31,6 +31,7 @@ import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
@@ -832,7 +833,7 @@ void main() {
       await _tap(tester, find.byTooltip('Pink ink'));
       expect(find.text('Dotted'), findsNothing);
       await _tap(tester, find.byTooltip('Line style'));
-      await _tap(tester, find.widgetWithText(MenuItemButton, 'Dotted'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Dotted'));
       expect(controller.line, StrokeLine.dotted);
       await drawAt(.65);
       expect(find.byTooltip('Pink ink').hitTestable(), findsNothing);
@@ -4709,7 +4710,7 @@ Future<void> _selectSetting(
     tester,
     find.descendant(
       of: row,
-      matching: find.byWidgetPredicate((widget) => widget is PopupMenuButton),
+      matching: find.byWidgetPredicate((widget) => widget is AppMenuButton),
     ),
   );
   await _tap(tester, _menuItem(value));

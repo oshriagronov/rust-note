@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
@@ -256,12 +257,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
           id: folder.id,
           name: edit.name,
           color: edit.color,
+          emoji: edit.emoji,
         );
       }
       final durable = await library.createFolder(
         name: edit.name,
         parentId: parentId,
         color: edit.color,
+        emoji: edit.emoji,
       );
       if (mounted && parentId != null) setState(() => _expanded.add(parentId));
       return durable;
@@ -965,7 +968,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           onPressed: _busy ? null : _restoreBackup,
                           icon: const Icon(Icons.file_open_outlined),
                         ),
-                        PopupMenuButton<NotebookSort>(
+                        AppMenuButton<NotebookSort>(
                           tooltip: _label('Sort by', 'מיון לפי'),
                           enabled: !_busy,
                           icon: const Icon(Icons.sort),
