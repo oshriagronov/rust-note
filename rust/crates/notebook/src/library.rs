@@ -197,13 +197,14 @@ impl Library {
         let mut removed = HashSet::from([id.to_owned()]);
         let delete_contents = matches!(contents, FolderContents::Delete);
         if delete_contents {
-            removed.extend(workspace.folders.values().filter_map(|folder| {
-                std::iter::successors(folder.parent_id.as_ref(), |parent_id| {
+            for folder in workspace.folders.values() {
+                let mut ancestors = std::iter::successors(folder.parent_id.as_ref(), |parent_id| {
                     workspace.folders.get(*parent_id)?.parent_id.as_ref()
-                })
-                .any(|ancestor| ancestor == id)
-                .then(|| folder.id.clone())
-            }));
+                });
+                if ancestors.any(|ancestor| ancestor == id) {
+                    removed.insert(folder.id.clone());
+                }
+            }
         }
         workspace.folders.retain(|folder_id, folder| {
             if folder.parent_id.as_deref() == Some(id) {
