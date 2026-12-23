@@ -824,8 +824,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
         _scaffold.currentState?.closeDrawer();
         setState(() => _folder = folder);
       },
-      onExpand: (id) => setState(() {
-        if (!_expanded.remove(id)) _expanded.add(id);
+      onExpansionChanged: (ids) => setState(() {
+        _expanded
+          ..clear()
+          ..addAll(ids);
       }),
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),

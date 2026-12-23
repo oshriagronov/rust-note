@@ -4209,15 +4209,8 @@ void main() {
 
       Finder row(String name) => find.widgetWithText(ListTile, name);
       Future<void> openDelete(String name, {bool hebrew = false}) async {
-        await _tap(
-          tester,
-          find.descendant(
-            of: row(name),
-            matching: find.byTooltip(
-              hebrew ? 'אפשרויות תיקייה' : 'Folder options',
-            ),
-          ),
-        );
+        await tester.longPress(row(name));
+        await tester.pumpAndSettle();
         await _tap(
           tester,
           _menuItem(hebrew ? 'מחיקת תיקייה' : 'Delete folder'),
@@ -4358,7 +4351,8 @@ void main() {
       await _tap(tester, find.byTooltip('New folder'));
       await _name(tester, 'Folder name', 'School', 'Create', color: 'Purple');
       await _waitFor(tester, find.text('School'));
-      await _tap(tester, find.byTooltip('Folder options'));
+      await tester.longPress(find.widgetWithText(ListTile, 'School'));
+      await tester.pumpAndSettle();
       await _tap(tester, _menuItem('New subfolder'));
       await _name(tester, 'Folder name', 'Science', 'Create');
       await _waitFor(tester, find.widgetWithText(ListTile, 'Science'));

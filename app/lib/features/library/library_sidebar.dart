@@ -25,7 +25,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.expanded,
     required this.onFilter,
     required this.onFolder,
-    required this.onExpand,
+    required this.onExpansionChanged,
     required this.onEditFolder,
     required this.onDeleteFolder,
     required this.onNewFolder,
@@ -41,7 +41,7 @@ class LibrarySidebar extends StatelessWidget {
   final Set<String> expanded;
   final ValueChanged<LibraryFilter> onFilter;
   final ValueChanged<LibraryFolder> onFolder;
-  final ValueChanged<String> onExpand;
+  final ValueChanged<Set<String>> onExpansionChanged;
   final ValueChanged<LibraryFolder> onEditFolder;
   final ValueChanged<LibraryFolder> onDeleteFolder;
   final ValueChanged<String?> onNewFolder;
@@ -63,6 +63,63 @@ class LibrarySidebar extends StatelessWidget {
       );
     }
 
+    void toggle(String id) {
+      final next = {...expanded};
+      // Reopening a branch reveals only its immediate children.
+      void collapse(String parent) {
+        next.remove(parent);
+        for (final child
+            in childrenByParent[parent] ?? const <LibraryFolder>[]) {
+          collapse(child.id);
+        }
+      }
+
+      if (!next.add(id)) collapse(id);
+      onExpansionChanged(next);
+    }
+
+    Future<void> showActions(
+      BuildContext rowContext,
+      LibraryFolder folder,
+    ) async {
+      final row = rowContext.findRenderObject()! as RenderBox;
+      final overlay =
+          Overlay.of(rowContext).context.findRenderObject()! as RenderBox;
+      final origin = row.localToGlobal(Offset.zero, ancestor: overlay);
+      final action = await showMenu<_FolderAction>(
+        context: rowContext,
+        position: RelativeRect.fromRect(
+          origin & row.size,
+          Offset.zero & overlay.size,
+        ),
+        items: [
+          PopupMenuItem(
+            value: _FolderAction.newFolder,
+            child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
+          ),
+          PopupMenuItem(
+            value: _FolderAction.edit,
+            child: Text(label('Edit folder', 'עריכת תיקייה')),
+          ),
+          PopupMenuItem(
+            value: _FolderAction.delete,
+            child: Text(label('Delete folder', 'מחיקת תיקייה')),
+          ),
+        ],
+      );
+      if (!rowContext.mounted) return;
+      switch (action) {
+        case _FolderAction.newFolder:
+          onNewFolder(folder.id);
+        case _FolderAction.edit:
+          onEditFolder(folder);
+        case _FolderAction.delete:
+          onDeleteFolder(folder);
+        case null:
+          return;
+      }
+    }
+
     Iterable<Widget> rows(String? parent, int depth) sync* {
       for (final folder
           in childrenByParent[parent] ?? const <LibraryFolder>[]) {
@@ -74,85 +131,79 @@ class LibrarySidebar extends StatelessWidget {
           padding: EdgeInsetsDirectional.only(
             start: (depth * 12).clamp(0, 60).toDouble(),
           ),
-          child: ListTile(
-            key: ValueKey('folder-${folder.id}'),
-            contentPadding: const EdgeInsetsDirectional.only(start: 10, end: 2),
-            minLeadingWidth: 24,
-            horizontalTitleGap: 4,
-            dense: true,
-            selected: selected,
-            selectedTileColor: colors.secondaryContainer,
-            selectedColor: colors.onSecondaryContainer,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            onTap: enabled ? () => onFolder(folder) : null,
-            leading: childrenByParent.containsKey(folder.id)
-                ? IconButton(
-                    tooltip: open
-                        ? label('Collapse folder', 'כיווץ תיקייה')
-                        : label('Expand folder', 'הרחבת תיקייה'),
-                    onPressed: enabled ? () => onExpand(folder.id) : null,
-                    icon: Icon(
-                      open ? Icons.expand_more : Icons.chevron_right,
-                      textDirection: Directionality.of(context),
+          child: Builder(
+            builder: (rowContext) => ListTile(
+              key: ValueKey('folder-${folder.id}'),
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: 10,
+                end: 2,
+              ),
+              minLeadingWidth: 24,
+              horizontalTitleGap: 4,
+              dense: true,
+              selected: selected,
+              selectedTileColor: colors.secondaryContainer,
+              selectedColor: colors.onSecondaryContainer,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              onTap: enabled ? () => onFolder(folder) : null,
+              onLongPress: enabled
+                  ? () => showActions(rowContext, folder)
+                  : null,
+              title: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: FolderBadge(
+                      folder: folder,
+                      diameter: 22,
+                      sidebar: true,
                     ),
-                  )
-                : null,
-            title: Row(
-              children: [
-                ExcludeSemantics(
-                  child: FolderBadge(folder: folder, diameter: 22),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    folder.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: selected
-                        ? const TextStyle(fontWeight: FontWeight.w600)
-                        : null,
                   ),
-                ),
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  count,
-                  semanticsLabel: label('$count notebooks', '$count מחברות'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: selected
-                        ? colors.onSecondaryContainer
-                        : colors.onSurfaceVariant,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: selected
+                          ? const TextStyle(fontWeight: FontWeight.w600)
+                          : null,
+                    ),
                   ),
-                ),
-                PopupMenuButton<_FolderAction>(
-                  enabled: enabled,
-                  tooltip: label('Folder options', 'אפשרויות תיקייה'),
-                  onSelected: (action) => switch (action) {
-                    _FolderAction.newFolder => onNewFolder(folder.id),
-                    _FolderAction.edit => onEditFolder(folder),
-                    _FolderAction.delete => onDeleteFolder(folder),
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: _FolderAction.newFolder,
-                      child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
+                ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if ((notebookCounts[folder.id] ?? 0) > 0)
+                    Text(
+                      count,
+                      semanticsLabel: label(
+                        '$count notebooks',
+                        '$count מחברות',
+                      ),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: selected
+                            ? colors.onSecondaryContainer
+                            : colors.onSurfaceVariant,
+                      ),
                     ),
-                    PopupMenuItem(
-                      value: _FolderAction.edit,
-                      child: Text(label('Edit folder', 'עריכת תיקייה')),
-                    ),
-                    PopupMenuItem(
-                      value: _FolderAction.delete,
-                      child: Text(label('Delete folder', 'מחיקת תיקייה')),
-                    ),
-                  ],
-                ),
-              ],
+                  if (childrenByParent.containsKey(folder.id))
+                    IconButton(
+                      tooltip: open
+                          ? label('Collapse folder', 'כיווץ תיקייה')
+                          : label('Expand folder', 'הרחבת תיקייה'),
+                      onPressed: enabled ? () => toggle(folder.id) : null,
+                      icon: Icon(
+                        open ? Icons.expand_more : Icons.chevron_right,
+                        textDirection: Directionality.of(context),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 48),
+                ],
+              ),
             ),
           ),
         );
