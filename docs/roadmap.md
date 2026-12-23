@@ -531,6 +531,8 @@ The [first live release](https://github.com/oshriagronov/rust-note/releases/tag/
 
 Both downloaded release assets matched their GitHub SHA-256 digests. The ARM64 APK reported `0.12.1+16` and verified against the same release certificate as the local candidate. The ARM64 IPA reported `0.12.1+16` and contained neither a code signature nor a provisioning profile. Physical installation was outside this verification.
 
+Release publication follow-up: concurrent tag builds queue their publication jobs, and published stable versions are ordered numerically rather than by publication time. Local regression fixtures ran the actual publisher and SideStore source generator with mocked GitHub and Git commands. Nine tests passed, covering initial publication, delayed older draft publication, numeric ordering, exclusion of other drafts and prereleases, idempotent reruns, preservation of existing assets, and failing the check when Latest points to the wrong tag or lacks a required asset. The GitHub Actions publication itself was not rerun; no new app version or release is needed for this maintenance change.
+
 ### RN-230 SideStore source
 
 The [public SideStore source](https://github.com/oshriagronov/rust-note/releases/latest/download/sidestore.json) resolved to the published `v0.12.1` release during host verification. The host checked the JSON against SideStore's source fields, loaded its icon and downloaded the IPA. The IPA's bundle ID `org.rustnote.rustNote`, version `0.12.1+16`, minimum iPadOS `15.0`, camera and photo library descriptions, file size of 13,259,464 bytes and SHA-256 matched the listing. A fixture exercised generating a subsequent release source from an IPA and reusing its asset on a publication retry.
