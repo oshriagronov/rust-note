@@ -1,0 +1,234 @@
+{
+  "schema": 1,
+  "timestamp_utc": "2026-12-23T15:44:16.061090+00:00",
+  "scenario": "Foreground idle, page 1 of eight-page synthetic PDF, landscape; Goodnotes fixture shows a mark from prior gesture testing",
+  "foreground_activity": "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity",
+  "packages": {
+    "com.goodnotes.android.app": {
+      "version_name": "2.0.16 (v334956)",
+      "version_code": 334956
+    },
+    "com.sec.android.app.sbrowser": {
+      "version_name": "31.0.0.81",
+      "version_code": 1310081502
+    }
+  },
+  "device": {
+    "model": "SM-X710",
+    "android": "17",
+    "build": "X710XXS6FZL2"
+  },
+  "wifi_enabled": "1",
+  "display": "Physical size: 1600x2560",
+  "clock_ticks_per_second": 100,
+  "settle_seconds": 15,
+  "target_sample_seconds": 15,
+  "samples": [
+    {
+      "elapsed_seconds": 15.207192895497428,
+      "processes": [
+        {
+          "pid": 15764,
+          "name": "com.goodnotes.android.app",
+          "start_ticks": 24245637,
+          "cpu_ticks_before": 911,
+          "cpu_ticks_after": 928,
+          "pss_kib": 37647,
+          "swap_pss_kib": 17020
+        },
+        {
+          "pid": 27175,
+          "name": "com.sec.android.app.sbrowser",
+          "start_ticks": 24317812,
+          "cpu_ticks_before": 868,
+          "cpu_ticks_after": 875,
+          "pss_kib": 123429,
+          "swap_pss_kib": 40940
+        },
+        {
+          "pid": 27244,
+          "name": "com.sec.android.app.sbrowser:privileged_process0",
+          "start_ticks": 24317840,
+          "cpu_ticks_before": 4449,
+          "cpu_ticks_after": 4637,
+          "pss_kib": 1027100,
+          "swap_pss_kib": 24903
+        },
+        {
+          "pid": 27344,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24317880,
+          "cpu_ticks_before": 1661,
+          "cpu_ticks_after": 1661,
+          "pss_kib": 496110,
+          "swap_pss_kib": 485866
+        },
+        {
+          "pid": 28417,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24324827,
+          "cpu_ticks_before": 7506,
+          "cpu_ticks_after": 7739,
+          "pss_kib": 663922,
+          "swap_pss_kib": 559243
+        }
+      ],
+      "groups": {
+        "com.goodnotes.android.app": {
+          "cpu_seconds": 0.17,
+          "cpu_percent_one_core": 1.1178920473240916,
+          "pss_mib": 36.7646484375,
+          "swap_pss_mib": 16.62109375
+        },
+        "com.sec.android.app.sbrowser": {
+          "cpu_seconds": 4.28,
+          "cpu_percent_one_core": 28.14457625027713,
+          "pss_mib": 2256.4072265625,
+          "swap_pss_mib": 1084.9140625
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.186131249531172,
+      "processes": [
+        {
+          "pid": 15764,
+          "name": "com.goodnotes.android.app",
+          "start_ticks": 24245637,
+          "cpu_ticks_before": 933,
+          "cpu_ticks_after": 941,
+          "pss_kib": 39928,
+          "swap_pss_kib": 14850
+        },
+        {
+          "pid": 27175,
+          "name": "com.sec.android.app.sbrowser",
+          "start_ticks": 24317812,
+          "cpu_ticks_before": 880,
+          "cpu_ticks_after": 884,
+          "pss_kib": 124641,
+          "swap_pss_kib": 32589
+        },
+        {
+          "pid": 27244,
+          "name": "com.sec.android.app.sbrowser:privileged_process0",
+          "start_ticks": 24317840,
+          "cpu_ticks_before": 4650,
+          "cpu_ticks_after": 4842,
+          "pss_kib": 1028310,
+          "swap_pss_kib": 22211
+        },
+        {
+          "pid": 27344,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24317880,
+          "cpu_ticks_before": 1669,
+          "cpu_ticks_after": 1669,
+          "pss_kib": 497282,
+          "swap_pss_kib": 483413
+        },
+        {
+          "pid": 28417,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24324827,
+          "cpu_ticks_before": 7755,
+          "cpu_ticks_after": 7987,
+          "pss_kib": 666346,
+          "swap_pss_kib": 556377
+        }
+      ],
+      "groups": {
+        "com.goodnotes.android.app": {
+          "cpu_seconds": 0.08,
+          "cpu_percent_one_core": 0.5267964479265894,
+          "pss_mib": 38.9921875,
+          "swap_pss_mib": 14.501953125
+        },
+        "com.sec.android.app.sbrowser": {
+          "cpu_seconds": 4.28,
+          "cpu_percent_one_core": 28.18360996407253,
+          "pss_mib": 2262.2841796875,
+          "swap_pss_mib": 1068.935546875
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.191075874492526,
+      "processes": [
+        {
+          "pid": 15764,
+          "name": "com.goodnotes.android.app",
+          "start_ticks": 24245637,
+          "cpu_ticks_before": 945,
+          "cpu_ticks_after": 954,
+          "pss_kib": 40003,
+          "swap_pss_kib": 14786
+        },
+        {
+          "pid": 27175,
+          "name": "com.sec.android.app.sbrowser",
+          "start_ticks": 24317812,
+          "cpu_ticks_before": 887,
+          "cpu_ticks_after": 891,
+          "pss_kib": 124776,
+          "swap_pss_kib": 32557
+        },
+        {
+          "pid": 27244,
+          "name": "com.sec.android.app.sbrowser:privileged_process0",
+          "start_ticks": 24317840,
+          "cpu_ticks_before": 4853,
+          "cpu_ticks_after": 5043,
+          "pss_kib": 1028296,
+          "swap_pss_kib": 22103
+        },
+        {
+          "pid": 27344,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24317880,
+          "cpu_ticks_before": 1675,
+          "cpu_ticks_after": 1675,
+          "pss_kib": 497240,
+          "swap_pss_kib": 483413
+        },
+        {
+          "pid": 28417,
+          "name": "com.sec.android.app.sbrowser:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:",
+          "start_ticks": 24324827,
+          "cpu_ticks_before": 8000,
+          "cpu_ticks_after": 8230,
+          "pss_kib": 667381,
+          "swap_pss_kib": 556037
+        }
+      ],
+      "groups": {
+        "com.goodnotes.android.app": {
+          "cpu_seconds": 0.09,
+          "cpu_percent_one_core": 0.5924531003832311,
+          "pss_mib": 39.0654296875,
+          "swap_pss_mib": 14.439453125
+        },
+        "com.sec.android.app.sbrowser": {
+          "cpu_seconds": 4.24,
+          "cpu_percent_one_core": 27.911123840276662,
+          "pss_mib": 2263.3720703125,
+          "swap_pss_mib": 1068.466796875
+        }
+      }
+    }
+  ],
+  "median_by_package": {
+    "com.goodnotes.android.app": {
+      "cpu_seconds": 0.09,
+      "cpu_percent_one_core": 0.5924531003832311,
+      "pss_mib": 38.9921875,
+      "swap_pss_mib": 14.501953125
+    },
+    "com.sec.android.app.sbrowser": {
+      "cpu_seconds": 4.28,
+      "cpu_percent_one_core": 28.14457625027713,
+      "pss_mib": 2262.2841796875,
+      "swap_pss_mib": 1068.935546875
+    }
+  }
+}

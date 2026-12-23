@@ -1,0 +1,8 @@
+app,trial,process_group,cpu_ticks,elapsed_seconds,after_scroll_pss_kib,processes_stable,result
+Goodnotes,,,,,,,first_page_unverified
+Rust Note,1,org.rustnote.rust_note,154,3.026,364013,True,sampled
+Rust Note,2,org.rustnote.rust_note,152,3.052,371042,True,sampled
+Rust Note,3,org.rustnote.rust_note,141,3.033,372337,True,sampled
+Notability,1,com.gingerlabs.notability,374,3.085,782784,True,sampled
+Notability,2,com.gingerlabs.notability,324,3.076,733467,True,sampled
+Notability,3,com.gingerlabs.notability,314,3.052,710887,True,sampled

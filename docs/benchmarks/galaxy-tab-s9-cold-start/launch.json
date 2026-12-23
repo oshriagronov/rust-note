@@ -1,0 +1,516 @@
+{
+  "schema": 1,
+  "timestamp_utc": "2026-12-23T15:53:08.572129+00:00",
+  "device": {
+    "model": "SM-X710",
+    "android": "17",
+    "build": "X710XXS6FZL2"
+  },
+  "wifi_enabled": "1",
+  "apps": {
+    "Rust Note": {
+      "component": "org.rustnote.rust_note/.MainActivity",
+      "display_package": "org.rustnote.rust_note",
+      "versions": {
+        "org.rustnote.rust_note": "0.15.1"
+      }
+    },
+    "Goodnotes": {
+      "component": "com.goodnotes.android.app/.twa.GoodnotesLauncherActivity",
+      "display_package": "com.sec.android.app.sbrowser",
+      "versions": {
+        "com.goodnotes.android.app": "2.0.16 (v334956)",
+        "com.sec.android.app.sbrowser": "31.0.0.81"
+      }
+    },
+    "Notability": {
+      "component": "com.gingerlabs.notability/.app.AppIconDefault",
+      "display_package": "com.gingerlabs.notability",
+      "versions": {
+        "com.gingerlabs.notability": "1.16.1"
+      }
+    }
+  },
+  "trials": [
+    {
+      "round": 1,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 374\nWaitTime: 375\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 1,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 614\nWaitTime: 626\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 1,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 871\nWaitTime: 874\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 2,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 527\nWaitTime: 539\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 2,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 677\nWaitTime: 684\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 2,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 227\nWaitTime: 230\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 3,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 664\nWaitTime: 666\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 3,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 196\nWaitTime: 198\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 3,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 491\nWaitTime: 502\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 4,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 206\nWaitTime: 218\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 4,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 460\nWaitTime: 473\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 4,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 826\nWaitTime: 827\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 5,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 622\nWaitTime: 636\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 5,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 943\nWaitTime: 950\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 5,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 749\nWaitTime: 751\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 6,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 2395\nWaitTime: 2397\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 6,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 219\nWaitTime: 223\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 6,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 537\nWaitTime: 548\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 7,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 199\nWaitTime: 202\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 7,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 456\nWaitTime: 470\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 7,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 790\nWaitTime: 794\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 8,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 501\nWaitTime: 516\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 8,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 674\nWaitTime: 678\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 8,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 423\nWaitTime: 430\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 9,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 3132\nWaitTime: 3134\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 9,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 213\nWaitTime: 217\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 9,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 432\nWaitTime: 443\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 10,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 195\nWaitTime: 197\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 10,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 414\nWaitTime: 427\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 10,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 636\nWaitTime: 639\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 11,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 557\nWaitTime: 569\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 11,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 655\nWaitTime: 659\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 11,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 237\nWaitTime: 247\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 12,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 746\nWaitTime: 748\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 12,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 186\nWaitTime: 189\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 12,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 494\nWaitTime: 505\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 13,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 276\nWaitTime: 279\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 13,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 418\nWaitTime: 452\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 13,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 716\nWaitTime: 718\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 14,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 468\nWaitTime: 479\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 14,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 798\nWaitTime: 802\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 14,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 438\nWaitTime: 444\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 15,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 1673\nWaitTime: 1678\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 15,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 187\nWaitTime: 191\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 15,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 499\nWaitTime: 516\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 16,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 221\nWaitTime: 222\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 16,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 458\nWaitTime: 471\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 16,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 808\nWaitTime: 810\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 17,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 515\nWaitTime: 536\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 17,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 1485\nWaitTime: 1487\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 17,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 233\nWaitTime: 239\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 18,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 2487\nWaitTime: 2488\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 18,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 175\nWaitTime: 177\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 18,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 580\nWaitTime: 595\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 19,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 194\nWaitTime: 198\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    },
+    {
+      "round": 19,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 461\nWaitTime: 475\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 19,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 655\nWaitTime: 657\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 20,
+      "app": "Goodnotes",
+      "activity_manager_output": "Stopping: com.goodnotes.android.app\nStarting: Intent { cmp=com.goodnotes.android.app/.twa.GoodnotesLauncherActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.sec.android.app.sbrowser/.customtabs.CustomTabActivity\nTotalTime: 576\nWaitTime: 590\nComplete\n",
+      "resumed": [
+        "com.sec.android.app.sbrowser/.customtabs.CustomTabActivity"
+      ]
+    },
+    {
+      "round": 20,
+      "app": "Notability",
+      "activity_manager_output": "Stopping: com.gingerlabs.notability\nStarting: Intent { cmp=com.gingerlabs.notability/.app.AppIconDefault }\nStatus: ok\nLaunchState: COLD\nActivity: com.gingerlabs.notability/.app.MainActivity\nTotalTime: 851\nWaitTime: 855\nComplete\n",
+      "resumed": [
+        "com.gingerlabs.notability/.app.AppIconDefault"
+      ]
+    },
+    {
+      "round": 20,
+      "app": "Rust Note",
+      "activity_manager_output": "Stopping: org.rustnote.rust_note\nStarting: Intent { cmp=org.rustnote.rust_note/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: org.rustnote.rust_note/.MainActivity\nTotalTime: 270\nWaitTime: 272\nComplete\n",
+      "resumed": [
+        "org.rustnote.rust_note/.MainActivity"
+      ]
+    }
+  ]
+}

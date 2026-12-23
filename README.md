@@ -23,6 +23,20 @@ Download the signed APK from [GitHub Releases](https://github.com/oshriagronov/r
 - [Run checks and verify builds](CONTRIBUTING.md#checks-and-builds)
 - [Build and sign a release](CONTRIBUTING.md#release-packages)
 
+## Benchmarks
+
+On a Galaxy Tab S9 running Android 17, Rust Note reached first display in **220 ms** and used **36% less resident RAM** than Notability while idle on the same PDF.
+
+| App | Cold start to first display | Idle RAM (PSS) | Idle CPU (% of one core) |
+| --- | ---: | ---: | ---: |
+| Rust Note 0.15.1 | 220 ms | 295.93 MiB | 0.00% observed |
+| Notability 1.16.1 | 803 ms | 464.30 MiB | 5.87% |
+| Goodnotes 2.0.16 via Samsung Internet | 496.5 ms | Shared with browser | Shared with browser |
+
+Cold-start figures are medians of 20 trials per app and measure when Android first displays the app activity. Idle figures are medians of three 15-second samples with page 1 of the same eight-page PDF open. PSS counts each process's share of resident memory. Goodnotes' timing measures the browser activity, and its own resource use could not be isolated from the browser.
+
+[Full results, raw data, and reproduction instructions](docs/benchmarks/galaxy-tab-s9-session/README.md)
+
 ## Questions and answers
 
 ### Is Rust Note free?

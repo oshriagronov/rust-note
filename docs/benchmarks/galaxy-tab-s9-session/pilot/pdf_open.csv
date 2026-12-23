@@ -1,0 +1,31 @@
+app,trial,result,last_nonmatching_capture_start_ms,first_matching_capture_end_ms,first_matching_capture_duration_ms,editor_distance
+Goodnotes,1,matched,651,2021,839,0.1
+Goodnotes,2,matched,600,2011,904,0.1
+Goodnotes,3,matched,1042,2382,837,0.1
+Goodnotes,4,matched,633,1903,758,0.1
+Goodnotes,5,matched,599,1923,847,0.1
+Goodnotes,6,matched,677,1931,758,0.1
+Goodnotes,7,matched,654,2313,1124,0.1
+Goodnotes,8,matched,646,1878,738,0.1
+Goodnotes,9,matched,602,1861,764,0.1
+Goodnotes,10,matched,856,2378,944,0.1
+Rust Note,1,matched,83,1685,1017,0.0
+Rust Note,2,matched,89,1707,1032,0.0
+Rust Note,3,matched,91,1684,1035,0.0
+Rust Note,4,matched,104,1754,1033,0.0
+Rust Note,5,matched,83,1723,1023,0.0
+Rust Note,6,matched,86,1687,1009,0.0
+Rust Note,7,matched,91,1688,1010,0.0
+Rust Note,8,matched,82,1683,1027,0.0
+Rust Note,9,matched,79,1710,1041,0.0
+Rust Note,10,matched,94,1728,1036,0.0
+Notability,1,matched,47,1049,492,0.0
+Notability,2,matched,108,1090,491,0.0
+Notability,3,matched,85,1052,485,0.0
+Notability,4,matched,73,1057,493,0.0
+Notability,5,matched,77,1050,487,0.0
+Notability,6,matched,59,1028,483,0.0
+Notability,7,matched,83,1075,507,0.0
+Notability,8,matched,75,1081,502,0.0
+Notability,9,matched,82,1076,503,0.0
+Notability,10,matched,78,1058,498,0.0

@@ -1,0 +1,14 @@
+app,trial,result,last_nonmatching_capture_start_ms,first_matching_capture_end_ms,first_matching_capture_duration_ms,editor_distance
+Goodnotes,1,editor_unverified,,,,78.1
+Rust Note,1,matched,674,2216,1066,0.0
+Rust Note,2,matched,78,1706,1036,0.0
+Rust Note,3,matched,81,1715,1049,0.0
+Rust Note,4,matched,77,1707,1028,0.0
+Rust Note,5,matched,87,1702,1007,0.0
+Rust Note,6,matched,71,1697,1030,0.0
+Rust Note,7,matched,82,1716,1028,0.0
+Rust Note,8,matched,70,1696,1037,0.0
+Rust Note,9,matched,83,1723,1027,0.0
+Rust Note,10,matched,76,1706,1024,0.0
+Notability,1,matched,76,1104,536,0.0
+Notability,2,library_unverified,,,,14.3

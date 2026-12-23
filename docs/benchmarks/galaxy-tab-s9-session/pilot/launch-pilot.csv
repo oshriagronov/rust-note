@@ -1,0 +1,33 @@
+round,app,launch_state,activity,total_time_ms,resumed_activity
+1,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,240,org.rustnote.rust_note/.MainActivity
+1,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,550,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+1,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,695,com.gingerlabs.notability/.app.AppIconDefault
+2,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,622,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+2,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,725,com.gingerlabs.notability/.app.AppIconDefault
+2,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,246,org.rustnote.rust_note/.MainActivity
+3,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,852,com.gingerlabs.notability/.app.AppIconDefault
+3,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,195,org.rustnote.rust_note/.MainActivity
+3,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,473,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+4,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,261,org.rustnote.rust_note/.MainActivity
+4,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,537,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+4,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,676,com.gingerlabs.notability/.app.AppIconDefault
+5,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,642,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+5,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,780,com.gingerlabs.notability/.app.AppIconDefault
+5,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,322,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+6,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,691,com.gingerlabs.notability/.app.AppIconDefault
+6,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,288,org.rustnote.rust_note/.MainActivity
+6,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,835,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+7,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,313,org.rustnote.rust_note/.MainActivity
+7,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,551,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+7,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,796,com.gingerlabs.notability/.app.AppIconDefault
+8,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,567,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+8,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,961,com.gingerlabs.notability/.app.AppIconDefault
+8,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,596,org.rustnote.rust_note/.MainActivity
+9,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,708,com.gingerlabs.notability/.app.AppIconDefault
+9,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,190,org.rustnote.rust_note/.MainActivity
+9,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,532,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+10,Rust Note,COLD,org.rustnote.rust_note/.MainActivity,223,org.rustnote.rust_note/.MainActivity
+10,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,603,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+10,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,828,com.gingerlabs.notability/.app.AppIconDefault
+11,Goodnotes,COLD,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity,537,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+11,Notability,COLD,com.gingerlabs.notability/.app.MainActivity,1176,

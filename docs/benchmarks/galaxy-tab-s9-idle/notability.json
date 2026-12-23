@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "timestamp_utc": "2026-12-23T15:46:41.818403+00:00",
+  "scenario": "Foreground idle, page 1 of eight-page synthetic PDF, landscape",
+  "foreground_activity": "com.gingerlabs.notability/.app.AppIconDefault",
+  "packages": {
+    "com.gingerlabs.notability": {
+      "version_name": "1.16.1",
+      "version_code": 1160001
+    }
+  },
+  "device": {
+    "model": "SM-X710",
+    "android": "17",
+    "build": "X710XXS6FZL2"
+  },
+  "wifi_enabled": "1",
+  "display": "Physical size: 1600x2560",
+  "clock_ticks_per_second": 100,
+  "settle_seconds": 15,
+  "target_sample_seconds": 15,
+  "samples": [
+    {
+      "elapsed_seconds": 15.192077416519169,
+      "processes": [
+        {
+          "pid": 26178,
+          "name": "com.gingerlabs.notability",
+          "start_ticks": 24314258,
+          "cpu_ticks_before": 6589,
+          "cpu_ticks_after": 6664,
+          "pss_kib": 483313,
+          "swap_pss_kib": 100683
+        }
+      ],
+      "groups": {
+        "com.gingerlabs.notability": {
+          "cpu_seconds": 0.75,
+          "cpu_percent_one_core": 4.936783689533364,
+          "pss_mib": 471.9853515625,
+          "swap_pss_mib": 98.3232421875
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.15925608301768,
+      "processes": [
+        {
+          "pid": 26178,
+          "name": "com.gingerlabs.notability",
+          "start_ticks": 24314258,
+          "cpu_ticks_before": 6672,
+          "cpu_ticks_after": 6762,
+          "pss_kib": 475441,
+          "swap_pss_kib": 97973
+        }
+      ],
+      "groups": {
+        "com.gingerlabs.notability": {
+          "cpu_seconds": 0.9,
+          "cpu_percent_one_core": 5.936966794882729,
+          "pss_mib": 464.2978515625,
+          "swap_pss_mib": 95.6767578125
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.154166812484618,
+      "processes": [
+        {
+          "pid": 26178,
+          "name": "com.gingerlabs.notability",
+          "start_ticks": 24314258,
+          "cpu_ticks_before": 6769,
+          "cpu_ticks_after": 6858,
+          "pss_kib": 474433,
+          "swap_pss_kib": 97389
+        }
+      ],
+      "groups": {
+        "com.gingerlabs.notability": {
+          "cpu_seconds": 0.89,
+          "cpu_percent_one_core": 5.872972173348269,
+          "pss_mib": 463.3134765625,
+          "swap_pss_mib": 95.1064453125
+        }
+      }
+    }
+  ],
+  "median_by_package": {
+    "com.gingerlabs.notability": {
+      "cpu_seconds": 0.89,
+      "cpu_percent_one_core": 5.872972173348269,
+      "pss_mib": 464.2978515625,
+      "swap_pss_mib": 95.6767578125
+    }
+  }
+}

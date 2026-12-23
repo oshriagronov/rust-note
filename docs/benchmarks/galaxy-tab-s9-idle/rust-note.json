@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "timestamp_utc": "2026-12-23T15:45:30.513930+00:00",
+  "scenario": "Foreground idle, page 1 of eight-page synthetic PDF, landscape",
+  "foreground_activity": "org.rustnote.rust_note/.MainActivity",
+  "packages": {
+    "org.rustnote.rust_note": {
+      "version_name": "0.15.1",
+      "version_code": 23
+    }
+  },
+  "device": {
+    "model": "SM-X710",
+    "android": "17",
+    "build": "X710XXS6FZL2"
+  },
+  "wifi_enabled": "1",
+  "display": "Physical size: 1600x2560",
+  "clock_ticks_per_second": 100,
+  "settle_seconds": 15,
+  "target_sample_seconds": 15,
+  "samples": [
+    {
+      "elapsed_seconds": 15.136574916512473,
+      "processes": [
+        {
+          "pid": 25340,
+          "name": "org.rustnote.rust_note",
+          "start_ticks": 24310381,
+          "cpu_ticks_before": 2648,
+          "cpu_ticks_after": 2648,
+          "pss_kib": 302641,
+          "swap_pss_kib": 83352
+        }
+      ],
+      "groups": {
+        "org.rustnote.rust_note": {
+          "cpu_seconds": 0.0,
+          "cpu_percent_one_core": 0.0,
+          "pss_mib": 295.5478515625,
+          "swap_pss_mib": 81.3984375
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.14885502049583,
+      "processes": [
+        {
+          "pid": 25340,
+          "name": "org.rustnote.rust_note",
+          "start_ticks": 24310381,
+          "cpu_ticks_before": 2651,
+          "cpu_ticks_after": 2651,
+          "pss_kib": 303357,
+          "swap_pss_kib": 82017
+        }
+      ],
+      "groups": {
+        "org.rustnote.rust_note": {
+          "cpu_seconds": 0.0,
+          "cpu_percent_one_core": 0.0,
+          "pss_mib": 296.2470703125,
+          "swap_pss_mib": 80.0947265625
+        }
+      }
+    },
+    {
+      "elapsed_seconds": 15.162776000011945,
+      "processes": [
+        {
+          "pid": 25340,
+          "name": "org.rustnote.rust_note",
+          "start_ticks": 24310381,
+          "cpu_ticks_before": 2652,
+          "cpu_ticks_after": 2652,
+          "pss_kib": 303028,
+          "swap_pss_kib": 82017
+        }
+      ],
+      "groups": {
+        "org.rustnote.rust_note": {
+          "cpu_seconds": 0.0,
+          "cpu_percent_one_core": 0.0,
+          "pss_mib": 295.92578125,
+          "swap_pss_mib": 80.0947265625
+        }
+      }
+    }
+  ],
+  "median_by_package": {
+    "org.rustnote.rust_note": {
+      "cpu_seconds": 0.0,
+      "cpu_percent_one_core": 0.0,
+      "pss_mib": 295.92578125,
+      "swap_pss_mib": 80.0947265625
+    }
+  }
+}

@@ -1,0 +1,13 @@
+round,app,process_group,pss_kib,cpu_ticks,interval_seconds,process_changes,foreground_activity
+1,Rust Note,org.rustnote.rust_note,298604,0,5.167,False,org.rustnote.rust_note/.MainActivity
+1,Goodnotes,com.goodnotes.android.app,42511,10,5.159,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+1,Goodnotes,com.sec.android.app.sbrowser,3462617,256,5.159,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+1,Notability,com.gingerlabs.notability,305621,433,5.16,False,com.gingerlabs.notability/.app.AppIconDefault
+2,Goodnotes,com.goodnotes.android.app,45285,10,5.151,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+2,Goodnotes,com.sec.android.app.sbrowser,3265730,138,5.151,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+2,Notability,com.gingerlabs.notability,304017,431,5.129,False,com.gingerlabs.notability/.app.AppIconDefault
+2,Rust Note,org.rustnote.rust_note,290800,0,5.155,False,org.rustnote.rust_note/.MainActivity
+3,Notability,com.gingerlabs.notability,309211,434,5.169,False,com.gingerlabs.notability/.app.AppIconDefault
+3,Rust Note,org.rustnote.rust_note,301696,0,5.166,False,org.rustnote.rust_note/.MainActivity
+3,Goodnotes,com.goodnotes.android.app,43822,11,5.153,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
+3,Goodnotes,com.sec.android.app.sbrowser,3217144,128,5.153,False,com.sec.android.app.sbrowser/.customtabs.CustomTabActivity
