@@ -1258,6 +1258,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   final _scrollInk = ScrollInkCache();
   Timer? _scrollEnd;
+  bool get isNavigating => _scrollEnd != null || _motion.isAnimating;
 
   void _prepareScrollInk(DocumentView document, int primary) {
     if (document.layout.infiniteCanvas) return;

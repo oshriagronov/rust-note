@@ -570,6 +570,10 @@ The [scroll benchmark](../CONTRIBUTING.md) compares `e357a92` with the rolling f
 
 With the Android emulators stopped, a second iPad run reported 4 over-budget frames on blank sheets and 1 with handwriting (dense build/raster p95 4.66/1.24 ms). Blank-page timings also varied with host load. These individual runs cannot isolate the speedup from the cache change. On a separate Android 15 SwiftShader software renderer, 287 of 288 blank frames exceeded budget in both runs and dense frames went from 276 to 274. Physical tablet behavior, peak memory, real notebook I/O and visual acceptance during zoom and editing remain unverified.
 
+#### RN-243 thumbnail work during page crossings
+
+The follow-up recording showed 67–83 ms frame intervals near 0.86, 1.66, 2.96 and 3.51 seconds, about 400 ms after the corresponding page divider crossed the viewport center. That timing matches the Pages warmup delay. The previous benchmark omitted the thumbnail loader. A Mac regression reproduced a second request for the same pending thumbnail after scrolling away and back. Page activation now preserves thumbnail requests. Background preparation defers during navigation and a committed stylus stroke still refreshes the preview. All 60 focused editor, viewport, page image and thumbnail grid tests and targeted Dart analysis passed. The recording establishes timing correlation. Confirmation on a tablet with the original notebook is pending.
+
 ## Updating the roadmap
 
 Add work to the group that best fits its main outcome. Keep task IDs stable and list required dependencies in the task row. Use **Ready** when a task can start, **In progress** when work begins, **Blocked** when a required dependency prevents progress, and **Done** once the acceptance checks have evidence. Add a PR or test result to the row when it changes status. Record optional hardware results in the verification notes. Commit each completed step with its roadmap update and a concise, clear message that describes the changes. Update **Current focus** if the next action changes. See [AGENTS.md](../AGENTS.md) for coding and verification conventions.

@@ -95,6 +95,66 @@ void main() {
     expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
   });
 
+  testWidgets('crossing pages leaves the Pages warmup alone after 400 ms', (
+    tester,
+  ) async {
+    final pending = Completer<PagePreview>();
+    final requests = <int>[];
+    final controller = EditorController(
+      page: _blankPage,
+      pages: const [
+        PageSize(id: 1, width: 768, height: 1024),
+        PageSize(id: 2, width: 768, height: 1024),
+      ],
+      commitStroke: (_) => fail('unexpected ink'),
+      reopenPage: () async => _blankPage,
+      loadPage: (id) async => PageSnapshot(
+        infiniteCanvas: false,
+        paper: PagePaper.blank,
+        canUndo: false,
+        canRedo: false,
+        notebookId: 'test-notebook',
+        title: 'Test notebook',
+        pageId: id,
+        width: 768,
+        height: 1024,
+        maxStrokeSamples: 16384,
+        strokes: [],
+      ),
+      loadPagePreview: (id) {
+        requests.add(id);
+        return pending.future;
+      },
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    Future<void> scroll(double dy) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(find.byKey(writingSurfaceKey)),
+          scrollDelta: Offset(0, dy),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await tester.pump(const Duration(milliseconds: 350));
+    await scroll(30);
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(requests, isEmpty);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(requests, [1]);
+    for (final dy in [900.0, -900.0]) {
+      await scroll(dy);
+      expect(controller.pageNumber, dy > 0 ? 2 : 1);
+      await tester.pump(const Duration(milliseconds: 420));
+    }
+    expect(requests, [1]);
+  });
+
   testWidgets('Pages reveals ready thumbnails together and reuses them', (
     tester,
   ) async {
@@ -102,7 +162,7 @@ void main() {
     var calls = 0;
     final controller = EditorController(
       page: _blankPage,
-      commitStroke: (_) => fail('unexpected stroke'),
+      commitStroke: (input) async => _update(input, 1),
       reopenPage: () async => _blankPage,
       loadPagePreview: (_) {
         calls++;
@@ -161,9 +221,14 @@ void main() {
 
     await tester.tap(find.byTooltip('Close pages'));
     await tester.pumpAndSettle();
-    controller.committed.value = [
-      InkPath(id: 1, rgb: 0, opacity: 1)..add(const Offset(50, 50), 2),
-    ];
+    final pen = await tester.startGesture(
+      tester.getCenter(find.byKey(writingSurfaceKey)),
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveBy(const Offset(50, 50));
+    await pen.up();
+    await tester.pump();
+    expect(controller.committed.value, hasLength(1));
     await tester.pump(const Duration(milliseconds: 450));
     expect(calls, 2);
   });

@@ -57,11 +57,22 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     _warmup = Timer(const Duration(milliseconds: 400), () {
-      bool idle() =>
-          mounted &&
-          !_pagesOpen &&
-          controller.canReopen &&
-          ModalRoute.isCurrentOf(context) == true;
+      bool idle() {
+        if (!mounted ||
+            _pagesOpen ||
+            !controller.canReopen ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return false;
+        }
+        // Recheck between thumbnails too. Resume the unfinished warmup
+        // after navigation without evicting any ready previews.
+        if (_canvas.currentState?.isNavigating == true) {
+          _scheduleWarmup();
+          return false;
+        }
+        return true;
+      }
+
       if (idle()) unawaited(_pagePreviews.prepare(context, idle));
     });
   }
@@ -69,7 +80,7 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    controller.committed.addListener(_onArtworkChanged);
+    controller.artworkEdits.addListener(_onArtworkChanged);
     _scheduleWarmup();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_configureNoteView(active: true));
@@ -79,7 +90,7 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void dispose() {
     _warmup?.cancel();
-    controller.committed.removeListener(_onArtworkChanged);
+    controller.artworkEdits.removeListener(_onArtworkChanged);
     unawaited(_configureNoteView(active: false));
     super.dispose();
   }

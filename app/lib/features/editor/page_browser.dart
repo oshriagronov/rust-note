@@ -94,7 +94,7 @@ class _PageBrowserState extends State<PageBrowser> {
   void initState() {
     super.initState();
     if (widget.previews == null) {
-      controller.committed.addListener(_previews.invalidateCurrent);
+      controller.artworkEdits.addListener(_previews.invalidateCurrent);
     }
   }
 
@@ -131,7 +131,7 @@ class _PageBrowserState extends State<PageBrowser> {
   @override
   void dispose() {
     if (widget.previews == null) {
-      controller.committed.removeListener(_previews.invalidateCurrent);
+      controller.artworkEdits.removeListener(_previews.invalidateCurrent);
     }
     _autoScroller?.stopAutoScroll();
     super.dispose();

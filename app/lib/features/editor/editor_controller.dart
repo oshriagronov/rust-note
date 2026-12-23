@@ -126,6 +126,17 @@ class EditorController extends ChangeNotifier {
   int pageJump = 0;
   final eraserPreview = EraserPreview();
   final ValueNotifier<List<InkPath>> committed;
+
+  // The canvas also receives committed lists when the viewport changes pages.
+  // Only actual edits should invalidate the Pages thumbnail.
+  final _artworkEdits = ValueNotifier(0);
+  Listenable get artworkEdits => _artworkEdits;
+
+  void _commitArtwork(List<InkPath> ink) {
+    committed.value = ink;
+    _artworkEdits.value++;
+  }
+
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
   StrokeCapture? _active;
@@ -751,7 +762,7 @@ class EditorController extends ChangeNotifier {
           final ink = InkPath.committed(result.stroke);
           _pending.removeFirst();
           // Both layers are updated before the next frame can paint.
-          committed.value = [...committed.value, ink];
+          _commitArtwork([...committed.value, ink]);
           _updatePreview();
           durabilityWarning = !result.durable;
           canUndo = true;
@@ -866,7 +877,7 @@ class EditorController extends ChangeNotifier {
       ]..sort((first, second) => first.id!.compareTo(second.id!));
 
       if (affectsCurrentPage) {
-        committed.value = applyArtwork(committed.value);
+        _commitArtwork(applyArtwork(committed.value));
       } else {
         _artworkRevision++;
         if (_cachedPages[update.pageId] case final cached?) {
@@ -1035,6 +1046,7 @@ class EditorController extends ChangeNotifier {
     _disposed = true;
     _nearbyRevision.dispose();
     eraserPreview.dispose();
+    _artworkEdits.dispose();
     committed.dispose();
     preview.dispose();
     super.dispose();
