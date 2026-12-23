@@ -592,7 +592,9 @@ A brief library lock reproduced the reported error on the host without an open e
 
 ### RN-245 app updates
 
-Host verification covers stable-version selection, current-version handling, platform asset selection and rejection of an unexpected APK URL. Flutter analysis and six focused release and About tests passed. The Android arm64 debug APK built successfully and declares network access and package installation permissions. The live GitHub Latest endpoint returned the versioned APK and IPA in the expected format. Android installer and in-place notebook preservation checks, and a physical iPad SideStore handoff, are pending.
+Host verification covers stable-version selection, current-version handling, platform asset selection and rejection of an unexpected APK URL. Flutter analysis and six focused release and About tests passed. The Android arm64 debug APK built successfully and declares network access and package installation permissions. The live GitHub Latest endpoint returned the versioned APK and IPA in the expected format.
+
+On the Android 15 tablet emulator, two debug APKs used the isolated `org.rustnote.rust_note.update_test` app ID and the same debug signing key. A local fixture served GitHub-style release metadata and the full 0.16.2 APK. The APK downloaded from About matched the fixture byte-for-byte. Android asked for install-source permission and opened its system update confirmation. Canceling left 0.16.1 installed and preserved the notebook. Retrying and confirming upgraded to 0.16.2, with the installation timestamp preserved. The notebook reopened with both pen strokes visible, and its manifest and stroke files matched their pre-update checksums. The isolated Android 15 tablet emulator suite and the iPad Air 11-inch simulator suite on iPadOS 27.0 each passed all 37 integration tests. A physical iPad SideStore handoff remains pending.
 
 ## Updating the roadmap
 
