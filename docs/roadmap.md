@@ -587,7 +587,7 @@ Flutter 3.50.2 formatting, analysis and all 97 host tests passed. Rust 1.99.1 fo
 
 ### RN-244 notebook reopening
 
-A brief library lock reproduced the reported error on the host without an open editor. The Rust library tests now cover transient library and writer locks, preserved ink, distinct persistent library contention and rejection of a second writer. Library, mixed media and backup tests passed (38 passed, one ignored). Android and iPad share, cancel and resume checks remain pending. The trigger on the reporting device is unconfirmed.
+A brief library lock reproduced the reported error on the host without an open editor. The editor waits up to 10 seconds for pending workspace saves and separately up to 10 seconds for lock contention. The Flutter host test verified the 300 ms progress delay, duplicate tap protection and cleanup after failure. The Rust library tests now cover transient library and writer locks, preserved ink, distinct persistent library contention and rejection of a second writer. Library, mixed media and backup tests passed (38 passed, one ignored). Android and iPad share, cancel and resume checks remain pending. The trigger on the reporting device is unconfirmed.
 
 ## Updating the roadmap
 

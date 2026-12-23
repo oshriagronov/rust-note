@@ -55,6 +55,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   LibraryFolder? _folder;
   Object? _loadError;
   bool _busy = false;
+  Timer? _openingDelay;
+  bool _showOpening = false;
 
   @override
   void initState() {
@@ -479,15 +481,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _openBook(WorkspaceBook book) async {
     if (_busy) return;
     setState(() => _busy = true);
+    _openingDelay = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _showOpening = true);
+    });
     try {
       await _showBook(book.id);
     } finally {
+      _openingDelay?.cancel();
+      _openingDelay = null;
+      _showOpening = false;
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _showBook(String id, [NotebookSession? imported]) async {
-    await _workspaceSaves;
+    try {
+      await _workspaceSaves.timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      imported?.dispose();
+      if (mounted) {
+        _message(
+          _label(
+            'The library is still saving. Please try again.',
+            'השמירה עדיין מתבצעת. נסו שוב.',
+          ),
+        );
+      }
+      return;
+    }
     final library = _library;
     if (!mounted || library == null || _preferences == null) {
       imported?.dispose();
@@ -636,6 +657,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
               );
         if (location != null) _viewedPages.add(location);
         try {
+          if (imported == null) {
+            _openingDelay?.cancel();
+            if (_showOpening) setState(() => _showOpening = false);
+          }
           await Navigator.of(context).push(route);
           if (location != null && mounted) {
             final saved = location.flush();
@@ -762,6 +787,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
+    _openingDelay?.cancel();
     _lifecycle.dispose();
     for (final location in _viewedPages) {
       location.dispose();
@@ -963,7 +989,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         Expanded(
                           child: Text(
-                            heading,
+                            _showOpening
+                                ? _label('Opening notebook…', 'פותח מחברת…')
+                                : heading,
                             key: const ValueKey('library-location'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1038,7 +1066,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                   SizedBox(
                     height: 2,
-                    child: _busy
+                    child: _showOpening || (_busy && _openingDelay == null)
                         ? const LinearProgressIndicator(minHeight: 2)
                         : null,
                   ),

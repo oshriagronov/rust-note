@@ -794,7 +794,7 @@ fn folder_markers_replace_each_other_and_reopen_without_changing_names() {
 }
 
 #[test]
-fn reopen_after_brief_lock_contention() {
+fn reopen_after_lock_contention() {
     use std::{thread, time::Duration};
 
     let support = tempfile::tempdir().unwrap();
@@ -804,20 +804,32 @@ fn reopen_after_brief_lock_contention() {
     let lock = fs::File::open(support.path().join("notebooks-v1/.library.lock")).unwrap();
     lock.lock().unwrap();
     let release = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(40));
+        thread::sleep(Duration::from_millis(650));
         drop(lock);
     });
-    let session = library.open_notebook(id).unwrap();
+    let session = library
+        .wait_for_notebook(id, Duration::from_secs(2))
+        .unwrap();
     release.join().unwrap();
 
     let release = thread::spawn(move || {
         thread::sleep(Duration::from_millis(40));
         drop(session);
     });
-    let reopened = library.open_notebook(id).unwrap();
+    let reopened = library
+        .wait_for_notebook(id, Duration::from_secs(2))
+        .unwrap();
     release.join().unwrap();
     assert_eq!(reopened.notebook().strokes().len(), 1);
-    assert!(matches!(library.open_notebook(id), Err(StoreError::Busy)));
+    let start = std::time::Instant::now();
+    let timeout = Duration::from_millis(100);
+    assert!(matches!(
+        library.wait_for_notebook(id, timeout),
+        Err(StoreError::Busy)
+    ));
+    assert!(start.elapsed() >= timeout);
+    drop(reopened);
+    library.open_notebook(id).unwrap();
 }
 
 #[test]

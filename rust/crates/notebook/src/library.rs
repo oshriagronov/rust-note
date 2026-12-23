@@ -413,12 +413,17 @@ impl Library {
     }
 
     pub fn open_notebook(&self, id: &str) -> Result<Store, StoreError> {
+        let _lock = self.lock()?;
+        self.open_locked(id)
+    }
+
+    pub fn wait_for_notebook(&self, id: &str, timeout: Duration) -> Result<Store, StoreError> {
         // An outgoing editor can still have bridge calls in flight. Release
         // the library lock between attempts and revalidate the path each time.
-        let deadline = Instant::now() + Duration::from_millis(500);
+        let deadline = Instant::now() + timeout;
         let mut delay = Duration::from_millis(5);
         loop {
-            match self.lock().and_then(|_lock| self.open_locked(id)) {
+            match self.open_notebook(id) {
                 Err(StoreError::Busy | StoreError::LibraryBusy) if Instant::now() < deadline => {
                     thread::sleep(delay.min(deadline.saturating_duration_since(Instant::now())));
                     delay = (delay * 2).min(Duration::from_millis(50));
