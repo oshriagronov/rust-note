@@ -553,7 +553,22 @@ The Mac widget regression scrolls a 200-mark page by 40 and 30 logical pixels an
 
 The follow-up reuses a prepared ink image while crossing from a blank sheet to a 200-stroke sheet and back. A widget test verifies reuse across active-page changes, return to vectors at rest and invalidation on edit. All 54 focused Mac editor, canvas and page image tests and focused Dart analysis passed. User testing found smooth scrolling within a page and one or two remaining stutters across three pages.
 
-The three-sheet regression initially observed only page 2 loading from page 1. After the fix, both remaining sheets load before scrolling. The test crosses three sheets with 200 marks each and reverses with the same images and no repeat loads. A separate check verifies prefetch triggers no editor-wide notification before activation. All 55 focused Mac tests and targeted Dart analysis passed. Tablet frame timing, memory and visual acceptance remain pending.
+The three-sheet regression initially observed only page 2 loading from page 1. After the fix, both remaining sheets load before scrolling. The test crosses three sheets with 200 marks each and reverses with the same images and no repeat loads. A separate check verifies prefetch triggers no editor-wide notification before activation. All 55 focused Mac tests and targeted Dart analysis passed. The reported case was a three-page stretch inside a longer notebook.
+
+#### RN-243 long notebook verification
+
+At page 128 of 256, the old window loaded only pages 127 and 129. It now prepares 126 and 130 as well, with immediate neighbors first. A regression crosses pages 128–130 and reverses without reloading those sheets. Mixed-height viewport tests check the visible sheets and bounded window at all 256 positions. All 57 focused Mac editor, viewport and page image checks passed, along with targeted Dart analysis.
+
+The [scroll benchmark](../CONTRIBUTING.md) compares `e357a92` with the rolling five-sheet window. It sends 288 scroll updates, going from page 128 to 134 and back. Each 768 × 1,024 grid sheet has zero or 400 synthetic pen strokes of 32 points each. The editor constructs paths from in-memory snapshots. Frame timings can omit work between frames. The last column counts frames with build or raster time above 16.67 ms out of 288. It does not measure actual display drops.
+
+| Tablet and build | Strokes | Build p95 ms, before → after | Raster p95 ms, before → after | Over budget, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Android 15 emulator, 2560 × 1600, Apple M2 host GPU, profile | 0 | 1.85 → 1.08 | 10.92 → 2.36 | 8 → 0 |
+| Android 15 emulator, same configuration | 400 | 1.46 → 1.03 | 11.72 → 2.85 | 8 → 1 |
+| iPad Air 11-inch M4 simulator, iPadOS 27.0, debug | 0 | 8.97 → 5.96 | 1.15 → 1.10 | 2 → 2 |
+| iPad Air 11-inch M4 simulator, same configuration | 400 | 5.34 → 5.78 | 1.13 → 1.15 | 3 → 3 |
+
+With the Android emulators stopped, a second iPad run reported 4 over-budget frames on blank sheets and 1 with handwriting (dense build/raster p95 4.66/1.24 ms). Blank-page timings also varied with host load. These individual runs cannot isolate the speedup from the cache change. On a separate Android 15 SwiftShader software renderer, 287 of 288 blank frames exceeded budget in both runs and dense frames went from 276 to 274. Physical tablet behavior, peak memory, real notebook I/O and visual acceptance during zoom and editing remain unverified.
 
 ## Updating the roadmap
 

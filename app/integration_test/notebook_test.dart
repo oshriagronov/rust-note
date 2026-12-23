@@ -37,6 +37,7 @@ import 'package:rust_note/rendering/ink_path.dart';
 
 import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
 import 'grid_scroll.dart';
+import 'ink_scroll.dart';
 
 const _legacyManifest =
     '{"format_version":1,"notebook_id":"first-notebook",'
@@ -88,6 +89,10 @@ void main() {
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
 
+  if (const bool.fromEnvironment('RN_INK_BENCH')) {
+    registerInkScrollBenchmark();
+    return;
+  }
   if (const bool.fromEnvironment('RN_GRID_BENCH')) {
     registerGridScrollBenchmark();
     return;

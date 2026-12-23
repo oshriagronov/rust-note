@@ -7,35 +7,45 @@ import 'ink_path.dart';
 typedef ScrollInk = ({ui.Image image, int start, int end});
 
 // Keys are immutable committed lists, shared across active-page changes.
-// Keep just three sheets, each at most 2048² RGBA pixels.
+// Five 1536² RGBA sheets use at most 45 MiB of pixel data.
 class ScrollInkCache {
   final _pages = <List<InkPath>, ScrollInk?>{};
   final _pending = <List<InkPath>, ui.Size>{};
   Timer? _timer;
+  bool _waitingForIdle = false;
 
   ScrollInk? operator [](List<InkPath> marks) => _pages[marks];
 
-  void prepare(Map<List<InkPath>, ui.Size> nearby) {
+  void prepare(Map<List<InkPath>, ui.Size> nearby, {required bool scrolling}) {
     _pages.removeWhere((marks, entry) {
       if (nearby.containsKey(marks)) return false;
       entry?.image.dispose();
       return true;
     });
-    _pending.removeWhere((marks, _) => !nearby.containsKey(marks));
-    if (_pending.isEmpty) {
-      _timer?.cancel();
-      _timer = null;
-    }
+    // The viewport supplies nearest-first order. Reprioritize on a reversal.
+    final previous = _pending.keys.firstOrNull;
+    _pending.clear();
     for (final marks in nearby.keys) {
       if (!_pages.containsKey(marks)) _pending[marks] = nearby[marks]!;
     }
-    if (_pending.isNotEmpty) {
-      _timer ??= Timer(const Duration(milliseconds: 150), _warm);
+    if (previous != _pending.keys.firstOrNull ||
+        (scrolling && _waitingForIdle)) {
+      _timer?.cancel();
+      _timer = null;
+    }
+    if (_pending.isNotEmpty && _timer == null) {
+      // Debounce edits, but start prefetch immediately during a drag or glide.
+      _waitingForIdle = !scrolling;
+      _timer = Timer(
+        scrolling ? Duration.zero : const Duration(milliseconds: 150),
+        _warm,
+      );
     }
   }
 
   void _warm() {
     _timer = null;
+    _waitingForIdle = false;
     final marks = _pending.keys.first;
     final size = _pending.remove(marks)!;
     _pages[marks] = _record(marks, size);
@@ -56,7 +66,7 @@ class ScrollInkCache {
       }
     }
     if (end - start < 48) return null;
-    final scale = 2048 / size.longestSide;
+    final scale = 1536 / size.longestSide;
     final width = math.max(1, (size.width * scale).round());
     final height = math.max(1, (size.height * scale).round());
     final recorder = ui.PictureRecorder();

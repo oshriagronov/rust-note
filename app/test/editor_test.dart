@@ -528,115 +528,123 @@ void main() {
     },
   );
 
-  testWidgets(
-    'three handwritten pages stay warm across crossings and reversals',
-    (tester) async {
-      final pages = [
-        for (var id = 1; id <= 3; id++)
-          PageSize(id: id, width: 768, height: 1024),
-      ];
-      final loads = <int>[];
-      final controller = EditorController(
-        page: _blankPage,
-        pages: pages,
-        commitStroke: (_) => fail('unexpected stroke'),
-        reopenPage: () async => _blankPage,
-        loadSizes: () async => pages,
-        loadPage: (id) async {
-          loads.add(id);
-          return PageSnapshot(
-            infiniteCanvas: false,
-            paper: PagePaper.blank,
-            canUndo: false,
-            canRedo: false,
-            notebookId: 'test-notebook',
-            title: 'Test notebook',
-            pageId: id,
-            width: 768,
-            height: 1024,
-            maxStrokeSamples: 16384,
-            strokes: [
-              for (var i = 1; i <= 200; i++)
-                RenderedStroke(
-                  brush: InkBrush.pen,
-                  id: i,
-                  rgb: 0,
-                  opacity: 1,
-                  points: [
-                    RenderPoint(
-                      x: 100,
-                      y: i * 3.0,
-                      radius: 2,
-                      breakBefore: false,
-                    ),
-                  ],
-                ),
-            ],
-          );
-        },
-      );
-      controller.committed.value = List.generate(
-        200,
-        (i) => _CountedMark(i + 1),
-      );
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        MaterialApp(home: EditorScreen(controller: controller)),
-      );
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 300));
-      final surface = find.byKey(writingSurfaceKey);
-      final raster = find.descendant(
-        of: surface,
-        matching: find.byType(RawImage),
-      );
-      Future<void> scroll(double dy) async {
-        await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: tester.getCenter(surface),
-            scrollDelta: Offset(0, dy),
-          ),
+  for (final count in [3, 256]) {
+    testWidgets(
+      'handwriting stays warm across crossings and reversals in $count pages',
+      (tester) async {
+        final pages = [
+          for (var id = 1; id <= count; id++)
+            PageSize(id: id, width: 768, height: 1024),
+        ];
+        final loads = <int>[];
+        final start = count == 3 ? 1 : 128;
+        PageSnapshot sheet(int id) => PageSnapshot(
+          infiniteCanvas: false,
+          paper: PagePaper.blank,
+          canUndo: false,
+          canRedo: false,
+          notebookId: 'test-notebook',
+          title: 'Test notebook',
+          pageId: id,
+          width: 768,
+          height: 1024,
+          maxStrokeSamples: 16384,
+          strokes: [
+            for (var i = 1; i <= 200; i++)
+              RenderedStroke(
+                brush: InkBrush.pen,
+                id: i,
+                rgb: 0,
+                opacity: 1,
+                points: [
+                  RenderPoint(
+                    x: 100,
+                    y: i * 3.0,
+                    radius: 2,
+                    breakBefore: false,
+                  ),
+                ],
+              ),
+          ],
         );
-        await tester.pump();
-        await tester.pump();
-      }
+        final controller = EditorController(
+          page: sheet(start),
+          pages: pages,
+          commitStroke: (_) => fail('unexpected stroke'),
+          reopenPage: () async => _blankPage,
+          loadSizes: () async => pages,
+          loadPage: (id) async {
+            loads.add(id);
+            return sheet(id);
+          },
+        );
+        controller.committed.value = List.generate(
+          200,
+          (i) => _CountedMark(i + 1),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(home: EditorScreen(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
+        final surface = find.byKey(writingSurfaceKey);
+        final raster = find.descendant(
+          of: surface,
+          matching: find.byType(RawImage),
+        );
+        Future<void> scroll(double dy) async {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(surface),
+              scrollDelta: Offset(0, dy),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+        }
 
-      expect(loads, [2, 3]);
-      List<ui.Image> images() => tester
-          .widgetList<RawImage>(raster)
-          .map((widget) => widget.image!)
-          .toList();
-      await scroll(600);
-      final firstPair = images();
-      expect(firstPair, hasLength(2));
-      await scroll(320);
-      expect(controller.pageNumber, 2);
-      expect(images(), firstPair);
-      await scroll(800);
-      final secondPair = images();
-      expect(secondPair, hasLength(2));
-      expect(secondPair.first, same(firstPair.last));
-      await scroll(600);
-      expect(controller.pageNumber, 3);
-      expect(images(), [secondPair.last]);
-      await scroll(-600);
-      expect(images(), secondPair);
-      await scroll(-800);
-      expect(images(), firstPair);
-      await scroll(-320);
-      expect(controller.pageNumber, 1);
-      expect(images(), firstPair);
-      expect(loads, [2, 3]);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(raster, findsNothing);
-      await scroll(320);
-      expect(images(), firstPair);
-      controller.committed.value = [];
-      await tester.pump();
-      expect(images(), [firstPair.first]);
-    },
-  );
-
+        expect(loads, count == 3 ? [2, 3] : [129, 127, 130, 126]);
+        List<ui.Image> images() => tester
+            .widgetList<RawImage>(raster)
+            .map((widget) => widget.image!)
+            .toList();
+        await scroll(600);
+        final firstPair = images();
+        expect(firstPair, hasLength(2));
+        await scroll(320);
+        expect(controller.pageNumber, start + 1);
+        expect(images(), firstPair);
+        await scroll(800);
+        final secondPair = images();
+        expect(secondPair, hasLength(2));
+        expect(secondPair.first, same(firstPair.last));
+        await scroll(600);
+        expect(controller.pageNumber, start + 2);
+        expect(images(), [secondPair.last]);
+        await scroll(-600);
+        expect(images(), secondPair);
+        await scroll(-800);
+        expect(images(), firstPair);
+        await scroll(-320);
+        expect(controller.pageNumber, start);
+        expect(images(), firstPair);
+        for (var id = start; id <= start + 2; id++) {
+          expect(
+            loads.where((value) => value == id).length,
+            id == start ? 0 : 1,
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(raster, findsNothing);
+        await scroll(320);
+        expect(images(), firstPair);
+        controller.committed.value = [];
+        await tester.pump();
+        expect(images(), [firstPair.first]);
+      },
+    );
+  }
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {

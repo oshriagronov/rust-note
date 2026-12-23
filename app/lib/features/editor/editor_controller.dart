@@ -309,7 +309,10 @@ class EditorController extends ChangeNotifier {
       _active == null && _pending.isEmpty && !reopening && !editing;
   bool get pageReady => _viewportTarget == null || _viewportTarget == page.id;
   int get viewedPageId => _viewportTarget ?? page.id;
-  int get pageNumber => _pages.indexWhere((item) => item.id == page.id) + 1;
+  late final _pageNumbers = <int, int>{
+    for (final (index, item) in _pages.indexed) item.id: index + 1,
+  };
+  int get pageNumber => _pageNumbers[page.id] ?? 0;
   final bool infiniteCanvas;
   int get pageCount => _pages.length;
   int pageIdAt(int index) => _pages[index].id;
@@ -485,6 +488,11 @@ class EditorController extends ChangeNotifier {
       _pages
         ..clear()
         ..addAll(sizes);
+      _pageNumbers
+        ..clear()
+        ..addEntries(
+          _pages.indexed.map((entry) => MapEntry(entry.$2.id, entry.$1 + 1)),
+        );
       _cachedPages.clear();
       _failedPages.clear();
       _papers.clear();
@@ -520,6 +528,7 @@ class EditorController extends ChangeNotifier {
       _pages.add(
         PageSize(id: added.pageId, width: added.width, height: added.height),
       );
+      _pageNumbers[added.pageId] = _pages.length;
       pageDurabilityWarning = !result.durable;
     } catch (error) {
       pageError = error;

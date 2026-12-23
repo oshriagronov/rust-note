@@ -10,6 +10,25 @@ void main() {
   const landscape = Size(1200, 800);
   const portrait = Size(800, 1200);
   const anchor = Offset(630, 370);
+  test(
+    'visible pages and ink window follow mixed sheet sizes at every depth',
+    () {
+      final book = DocumentLayout([
+        for (var i = 0; i < 256; i++) Size(768, i.isEven ? 1024 : 650),
+      ]);
+      for (var i = 0; i < book.pages.length; i++) {
+        final view = DocumentView(book, landscape, 1, Offset(0, -book.tops[i]));
+        expect(view.visible, [i, if (i.isOdd && i < 255) i + 1]);
+        expect(view.primary, i);
+        final window = view.inkWindow(i).toSet();
+        expect(window, {
+          for (var j = 0; j < book.pages.length; j++)
+            if ((i - j).abs() <= 2) j,
+        });
+      }
+    },
+  );
+
   test('zoomed-out notebooks keep both end sheets reachable', () {
     const page = Size(768, 1024);
     for (final size in [portrait, landscape]) {

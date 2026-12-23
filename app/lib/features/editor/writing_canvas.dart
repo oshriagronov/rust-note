@@ -1266,12 +1266,13 @@ class WritingCanvasState extends State<WritingCanvas>
       final marks = _pageMarks(i);
       if (marks.length >= 48) nearby[marks] = document.layout.pages[i];
     }
-    _scrollInk.prepare(nearby);
-    if (_reported == document || _reported == null) return;
-    _scrollEnd?.cancel();
-    _scrollEnd = Timer(const Duration(milliseconds: 110), () {
-      setState(() => _scrollEnd = null);
-    });
+    if (_reported != document && _reported != null) {
+      _scrollEnd?.cancel();
+      _scrollEnd = Timer(const Duration(milliseconds: 110), () {
+        setState(() => _scrollEnd = null);
+      });
+    }
+    _scrollInk.prepare(nearby, scrolling: _scrollEnd != null);
   }
 
   void _reportViewport(DocumentView document, int primary) {
