@@ -1259,12 +1259,10 @@ class WritingCanvasState extends State<WritingCanvas>
   final _scrollInk = ScrollInkCache();
   Timer? _scrollEnd;
 
-  void _prepareScrollInk(DocumentView document) {
+  void _prepareScrollInk(DocumentView document, int primary) {
     if (document.layout.infiniteCanvas) return;
-    final center = document.primary;
     final nearby = <List<InkPath>, Size>{};
-    for (final i in [center, center + 1, center - 1]) {
-      if (i < 0 || i >= document.layout.pages.length) continue;
+    for (final i in document.inkWindow(primary)) {
       final marks = _pageMarks(i);
       if (marks.length >= 48) nearby[marks] = document.layout.pages[i];
     }
@@ -1288,8 +1286,9 @@ class WritingCanvasState extends State<WritingCanvas>
     _reported = document;
     final visible = document.visible.toList();
     final nearby = {
-      _controller.pageIdAt(primary),
       for (final index in visible) _controller.pageIdAt(index),
+      for (final index in document.inkWindow(primary))
+        _controller.pageIdAt(index),
       if (visible.firstOrNull case final first? when first > 0)
         _controller.pageIdAt(first - 1),
       if (visible.lastOrNull case final last?
@@ -1307,7 +1306,12 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _controller.nearbyArtwork,
+    builder: (context, _) => _buildCanvas(context),
+  );
+
+  Widget _buildCanvas(BuildContext context) {
     return LayoutBuilder(
       builder: (context, bounds) {
         if (bounds.biggest.isEmpty) return const SizedBox.shrink();
@@ -1358,11 +1362,11 @@ class WritingCanvasState extends State<WritingCanvas>
           _lastLassoTap = null;
           _lassoMenu = null;
         }
-        _prepareScrollInk(document);
-        _reportViewport(
-          document,
-          reset || jumped || changedPages ? index : document.primary,
-        );
+        final primary = reset || jumped || changedPages
+            ? index
+            : document.primary;
+        _prepareScrollInk(document, primary);
+        _reportViewport(document, primary);
         if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
@@ -1608,13 +1612,32 @@ class _PageLayer extends StatelessWidget {
         listenable: activeMarks ?? _idle,
         builder: (context, _) {
           final ink = activeMarks?.value ?? marks;
+          final size = view.page * view.scale;
+          final cached =
+              eraser == null && moving.isEmpty && size.longestSide <= 3072
+              ? (scrollInk?[ink])
+              : null;
+          Widget positionInk(ui.Image image) => Positioned(
+            left: view.offset.dx,
+            top: view.offset.dy,
+            width: size.width,
+            height: size.height,
+            child: RawImage(
+              image: image,
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.low,
+            ),
+          );
+          // A handwriting-only sheet needs no media indexing on re-entry.
+          if (cached != null && cached.start == 0 && cached.end == ink.length) {
+            return Stack(children: [positionInk(cached.image)]);
+          }
           return ArtworkImages(
             marks: ink,
             visible: moving.isEmpty ? view.visiblePage : null,
             builder: (images) {
               // Move retained ink with the sheet. Limit the layer size at
               // high zoom and keep editing overlays in viewport coordinates.
-              final size = view.page * view.scale;
               final retain =
                   ink.length >= 128 &&
                   eraser == null &&
@@ -1661,26 +1684,12 @@ class _PageLayer extends StatelessWidget {
                 );
               }
 
-              final cached = scrollInk?[ink];
-              if (cached != null &&
-                  eraser == null &&
-                  moving.isEmpty &&
-                  size.longestSide <= 3072) {
+              if (cached != null) {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
                     if (cached.start > 0) layer(0, cached.start),
-                    Positioned(
-                      left: view.offset.dx,
-                      top: view.offset.dy,
-                      width: size.width,
-                      height: size.height,
-                      child: RawImage(
-                        image: cached.image,
-                        fit: BoxFit.fill,
-                        filterQuality: FilterQuality.low,
-                      ),
-                    ),
+                    positionInk(cached.image),
                     if (cached.end < ink.length) layer(cached.end, ink.length),
                   ],
                 );

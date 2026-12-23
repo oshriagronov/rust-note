@@ -551,7 +551,9 @@ The isolated Android ARM64 test APK built from `5869503` passed package and sign
 
 The Mac widget regression scrolls a 200-mark page by 40 and 30 logical pixels and reverses by 70. The original painter redrew ink on the first scroll. Both retained layers now move the requested distance without additional stroke draws. All 47 editor widget tests and focused Dart analysis passed. The first change still stuttered at page crossings in user testing.
 
-The follow-up reuses a prepared ink image while crossing from a blank sheet to a 200-stroke sheet and back. A widget test verifies reuse across active-page changes, return to vectors at rest and invalidation on edit. All 54 focused Mac editor, canvas and page image tests and focused Dart analysis passed. Tablet frame timing, memory and visual acceptance remain pending.
+The follow-up reuses a prepared ink image while crossing from a blank sheet to a 200-stroke sheet and back. A widget test verifies reuse across active-page changes, return to vectors at rest and invalidation on edit. All 54 focused Mac editor, canvas and page image tests and focused Dart analysis passed. User testing found smooth scrolling within a page and one or two remaining stutters across three pages.
+
+The three-sheet regression initially observed only page 2 loading from page 1. After the fix, both remaining sheets load before scrolling. The test crosses three sheets with 200 marks each and reverses with the same images and no repeat loads. A separate check verifies prefetch triggers no editor-wide notification before activation. All 55 focused Mac tests and targeted Dart analysis passed. Tablet frame timing, memory and visual acceptance remain pending.
 
 ## Updating the roadmap
 

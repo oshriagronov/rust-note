@@ -330,16 +330,21 @@ class EditorController extends ChangeNotifier {
     );
   }
 
+  // Background page loads only change what the canvas can paint.
+  final _nearbyRevision = ValueNotifier(0);
+  Listenable get nearbyArtwork => _nearbyRevision;
+
   void syncViewport(Set<int> nearby, int primary) {
     if (_viewportTarget == primary && setEquals(_nearby, nearby)) {
       _activateViewportPage();
       return;
     }
+    final wasReady = pageReady;
     _nearby = nearby;
     _viewportTarget = primary;
     _cachedPages.removeWhere((id, _) => !nearby.contains(id));
     _failedPages.retainAll(nearby);
-    if (!_activateViewportPage()) notifyListeners();
+    if (!_activateViewportPage() && wasReady != pageReady) notifyListeners();
     unawaited(_loadNearby());
   }
 
@@ -408,13 +413,16 @@ class EditorController extends ChangeNotifier {
             }
             if (stale()) continue;
             _cachedPages[next] = _cache(snapshot, ink);
+            if (!_activateViewportPage()) _nearbyRevision.value++;
           }
         } catch (error) {
           if (_disposed) return;
           _failedPages.add(next);
-          if (_viewportTarget == next) pageError = error;
+          if (_viewportTarget == next) {
+            pageError = error;
+            notifyListeners();
+          }
         }
-        if (!_activateViewportPage()) notifyListeners();
       }
     } finally {
       _loadingNearby = false;
@@ -1016,6 +1024,7 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _hold?.cancel();
     _disposed = true;
+    _nearbyRevision.dispose();
     eraserPreview.dispose();
     committed.dispose();
     preview.dispose();

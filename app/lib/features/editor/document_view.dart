@@ -104,6 +104,17 @@ class DocumentView {
     }
   }
 
+  // At either end, use the spare slot for the next sheet inward. Return
+  // the closest sheets first so a jump to the last page loads its neighbor first.
+  Iterable<int> inkWindow(int center) sync* {
+    final last = layout.pages.length - 1;
+    yield center;
+    if (center < last) yield center + 1;
+    if (center > 0) yield center - 1;
+    if (last >= 2 && center == 0) yield 2;
+    if (last >= 2 && center == last) yield last - 2;
+  }
+
   int get primary {
     final center = Offset(viewport.width / 2, viewport.height / 2);
     var best = 0;

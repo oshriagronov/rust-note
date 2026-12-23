@@ -489,19 +489,17 @@ void main() {
     expect(controller.boxSelection, isFalse);
   });
 
-  testWidgets(
-    'scrolling reuses neighboring ink across page changes and reversals',
-    (tester) async {
-      final pages = [
-        for (var id = 1; id <= 2; id++)
-          PageSize(id: id, width: 768, height: 1024),
-      ];
+  test(
+    'prefetch updates the canvas alone until a page becomes active',
+    () async {
       final controller = EditorController(
         page: _blankPage,
-        pages: pages,
-        commitStroke: (_) => fail('unexpected stroke'),
+        pages: const [
+          PageSize(id: 1, width: 768, height: 1024),
+          PageSize(id: 2, width: 768, height: 1024),
+        ],
+        commitStroke: (_) => fail('unexpected ink'),
         reopenPage: () async => _blankPage,
-        loadSizes: () async => pages,
         loadPage: (id) async => PageSnapshot(
           infiniteCanvas: false,
           paper: PagePaper.blank,
@@ -513,24 +511,73 @@ void main() {
           width: 768,
           height: 1024,
           maxStrokeSamples: 16384,
-          strokes: [
-            for (var i = 1; i <= 200; i++)
-              RenderedStroke(
-                brush: InkBrush.pen,
-                id: i,
-                rgb: 0,
-                opacity: 1,
-                points: [
-                  RenderPoint(
-                    x: 100,
-                    y: i * 3.0,
-                    radius: 2,
-                    breakBefore: false,
-                  ),
-                ],
-              ),
-          ],
+          strokes: const [],
         ),
+      );
+      addTearDown(controller.dispose);
+      var editorUpdates = 0, canvasUpdates = 0;
+      controller.addListener(() => editorUpdates++);
+      controller.nearbyArtwork.addListener(() => canvasUpdates++);
+      controller.syncViewport({1, 2}, 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(canvasUpdates, 1);
+      expect(editorUpdates, 0);
+      controller.syncViewport({1, 2}, 2);
+      expect(controller.pageNumber, 2);
+      expect(editorUpdates, 1);
+    },
+  );
+
+  testWidgets(
+    'three handwritten pages stay warm across crossings and reversals',
+    (tester) async {
+      final pages = [
+        for (var id = 1; id <= 3; id++)
+          PageSize(id: id, width: 768, height: 1024),
+      ];
+      final loads = <int>[];
+      final controller = EditorController(
+        page: _blankPage,
+        pages: pages,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        loadSizes: () async => pages,
+        loadPage: (id) async {
+          loads.add(id);
+          return PageSnapshot(
+            infiniteCanvas: false,
+            paper: PagePaper.blank,
+            canUndo: false,
+            canRedo: false,
+            notebookId: 'test-notebook',
+            title: 'Test notebook',
+            pageId: id,
+            width: 768,
+            height: 1024,
+            maxStrokeSamples: 16384,
+            strokes: [
+              for (var i = 1; i <= 200; i++)
+                RenderedStroke(
+                  brush: InkBrush.pen,
+                  id: i,
+                  rgb: 0,
+                  opacity: 1,
+                  points: [
+                    RenderPoint(
+                      x: 100,
+                      y: i * 3.0,
+                      radius: 2,
+                      breakBefore: false,
+                    ),
+                  ],
+                ),
+            ],
+          );
+        },
+      );
+      controller.committed.value = List.generate(
+        200,
+        (i) => _CountedMark(i + 1),
       );
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -554,21 +601,39 @@ void main() {
         await tester.pump();
       }
 
+      expect(loads, [2, 3]);
+      List<ui.Image> images() => tester
+          .widgetList<RawImage>(raster)
+          .map((widget) => widget.image!)
+          .toList();
       await scroll(600);
-      final image = tester.widget<RawImage>(raster).image;
+      final firstPair = images();
+      expect(firstPair, hasLength(2));
       await scroll(320);
       expect(controller.pageNumber, 2);
-      expect(tester.widget<RawImage>(raster).image, same(image));
+      expect(images(), firstPair);
+      await scroll(800);
+      final secondPair = images();
+      expect(secondPair, hasLength(2));
+      expect(secondPair.first, same(firstPair.last));
+      await scroll(600);
+      expect(controller.pageNumber, 3);
+      expect(images(), [secondPair.last]);
+      await scroll(-600);
+      expect(images(), secondPair);
+      await scroll(-800);
+      expect(images(), firstPair);
       await scroll(-320);
       expect(controller.pageNumber, 1);
-      expect(tester.widget<RawImage>(raster).image, same(image));
+      expect(images(), firstPair);
+      expect(loads, [2, 3]);
       await tester.pump(const Duration(milliseconds: 200));
       expect(raster, findsNothing);
       await scroll(320);
-      expect(raster, findsOneWidget);
+      expect(images(), firstPair);
       controller.committed.value = [];
       await tester.pump();
-      expect(raster, findsNothing);
+      expect(images(), [firstPair.first]);
     },
   );
 
