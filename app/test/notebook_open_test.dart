@@ -4,10 +4,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_screen.dart';
+import 'package:rust_note/features/editor/loading_page.dart';
+import 'package:rust_note/features/editor/editor_screen.dart';
+
+class _Session extends Fake implements NotebookSession {
+  bool disposed = false;
+  @override
+  void dispose() => disposed = true;
+  @override
+  Future<List<PageSize>> pageSizes() async => const [
+    PageSize(id: 1, width: 600, height: 800),
+  ];
+  @override
+  Future<bool> hasSelectionClipboard() async => false;
+  @override
+  Future<PageSnapshot> loadSnapshot() async => const PageSnapshot(
+    infiniteCanvas: false,
+    notebookId: 'one',
+    title: 'Algebra',
+    pageId: 1,
+    width: 600,
+    height: 800,
+    maxStrokeSamples: 10000,
+    paper: PagePaper.blank,
+    canUndo: false,
+    canRedo: false,
+    strokes: [],
+  );
+}
 
 class _Library extends Fake implements NotebookLibrary {
   final pending = Completer<NotebookSession>();
   int attempts = 0;
+  @override
+  Future<bool> markOpened({required String id}) async => true;
 
   @override
   Future<NotebookSession> openNotebook({required String id}) {
@@ -55,30 +85,76 @@ class _Library extends Fake implements NotebookLibrary {
   void dispose() {}
 }
 
+Future<_Library> _startOpening(
+  WidgetTester tester, {
+  bool reduced = false,
+}) async {
+  final library = _Library();
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+        child: child!,
+      ),
+      home: LibraryScreen(open: () async => library, onPreferences: (_) {}),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Algebra'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 16));
+  expect(find.byType(LoadingPage), findsOneWidget);
+  await tester.pump(const Duration(milliseconds: 600));
+  expect(find.byType(LinearProgressIndicator), findsNothing);
+  expect(library.attempts, 1);
+  return library;
+}
+
 void main() {
-  testWidgets('slow open shows progress once and clears it on failure', (
+  testWidgets('editor replaces loading paper on the same route', (
     tester,
   ) async {
-    final library = _Library();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: LibraryScreen(open: () async => library, onPreferences: (_) {}),
-      ),
-    );
+    final library = await _startOpening(tester);
+    final route = ModalRoute.of(tester.element(find.byType(LoadingPage)));
+    final session = _Session();
+    library.pending.complete(session);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Algebra'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 299));
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(find.text('Opening notebook…'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    await tester.tap(find.text('Algebra'));
-    expect(library.attempts, 1);
+    expect(find.byType(LoadingPage), findsNothing);
+    expect(
+      ModalRoute.of(tester.element(find.byType(EditorScreen))),
+      same(route),
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(session.disposed, isTrue);
+    expect(find.text('Algebra'), findsOneWidget);
+  });
+
+  testWidgets('opens the page immediately and returns to library on error', (
+    tester,
+  ) async {
+    final library = await _startOpening(tester);
+    expect(tester.binding.hasScheduledFrame, isTrue);
     library.pending.completeError(TimeoutException('busy'));
     await tester.pumpAndSettle();
-    expect(find.text('Opening notebook…'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(LoadingPage), findsNothing);
+    expect(find.text('Algebra'), findsOneWidget);
     expect(find.textContaining('Could not load notebook'), findsOneWidget);
+  });
+
+  testWidgets('reduced motion stays still and Back dismisses a pending open', (
+    tester,
+  ) async {
+    final library = await _startOpening(tester, reduced: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    final session = _Session();
+    library.pending.complete(session);
+    await tester.pumpAndSettle();
+    expect(session.disposed, isTrue);
+    expect(find.byType(LoadingPage), findsNothing);
+    expect(find.text('Algebra'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 }

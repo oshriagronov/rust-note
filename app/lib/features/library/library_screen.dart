@@ -16,6 +16,7 @@ import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
+import '../editor/loading_page.dart';
 import 'library_dialogs.dart';
 import 'library_settings.dart';
 import 'editor_settings.dart';
@@ -55,8 +56,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   LibraryFolder? _folder;
   Object? _loadError;
   bool _busy = false;
-  Timer? _openingDelay;
-  bool _showOpening = false;
+  bool _openingBook = false;
 
   @override
   void initState() {
@@ -480,26 +480,59 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _openBook(WorkspaceBook book) async {
     if (_busy) return;
-    setState(() => _busy = true);
-    _openingDelay = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => _showOpening = true);
+    setState(() {
+      _busy = true;
+      _openingBook = true;
     });
     try {
       await _showBook(book.id);
     } finally {
-      _openingDelay?.cancel();
-      _openingDelay = null;
-      _showOpening = false;
+      _openingBook = false;
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _showBook(String id, [NotebookSession? imported]) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final content = ValueNotifier<Widget>(const LoadingPage());
+    final route = MaterialPageRoute<void>(
+      builder: (_) => ValueListenableBuilder<Widget>(
+        valueListenable: content,
+        builder: (_, child, _) => child,
+      ),
+    );
+    final navigator = Navigator.of(context);
+    unawaited(navigator.push(route));
+    try {
+      final loading = _loadBook(id, imported, route, content);
+      // Back during loading frees the library immediately. A late session
+      // is disposed by _loadBook without installing an editor. Once editing
+      // begins, wait for the normal save and shutdown sequence.
+      await Future.any<void>([
+        loading,
+        route.completed.then((_) async {
+          if (content.value is EditorScreen) await loading;
+        }),
+      ]);
+    } finally {
+      // A failed open may be underneath another incoming document.
+      if (route.isActive) navigator.removeRoute(route);
+      await route.completed;
+      content.dispose();
+    }
+  }
+
+  Future<void> _loadBook(
+    String id,
+    NotebookSession? imported,
+    MaterialPageRoute<void> route,
+    ValueNotifier<Widget> content,
+  ) async {
     try {
       await _workspaceSaves.timeout(const Duration(seconds: 10));
     } on TimeoutException {
       imported?.dispose();
-      if (mounted) {
+      if (mounted && route.isActive) {
         _message(
           _label(
             'The library is still saving. Please try again.',
@@ -510,18 +543,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return;
     }
     final library = _library;
-    if (!mounted || library == null || _preferences == null) {
+    if (!mounted ||
+        !route.isActive ||
+        library == null ||
+        _preferences == null) {
       imported?.dispose();
       return;
     }
-    FocusManager.instance.primaryFocus?.unfocus();
 
     Object? recentError;
     try {
       final session = imported ?? await library.openNotebook(id: id);
       EditorController? editor;
       try {
+        if (!mounted || !route.isActive) return;
         final pages = await session.pageSizes();
+        if (!mounted || !route.isActive) return;
         final remembered = _workspace?.notebooks
             .where((book) => book.id == id)
             .firstOrNull
@@ -529,8 +566,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final page = remembered != null && pages.any((p) => p.id == remembered)
             ? await session.loadPage(pageId: remembered)
             : await session.loadSnapshot();
+        if (!mounted || !route.isActive) return;
         final hasSelectionClipboard = await session.hasSelectionClipboard();
-        if (!mounted) return;
+        if (!mounted || !route.isActive) return;
         try {
           if (!await library.markOpened(id: id) && mounted) {
             _warnDurability();
@@ -539,7 +577,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           recentError = error;
         }
         await _workspaceSaves;
-        if (!mounted) return;
+        if (!mounted || !route.isActive) return;
         final preferences = _preferences!;
         late final EditorController controller;
         final defaults = preferences.editor ?? defaultEditor;
@@ -638,10 +676,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
         editor = controller;
         _openEditors.add(controller);
-        final route = MaterialPageRoute<void>(
-          builder: (_) =>
-              EditorScreen(controller: controller, showLibrary: true),
-        );
         final location = controller.infiniteCanvas
             ? null
             : _ViewedPageSave(
@@ -657,11 +691,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               );
         if (location != null) _viewedPages.add(location);
         try {
-          if (imported == null) {
-            _openingDelay?.cancel();
-            if (_showOpening) setState(() => _showOpening = false);
-          }
-          await Navigator.of(context).push(route);
+          content.value = EditorScreen(
+            controller: controller,
+            showLibrary: true,
+          );
+          await route.popped;
           if (location != null && mounted) {
             final saved = location.flush();
             _viewedPages.remove(location);
@@ -704,7 +738,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && (route.isActive || content.value is EditorScreen)) {
         _message(
           _label('Could not load notebook', 'לא ניתן לטעון את המחברת'),
           error,
@@ -787,7 +821,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
-    _openingDelay?.cancel();
     _lifecycle.dispose();
     for (final location in _viewedPages) {
       location.dispose();
@@ -989,9 +1022,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         Expanded(
                           child: Text(
-                            _showOpening
-                                ? _label('Opening notebook…', 'פותח מחברת…')
-                                : heading,
+                            heading,
                             key: const ValueKey('library-location'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1066,7 +1097,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                   SizedBox(
                     height: 2,
-                    child: _showOpening || (_busy && _openingDelay == null)
+                    child: _busy && !_openingBook
                         ? const LinearProgressIndicator(minHeight: 2)
                         : null,
                   ),
