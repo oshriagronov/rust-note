@@ -3,6 +3,7 @@ package org.rustnote.rust_note
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
@@ -16,6 +17,7 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -36,8 +38,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val SAVE_BACKUP_REQUEST = 3407
+private const val UPDATE_PERMISSION_REQUEST = 3408
 
 class MainActivity : FlutterActivity() {
+    private var pendingUpdate: MethodChannel.Result? = null
     private var pendingBackup: Pair<File, MethodChannel.Result>? = null
 
     private val incoming = ArrayDeque<Pair<Uri, String>>()
@@ -119,6 +123,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/updates")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "install") installUpdate(result)
+                else result.notImplemented()
+            }
         inbox = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/inbox")
         inbox.setMethodCallHandler { call, result ->
             if (call.method == "take") takeDocument(File(call.arguments as String), result)
@@ -356,8 +365,52 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun installUpdate(result: MethodChannel.Result, askPermission: Boolean = true) {
+        try {
+            val apk = File(cacheDir, "app-updates/update.apk")
+            val candidate = packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES)
+            val installed = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            val signatures = candidate?.signatures
+            if (candidate == null || candidate.packageName != packageName ||
+                candidate.versionCode <= installed.versionCode ||
+                signatures.isNullOrEmpty() ||
+                signatures.toSet() != installed.signatures?.toSet()) {
+                result.error("incompatible_update", null, null)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !packageManager.canRequestPackageInstalls()) {
+                if (!askPermission) {
+                    result.success(false)
+                    return
+                }
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                    UPDATE_PERMISSION_REQUEST
+                )
+                pendingUpdate = result
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.shares", apk)
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("update_install_failed", error.message, null)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == UPDATE_PERMISSION_REQUEST) {
+            val result = pendingUpdate
+            pendingUpdate = null
+            result?.let { installUpdate(it, askPermission = false) }
+            return
+        }
         if (requestCode != SAVE_BACKUP_REQUEST) return
         val (source, result) = pendingBackup ?: return
         pendingBackup = null

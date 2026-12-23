@@ -20,6 +20,8 @@ dependencies:
   image_picker_platform_interface: ^2.11.2
   flutter_office: 0.3.1
   url_launcher: ^6.3.3
+  package_info_plus: ^10.2.2
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
+import '../../platform/app_updates.dart';
 import 'editor_settings.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
@@ -99,6 +102,8 @@ class LibrarySettings extends StatefulWidget {
     required this.library,
     required this.onChanged,
     required this.warnDurability,
+    this.availableUpdate,
+    this.openAbout = false,
     super.key,
   });
   final LocalPreferences initial;
@@ -106,6 +111,8 @@ class LibrarySettings extends StatefulWidget {
   final NotebookLibrary library;
   final ValueChanged<WorkspaceState> onChanged;
   final VoidCallback warnDurability;
+  final AppRelease? availableUpdate;
+  final bool openAbout;
 
   @override
   State<LibrarySettings> createState() => _LibrarySettingsState();
@@ -113,7 +120,15 @@ class LibrarySettings extends StatefulWidget {
 
 class _LibrarySettingsState extends State<LibrarySettings> {
   late var _preferences = widget.initial;
-  var _subject = _Subject.appearance;
+  late var _subject = widget.openAbout ? _Subject.about : _Subject.appearance;
+  late AppRelease? _availableUpdate = widget.availableUpdate;
+  late final _automaticPreference = automaticUpdateChecks();
+  bool? _automaticOverride;
+  bool _savingAutomatic = false;
+  bool _checkingUpdate = false;
+  bool _openingUpdate = false;
+  double _downloadProgress = 0;
+  String? _updateStatus;
   bool _busy = false;
   EditorSection? _section;
   bool _saving = false;
@@ -643,7 +658,169 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     );
   }
 
+  Future<void> _setAutomaticChecks(bool enabled) async {
+    setState(() => _savingAutomatic = true);
+    try {
+      await setAutomaticUpdateChecks(enabled);
+      if (mounted) setState(() => _automaticOverride = enabled);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _updateStatus = label(
+            'Could not save update settings.',
+            'לא ניתן לשמור את הגדרות העדכון.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingAutomatic = false);
+    }
+  }
+
+  Future<void> _checkForUpdate() async {
+    setState(() {
+      _checkingUpdate = true;
+      _updateStatus = null;
+    });
+    try {
+      final release = await checkForAppUpdate();
+      if (!mounted) return;
+      setState(() {
+        _availableUpdate = release;
+        if (release == null) {
+          _updateStatus = label(
+            'Rust Note is up to date.',
+            'Rust Note מעודכנת.',
+          );
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _updateStatus = label(
+            'Could not check for updates. Try again.',
+            'לא ניתן לבדוק עדכונים. נסו שוב.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  Future<void> _openUpdate(AppRelease release) async {
+    setState(() {
+      _openingUpdate = true;
+      _downloadProgress = 0;
+      _updateStatus = null;
+    });
+    try {
+      if (Platform.isAndroid) {
+        final opened = await installAndroidUpdate(release, (progress) {
+          if (mounted &&
+              (progress == 1 || progress - _downloadProgress >= .01)) {
+            setState(() => _downloadProgress = progress);
+          }
+        });
+        if (mounted && !opened) {
+          setState(
+            () => _updateStatus = label(
+              'Allow installs from Rust Note to continue.',
+              'כדי להמשיך, אפשרו התקנה מ-Rust Note.',
+            ),
+          );
+        }
+      } else {
+        await openSideStoreUpdate(release);
+      }
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _updateStatus = error.code == 'incompatible_update'
+            ? label(
+                'This update is incompatible with the installed copy.',
+                'העדכון אינו תואם לגרסה המותקנת.',
+              )
+            : label(
+                'Could not open the installer.',
+                'לא ניתן לפתוח את המתקין.',
+              ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _updateStatus = label(
+            'Could not prepare the update. Try again.',
+            'לא ניתן להכין את העדכון. נסו שוב.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingUpdate = false);
+    }
+  }
+
+  Widget _updates() => _group(label('Updates', 'עדכונים'), [
+    FutureBuilder<bool>(
+      future: _automaticPreference,
+      builder: (context, snapshot) => SwitchListTile(
+        title: Text(
+          label(
+            'Check for new version automatically',
+            'בדיקה אוטומטית של גרסאות חדשות',
+          ),
+        ),
+        value: _automaticOverride ?? snapshot.data ?? false,
+        onChanged: snapshot.hasData && !_savingAutomatic
+            ? _setAutomaticChecks
+            : null,
+      ),
+    ),
+    ListTile(
+      title: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton(
+          onPressed: _checkingUpdate || _openingUpdate ? null : _checkForUpdate,
+          child: Text(
+            _checkingUpdate
+                ? label('Checking for updates…', 'מתבצעת בדיקת עדכונים…')
+                : label('Check for update', 'בדיקה אם יש עדכון'),
+          ),
+        ),
+      ),
+      subtitle: _updateStatus == null
+          ? null
+          : Semantics(liveRegion: true, child: Text(_updateStatus!)),
+    ),
+    if (_availableUpdate case final release?)
+      ListTile(
+        title: Text(
+          label(
+            'Version ${release.version} is available',
+            'גרסה ${release.version} זמינה',
+          ),
+        ),
+        subtitle: _openingUpdate && Platform.isAndroid
+            ? LinearProgressIndicator(
+                value: _downloadProgress == 1 ? null : _downloadProgress,
+                semanticsLabel: label('Preparing update', 'העדכון בהכנה'),
+              )
+            : null,
+        trailing: TextButton(
+          onPressed: _openingUpdate || _checkingUpdate
+              ? null
+              : () => _openUpdate(release),
+          child: Text(
+            Platform.isAndroid
+                ? label('Download update', 'הורדת עדכון')
+                : label('Open SideStore', 'פתיחת SideStore'),
+          ),
+        ),
+      ),
+  ]);
+
   List<Widget> _about() => [
+    _updates(),
     _group('Rust Note', [
       ListTile(
         title: Text(

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
+import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
@@ -56,6 +57,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   LibraryFolder? _folder;
   Object? _loadError;
   bool _busy = false;
+  AppRelease? _availableUpdate;
   bool _openingBook = false;
 
   @override
@@ -88,6 +90,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       opened = null;
       _showWorkspace(workspace);
       _checkInbox();
+      unawaited(_checkAutomaticUpdate());
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
     } finally {
@@ -747,7 +750,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _settings() async {
+  Future<void> _checkAutomaticUpdate() async {
+    AppRelease? release;
+    try {
+      release = await checkForAppUpdate(automatic: true);
+    } catch (_) {
+      // An automatic check may fail offline.
+      return;
+    }
+    if (!mounted || release == null) return;
+    _availableUpdate = release;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _label(
+            'Rust Note ${release.version} is available.',
+            'גרסה ${release.version} של Rust Note זמינה.',
+          ),
+        ),
+        action: SnackBarAction(
+          label: _label('View update', 'הצגת העדכון'),
+          onPressed: () => _settings(openAbout: true),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _settings({bool openAbout = false}) async {
     final preferences = _preferences;
     if (preferences == null) return;
     _scaffold.currentState?.closeDrawer();
@@ -759,6 +789,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           library: _library!,
           onChanged: _showWorkspace,
           warnDurability: _warnDurability,
+          availableUpdate: _availableUpdate,
+          openAbout: openAbout,
         ),
       ),
     );
