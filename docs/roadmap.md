@@ -505,6 +505,8 @@ Flutter analysis and all 40 editor widget tests passed on the Mac. The isolated 
 
 Trace a Free or Box selection with the pen, then drag inside the selection and release on another page. Hold near the top or bottom of the canvas to scroll while dragging. The selection follows the pointer and fits as a group when dropped near an edge. A canceled drag leaves the artwork on its source page. Undo or Redo applies the move to both pages.
 
+The direct-drag revision passed seven focused debug integration tests on the Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator running iPadOS 27. The cross-page test exercised edge scrolling, cancellation, placement of mixed artwork on different-sized PDF-backed sheets, fixed PDF sources, single-step history, reopening, backup restore and PDF export. Flutter analysis, 97 Flutter host tests, Rust Clippy and 62 Rust workspace tests passed. Full tablet regressions for the revised interaction remain for pre-merge verification.
+
 ### RN-226 external PDF opening
 
 On Android, force-stop Rust Note, then open a sample PDF from another app. Use `adb shell dumpsys activity activities` to check that MainActivity is the root of its own task. Return through the launcher and Recents and verify the editor resumes on the imported notebook. Open a second PDF while the first notebook is open, then repeat the open and check that `adb shell dumpsys activity recents` still lists one Rust Note task. Use Back to return to the earlier editor and then to the library. Add ink to an imported page and reopen the notebook to verify that the source page and ink persist.
