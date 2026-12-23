@@ -1,0 +1,138 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:rust_note/bridge/generated/api.dart';
+import 'package:rust_note/features/library/library_dialogs.dart';
+import 'package:rust_note/popup_menu.dart';
+
+const school = LibraryFolder(id: 'a', name: 'School', color: 0x7155a6);
+const lab = LibraryFolder(id: 'b', name: 'Lab', parentId: 'a', color: 0x123456);
+const book = WorkspaceBook(
+  id: 'book',
+  title: 'Notes',
+  folderId: 'b',
+  favorite: false,
+  createdMs: 0,
+  modifiedMs: 0,
+  infiniteCanvas: false,
+  pageCount: 1,
+);
+
+void main() {
+  for (final rtl in [false, true]) {
+    Future<void> launch(
+      WidgetTester tester,
+      VoidCallback Function(BuildContext) open,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = rtl
+          ? const Size(800, 1200)
+          : const Size(1200, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final locale = Locale(rtl ? 'he' : 'en');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(
+            rtl ? const ColorScheme.light() : const ColorScheme.dark(),
+          ),
+          locale: locale,
+          supportedLocales: [locale],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: open(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('create with a marker, clear and add emoji, RTL $rtl', (
+      tester,
+    ) async {
+      NameEdit? result;
+      await launch(
+        tester,
+        (context) => () async {
+          result = await folderDialog(context, nested: false);
+        },
+      );
+      final save = find.byTooltip(rtl ? 'יצירה' : 'Create');
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(of: save, matching: find.byType(IconButton)),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.byType(CircleAvatar), findsNWidgets(67));
+      await tester.tap(find.byTooltip(rtl ? 'סגול' : 'Purple'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'First');
+      await tester.tap(find.byTooltip(rtl ? 'ניקוי השם' : 'Clear name'));
+      await tester.pumpAndSettle();
+      expect(find.text('First'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'Test');
+      await tester.tap(find.byIcon(Icons.sentiment_satisfied_alt));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('⭐'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 400);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(result?.name, 'Test⭐');
+      expect(result?.color, 0x7155a6);
+    });
+    testWidgets(
+      'move picker reveals current folder and refreshes after creation, RTL $rtl',
+      (tester) async {
+        ({String? folder})? result;
+        await launch(
+          tester,
+          (context) => () async {
+            result = await moveNotebookDialog(
+              context,
+              book,
+              [school, lab],
+              createFolder: () async => [
+                school,
+                lab,
+                const LibraryFolder(id: 'new', name: 'Added'),
+              ],
+            );
+          },
+        );
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(
+          (tester.getCenter(find.text('Lab')).dx -
+                  tester.getCenter(find.text('School')).dx) *
+              (rtl ? -1 : 1),
+          greaterThan(0),
+        );
+        await tester.tap(find.byIcon(Icons.expand_more));
+        await tester.pumpAndSettle();
+        expect(find.text('Lab'), findsNothing);
+        await tester.tap(find.byIcon(Icons.chevron_right));
+        await tester.pumpAndSettle();
+        expect(find.text('Lab'), findsOneWidget);
+        await tester.tap(
+          find.text(rtl ? 'יצירת תיקייה חדשה' : 'Create a new folder'),
+        );
+        await tester.pumpAndSettle();
+        expect(result, isNull);
+        await tester.tap(find.text('Added'));
+        await tester.pumpAndSettle();
+        expect(result?.folder, 'new');
+      },
+    );
+  }
+}

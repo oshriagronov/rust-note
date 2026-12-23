@@ -4394,7 +4394,15 @@ void main() {
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, _menuItem('Move notebook'));
       expect(find.text('Unfiled'), findsOneWidget);
-      await _tap(tester, find.text('School / Science'));
+      final picker = find.byType(Dialog);
+      await _tap(
+        tester,
+        find.descendant(of: picker, matching: find.byTooltip('Expand folder')),
+      );
+      await _tap(
+        tester,
+        find.descendant(of: picker, matching: find.text('Science')),
+      );
       await _waitFor(tester, _enabledNewNotebook());
       final physics = find.byKey(const ValueKey('first-notebook'));
       final folderLabel = find.descendant(
@@ -4685,7 +4693,10 @@ Future<void> _name(
       ),
     );
   }
-  await _tap(tester, find.text(action));
+  await _tap(
+    tester,
+    field == 'Folder name' ? find.byTooltip(action) : find.text(action),
+  );
 }
 
 Future<void> _selectSetting(

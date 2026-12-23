@@ -247,6 +247,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       folder: folder,
       nested: parentId != null,
       renameOnly: renameOnly,
+      onDelete: folder == null ? null : () => _deleteFolder(folder),
     );
     if (edit == null || !mounted) return;
     await _change((library) async {
@@ -283,6 +284,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           context,
           book,
           _workspace!.folders,
+          createFolder: () async {
+            await _editFolder();
+            return _workspace!.folders;
+          },
         );
         if (target != null && mounted && target.folder != book.folderId) {
           await _change(
