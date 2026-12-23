@@ -126,77 +126,81 @@ class LibrarySidebar extends StatelessWidget {
             start: (depth * 12).clamp(0, 60).toDouble(),
           ),
           child: Builder(
-            builder: (rowContext) => ListTile(
-              key: ValueKey('folder-${folder.id}'),
-              contentPadding: const EdgeInsetsDirectional.only(
-                start: 10,
-                end: 2,
-              ),
-              minLeadingWidth: 24,
-              horizontalTitleGap: 4,
-              dense: true,
-              selected: selected,
-              selectedTileColor: colors.secondaryContainer,
-              selectedColor: colors.onSecondaryContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              onTap: enabled ? () => onFolder(folder) : null,
-              onLongPress: enabled
-                  ? () => showActions(rowContext, folder)
+            // Let the pointer finish before pushing a route, so the next
+            // long press can immediately reopen the same folder's menu.
+            builder: (rowContext) => GestureDetector(
+              onLongPressEnd: enabled
+                  ? (_) => showActions(rowContext, folder)
                   : null,
-              title: Row(
-                children: [
-                  ExcludeSemantics(
-                    child: FolderBadge(
-                      folder: folder,
-                      diameter: 22,
-                      sidebar: true,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: selected
-                          ? const TextStyle(fontWeight: FontWeight.w600)
-                          : null,
-                    ),
-                  ),
-                ],
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if ((notebookCounts[folder.id] ?? 0) > 0)
-                    Text(
-                      count,
-                      semanticsLabel: label(
-                        '$count notebooks',
-                        '$count מחברות',
-                      ),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: selected
-                            ? colors.onSecondaryContainer
-                            : colors.onSurfaceVariant,
+              child: ListTile(
+                key: ValueKey('folder-${folder.id}'),
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 10,
+                  end: 2,
+                ),
+                minLeadingWidth: 24,
+                horizontalTitleGap: 4,
+                dense: true,
+                selected: selected,
+                selectedTileColor: colors.secondaryContainer,
+                selectedColor: colors.onSecondaryContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                onTap: enabled ? () => onFolder(folder) : null,
+                title: Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: FolderBadge(
+                        folder: folder,
+                        diameter: 22,
+                        sidebar: true,
                       ),
                     ),
-                  if (childrenByParent.containsKey(folder.id))
-                    IconButton(
-                      tooltip: open
-                          ? label('Collapse folder', 'כיווץ תיקייה')
-                          : label('Expand folder', 'הרחבת תיקייה'),
-                      onPressed: enabled ? () => toggle(folder.id) : null,
-                      icon: Icon(
-                        open ? Icons.expand_more : Icons.chevron_right,
-                        textDirection: Directionality.of(context),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: selected
+                            ? const TextStyle(fontWeight: FontWeight.w600)
+                            : null,
                       ),
-                    )
-                  else
-                    const SizedBox(width: 48),
-                ],
+                    ),
+                  ],
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if ((notebookCounts[folder.id] ?? 0) > 0)
+                      Text(
+                        count,
+                        semanticsLabel: label(
+                          '$count notebooks',
+                          '$count מחברות',
+                        ),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: selected
+                              ? colors.onSecondaryContainer
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                    if (childrenByParent.containsKey(folder.id))
+                      IconButton(
+                        tooltip: open
+                            ? label('Collapse folder', 'כיווץ תיקייה')
+                            : label('Expand folder', 'הרחבת תיקייה'),
+                        onPressed: enabled ? () => toggle(folder.id) : null,
+                        icon: Icon(
+                          open ? Icons.expand_more : Icons.chevron_right,
+                          textDirection: Directionality.of(context),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 48),
+                  ],
+                ),
               ),
             ),
           ),
