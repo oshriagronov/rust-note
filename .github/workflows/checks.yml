@@ -21,3 +21,11 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
       - run: cargo +"$RUST_VERSION" fmt --manifest-path rust/Cargo.toml --all -- --check
       - run: cargo +"$RUST_VERSION" clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+  release-publisher:
+    name: Release publisher regression tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash -n scripts/publish-release.sh
+      - run: python3 scripts/test-publish-release.py -v
