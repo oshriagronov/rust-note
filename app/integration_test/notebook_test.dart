@@ -3819,6 +3819,21 @@ void main() {
       await _tap(tester, find.text('Cancel'));
       expect(exports, isEmpty);
 
+      Future<void> resumeAndReopen() async {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _returnToLibrary(tester);
+        await _tap(tester, find.text('PDF sample'));
+        await _waitFor(tester, find.text('Page 2 of 2'));
+        expect(
+          tester.widget<EditorScreen>(_editor).controller.committed.value,
+          hasLength(1),
+        );
+      }
+
+      await resumeAndReopen();
       for (final (index, filename) in [
         'PDF sample - Page 2.pdf',
         'PDF sample.pdf',
@@ -3845,6 +3860,7 @@ void main() {
         expect(RegExp(r'/Type /Page\b').allMatches(pdf), hasLength(index + 1));
         expect(pdf, contains('/MediaBox [0 0 768.000 1024.000]'));
       }
+      await resumeAndReopen();
       for (final (format, mime) in [
         ('Note', 'application/octet-stream'),
         ('JPG', 'image/jpeg'),
