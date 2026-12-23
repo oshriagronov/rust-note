@@ -1,7 +1,7 @@
 use std::fs;
 
 use notebook::{
-    library::Library,
+    library::{FolderContents, Library},
     storage::{Store, StoreError},
 };
 
@@ -111,6 +111,160 @@ fn stable_ids_support_create_open_rename_and_delete() {
         Library::open(support.path()).unwrap().list().unwrap(),
         vec![second.entry]
     );
+}
+
+#[test]
+fn folder_deletion_moves_contents_and_recovers_deleted_notebooks_without_the_folder() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let folder = |name: &str, parent_id| {
+        library.create_folder(name.into(), parent_id, None).unwrap();
+        library
+            .workspace()
+            .unwrap()
+            .folders
+            .into_iter()
+            .find(|folder| folder.name == name)
+            .unwrap()
+            .id
+    };
+    let root = folder("Root", None);
+    let middle = folder("Middle", Some(root.clone()));
+    let leaf = folder("Leaf", Some(middle.clone()));
+    let keep = library
+        .create_in_folder("Keep", Some(&middle))
+        .unwrap()
+        .entry;
+    let trash = library
+        .create_in_folder("Trash", Some(&leaf))
+        .unwrap()
+        .entry;
+    let retained = library
+        .create_in_folder("Already deleted", Some(&leaf))
+        .unwrap()
+        .entry;
+    library.delete(&retained.id).unwrap();
+    library.set_favorite(&trash.id, true).unwrap();
+    library.mark_opened(&trash.id).unwrap();
+
+    assert!(
+        library
+            .delete_folder(&middle, FolderContents::MoveUp)
+            .unwrap()
+    );
+    let workspace = library.workspace().unwrap();
+    assert_eq!(
+        workspace
+            .folders
+            .iter()
+            .find(|folder| folder.id == leaf)
+            .unwrap()
+            .parent_id,
+        Some(root.clone())
+    );
+    assert_eq!(
+        workspace
+            .notebooks
+            .iter()
+            .find(|book| book.entry == keep)
+            .unwrap()
+            .organization
+            .folder_id,
+        Some(root.clone())
+    );
+
+    let open = library.open_notebook(&trash.id).unwrap();
+    assert!(matches!(
+        library.delete_folder(&leaf, FolderContents::Delete),
+        Err(StoreError::Busy)
+    ));
+    assert_eq!(library.workspace().unwrap().notebooks.len(), 2);
+    drop(open);
+    assert!(
+        library
+            .delete_folder(&leaf, FolderContents::Delete)
+            .unwrap()
+    );
+    let reopened = Library::open(support.path()).unwrap();
+    assert_eq!(reopened.list().unwrap(), vec![keep.clone()]);
+    assert_eq!(
+        reopened.recently_deleted().unwrap(),
+        vec![retained.clone(), trash.clone()]
+    );
+    assert!(
+        reopened
+            .delete_folder(&leaf, FolderContents::Delete)
+            .unwrap()
+    );
+    assert!(
+        reopened
+            .delete_folder(&root, FolderContents::MoveUp)
+            .unwrap()
+    );
+    assert!(
+        reopened.workspace().unwrap().notebooks[0]
+            .organization
+            .folder_id
+            .is_none()
+    );
+    assert!(reopened.recover_deleted(&trash.id).unwrap());
+    assert!(reopened.recover_deleted(&retained.id).unwrap());
+    let workspace = reopened.workspace().unwrap();
+    assert!(workspace.folders.is_empty());
+    let recovered = workspace
+        .notebooks
+        .iter()
+        .find(|book| book.entry == trash)
+        .unwrap();
+    assert!(recovered.organization.folder_id.is_none());
+    assert!(recovered.organization.favorite);
+    assert!(recovered.organization.opened_ms.is_some());
+}
+
+#[test]
+fn interrupted_folder_deletion_rolls_back_until_the_workspace_commits() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    library.create_folder("Parent".into(), None, None).unwrap();
+    let folder = library.workspace().unwrap().folders.remove(0).id;
+    let first = library
+        .create_in_folder("First", Some(&folder))
+        .unwrap()
+        .entry;
+    let second = library
+        .create_in_folder("Second", Some(&folder))
+        .unwrap()
+        .entry;
+    let directory = support.path().join("notebooks-v1");
+    let record = directory.join(".folder-deletion.json");
+    let journal = serde_json::json!({"folder_id": folder, "notebook_ids": [first.id, second.id]});
+    fs::write(&record, journal.to_string()).unwrap();
+    let active = directory.join(&first.id);
+    let deleted = directory.join(format!(".deleted-{}", first.id));
+    fs::rename(&active, &deleted).unwrap();
+
+    // Restart after only one notebook moved.
+    let reopened = Library::open(support.path()).unwrap();
+    assert!(active.is_dir());
+    assert!(!deleted.exists());
+    assert!(!record.exists());
+    let workspace = reopened.workspace().unwrap();
+    assert_eq!(workspace.folders[0].id, folder);
+    assert_eq!(workspace.notebooks.len(), 2);
+    assert!(reopened.recently_deleted().unwrap().is_empty());
+
+    // Restart after the workspace committed but before the journal was removed.
+    assert!(
+        reopened
+            .delete_folder(&folder, FolderContents::Delete)
+            .unwrap()
+    );
+    fs::write(&record, journal.to_string()).unwrap();
+    let reopened = Library::open(support.path()).unwrap();
+    assert!(reopened.workspace().unwrap().folders.is_empty());
+    assert!(reopened.list().unwrap().is_empty());
+    assert_eq!(reopened.recently_deleted().unwrap(), vec![first, second]);
+    assert!(!record.exists());
 }
 
 #[test]

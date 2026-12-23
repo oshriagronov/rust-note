@@ -11,7 +11,7 @@ use crate::{
 
 pub(crate) const WORKSPACE_FILE: &str = ".workspace.json";
 const WORKSPACE_VERSION: u32 = 1;
-const MAX_WORKSPACE_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_WORKSPACE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FOLDERS: usize = 1024;
 const MAX_FOLDER_DEPTH: usize = 32;
 

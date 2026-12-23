@@ -4125,7 +4125,9 @@ void main() {
 
     await _tap(tester, find.byTooltip('Notebook options'));
     await _tap(tester, _menuItem('Delete notebook'));
+    expect(find.text('Delete “Physics”?'), findsOneWidget);
     await _tap(tester, find.text('Cancel'));
+    expect(find.text('Physics'), findsOneWidget);
     await remove();
     await _restart(tester, app);
     expect(find.byTooltip('Notebook options'), findsNothing);
@@ -4167,6 +4169,132 @@ void main() {
     expect((await check.workspace()).notebooks, isEmpty);
     check.dispose();
   });
+
+  testWidgets(
+    'library deletes folders, moves contents and retains deleted notebooks',
+    (tester) async {
+      final scratch = await _scratch();
+      await _seedLegacy(scratch);
+      final library = await openLibraryIn(scratch.path);
+      Future<String> folder(String name, [String? parentId]) async {
+        await library.createFolder(name: name, parentId: parentId);
+        return (await library.workspace()).folders
+            .singleWhere((item) => item.name == name)
+            .id;
+      }
+
+      final parent = await folder('School');
+      final move = await folder('Move me', parent);
+      final remove = await folder('Remove me', parent);
+      await folder('Keep child', move);
+      final descendant = await folder('Remove child', remove);
+      await folder('Empty');
+      await library.moveNotebook(id: 'first-notebook', folderId: move);
+      final trash = await library.createInFolder(
+        title: 'Discarded notes',
+        folderId: descendant,
+      );
+      for (final id in ['first-notebook', trash.entry.id]) {
+        await library.setFavorite(id: id, favorite: true);
+        await library.markOpened(id: id);
+      }
+      library.dispose();
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = _app(scratch);
+      await _launch(tester, app);
+
+      Finder row(String name) => find.widgetWithText(ListTile, name);
+      Future<void> openDelete(String name, {bool hebrew = false}) async {
+        await _tap(
+          tester,
+          find.descendant(
+            of: row(name),
+            matching: find.byTooltip(
+              hebrew ? 'אפשרויות תיקייה' : 'Folder options',
+            ),
+          ),
+        );
+        await _tap(
+          tester,
+          _menuItem(hebrew ? 'מחיקת תיקייה' : 'Delete folder'),
+        );
+        expect(
+          find.text(hebrew ? 'למחוק את ״$name״?' : 'Delete “$name”?'),
+          findsOneWidget,
+        );
+      }
+
+      await _tap(tester, find.byTooltip('Expand folder'));
+      await _tap(tester, row('Move me'));
+      await openDelete('Move me');
+      expect(find.textContaining('“School”'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(_folderTile(tester, 'Move me').selected, isTrue);
+      expect(find.text('Physics'), findsOneWidget);
+      await openDelete('Move me');
+      await _tap(tester, find.text('Move contents and delete folder'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(row('Move me'), findsNothing);
+      expect(row('Keep child'), findsOneWidget);
+      expect(_folderTile(tester, 'School').selected, isTrue);
+      expect(
+        find.descendant(of: row('School'), matching: find.text('1')),
+        findsOneWidget,
+      );
+
+      await openDelete('Remove me');
+      await _tap(tester, find.text('Delete folder and contents'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(row('Remove me'), findsNothing);
+      for (final filter in ['Recent', 'Favorites']) {
+        await _tap(tester, row(filter));
+        expect(find.text('Discarded notes'), findsNothing);
+        expect(find.text('Physics'), findsOneWidget);
+      }
+      await _tap(tester, row('All notebooks'));
+      final search = find.widgetWithText(TextField, 'Search notebooks');
+      await tester.enterText(search, 'Discarded');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Notebook options'), findsNothing);
+      await _tap(tester, find.byTooltip('Clear search'));
+      await openDelete('School');
+      expect(find.textContaining('Unfiled'), findsOneWidget);
+      await _tap(tester, find.text('Move contents and delete folder'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(row('School'), findsNothing);
+      expect(row('Keep child'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebook-folder-label')), findsNothing);
+
+      tester.view.physicalSize = const Size(800, 1200);
+      binding.platformDispatcher.localesTestValue = const [Locale('he')];
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('ניווט בספרייה'));
+      await openDelete('Empty', hebrew: true);
+      await _tap(tester, find.text('מחיקת תיקייה'));
+      await _waitUntil(tester, () => row('Empty').evaluate().isEmpty);
+      await _restart(tester, app);
+      expect(find.text('Discarded notes'), findsNothing);
+      await _tap(tester, find.text('Physics'));
+      await _waitFor(tester, _canvas);
+      expect(
+        tester.widget<EditorScreen>(_editor).controller.committed.value,
+        hasLength(1),
+      );
+      await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
+      final reopened = await openLibraryIn(scratch.path);
+      expect((await reopened.recentlyDeleted()).single.id, trash.entry.id);
+      expect((await reopened.workspace()).folders.map((item) => item.name), [
+        'Keep child',
+      ]);
+      reopened.dispose();
+      await _unmount(tester);
+    },
+  );
 
   testWidgets(
     'organizes ink, searches, sorts and restores settings in Hebrew RTL',

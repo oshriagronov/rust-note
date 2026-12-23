@@ -68,6 +68,12 @@ pub struct LibraryFolder {
 }
 
 #[derive(Clone, Copy)]
+pub enum FolderDeletionMode {
+    MoveContentsUp,
+    DeleteContents,
+}
+
+#[derive(Clone, Copy)]
 pub enum AppearanceMode {
     System,
     Light,
@@ -426,6 +432,15 @@ impl NotebookLibrary {
 
     pub fn edit_folder(&self, id: String, name: String, color: Option<u32>) -> Result<bool> {
         Ok(self.library.edit_folder(&id, &name, color)?)
+    }
+
+    pub fn delete_folder(&self, id: String, mode: FolderDeletionMode) -> Result<bool> {
+        use notebook::library::FolderContents;
+        let contents = match mode {
+            FolderDeletionMode::MoveContentsUp => FolderContents::MoveUp,
+            FolderDeletionMode::DeleteContents => FolderContents::Delete,
+        };
+        Ok(self.library.delete_folder(&id, contents)?)
     }
 
     pub fn move_notebook(&self, id: String, folder_id: Option<String>) -> Result<bool> {

@@ -94,12 +94,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   void _showWorkspace(WorkspaceState workspace) {
     setState(() {
-      final folder = _folder;
-      if (folder != null) {
-        _folder = workspace.folders
-            .where((item) => item.id == folder.id)
+      final folders = {
+        for (final folder in workspace.folders) folder.id: folder,
+      };
+      var selected = _folder;
+      while (selected != null && !folders.containsKey(selected.id)) {
+        final parentId = selected.parentId;
+        selected = _workspace?.folders
+            .where((item) => item.id == parentId)
             .firstOrNull;
       }
+      _folder = folders[selected?.id];
+      _expanded.retainAll(folders.keys);
       _workspace = workspace;
       _preferences = workspace.preferences;
     });
@@ -297,6 +303,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
       case NotebookAction.backup:
         await _exportBackup(book, shareOrigin);
     }
+  }
+
+  Future<void> _deleteFolder(LibraryFolder folder) async {
+    final workspace = _workspace!;
+    final mode = await confirmFolderDeletion(
+      context,
+      folder: folder,
+      parent: workspace.folders
+          .where((item) => item.id == folder.parentId)
+          .firstOrNull,
+      hasContents:
+          workspace.folders.any((item) => item.parentId == folder.id) ||
+          workspace.notebooks.any((book) => book.folderId == folder.id),
+    );
+    if (mode == null || !mounted) return;
+    await _change((library) => library.deleteFolder(id: folder.id, mode: mode));
   }
 
   Future<void> _exportBackup(WorkspaceBook book, Rect origin) async {
@@ -807,6 +829,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }),
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),
+      onDeleteFolder: _deleteFolder,
       onSettings: _settings,
     );
     final books = _visibleBooks(workspace, preferences);

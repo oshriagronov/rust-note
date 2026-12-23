@@ -42,6 +42,66 @@ Future<NameEdit?> folderDialog(
   ),
 );
 
+Future<FolderDeletionMode?> confirmFolderDeletion(
+  BuildContext context, {
+  required LibraryFolder folder,
+  required LibraryFolder? parent,
+  required bool hasContents,
+}) => showDialog<FolderDeletionMode>(
+  context: context,
+  builder: (context) {
+    String label(String en, String he) => libraryLabel(context, en, he);
+    final colors = Theme.of(context).colorScheme;
+    final destination = parent == null
+        ? label('Unfiled', 'ללא תיקייה')
+        : '“${parent.name}”';
+    return AlertDialog(
+      scrollable: true,
+      title: Text(
+        label('Delete “${folder.name}”?', 'למחוק את ״${folder.name}״?'),
+      ),
+      content: hasContents
+          ? Text(
+              label(
+                'Move its notebooks and subfolders to $destination, or delete them with this folder. '
+                    'Deleted notebooks can be recovered from Recently deleted.',
+                'אפשר להעביר את המחברות ותיקיות המשנה אל $destination או למחוק אותן עם התיקייה. '
+                    'אפשר לשחזר מחברות שנמחקו דרך ״נמחקו לאחרונה״.',
+              ),
+            )
+          : null,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(label('Cancel', 'ביטול')),
+        ),
+        if (hasContents)
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, FolderDeletionMode.moveContentsUp),
+            child: Text(
+              label('Move contents and delete folder', 'העברה ומחיקת התיקייה'),
+            ),
+          ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: colors.error),
+          onPressed: () => Navigator.pop(
+            context,
+            hasContents
+                ? FolderDeletionMode.deleteContents
+                : FolderDeletionMode.moveContentsUp,
+          ),
+          child: Text(
+            hasContents
+                ? label('Delete folder and contents', 'מחיקת התיקייה ותכולתה')
+                : label('Delete folder', 'מחיקת תיקייה'),
+          ),
+        ),
+      ],
+    );
+  },
+);
+
 Future<({String? folder})?> moveNotebookDialog(
   BuildContext context,
   WorkspaceBook book,
