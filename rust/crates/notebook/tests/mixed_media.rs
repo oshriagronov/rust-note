@@ -551,3 +551,128 @@ fn restores_previously_undone_pdf_sources_and_keeps_them_out_of_history() {
     assert_eq!(restored.step_history(first, true).unwrap().restored, [2]);
     assert_eq!(restored.visible_strokes(second).unwrap().count(), 2);
 }
+
+#[test]
+fn transfers_mixed_annotations_between_different_pdf_pages_as_one_edit() {
+    use notebook::{
+        ink::Shape,
+        media::{StagedPage, TextFormat},
+    };
+
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let raster = support.path().join("page.png");
+    fs::write(&raster, reference_image()).unwrap();
+    let (mut store, _) = library
+        .import_document(
+            "Move annotations",
+            [[600., 800.], [420., 500.], [20., 20.]]
+                .into_iter()
+                .map(|points| StagedPage {
+                    path: raster.to_string_lossy().into_owned(),
+                    points: Some(points),
+                })
+                .collect(),
+        )
+        .unwrap();
+    let pages: Vec<_> = store
+        .notebook()
+        .manifest()
+        .pages
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    let [source, destination, tiny] = pages.try_into().unwrap();
+    let blank_destination = pdf::export(&store, Some(destination)).unwrap();
+    let blank_source = pdf::export(&store, Some(source)).unwrap();
+    store
+        .commit_on_page(
+            source,
+            PEN,
+            vec![
+                Sample {
+                    x: 350.,
+                    y: 650.,
+                    pressure: 1.,
+                    time_ms: 0,
+                    tilt: None,
+                    orientation: None,
+                },
+                Sample {
+                    x: 510.,
+                    y: 665.,
+                    pressure: 1.,
+                    time_ms: 10,
+                    tilt: None,
+                    orientation: None,
+                },
+            ],
+        )
+        .unwrap();
+    store
+        .commit_shape(source, PEN, Shape::Rectangle, [[380., 610.], [430., 640.]])
+        .unwrap();
+    store
+        .commit_formatted_text(
+            source,
+            [365., 710.],
+            MIXED.into(),
+            17.,
+            0x27304a,
+            TextFormat {
+                bold: true,
+                underline: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    store
+        .commit_image(source, [430., 465.], reference_image())
+        .unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    let ids = vec![2, 3, 4, 5];
+    assert!(matches!(
+        store.transfer_selection(source, destination, vec![1, 2]),
+        Err(StoreError::InvalidEdit)
+    ));
+    assert!(matches!(
+        store.transfer_selection(source, tiny, ids.clone()),
+        Err(StoreError::InvalidEdit)
+    ));
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+
+    let moved = store
+        .transfer_selection(source, destination, vec![5, 3, 4, 2])
+        .unwrap();
+    assert_eq!(moved.restored, ids);
+    assert_eq!(moved.other_page.unwrap().removed, ids);
+    assert_eq!(blank_source, pdf::export(&store, Some(source)).unwrap());
+    assert_ne!(
+        blank_destination,
+        pdf::export(&store, Some(destination)).unwrap()
+    );
+    assert!(store.render_stroke(destination, 1).unwrap().fixed_media);
+    let translated = store.stroke_offset(destination, 2).unwrap();
+    assert!(translated[0] < 0. && translated[1] < 0.);
+    for id in ids {
+        assert_eq!(store.stroke_offset(destination, id).unwrap(), translated);
+    }
+    let exported = pdf::export(&store, None).unwrap();
+
+    store.reopen().unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), exported);
+    store.step_history(tiny, false).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store.step_history(tiny, true).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), exported);
+
+    let archive = support.path().join("moved.rustnote");
+    store.write_archive(&archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap();
+    let mut restored = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(pdf::export(&restored, None).unwrap(), exported);
+    restored.step_history(destination, false).unwrap();
+    assert_eq!(pdf::export(&restored, None).unwrap(), original);
+    restored.step_history(source, true).unwrap();
+    assert_eq!(pdf::export(&restored, None).unwrap(), exported);
+}

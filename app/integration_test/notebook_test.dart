@@ -22,6 +22,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
+import 'package:rust_note/features/editor/document_view.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
@@ -1826,6 +1827,217 @@ void main() {
     expect(reopened.committed.value.last.path.getBounds(), second);
     await _returnToLibrary(tester);
     await _unmount(tester);
+  });
+
+  testWidgets('lasso moves a selection between pages in both modes', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    const title = 'Move selection';
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAYAAABOzvzpAAAAa0lEQVR4nO3QMREAIBDAsNeC'
+      'SlRiCWRkoEP2Xmftc382OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqAD'
+      'tAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0BQyIHaZ4qBT4AAAAASUVORK5CYII=',
+    );
+    final raster = await File('${scratch.path}/move-page.png')
+        .writeAsBytes(png);
+    final imported = await library.importDocument(
+      title: title,
+      paths: [
+        for (final width in [600.0, 320.0])
+          DocumentPageInput(
+            path: raster.path,
+            points: PageDimensions(width: width, height: 800),
+          ),
+      ],
+    );
+    final book = imported.session;
+    final [sourceId, destinationId] = await book.pageIds();
+    await book.commitPageStroke(
+      pageId: sourceId,
+      input: const StrokeInput(
+        width: 4,
+        rgb: 0x143eb2,
+        opacity: 1,
+        brush: InkBrush.pen,
+        line: StrokeLine.fixed,
+        samples: [
+          PointerSample(x: 275, y: 115, pressure: 1, timeMs: 0),
+          PointerSample(x: 340, y: 123, pressure: 1, timeMs: 10),
+        ],
+      ),
+    );
+    await book.commitShape(
+      pageId: sourceId,
+      input: const ShapeInput(
+        kind: ShapeKind.rectangle,
+        start: EraserPoint(x: 275, y: 140),
+        end: EraserPoint(x: 315, y: 170),
+        opacity: 1,
+        brush: InkBrush.pen,
+        width: 4,
+        rgb: 0xc9223d,
+      ),
+    );
+    await book.commitText(
+      pageId: sourceId,
+      position: const EraserPoint(x: 275, y: 190),
+      text: 'Rust שלום',
+      size: 20,
+      rgb: 0x18294a,
+    );
+    await book.commitImage(
+      pageId: sourceId,
+      position: const EraserPoint(x: 360, y: 148),
+      bytes: png,
+    );
+    final originalPdf = await book.exportPdf();
+    book.dispose();
+    library.dispose();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.padding = const FakeViewPadding();
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text(title));
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    List<Rect> annotations() => controller.committed.value
+        .where((mark) => mark.media?.fixed != true)
+        .map((mark) => mark.bounds)
+        .toList();
+
+    final sourceBounds = annotations();
+    expect(sourceBounds, hasLength(4));
+    final group = sourceBounds.reduce((a, b) => a.expandToInclude(b));
+    final viewport = tester.getRect(_canvas);
+    final layout = DocumentLayout([
+      controller.pageSizeAt(0),
+      controller.pageSizeAt(1),
+    ]);
+    final sourceView = DocumentView.open(layout, viewport.size, 0).pageAt(0);
+    final outline = Rect.fromPoints(
+      viewport.topLeft + sourceView.toScreen(group.topLeft),
+      viewport.topLeft + sourceView.toScreen(group.bottomRight),
+    ).inflate(14);
+    late List<Rect> movedBounds;
+    final selection = find.byKey(lassoSelectionKey);
+
+    Future<void> chooseDestination() async {
+      final topLeft = tester.getCenter(
+        find.byKey(const ValueKey(SelectionHandle.topLeft)),
+      );
+      final bottomRight = tester.getCenter(
+        find.byKey(const ValueKey(SelectionHandle.bottomRight)),
+      );
+      final position = (topLeft + bottomRight) / 2;
+      await tester.tapAt(position);
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tapAt(position);
+      await _tap(tester, find.text('Move to page…'));
+      await _waitFor(tester, find.text('Move to page'));
+    }
+
+    await _tap(tester, find.byTooltip('Lasso'));
+    for (final mode in ['Free', 'Box']) {
+      await controller.goToPage(1);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Lasso'));
+      await _tap(tester, find.text(mode).hitTestable());
+      final rect = outline;
+      final pen = await tester.startGesture(
+        rect.topLeft,
+        kind: PointerDeviceKind.stylus,
+      );
+      if (mode == 'Free') {
+        await pen.moveTo(rect.topRight);
+        await pen.moveTo(rect.bottomRight);
+      }
+      await pen.moveTo(mode == 'Free' ? rect.bottomLeft : rect.bottomRight);
+      await pen.up();
+      await _waitFor(tester, selection);
+      await chooseDestination();
+      if (mode == 'Free') {
+        await _tap(tester, find.text('Cancel'));
+        expect(controller.pageNumber, 1);
+        expect(annotations(), sourceBounds);
+        expect(controller.canRedo, isFalse);
+        await chooseDestination();
+      }
+      await _tap(tester, find.text('Page 2'));
+      await _waitUntil(tester, () => controller.pageNumber == 2);
+      expect(controller.editError, isNull);
+      expect(controller.committed.value.first.media?.fixed, isTrue);
+      movedBounds = annotations();
+      expect(movedBounds, hasLength(sourceBounds.length));
+      final displacement = movedBounds.first.center - sourceBounds.first.center;
+      expect(displacement.dx, lessThan(0));
+      for (final (index, bounds) in movedBounds.indexed) {
+        final expected = sourceBounds[index].shift(displacement);
+        expect(bounds.left, closeTo(expected.left, .001));
+        expect(bounds.top, closeTo(expected.top, .001));
+        expect(bounds.width, closeTo(expected.width, .001));
+        expect(bounds.height, closeTo(expected.height, .001));
+      }
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(
+        tester,
+        () => controller.canReopen && controller.canRedo,
+      );
+      expect(controller.committed.value.single.media?.fixed, isTrue);
+      await controller.goToPage(1);
+      await tester.pumpAndSettle();
+      expect(annotations(), sourceBounds);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(
+        tester,
+        () => controller.canReopen && !controller.canRedo,
+      );
+      expect(controller.committed.value.single.media?.fixed, isTrue);
+      if (mode == 'Free') {
+        await _tap(tester, find.byTooltip('Undo'));
+        await _waitUntil(
+          tester,
+          () => controller.canReopen && controller.canRedo,
+        );
+      }
+    }
+
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text(title));
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    await reopened.goToPage(2);
+    await tester.pumpAndSettle();
+    expect(reopened.committed.value.first.media?.fixed, isTrue);
+    expect(
+      reopened.committed.value.skip(1).map((mark) => mark.bounds),
+      movedBounds,
+    );
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+
+    final verification = await openLibraryIn(scratch.path);
+    final saved = await verification.openNotebook(id: imported.id);
+    final movedPdf = await saved.exportPdf();
+    expect(movedPdf, isNot(orderedEquals(originalPdf)));
+    final backup = '${scratch.path}/move.rustnote';
+    await saved.exportNote(destination: backup);
+    saved.dispose();
+    final restored = await verification.restoreBackup(source: backup);
+    final restoredBook = await verification.openNotebook(id: restored.entry.id);
+    expect(await restoredBook.exportPdf(), orderedEquals(movedPdf));
+    final undo = await restoredBook.editHistory(
+      pageId: destinationId,
+      command: PageEdit.undo,
+    );
+    expect(undo.otherPage, isNotNull);
+    expect(await restoredBook.exportPdf(), orderedEquals(originalPdf));
+    restoredBook.dispose();
+    verification.dispose();
   });
 
   testWidgets(

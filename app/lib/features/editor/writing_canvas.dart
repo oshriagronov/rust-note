@@ -31,7 +31,7 @@ const writingSurfaceKey = ValueKey('writing-surface');
 
 enum _EraserHold { squeeze, barrel, contact }
 
-enum _LassoAction { copy, cut, delete, paste }
+enum _LassoAction { copy, cut, move, delete, paste }
 
 typedef _LassoTap = ({
   Offset position,
@@ -684,6 +684,10 @@ class WritingCanvasState extends State<WritingCanvas>
     }
     if (_selectionSource != _controller.committed.value) return;
     final ids = _selectedIds;
+    if (action == _LassoAction.move) {
+      await _moveSelectionToPage(pageId, tool, ids);
+      return;
+    }
     if (action == _LassoAction.delete) {
       await _controller.deleteLasso(ids);
     } else {
@@ -698,6 +702,54 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
+  Future<void> _moveSelectionToPage(
+    int sourceId,
+    WritingTool tool,
+    List<int> ids,
+  ) async {
+    final controller = _controller;
+    final artwork = _selectionSource;
+    final label = widget.label;
+    final destination = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(label('Move to page', 'העברה לעמוד')),
+        children: [
+          for (var index = 0; index < controller.pageCount; index++)
+            if (controller.pageIdAt(index) != sourceId)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, index + 1),
+                child: Text(label('Page ${index + 1}', 'עמוד ${index + 1}')),
+              ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: Text(label('Cancel', 'ביטול')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        destination == null ||
+        controller != _controller ||
+        controller.page.id != sourceId ||
+        controller.tool != tool ||
+        artwork != controller.committed.value ||
+        !controller.canReopen) {
+      return;
+    }
+    final destinationId = controller.pageIdAt(destination - 1);
+    final moved = await controller.transferLasso(ids, destinationId);
+    if (!mounted || moved.isEmpty) return;
+    setState(_resetSelection);
+    await controller.goToPage(destination);
+    if (mounted &&
+        controller == _controller &&
+        controller.page.id == destinationId &&
+        controller.tool == tool) {
+      setState(() => _selectElements(moved));
+    }
+  }
+
   Widget _buildLassoMenu(
     Offset anchor,
     SelectionFrame? frame,
@@ -709,6 +761,10 @@ class WritingCanvasState extends State<WritingCanvas>
         : [
             (_LassoAction.copy, label('Copy', 'העתקה')),
             (_LassoAction.cut, label('Cut', 'גזירה')),
+            if (_usingLasso &&
+                _controller.transferSelection != null &&
+                _controller.pageCount > 1)
+              (_LassoAction.move, label('Move to page…', 'העברה לעמוד…')),
             (_LassoAction.delete, label('Delete', 'מחיקה')),
           ];
     final style = Theme.of(context).popupMenuTheme.labelTextStyle?.resolve({});

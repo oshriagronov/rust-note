@@ -276,7 +276,15 @@ pub struct SelectionTransform {
     pub ty: f64,
 }
 
+pub struct PageArtworkUpdate {
+    pub page_id: u32,
+    pub removed: Vec<u32>,
+    pub restored: Vec<RenderedStroke>,
+    pub paper: PagePaper,
+}
+
 pub struct EditorUpdate {
+    pub other_page: Option<PageArtworkUpdate>,
     pub page_id: u32,
     pub page_papers: Option<Vec<PagePaper>>,
     pub removed: Vec<u32>,
@@ -838,6 +846,17 @@ impl NotebookSession {
         editor_update(&store, page_id, change)
     }
 
+    pub fn transfer_selection(
+        &self,
+        source_id: u32,
+        destination_id: u32,
+        ids: Vec<u32>,
+    ) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.transfer_selection(source_id, destination_id, ids)?;
+        editor_update(&store, destination_id, change)
+    }
+
     pub fn delete_selection(&self, page_id: u32, ids: Vec<u32>) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
         let change = store.delete_selection(page_id, ids)?;
@@ -969,22 +988,41 @@ fn inserted(store: &Store, page_id: u32, result: Commit) -> Result<EditorUpdate>
 
 fn editor_update(store: &Store, page_id: u32, change: EditChange) -> Result<EditorUpdate> {
     let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
+    let other_page = change
+        .other_page
+        .map(|other| {
+            let id = other.page_id.ok_or(StoreError::Incomplete)?;
+            Ok::<_, StoreError>(PageArtworkUpdate {
+                page_id: id,
+                removed: other.removed,
+                restored: render_ids(store, id, other.restored)?,
+                paper: page_paper(store.edit_state(id)?.0),
+            })
+        })
+        .transpose()?;
     Ok(EditorUpdate {
         page_id,
         page_papers: change
             .template_changed
             .then(|| store.page_papers().into_iter().map(page_paper).collect()),
         removed: change.removed,
-        restored: change
-            .restored
-            .into_iter()
-            .map(|id| Ok(render(store.render_stroke(page_id, id)?)))
-            .collect::<Result<_>>()?,
+        restored: render_ids(store, page_id, change.restored)?,
+        other_page,
         paper: page_paper(paper),
         can_undo,
         can_redo,
         durable: change.durable,
     })
+}
+
+fn render_ids(
+    store: &Store,
+    page_id: u32,
+    ids: Vec<u32>,
+) -> Result<Vec<RenderedStroke>, StoreError> {
+    ids.into_iter()
+        .map(|id| Ok(render(store.render_stroke(page_id, id)?)))
+        .collect()
 }
 
 fn page_paper(paper: Paper) -> PagePaper {

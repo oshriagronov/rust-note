@@ -2,9 +2,9 @@
 
 ## Current focus
 
-**In progress** · RN-214 pull to add a page.
+**In progress** · RN-214 pull to add a page and RN-232 moving selections between pages.
 
-**Ready** · RN-217 theme palette review, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
+**Ready** · RN-217 theme palette review, RN-227 page counter, RN-228 add button, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
 ## Verification policy
 
@@ -20,7 +20,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | RN-224 | Done | Reopen each paged notebook on the page the user last viewed before leaving it. Remember the location independently for each notebook and keep it associated with the page when pages are reordered. Preserve existing infinite-canvas reopening behavior. | On the Android tablet emulator and iPad simulator, navigate to different pages in two notebooks, exit and reopen each, and verify each returns to its own last viewed page, including after an app restart and when navigating through the page grid or scrolling. Reorder the remembered page and verify it still opens; if it has been deleted, open a valid remaining page. Check new and existing notebooks without a saved page, single-page notebooks, portrait and landscape, and infinite canvases. Add regression coverage. [Verification](#rn-224-last-viewed-page) |
 | RN-227 | Ready | Remove the word “Page” from the note editor page counter while retaining the page numbers. | On the Android tablet emulator and iPad simulator, verify the counter shows the correct page numbers without the word “Page” as navigation and page counts change. Check portrait, landscape and Hebrew RTL. |
 | RN-231 | Done | When Lasso is selected, only the pen can draw a freehand or box selection. Finger input must not draw a lasso. Preserve finger navigation and existing selection actions. | On the Android tablet emulator and iPad simulator, verify stylus selection in both lasso modes and that finger drags do not create a selection, including when finger drawing is enabled. Check finger scrolling, pinch-to-zoom and existing selection actions in portrait and landscape. [Verification](#rn-231-pen-only-lasso) |
-| RN-232 | Ready | Let users move lasso-selected objects from one page to another in a notebook. Keep imported PDF source pages fixed, while allowing their editable annotations to move. | On the Android tablet emulator and iPad simulator, move mixed ink, shapes, text and inserted images between pages, including pages of different sizes and imported PDF pages. Verify placement and appearance, source removal, undo and redo, cancellation, reopening, backup and restore, and PDF export. Check both lasso modes and add regression coverage. |
+| RN-232 | In progress | Let users move lasso-selected objects from one page to another in a notebook. Keep imported PDF source pages fixed, while allowing their editable annotations to move. | On the Android tablet emulator and iPad simulator, move mixed ink, shapes, text and inserted images between pages, including pages of different sizes and imported PDF pages. Verify placement and appearance, source removal, undo and redo, cancellation, reopening, backup and restore, and PDF export. Check both lasso modes and add regression coverage. [Verification](#rn-232-cross-page-lasso-move) |
 | RN-234 | Ready | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, underline and other relevant formatting. Support editing existing text in place. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold and underline, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
 | RN-235 | Ready | Extend hold-to-shape correction to recognize hand-drawn stars, hearts, and arrows. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct rough examples of each shape at different sizes and orientations. Verify that arrows retain their direction, existing shapes still correct, and ordinary handwriting remains freehand. |
 | RN-236 | Done | Shorten the laser pointer trail to two seconds after the last stroke ends. Builds on RN-207 and RN-212. | On the Android tablet emulator and iPad simulator, verify that the trail stays visible during drawing and clears two seconds after the last stroke ends. Confirm that multiple marks clear together and that the pointing dot remains visible while pointing. [Verification](#rn-236-laser-trail-duration) |
@@ -500,6 +500,12 @@ Flutter analysis, 74 Flutter host tests, and 57 Rust workspace tests passed. The
 ### RN-231 pen-only lasso
 
 Flutter analysis and all 40 editor widget tests passed on the Mac. The isolated Android 15 tablet emulator and iPad Air 11-inch (M4) simulator running iPadOS 27 each passed 32 debug integration cases in the suite run and both focused lasso cases after correcting the landscape test's scroll distance. The focused tests used simulated stylus and touch events in portrait with finger drawing disabled and landscape with it enabled. They exercised both outline modes, tap dismissal, two-finger zoom and one-finger page scrolling. The existing regressions covered moving a selection by touch, resize and rotation, Copy, Cut, Paste, Delete, media taps, undo and redo, reopening, and fixed PDF pages. Physical stylus behavior and signed installs were untested.
+
+### RN-232 cross-page lasso move
+
+In the editor, trace a Free or Box selection with the pen, double-tap inside it, and choose **Move to page…**. The destination list excludes the source page. The move preserves the objects' page-relative positions where they fit, shifting them together when the destination has less room. Cancel leaves the selection and notebook intact. Undo or Redo applies the move to both pages.
+
+On the Mac, the Rust regression moved ink, a shape, formatted text and an inserted image between different-sized imported PDF pages. It checked group translation, rejected a selection that could not fit, preserved both fixed PDF sources, and verified single-step Undo and Redo, reopen, archive restore and PDF export. The transaction recovery test replayed an interrupted two-file publication.
 
 ### RN-226 external PDF opening
 

@@ -211,7 +211,7 @@ impl Command {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub(crate) struct Entry {
     #[serde(default, skip_serializing_if = "is_zero")]
     history_sequence: u64,
     after_stroke: u32,
@@ -263,6 +263,7 @@ pub(crate) struct History {
 pub struct EditChange {
     pub page_id: Option<u32>,
     pub template_changed: bool,
+    pub other_page: Option<Box<EditChange>>,
     pub removed: Vec<u32>,
     pub restored: Vec<u32>,
     pub durable: bool,
@@ -785,26 +786,66 @@ impl History {
         count: u32,
         command: Command,
     ) -> Result<EditChange, StoreError> {
+        let (entry, bytes) = self.prepare(write.sequence, count, command)?;
+        let durable = publish(write.directory, &file_name(page.id), &bytes, true)?;
+        let mut change = self.apply(page, entry);
+        change.durable = durable;
+        Ok(change)
+    }
+
+    pub(crate) fn prepare_erase(
+        &mut self,
+        sequence: u64,
+        count: u32,
+        ids: Vec<u32>,
+    ) -> Result<(Entry, Vec<u8>), StoreError> {
+        self.prepare(sequence, count, Command::Erase(ids))
+    }
+
+    pub(crate) fn prepare_step(
+        &mut self,
+        sequence: u64,
+        count: u32,
+        redo: bool,
+    ) -> Result<(Entry, Vec<u8>), StoreError> {
+        self.prepare(
+            sequence,
+            count,
+            if redo { Command::Redo } else { Command::Undo },
+        )
+    }
+
+    fn prepare(
+        &mut self,
+        sequence: u64,
+        count: u32,
+        command: Command,
+    ) -> Result<(Entry, Vec<u8>), StoreError> {
         self.journal.entries.push(Entry {
-            history_sequence: write.sequence,
+            history_sequence: sequence,
             after_stroke: count,
             command,
         });
-        let result = (|| {
-            let bytes = serde_json::to_vec(&self.journal)?;
-            if bytes.len() as u64 > MAX_BYTES {
-                return Err(StoreError::Size);
-            }
-            publish(write.directory, &file_name(page.id), &bytes, true)
-        })();
+        let bytes = serde_json::to_vec(&self.journal);
         let entry = self.journal.entries.pop().unwrap();
-        let durable = result?;
-        let mut change = self
-            .action(&entry.command, count, page, entry.history_sequence)
+        let bytes = bytes?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(StoreError::Size);
+        }
+        Ok((entry, bytes))
+    }
+
+    pub(crate) fn apply(&mut self, page: &Page, entry: Entry) -> EditChange {
+        let change = self
+            .action(
+                &entry.command,
+                entry.after_stroke,
+                page,
+                entry.history_sequence,
+            )
             .expect("validated editor command");
-        change.durable = durable;
         self.journal.entries.push(entry);
-        Ok(change)
+        change
     }
 
     fn action(
