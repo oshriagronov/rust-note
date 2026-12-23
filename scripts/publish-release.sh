@@ -18,11 +18,51 @@ check_remote_tag() {
     [[ "$remote" == "$commit"$'\t'"$ref" ]] || fail "The remote release tag no longer matches the build."
 }
 
-read_release() {
+read_releases() {
     gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+        jq -c '[.[][]]'
+}
+
+read_release() {
+    read_releases |
         jq -c --arg tag "$tag" '
-            [ .[][] | select(.tag_name == $tag) ] |
+            [ .[] | select(.tag_name == $tag) ] |
             if length > 1 then error("Multiple releases for " + $tag) else first // null end'
+}
+
+# Compare numeric version components, not publication dates or tag strings.
+# Only the current, digest-verified draft may compete with published stable releases.
+newest_release_tag() {
+    read_releases |
+        jq -er --arg candidate "${1:-}" '
+            [ .[] | select(.prerelease == false and
+                (.draft == false or .tag_name == $candidate)) |
+                select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$")) ] |
+            max_by(.tag_name | ltrimstr("v") | split(".") | map(tonumber)) |
+            .tag_name // error("No stable release found")'
+}
+
+verify_latest() {
+    local expected actual latest
+    # Read again after publication; the API can briefly lag an edit.
+    for delay in 0 1 2 4 8 15; do
+        sleep "$delay"
+        expected="$(newest_release_tag)" || return 1
+        latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")" || continue
+        actual="$(jq -r .tag_name <<< "$latest")"
+        if [[ "$actual" == "$expected" ]] &&
+            jq -e --arg tag "$expected" '
+                . as $release |
+                (["rust-note-" + $tag + ".apk", "rust-note-" + $tag + ".ipa", "sidestore.json"] |
+                    all(.[]; . as $name | any($release.assets[];
+                        .name == $name and .state == "uploaded" and
+                        ((.digest // "") | test("^sha256:[0-9a-f]{64}$")))))
+            ' <<< "$latest" >/dev/null; then
+            printf 'Verified Latest points to %s with all release assets.\n' "$expected"
+            return 0
+        fi
+    done
+    fail "Latest is ${actual:-unavailable}; expected $expected. Inspect the release and its assets before retrying."
 }
 
 asset_digest() {
@@ -78,8 +118,23 @@ for asset in "${assets[@]}"; do
 done
 
 check_remote_tag
-if [[ "$(jq -r .draft <<< "$release")" == true ]]; then
-    gh release edit "$tag" --draft=false --repo "$GITHUB_REPOSITORY"
+[[ "$(jq -r .prerelease <<< "$release")" == false ]] ||
+    fail "Release $tag is a prerelease; inspect it before retrying."
+newest="$(newest_release_tag "$tag")"
+if [[ "$tag" == "$newest" ]]; then
+    # This tag is the highest stable version, and all its assets passed verification.
+    if [[ "$(jq -r .draft <<< "$release")" == true ]]; then
+        gh release edit "$tag" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+    else
+        # Safe reruns may repair a stale Latest marker without re-uploading assets.
+        current_latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -r .tag_name)" || current_latest=""
+        if [[ "$current_latest" != "$tag" ]]; then
+            gh release edit "$tag" --latest --repo "$GITHUB_REPOSITORY"
+        fi
+    fi
+elif [[ "$(jq -r .draft <<< "$release")" == true ]]; then
+    gh release edit "$tag" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
 else
     printf 'Release %s already contains all verified assets.\n' "$tag"
 fi
+verify_latest
