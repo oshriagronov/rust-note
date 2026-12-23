@@ -233,6 +233,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _eraserTip.dispose();
     _laser.dispose();
     _scrollEnd?.cancel();
+    _dragScroll?.cancel();
     _scrollInk.dispose();
     super.dispose();
   }
@@ -253,6 +254,10 @@ class WritingCanvasState extends State<WritingCanvas>
   Set<int> _selection = const {};
   List<Offset> _outline = [];
   _SelectionDrag? _drag;
+  Offset? _dragPointer;
+  DocumentView? _dragStartView;
+  Timer? _dragScroll;
+  List<InkPath>? _carriedMarks;
   SelectionTransform _transform = identityTransform;
   List<InkPath>? _selectionSource;
   WritingTool? _selectionTool;
@@ -521,6 +526,56 @@ class WritingCanvasState extends State<WritingCanvas>
     return true;
   }
 
+  bool get _canCarrySelection =>
+      _drag != null &&
+      _drag!.handle == null &&
+      _controller.transferSelection != null &&
+      _controller.pageCount > 1;
+
+  int? _pageUnder(DocumentView document, Offset position) => document.visible
+      .where((index) => document.pageAt(index).screenRect.contains(position))
+      .firstOrNull;
+
+  void _carrySelection(Offset pointer, PaperViewport view) {
+    _dragStartView ??= _document;
+    _dragPointer = pointer;
+    final offset = view.toPage(pointer) - _drag!.origin;
+    setState(() {
+      _carriedMarks ??= _controller.committed.value
+          .where((mark) => _selection.contains(mark.id))
+          .toList();
+      _transform = SelectionTransform(a: 1, b: 0, tx: offset.dx, ty: offset.dy);
+    });
+    _dragScroll ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _scrollCarriedSelection(),
+    );
+  }
+
+  void _scrollCarriedSelection() {
+    final document = _document;
+    final pointer = _dragPointer;
+    if (_ink == null || document == null || pointer == null) return;
+    final edge = math.min(56.0, document.viewport.height / 4);
+    final down = ((pointer.dy - document.viewport.height + edge) / edge).clamp(
+      0.0,
+      1.0,
+    );
+    final up = ((edge - pointer.dy) / edge).clamp(0.0, 1.0);
+    if (down == up) return;
+    final index = _controller.pageNumber - 1;
+    final next = document.zoomAndPan(
+      Offset.zero,
+      Offset(0, 15 * (up - down)),
+      1,
+      index,
+    );
+    if (next == document) return;
+    _document = next;
+    _inkView = next.pageAt(index);
+    _carrySelection(pointer, _inkView!);
+  }
+
   void _updateSelectionGesture(Offset position, PaperViewport view) {
     if (_drag case final drag?) {
       final transform = drag.transform(position, view.page);
@@ -600,7 +655,10 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
-  Future<void> _finishSelectionGesture() async {
+  Future<void> _finishSelectionGesture(
+    DocumentView document,
+    Offset pointer,
+  ) async {
     if (_selectionSource != _controller.committed.value ||
         !_selectionToolActive) {
       setState(_resetSelectionGesture);
@@ -614,11 +672,39 @@ class WritingCanvasState extends State<WritingCanvas>
       return;
     }
     final outline = _outline;
-    final transform = _transform;
+    final current = _controller.pageNumber - 1;
+    final carried = _carriedMarks != null;
+    final destination = carried ? _pageUnder(document, pointer) : current;
     setState(() => _selecting = true);
     try {
-      if (_drag != null && transform != identityTransform) {
-        await _controller.transformLasso(_selectedIds, transform);
+      if (carried && destination != null && destination != current) {
+        final controller = _controller;
+        final destinationId = controller.pageIdAt(destination);
+        final view = document.pageAt(current);
+        final center = view.toScreen(_transform.apply(_drag!.bounds.center));
+        final target = document.pageAt(destination);
+        final moved = await controller.transferLasso(
+          _selectedIds,
+          destinationId,
+          _clampToPage(target.toPage(center), target.page),
+        );
+        if (mounted && controller == _controller && moved.isNotEmpty) {
+          await controller.goToPage(destination + 1, jump: false);
+          if (mounted &&
+              controller.page.id == destinationId &&
+              _selectionToolActive) {
+            _reported = document;
+            _selectElements(moved);
+          }
+        }
+      } else if (_drag case final drag? when destination == current) {
+        final view = document.pageAt(current);
+        final transform = carried
+            ? drag.transform(view.toPage(pointer), view.page)
+            : _transform;
+        if (transform != null && transform != identityTransform) {
+          await _controller.transformLasso(_selectedIds, transform);
+        }
         if (mounted && _selectionToolActive) {
           _selectionSource = _controller.committed.value;
         }
@@ -642,6 +728,11 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _resetSelectionGesture() {
     _outline = [];
+    _dragScroll?.cancel();
+    _dragScroll = null;
+    _dragPointer = null;
+    _dragStartView = null;
+    _carriedMarks = null;
     _drag = null;
     _transform = identityTransform;
     _lassoMoved = false;
@@ -967,7 +1058,11 @@ class WritingCanvasState extends State<WritingCanvas>
           case _ when _drag != null:
           case WritingTool.lasso:
             _trackLassoMovement(_ink!, event);
-            _updateSelectionGesture(position, view);
+            if (_canCarrySelection && _lassoMoved) {
+              _carrySelection(event.localPosition, view);
+            } else {
+              _updateSelectionGesture(position, view);
+            }
           case WritingTool.text:
           case null:
             break;
@@ -1143,8 +1238,13 @@ class WritingCanvasState extends State<WritingCanvas>
         case _ when _drag != null:
         case WritingTool.lasso:
           if (!_handleLassoTap(down, event)) {
-            _updateSelectionGesture(position, view);
-            unawaited(_finishSelectionGesture());
+            if (_canCarrySelection && _lassoMoved) {
+              _carrySelection(event.localPosition, view);
+            } else {
+              _updateSelectionGesture(position, view);
+            }
+            _dragScroll?.cancel();
+            unawaited(_finishSelectionGesture(document, event.localPosition));
           }
         case WritingTool.laser:
           _laser.finish(position);
@@ -1222,6 +1322,7 @@ class WritingCanvasState extends State<WritingCanvas>
       case WritingTool.lasso:
         setState(() {
           _lastLassoTap = null;
+          if (_dragStartView case final start?) _document = start;
           _resetSelectionGesture();
         });
       case WritingTool.laser:
@@ -1299,7 +1400,9 @@ class WritingCanvasState extends State<WritingCanvas>
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _reported != document) return;
-      if (_ink == null) {
+      if (_ink != null && _carriedMarks != null) {
+        _controller.syncViewport(nearby, _controller.page.id);
+      } else if (_ink == null && !_selecting) {
         _controller.syncViewport(nearby, _controller.pageIdAt(primary));
       } else {
         _reported = null;
@@ -1379,7 +1482,8 @@ class WritingCanvasState extends State<WritingCanvas>
         }
         final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
         final frame =
-            selectionBounds == null || !document.visible.contains(index)
+            selectionBounds == null ||
+                (_carriedMarks == null && !document.visible.contains(index))
             ? null
             : _frame(_drag?.bounds ?? selectionBounds, view, _transform);
         final ink = _ink;
@@ -1437,6 +1541,22 @@ class WritingCanvasState extends State<WritingCanvas>
                             visibleIndex,
                             active: visibleIndex == index,
                             selecting: frame != null,
+                          ),
+                        if (_carriedMarks case final marks?)
+                          ArtworkImages(
+                            marks: marks,
+                            builder: (images) => CustomPaint(
+                              painter: _InkPainter(
+                                view,
+                                marks: marks,
+                                end: marks.length,
+                                images: images,
+                                moving: _selection,
+                                transform: _transform,
+                                clipToPage: false,
+                              ),
+                              willChange: true,
+                            ),
                           ),
                         if (document.visible.contains(index))
                           RepaintBoundary(
@@ -1573,6 +1693,7 @@ class WritingCanvasState extends State<WritingCanvas>
           : null,
       activeMarks: active ? _controller.committed : null,
       moving: active && selecting ? _selection : const {},
+      hideMoving: active && _carriedMarks != null,
       transform: active && selecting ? _transform : identityTransform,
     );
   }
@@ -1589,6 +1710,7 @@ class _PageLayer extends StatelessWidget {
     this.activeMarks,
     this.eraser,
     this.moving = const {},
+    this.hideMoving = false,
     this.transform = identityTransform,
     super.key,
   });
@@ -1601,6 +1723,7 @@ class _PageLayer extends StatelessWidget {
   final ValueListenable<List<InkPath>>? activeMarks;
   static final _idle = Listenable.merge(const []);
   final Set<int> moving;
+  final bool hideMoving;
   final SelectionTransform transform;
 
   @override
@@ -1667,6 +1790,7 @@ class _PageLayer extends StatelessWidget {
                       end: end,
                       images: images,
                       moving: moving,
+                      hideMoving: hideMoving,
                       transform: transform,
                     ),
                   ),
@@ -1736,6 +1860,8 @@ class _InkPainter extends CustomPainter {
     this.eraser,
     this.images = const {},
     this.moving = const {},
+    this.hideMoving = false,
+    this.clipToPage = true,
     this.transform = identityTransform,
   }) : super(
          repaint:
@@ -1750,16 +1876,26 @@ class _InkPainter extends CustomPainter {
   final ValueListenable<List<InkPath>>? preview;
   final Map<int, ui.Image> images;
   final Set<int> moving;
+  final bool hideMoving;
+  final bool clipToPage;
   final SelectionTransform transform;
   final PaperViewport view;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    view.apply(canvas);
+    if (clipToPage) {
+      view.apply(canvas);
+    } else {
+      canvas.translate(view.offset.dx, view.offset.dy);
+      canvas.scale(view.scale);
+    }
     final visible = view.visiblePage;
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
-      if (eraser?.hidden(stroke) == true) continue;
+      if (eraser?.hidden(stroke) == true ||
+          (hideMoving && moving.contains(stroke.id))) {
+        continue;
+      }
       if (eraser?.cut(stroke) case final mask?) {
         final bounds = visible.intersect(stroke.bounds);
         if (bounds.isEmpty) continue;
@@ -1773,7 +1909,7 @@ class _InkPainter extends CustomPainter {
         transform.applyTo(canvas);
         stroke.draw(canvas, images);
         canvas.restore();
-      } else if (visible.overlaps(stroke.bounds)) {
+      } else if (!clipToPage || visible.overlaps(stroke.bounds)) {
         stroke.draw(canvas, images);
       }
     }
@@ -1785,7 +1921,9 @@ class _InkPainter extends CustomPainter {
       (_) => [
         for (final mark in marks.getRange(start, end))
           if (mark.media?.label case final text?
-              when view.visiblePage.overlaps(mark.bounds))
+              when clipToPage &&
+                  !(hideMoving && moving.contains(mark.id)) &&
+                  view.visiblePage.overlaps(mark.bounds))
             CustomPainterSemantics(
               rect: Rect.fromPoints(
                 view.toScreen(mark.bounds.topLeft),
@@ -1816,6 +1954,8 @@ class _InkPainter extends CustomPainter {
       oldDelegate.images != images ||
       oldDelegate.view != view ||
       oldDelegate.moving != moving ||
+      oldDelegate.hideMoving != hideMoving ||
+      oldDelegate.clipToPage != clipToPage ||
       oldDelegate.transform != transform;
 }
 

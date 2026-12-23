@@ -628,6 +628,69 @@ impl Store {
         position: [f64; 2],
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
+        let (record, bytes) = self.prepare_paste(index, clipboard, position, sequence)?;
+        let first = self.notebook.next_stroke_id(index);
+        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
+        let durable = publish(&self.directory, &name, &bytes, false)?;
+        let mut change = self.apply_paste(index, record, sequence, bytes.len());
+        change.durable = durable;
+        Ok(change)
+    }
+
+    /// Move an editable selection as one notebook-wide history action.
+    pub fn transfer_selection(
+        &mut self,
+        source_id: u32,
+        destination_id: u32,
+        mut ids: Vec<u32>,
+        position: [f64; 2],
+    ) -> Result<EditChange, StoreError> {
+        if source_id == destination_id {
+            return Err(StoreError::InvalidEdit);
+        }
+        let source = self.index(source_id)?;
+        let destination = self.index(destination_id)?;
+        ids.sort_unstable();
+        let clipboard = self.copy_selection(source_id, &ids)?;
+        let sequence = self.next_history_sequence()?;
+        let (record, paste) = self.prepare_paste(destination, &clipboard, position, sequence)?;
+        let (erase, journal) = self.histories[source].prepare_erase(
+            sequence,
+            self.notebook.page_strokes[source].len() as u32,
+            ids,
+        )?;
+        let first = self.notebook.next_stroke_id(destination);
+        let durable = transaction::commit(
+            &self.directory,
+            [
+                (transaction::Target::Edits(source_id), &journal),
+                (
+                    transaction::Target::Paste(
+                        self.notebook.manifest.file_page(destination_id),
+                        first,
+                    ),
+                    &paste,
+                ),
+            ],
+        )?;
+        let mut source_change =
+            self.histories[source].apply(&self.notebook.manifest.pages[source], erase);
+        source_change.page_id = Some(source_id);
+        let mut change = self.apply_paste(destination, record, sequence, paste.len());
+        change.page_id = Some(destination_id);
+        change.durable = durable;
+        change.other_page = Some(Box::new(source_change));
+        Ok(change)
+    }
+
+    fn prepare_paste(
+        &self,
+        index: usize,
+        clipboard: &SelectionClipboard,
+        position: [f64; 2],
+        sequence: u64,
+    ) -> Result<(PasteRecord, Vec<u8>), StoreError> {
         let page = &self.notebook.manifest.pages[index];
         if !edit::in_page(position, page) {
             return Err(StoreError::InvalidEdit);
@@ -642,7 +705,6 @@ impl Store {
                 (position[axis] - (min + max) / 2.0).clamp(-min, (dimension - max).max(-min));
         }
         let first = self.notebook.next_stroke_id(index);
-        let sequence = self.next_history_sequence()?;
         let paste = clipboard
             .record
             .paste
@@ -665,17 +727,25 @@ impl Store {
         if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
-        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
-        let durable = publish(&self.directory, &name, &bytes, false)?;
+        Ok((record, bytes))
+    }
+
+    fn apply_paste(
+        &mut self,
+        index: usize,
+        record: PasteRecord,
+        sequence: u64,
+        byte_count: usize,
+    ) -> EditChange {
+        let first = self.notebook.next_stroke_id(index);
         let count = record.paste.len() as u32;
         append_paste(&mut self.notebook, index, record);
         self.histories[index].paste(first, &self.notebook.page_pastes[index][&first], sequence);
-        self.journal_bytes = journal_bytes;
-        Ok(EditChange {
+        self.journal_bytes += byte_count as u64;
+        EditChange {
             restored: (first..first + count).collect(),
-            durable,
             ..Default::default()
-        })
+        }
     }
 
     pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
@@ -732,6 +802,41 @@ impl Store {
             });
         };
         let sequence = self.next_history_sequence()?;
+        // Only a transfer gives two pages the same non-legacy sequence.
+        if let Some(position) = self.histories[index]
+            .history_position(redo)
+            .filter(|&seq| seq != 0)
+            && let Some(other) = self.histories.iter().enumerate().find_map(|(i, history)| {
+                (i != index && history.history_position(redo) == Some(position)).then_some(i)
+            })
+        {
+            let (entry, bytes) = self.histories[index].prepare_step(
+                sequence,
+                self.notebook.page_strokes[index].len() as u32,
+                redo,
+            )?;
+            let (other_entry, other_bytes) = self.histories[other].prepare_step(
+                sequence,
+                self.notebook.page_strokes[other].len() as u32,
+                redo,
+            )?;
+            let page = &self.notebook.manifest.pages[index];
+            let other_page = &self.notebook.manifest.pages[other];
+            let durable = transaction::commit(
+                &self.directory,
+                [
+                    (transaction::Target::Edits(page.id), &bytes),
+                    (transaction::Target::Edits(other_page.id), &other_bytes),
+                ],
+            )?;
+            let mut change = self.histories[index].apply(page, entry);
+            let mut other_change = self.histories[other].apply(other_page, other_entry);
+            other_change.page_id = Some(other_page.id);
+            change.other_page = Some(Box::new(other_change));
+            change.page_id = Some(page.id);
+            change.durable = durable;
+            return Ok(change);
+        }
         let page = &self.notebook.manifest.pages[index];
         let mut change = self.histories[index].step(
             EditWrite {
@@ -863,7 +968,9 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
     Ok(())
 }
 
+// Callers hold the notebook writer lock.
 pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
+    transaction::finish(directory)?;
     let manifest = read_manifest(directory)?;
     let entries = journal_entries(directory, &manifest)?;
     read_records(directory, manifest, entries, ImageValidation::Full)
@@ -1205,6 +1312,16 @@ pub(crate) fn publish(
     bytes: &[u8],
     replace: bool,
 ) -> Result<bool, StoreError> {
+    transaction::finish(directory)?;
+    publish_record(directory, name, bytes, replace)
+}
+
+fn publish_record(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+    replace: bool,
+) -> Result<bool, StoreError> {
     publish_with(directory, name.as_ref(), replace, |file| {
         file.write_all(bytes)?;
         Ok(())
@@ -1233,3 +1350,5 @@ fn publish_with(
     Ok(parent.sync_all().is_ok())
 }
 mod pages;
+
+mod transaction;

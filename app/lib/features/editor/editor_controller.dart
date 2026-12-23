@@ -41,6 +41,7 @@ class EditorController extends ChangeNotifier {
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
+    this.transferSelection,
     this.deleteSelection,
     this.copySelection,
     this.pasteSelection,
@@ -104,6 +105,8 @@ class EditorController extends ChangeNotifier {
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
   transformSelection;
+  final Future<EditorUpdate> Function(List<int>, int, EraserPoint)?
+  transferSelection;
   final Future<EditorUpdate> Function(List<int>)? deleteSelection;
   final Future<EditorUpdate?> Function(List<int>, bool)? copySelection;
   final Future<EditorUpdate> Function(EraserPoint)? pasteSelection;
@@ -443,14 +446,14 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> goToPage(int number) async {
+  Future<void> goToPage(int number, {bool jump = true}) async {
     if (!canReopen || number < 1 || number > pageCount) return;
     final id = pageIdAt(number - 1);
     final load = loadPage;
     if (!activatePage(id) && load != null) {
       await _replacePage(() => load(id));
     }
-    if (!_disposed && page.id == id) {
+    if (!_disposed && page.id == id && jump) {
       pageJump++;
       notifyListeners();
     }
@@ -807,6 +810,23 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  Future<List<int>> transferLasso(
+    List<int> ids,
+    int destination,
+    Offset position,
+  ) async {
+    final transfer = transferSelection;
+    if (transfer == null || ids.isEmpty) return const [];
+    final update = await _applyEdit(
+      () => transfer(
+        ids,
+        destination,
+        EraserPoint(x: position.dx, y: position.dy),
+      ),
+    );
+    return update?.restored.map((stroke) => stroke.id).toList() ?? const [];
+  }
+
   Future<void> deleteLasso(List<int> ids) async {
     final delete = deleteSelection;
     if (delete != null && ids.isNotEmpty) await _applyEdit(() => delete(ids));
@@ -865,36 +885,59 @@ class EditorController extends ChangeNotifier {
     if (command != null) await _applyEdit(() => command(value));
   }
 
-  void _applyUpdate(EditorUpdate update) {
-    final affectsCurrentPage = update.pageId == page.id;
-    final changesArtwork =
-        update.removed.isNotEmpty || update.restored.isNotEmpty;
+  void _applyArtworkUpdate(
+    int pageId,
+    PagePaper paper,
+    List<int> removedIds,
+    List<RenderedStroke> restored,
+  ) {
+    final affectsCurrentPage = pageId == page.id;
+    final changesArtwork = removedIds.isNotEmpty || restored.isNotEmpty;
     if (changesArtwork) {
-      final removed = update.removed.toSet();
+      final removed = removedIds.toSet();
       List<InkPath> applyArtwork(List<InkPath> ink) => [
         ...ink.where((mark) => !removed.contains(mark.id)),
-        ...update.restored.map(InkPath.committed),
+        ...restored.map(InkPath.committed),
       ]..sort((first, second) => first.id!.compareTo(second.id!));
 
       if (affectsCurrentPage) {
         _commitArtwork(applyArtwork(committed.value));
       } else {
         _artworkRevision++;
-        if (_cachedPages[update.pageId] case final cached?) {
-          _cachedPages[update.pageId] = (
+        if (_cachedPages[pageId] case final cached?) {
+          _cachedPages[pageId] = (
             details: cached.details,
             artwork: (
               paperRgb: cached.artwork.paperRgb,
-              paper: update.paper,
+              paper: paper,
               ink: applyArtwork(cached.artwork.ink),
             ),
           );
         }
-        _failedPages.remove(update.pageId);
-        unawaited(_loadNearby());
+        _failedPages.remove(pageId);
       }
     }
+  }
 
+  void _applyUpdate(EditorUpdate update) {
+    _applyArtworkUpdate(
+      update.pageId,
+      update.paper,
+      update.removed,
+      update.restored,
+    );
+    if (update.otherPage case final other?) {
+      _applyArtworkUpdate(
+        other.pageId,
+        other.paper,
+        other.removed,
+        other.restored,
+      );
+    }
+    final affectsCurrentPage = update.pageId == page.id;
+    if (!affectsCurrentPage || update.otherPage != null) {
+      unawaited(_loadNearby());
+    }
     if (update.pagePapers case final papers?) {
       for (var i = 0; i < papers.length; i++) {
         _papers[_pages[i].id] = papers[i];

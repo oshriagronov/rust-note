@@ -568,6 +568,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ids: Uint32List.fromList(ids),
             transform: transform,
           ),
+          transferSelection: (ids, destination, position) =>
+              session.transferSelection(
+                sourceId: controller.page.id,
+                destinationId: destination,
+                ids: Uint32List.fromList(ids),
+                position: position,
+              ),
           deleteSelection: (ids) => session.deleteSelection(
             pageId: controller.page.id,
             ids: Uint32List.fromList(ids),

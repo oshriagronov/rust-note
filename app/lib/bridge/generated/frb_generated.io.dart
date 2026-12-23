@@ -102,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
 
   @protected
+  PageArtworkUpdate dco_decode_box_autoadd_page_artwork_update(dynamic raw);
+
+  @protected
   PageDimensions dco_decode_box_autoadd_page_dimensions(dynamic raw);
 
   @protected
@@ -260,6 +263,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FontFormat? dco_decode_opt_box_autoadd_font_format(dynamic raw);
 
   @protected
+  PageArtworkUpdate? dco_decode_opt_box_autoadd_page_artwork_update(
+    dynamic raw,
+  );
+
+  @protected
   PageDimensions? dco_decode_opt_box_autoadd_page_dimensions(dynamic raw);
 
   @protected
@@ -293,6 +301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PageAction dco_decode_page_action(dynamic raw);
+
+  @protected
+  PageArtworkUpdate dco_decode_page_artwork_update(dynamic raw);
 
   @protected
   PageDimensions dco_decode_page_dimensions(dynamic raw);
@@ -441,6 +452,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LocalPreferences sse_decode_box_autoadd_local_preferences(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PageArtworkUpdate sse_decode_box_autoadd_page_artwork_update(
     SseDeserializer deserializer,
   );
 
@@ -635,6 +651,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PageArtworkUpdate? sse_decode_opt_box_autoadd_page_artwork_update(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PageDimensions? sse_decode_opt_box_autoadd_page_dimensions(
     SseDeserializer deserializer,
   );
@@ -678,6 +699,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PageAction sse_decode_page_action(SseDeserializer deserializer);
+
+  @protected
+  PageArtworkUpdate sse_decode_page_artwork_update(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PageDimensions sse_decode_page_dimensions(SseDeserializer deserializer);
@@ -849,6 +875,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_local_preferences(
     LocalPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_page_artwork_update(
+    PageArtworkUpdate self,
     SseSerializer serializer,
   );
 
@@ -1108,6 +1140,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_page_artwork_update(
+    PageArtworkUpdate? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_page_dimensions(
     PageDimensions? self,
     SseSerializer serializer,
@@ -1163,6 +1201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_page_action(PageAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_artwork_update(
+    PageArtworkUpdate self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_page_dimensions(

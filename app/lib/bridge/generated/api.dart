@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render`, `selection_clipboard`, `session`, `snapshot`
+// These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_ids`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<PageDimensions?>?> readPdfPageSizes({
@@ -216,6 +216,13 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<Uint8List> sharePdf({required List<int> ids});
 
+  Future<EditorUpdate> transferSelection({
+    required int sourceId,
+    required int destinationId,
+    required List<int> ids,
+    required EraserPoint position,
+  });
+
   Future<EditorUpdate> transformSelection({
     required int pageId,
     required List<int> ids,
@@ -377,6 +384,7 @@ class EditorDefaults {
 }
 
 class EditorUpdate {
+  final PageArtworkUpdate? otherPage;
   final int pageId;
   final List<PagePaper>? pagePapers;
   final Uint32List removed;
@@ -387,6 +395,7 @@ class EditorUpdate {
   final bool durable;
 
   const EditorUpdate({
+    this.otherPage,
     required this.pageId,
     this.pagePapers,
     required this.removed,
@@ -399,6 +408,7 @@ class EditorUpdate {
 
   @override
   int get hashCode =>
+      otherPage.hashCode ^
       pageId.hashCode ^
       pagePapers.hashCode ^
       removed.hashCode ^
@@ -413,6 +423,7 @@ class EditorUpdate {
       identical(this, other) ||
       other is EditorUpdate &&
           runtimeType == other.runtimeType &&
+          otherPage == other.otherPage &&
           pageId == other.pageId &&
           pagePapers == other.pagePapers &&
           removed == other.removed &&
@@ -659,6 +670,34 @@ class NotebookThumbnail {
 enum NotebookView { grid, list }
 
 enum PageAction { add, duplicate, clear, delete, move, setTemplate }
+
+class PageArtworkUpdate {
+  final int pageId;
+  final Uint32List removed;
+  final List<RenderedStroke> restored;
+  final PagePaper paper;
+
+  const PageArtworkUpdate({
+    required this.pageId,
+    required this.removed,
+    required this.restored,
+    required this.paper,
+  });
+
+  @override
+  int get hashCode =>
+      pageId.hashCode ^ removed.hashCode ^ restored.hashCode ^ paper.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PageArtworkUpdate &&
+          runtimeType == other.runtimeType &&
+          pageId == other.pageId &&
+          removed == other.removed &&
+          restored == other.restored &&
+          paper == other.paper;
+}
 
 class PageDimensions {
   final double width;
