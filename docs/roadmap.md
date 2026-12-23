@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**In progress** · RN-214 pull to add a page.
+**In progress** · RN-214 pull to add a page and RN-243 smoother scrolling through handwriting.
 
 **Ready** · RN-217 theme palette review, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
@@ -70,6 +70,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-243 | In progress | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. |
 | RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
 | RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
 
