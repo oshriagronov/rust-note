@@ -96,6 +96,11 @@ jobs:
 
   publish:
     name: Publish release with both packages and SideStore source
+    # Different tags build independently, but their release edits must serialize.
+    concurrency:
+      group: signed-release-publish
+      queue: max
+      cancel-in-progress: false
     needs: [tag, android, ios]
     runs-on: ubuntu-24.04
     permissions:
