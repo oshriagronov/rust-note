@@ -147,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FolderDeletionMode dco_decode_folder_deletion_mode(dynamic raw);
+
+  @protected
   FontFormat dco_decode_font_format(dynamic raw);
 
   @protected
@@ -493,6 +496,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FolderDeletionMode sse_decode_folder_deletion_mode(
+    SseDeserializer deserializer,
+  );
 
   @protected
   FontFormat sse_decode_font_format(SseDeserializer deserializer);
@@ -915,6 +923,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_folder_deletion_mode(
+    FolderDeletionMode self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_font_format(FontFormat self, SseSerializer serializer);

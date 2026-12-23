@@ -1,9 +1,11 @@
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
 };
 
+use serde::{Deserialize, Serialize};
 use tempfile::Builder;
 use uuid::{Uuid, Variant, Version};
 
@@ -12,9 +14,11 @@ use crate::{
     ink::StrokeGeometry,
     storage::{
         MANIFEST, PENDING_PREFIX, Store, StoreError, lock_directory, lock_notebook, modified_ms,
-        preview, read_manifest, read_notebook, write_manifest,
+        preview, publish, read_limited, read_manifest, read_notebook, write_manifest,
     },
-    workspace::{Folder, Organization, Preferences, WORKSPACE_FILE, Workspace},
+    workspace::{
+        Folder, MAX_WORKSPACE_BYTES, Organization, Preferences, WORKSPACE_FILE, Workspace,
+    },
 };
 
 const LIBRARY_DIRECTORY: &str = "notebooks-v1";
@@ -22,6 +26,7 @@ const LEGACY_DIRECTORY: &str = "notebook-v1";
 const LIBRARY_LOCK: &str = ".library.lock";
 const CREATE_PREFIX: &str = ".creating-";
 const DELETED_PREFIX: &str = ".deleted-";
+const FOLDER_DELETION_FILE: &str = ".folder-deletion.json";
 
 const PURGING_PREFIX: &str = ".deleted-purging-";
 
@@ -55,6 +60,18 @@ pub struct WorkspaceSnapshot {
     pub unreadable_notebooks: u32,
     pub folders: Vec<Folder>,
     pub preferences: Preferences,
+}
+
+pub enum FolderContents {
+    MoveUp,
+    Delete,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FolderDeletion {
+    folder_id: String,
+    notebook_ids: Vec<String>,
 }
 
 impl Library {
@@ -168,6 +185,85 @@ impl Library {
             folder.color = color;
             Ok(())
         })
+    }
+
+    pub fn delete_folder(&self, id: &str, contents: FolderContents) -> Result<bool, StoreError> {
+        let _lock = self.lock()?;
+        let mut workspace = self.live_workspace()?;
+        let Some(folder) = workspace.folders.get(id) else {
+            return Ok(true);
+        };
+        let parent = folder.parent_id.clone();
+        let mut removed = HashSet::from([id.to_owned()]);
+        let delete_contents = matches!(contents, FolderContents::Delete);
+        if delete_contents {
+            for folder in workspace.folders.values() {
+                let mut ancestors = std::iter::successors(folder.parent_id.as_ref(), |parent_id| {
+                    workspace.folders.get(*parent_id)?.parent_id.as_ref()
+                });
+                if ancestors.any(|ancestor| ancestor == id) {
+                    removed.insert(folder.id.clone());
+                }
+            }
+        }
+        workspace.folders.retain(|folder_id, folder| {
+            if folder.parent_id.as_deref() == Some(id) {
+                folder.parent_id.clone_from(&parent);
+            }
+            !removed.contains(folder_id)
+        });
+
+        let mut deletion = FolderDeletion {
+            folder_id: id.to_owned(),
+            notebook_ids: Vec::new(),
+        };
+        let mut moves = Vec::new();
+        for (book_id, organization) in &mut workspace.notebooks {
+            if !organization
+                .folder_id
+                .as_ref()
+                .is_some_and(|id| removed.contains(id))
+            {
+                continue;
+            }
+            organization.folder_id.clone_from(&parent);
+            if delete_contents && path_exists(&self.path_for_id(book_id)?)? {
+                let active = self.active_path(book_id)?;
+                let deleted = self.deleted_path(book_id)?;
+                if path_exists(&deleted)? {
+                    return Err(StoreError::Incomplete);
+                }
+                // Opening a new editor also takes the library lock, so this
+                // check can release each writer before checking the next one.
+                let _writer = lock_notebook(&active)?;
+                manifest_for_id(&active, book_id)?;
+                moves.push((active, deleted));
+                deletion.notebook_ids.push(book_id.clone());
+            }
+        }
+        if moves.is_empty() {
+            return workspace.write(&self.directory);
+        }
+
+        // The old workspace remains the rollback marker until every rename is durable.
+        let bytes = serde_json::to_vec(&deletion)?;
+        if !publish(&self.directory, FOLDER_DELETION_FILE, &bytes, false)? {
+            return Err(io::Error::other("Could not sync the folder deletion record").into());
+        }
+        let result = (|| {
+            for (active, deleted) in moves {
+                fs::rename(active, deleted)?;
+            }
+            File::open(&self.directory)?.sync_all()?;
+            workspace.write(&self.directory)
+        })();
+        match result {
+            Ok(durable) => Ok(durable && self.clear_folder_deletion().is_ok()),
+            Err(error) => {
+                self.rollback_folder_deletion(&deletion)?;
+                Err(error)
+            }
+        }
     }
 
     pub fn move_notebook(&self, id: &str, folder_id: Option<String>) -> Result<bool, StoreError> {
@@ -437,7 +533,42 @@ impl Library {
     }
 
     fn lock(&self) -> Result<File, StoreError> {
-        lock_directory(&self.directory, LIBRARY_LOCK)
+        let lock = lock_directory(&self.directory, LIBRARY_LOCK)?;
+        let path = self.directory.join(FOLDER_DELETION_FILE);
+        if path_exists(&path)? {
+            let bytes = read_limited(&path, MAX_WORKSPACE_BYTES)?;
+            let deletion: FolderDeletion = serde_json::from_slice(&bytes)?;
+            if Workspace::read(&self.directory)?
+                .folders
+                .contains_key(&deletion.folder_id)
+            {
+                self.rollback_folder_deletion(&deletion)?;
+            } else {
+                self.clear_folder_deletion()?;
+            }
+        }
+        Ok(lock)
+    }
+
+    fn rollback_folder_deletion(&self, deletion: &FolderDeletion) -> Result<(), StoreError> {
+        for id in &deletion.notebook_ids {
+            let active = self.path_for_id(id)?;
+            let deleted = self.deleted_path(id)?;
+            match (path_exists(&active)?, path_exists(&deleted)?) {
+                (true, false) => {}
+                (false, true) => fs::rename(deleted, active)?,
+                _ => return Err(StoreError::Incomplete),
+            }
+        }
+        self.clear_folder_deletion()
+    }
+
+    fn clear_folder_deletion(&self) -> Result<(), StoreError> {
+        let parent = File::open(&self.directory)?;
+        parent.sync_all()?;
+        fs::remove_file(self.directory.join(FOLDER_DELETION_FILE))?;
+        parent.sync_all()?;
+        Ok(())
     }
 
     fn list_locked(&self) -> Result<Vec<NotebookEntry>, StoreError> {

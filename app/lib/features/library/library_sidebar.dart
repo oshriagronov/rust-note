@@ -4,6 +4,8 @@ import '../../bridge/generated/api.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
+enum _FolderAction { newFolder, edit, delete }
+
 enum LibraryFilter { all, recent, favorites }
 
 extension FilterLabel on LibraryFilter {
@@ -25,6 +27,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.onFolder,
     required this.onExpand,
     required this.onEditFolder,
+    required this.onDeleteFolder,
     required this.onNewFolder,
     required this.onSettings,
     required this.enabled,
@@ -40,6 +43,7 @@ class LibrarySidebar extends StatelessWidget {
   final ValueChanged<LibraryFolder> onFolder;
   final ValueChanged<String> onExpand;
   final ValueChanged<LibraryFolder> onEditFolder;
+  final ValueChanged<LibraryFolder> onDeleteFolder;
   final ValueChanged<String?> onNewFolder;
   final VoidCallback onSettings;
   final bool enabled;
@@ -125,24 +129,26 @@ class LibrarySidebar extends StatelessWidget {
                         : colors.onSurfaceVariant,
                   ),
                 ),
-                PopupMenuButton<bool>(
+                PopupMenuButton<_FolderAction>(
                   enabled: enabled,
                   tooltip: label('Folder options', 'אפשרויות תיקייה'),
-                  onSelected: (newFolder) {
-                    if (newFolder) {
-                      onNewFolder(folder.id);
-                    } else {
-                      onEditFolder(folder);
-                    }
+                  onSelected: (action) => switch (action) {
+                    _FolderAction.newFolder => onNewFolder(folder.id),
+                    _FolderAction.edit => onEditFolder(folder),
+                    _FolderAction.delete => onDeleteFolder(folder),
                   },
                   itemBuilder: (_) => [
                     PopupMenuItem(
-                      value: true,
+                      value: _FolderAction.newFolder,
                       child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
                     ),
                     PopupMenuItem(
-                      value: false,
+                      value: _FolderAction.edit,
                       child: Text(label('Edit folder', 'עריכת תיקייה')),
+                    ),
+                    PopupMenuItem(
+                      value: _FolderAction.delete,
+                      child: Text(label('Delete folder', 'מחיקת תיקייה')),
                     ),
                   ],
                 ),

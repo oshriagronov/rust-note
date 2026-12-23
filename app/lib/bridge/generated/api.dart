@@ -8,7 +8,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render`, `selection_clipboard`, `session`, `snapshot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
 
 Future<List<PageDimensions?>?> readPdfPageSizes({
   required String path,
@@ -48,6 +48,11 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
   });
 
   Future<bool> delete({required String id});
+
+  Future<bool> deleteFolder({
+    required String id,
+    required FolderDeletionMode mode,
+  });
 
   Future<bool> editFolder({
     required String id,
@@ -433,6 +438,8 @@ class EraserPoint {
           x == other.x &&
           y == other.y;
 }
+
+enum FolderDeletionMode { moveContentsUp, deleteContents }
 
 class FontFormat {
   final bool bold;
