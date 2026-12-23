@@ -31,6 +31,7 @@ import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
@@ -832,7 +833,7 @@ void main() {
       await _tap(tester, find.byTooltip('Pink ink'));
       expect(find.text('Dotted'), findsNothing);
       await _tap(tester, find.byTooltip('Line style'));
-      await _tap(tester, find.widgetWithText(MenuItemButton, 'Dotted'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Dotted'));
       expect(controller.line, StrokeLine.dotted);
       await drawAt(.65);
       expect(find.byTooltip('Pink ink').hitTestable(), findsNothing);
@@ -4209,19 +4210,9 @@ void main() {
 
       Finder row(String name) => find.widgetWithText(ListTile, name);
       Future<void> openDelete(String name, {bool hebrew = false}) async {
-        await _tap(
-          tester,
-          find.descendant(
-            of: row(name),
-            matching: find.byTooltip(
-              hebrew ? 'אפשרויות תיקייה' : 'Folder options',
-            ),
-          ),
-        );
-        await _tap(
-          tester,
-          _menuItem(hebrew ? 'מחיקת תיקייה' : 'Delete folder'),
-        );
+        await tester.longPress(row(name));
+        await tester.pumpAndSettle();
+        await _tap(tester, _menuItem(hebrew ? 'מחיקה' : 'Delete'));
         expect(
           find.text(hebrew ? 'למחוק את ״$name״?' : 'Delete “$name”?'),
           findsOneWidget,
@@ -4358,8 +4349,9 @@ void main() {
       await _tap(tester, find.byTooltip('New folder'));
       await _name(tester, 'Folder name', 'School', 'Create', color: 'Purple');
       await _waitFor(tester, find.text('School'));
-      await _tap(tester, find.byTooltip('Folder options'));
-      await _tap(tester, _menuItem('New subfolder'));
+      await tester.longPress(find.widgetWithText(ListTile, 'School'));
+      await tester.pumpAndSettle();
+      await _tap(tester, _menuItem('Insert folder'));
       await _name(tester, 'Folder name', 'Science', 'Create');
       await _waitFor(tester, find.widgetWithText(ListTile, 'Science'));
       expect(_folderTile(tester, 'School').selected, isFalse);
@@ -4403,7 +4395,15 @@ void main() {
       await _tap(tester, find.byTooltip('Notebook options'));
       await _tap(tester, _menuItem('Move notebook'));
       expect(find.text('Unfiled'), findsOneWidget);
-      await _tap(tester, find.text('School / Science'));
+      final picker = find.byType(Dialog);
+      await _tap(
+        tester,
+        find.descendant(of: picker, matching: find.byTooltip('Expand folder')),
+      );
+      await _tap(
+        tester,
+        find.descendant(of: picker, matching: find.text('Science')),
+      );
       await _waitFor(tester, _enabledNewNotebook());
       final physics = find.byKey(const ValueKey('first-notebook'));
       final folderLabel = find.descendant(
@@ -4694,7 +4694,10 @@ Future<void> _name(
       ),
     );
   }
-  await _tap(tester, find.text(action));
+  await _tap(
+    tester,
+    field == 'Folder name' ? find.byTooltip(action) : find.text(action),
+  );
 }
 
 Future<void> _selectSetting(
@@ -4707,10 +4710,10 @@ Future<void> _selectSetting(
     tester,
     find.descendant(
       of: row,
-      matching: find.byWidgetPredicate((widget) => widget is DropdownButton),
+      matching: find.byWidgetPredicate((widget) => widget is AppMenuButton),
     ),
   );
-  await _tap(tester, find.text(value).last);
+  await _tap(tester, _menuItem(value));
 }
 
 Finder _menuItem(String title) => find.ancestor(

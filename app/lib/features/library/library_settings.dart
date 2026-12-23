@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import 'editor_settings.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
@@ -247,7 +248,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         if (!popped && _section != null) setState(() => _section = null);
       },
       child: Theme(
-        data: ThemeData(colorScheme: colors),
+        data: appTheme(colors),
         child: Scaffold(
           backgroundColor: background,
           body: SafeArea(
@@ -753,20 +754,11 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     LocalPreferences Function(T) update,
   ) => ListTile(
     title: Text(title),
-    trailing: DropdownButtonHideUnderline(
-      child: DropdownButton<T>(
-        value: selected,
-        icon: const Icon(Icons.unfold_more_rounded, size: 20),
-        items: [
-          for (final entry in options.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-        ],
-        onChanged: _busy
-            ? null
-            : (value) {
-                if (value != null) _change(update(value));
-              },
-      ),
+    trailing: PopupChoice<T>(
+      value: selected,
+      options: options,
+      icon: const Icon(Icons.unfold_more_rounded, size: 20),
+      onChanged: _busy ? null : (value) => _change(update(value)),
     ),
   );
 }

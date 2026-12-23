@@ -40,6 +40,7 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
     required String name,
     String? parentId,
     int? color,
+    String? emoji,
   });
 
   Future<LibraryChange> createInFolder({
@@ -58,6 +59,7 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
     required String id,
     required String name,
     int? color,
+    String? emoji,
   });
 
   Future<void> exportBackup({required String id, required String destination});
@@ -536,17 +538,23 @@ class LibraryFolder {
   final String name;
   final String? parentId;
   final int? color;
+  final String? emoji;
 
   const LibraryFolder({
     required this.id,
     required this.name,
     this.parentId,
     this.color,
+    this.emoji,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^ name.hashCode ^ parentId.hashCode ^ color.hashCode;
+      id.hashCode ^
+      name.hashCode ^
+      parentId.hashCode ^
+      color.hashCode ^
+      emoji.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -556,7 +564,8 @@ class LibraryFolder {
           id == other.id &&
           name == other.name &&
           parentId == other.parentId &&
-          color == other.color;
+          color == other.color &&
+          emoji == other.emoji;
 }
 
 class LocalPreferences {

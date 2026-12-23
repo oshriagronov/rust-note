@@ -17,6 +17,7 @@ import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
+import '../../popup_menu.dart';
 import 'editor_toolbar.dart';
 import 'eraser_preview.dart';
 import 'laser.dart';
@@ -701,19 +702,18 @@ class WritingCanvasState extends State<WritingCanvas>
   ) {
     final label = widget.label;
     final items = frame == null
-        ? [(_LassoAction.paste, Icons.content_paste, label('Paste', 'הדבקה'))]
+        ? [(_LassoAction.paste, label('Paste', 'הדבקה'))]
         : [
-            (_LassoAction.copy, Icons.content_copy, label('Copy', 'העתקה')),
-            (_LassoAction.cut, Icons.content_cut, label('Cut', 'גזירה')),
-            (
-              _LassoAction.delete,
-              Icons.delete_outline,
-              label('Delete', 'מחיקה'),
-            ),
+            (_LassoAction.copy, label('Copy', 'העתקה')),
+            (_LassoAction.cut, label('Cut', 'גזירה')),
+            (_LassoAction.delete, label('Delete', 'מחיקה')),
           ];
+    final style = Theme.of(context).popupMenuTheme.labelTextStyle?.resolve({});
     final size = Size(
       math.min(168, view.viewport.width),
-      48.0 * items.length + 4,
+      popupRowHeight * items.length +
+          16 +
+          (frame == null ? 0 : popupDivider.height),
     );
     final rect =
         frame?.menuRect(view.viewport, size) ??
@@ -730,22 +730,36 @@ class WritingCanvasState extends State<WritingCanvas>
             size);
     return Positioned.fromRect(
       rect: rect,
-      child: EditorPalette(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (action, icon, title) in items)
-              Expanded(
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    alignment: AlignmentDirectional.centerStart,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: popupDuration(context),
+        curve: Curves.easeOutCubic,
+        builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+        child: PopupSurface(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (action, title) in items) ...[
+                  if (action == _LassoAction.delete) popupDivider,
+                  Expanded(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: popupRowPadding,
+                        foregroundColor: style?.color,
+                        textStyle: style,
+                        shape: const RoundedRectangleBorder(),
+                        alignment: AlignmentDirectional.centerStart,
+                      ),
+                      onPressed: () => _runSelectionAction(action, view),
+                      child: Text(title),
+                    ),
                   ),
-                  onPressed: () => _runSelectionAction(action, view),
-                  icon: Icon(icon),
-                  label: Text(title),
-                ),
-              ),
-          ],
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -36,6 +36,13 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 - Keep native Swift or Kotlin code and new dependencies proportional to a measured need. Check maintenance and licensing for new dependencies. Keep account, cloud, backend, collaboration, AI, web, and desktop features outside the project scope. Audio features are limited to local notebook recording, editing, and offline playback.
 - Keep tablet layouts usable in portrait and landscape, with Hebrew RTL for UI and handwriting coordinates independent of writing direction.
 
+## Popup menus
+
+- Use the shared theme and controls in `app/lib/popup_menu.dart` for every popup menu, including settings choices, editor tools and long-press actions. Keep square corners, a thin neutral outline, a near-black surface in dark mode and white in light mode. Avoid local shape, tint or elevation overrides.
+- Open menus with `AppMenuButton` or `showAppMenu`. Custom panels use `showFadingPopup`. Fade the whole panel at its final size in 160 ms and honor reduced motion. Avoid unfolding or staggered rows.
+- Use `popupAction` for text-only actions with regular 16 logical pixel labels, 52 logical pixel minimum rows and 24 logical pixels of horizontal padding. Separate related groups with `popupDivider` and isolate Delete at the bottom. Preserve selection indicators and visual tool samples where needed. Mirror alignment in Hebrew.
+- The folder long-press menu is the reference layout. Group Insert folder, then Edit and Rename together, then Delete. Keep the two inset rules and the existing deletion confirmation.
+
 ## Verification and updates
 
 - Use the pinned toolchains and commands in [CONTRIBUTING.md](CONTRIBUTING.md). Apply this guide's timing to the checks listed there and in the roadmap. Reserve full test suites, benchmarks, device builds, and emulator or simulator runs for pre-merge verification. For documentation-only changes, use a quick diff check.

@@ -118,7 +118,9 @@ fn folder_deletion_moves_contents_and_recovers_deleted_notebooks_without_the_fol
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();
     let folder = |name: &str, parent_id| {
-        library.create_folder(name.into(), parent_id, None).unwrap();
+        library
+            .create_folder(name.into(), parent_id, None, None)
+            .unwrap();
         library
             .workspace()
             .unwrap()
@@ -225,7 +227,9 @@ fn folder_deletion_moves_contents_and_recovers_deleted_notebooks_without_the_fol
 fn interrupted_folder_deletion_rolls_back_until_the_workspace_commits() {
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();
-    library.create_folder("Parent".into(), None, None).unwrap();
+    library
+        .create_folder("Parent".into(), None, None, None)
+        .unwrap();
     let folder = library.workspace().unwrap().folders.remove(0).id;
     let first = library
         .create_in_folder("First", Some(&folder))
@@ -432,13 +436,13 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
     assert_eq!(initial.notebooks[0].organization.folder_id, None);
     assert!(
         library
-            .create_folder("School".into(), None, Some(0x7155a6))
+            .create_folder("School".into(), None, Some(0x7155a6), None)
             .unwrap()
     );
     let parent = library.workspace().unwrap().folders.pop().unwrap();
     assert!(
         library
-            .create_folder("Physics".into(), Some(parent.id.clone()), None)
+            .create_folder("Physics".into(), Some(parent.id.clone()), None, None)
             .unwrap()
     );
     let child = library
@@ -450,7 +454,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         .unwrap();
     assert!(
         library
-            .edit_folder(&child.id, "Mechanics", Some(0x276a96))
+            .edit_folder(&child.id, "Mechanics", Some(0x276a96), None)
             .unwrap()
     );
 
@@ -556,7 +560,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         ));
     }
     assert!(matches!(
-        library.edit_folder(&child.id, "", None),
+        library.edit_folder(&child.id, "", None, None),
         Err(StoreError::InvalidWorkspace)
     ));
     assert_eq!(
@@ -744,4 +748,47 @@ fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
     let canvas = library.open_notebook(&canvas.entry.id).unwrap();
     assert!(canvas.notebook().manifest().infinite_canvas);
     assert_eq!(canvas.edit_state(1).unwrap().0, Paper::Blank);
+}
+
+#[test]
+fn folder_markers_replace_each_other_and_reopen_without_changing_names() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    library
+        .create_folder("Lab ⭐".into(), None, Some(0x7155a6), None)
+        .unwrap();
+    let path = support.path().join("notebooks-v1/.workspace.json");
+    assert!(!fs::read_to_string(&path).unwrap().contains("emoji"));
+    let prior = Library::open(support.path())
+        .unwrap()
+        .workspace()
+        .unwrap()
+        .folders
+        .pop()
+        .unwrap();
+    assert_eq!(prior.emoji, None);
+    library
+        .edit_folder(&prior.id, &prior.name, None, Some("❤️".into()))
+        .unwrap();
+    let saved = fs::read(&path).unwrap();
+    for (color, symbol) in [(Some(123), "⭐"), (None, "bad"), (None, "⭐⭐")] {
+        assert!(
+            library
+                .edit_folder(&prior.id, "Wrong", color, Some(symbol.into()))
+                .is_err()
+        );
+        assert_eq!(saved, fs::read(&path).unwrap());
+    }
+    let reopened = Library::open(support.path()).unwrap();
+    let folder = reopened.workspace().unwrap().folders.pop().unwrap();
+    assert_eq!(folder.name, "Lab ⭐");
+    assert_eq!(folder.emoji.as_deref(), Some("❤️"));
+    assert_eq!(folder.color, None);
+    reopened
+        .edit_folder(&folder.id, &folder.name, prior.color, None)
+        .unwrap();
+    assert_eq!(reopened.workspace().unwrap().folders, vec![prior]);
+    reopened
+        .create_folder("New".into(), None, None, Some("⭐".into()))
+        .unwrap();
 }

@@ -5,10 +5,8 @@ const _blue = Color(0xff4576ff);
 Future<T?> _popover<T>(BuildContext context, Widget child) {
   final button = context.findRenderObject()! as RenderBox;
   final anchor = button.localToGlobal(button.size.bottomCenter(Offset.zero));
-  return showDialog<T>(
+  return showFadingPopup<T>(
     context: context,
-    barrierColor: Colors.transparent,
-    useSafeArea: false,
     builder: (ctx) => LayoutBuilder(
       builder: (ctx, bounds) {
         final insets = MediaQuery.paddingOf(ctx);
@@ -24,48 +22,28 @@ Future<T?> _popover<T>(BuildContext context, Widget child) {
           insets.top,
           bounds.maxHeight - insets.bottom - 100,
         );
-        final surface = Theme.of(ctx).colorScheme.surface;
         return Stack(
           children: [
             Positioned(
               top: top,
               left: left,
               width: width,
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 14,
-                    width: width,
-                    child: CustomPaint(
-                      painter: _Arrow(
-                        (anchor.dx - left).clamp(28, width - 28),
-                        surface,
-                      ),
-                    ),
+              child: PopupSurface(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight:
+                        (bounds.maxHeight -
+                                top -
+                                insets.bottom -
+                                MediaQuery.viewInsetsOf(ctx).bottom -
+                                22)
+                            .clamp(72.0, bounds.maxHeight),
                   ),
-                  Material(
-                    color: surface,
-                    elevation: 12,
-                    shadowColor: Colors.black38,
-                    borderRadius: BorderRadius.circular(22),
-                    clipBehavior: Clip.antiAlias,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight:
-                            (bounds.maxHeight -
-                                    top -
-                                    insets.bottom -
-                                    MediaQuery.viewInsetsOf(ctx).bottom -
-                                    22)
-                                .clamp(72.0, bounds.maxHeight),
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: child,
-                      ),
-                    ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: child,
                   ),
-                ],
+                ),
               ),
             ),
           ],
@@ -73,26 +51,6 @@ Future<T?> _popover<T>(BuildContext context, Widget child) {
       },
     ),
   );
-}
-
-class _Arrow extends CustomPainter {
-  const _Arrow(this.x, this.color);
-  final double x;
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawPath(
-      Path()
-        ..moveTo(x - 14, 15)
-        ..lineTo(x, 0)
-        ..lineTo(x + 14, 15)
-        ..close(),
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Arrow old) => x != old.x || color != old.color;
 }
 
 Widget _disc(Widget child, bool selected, {Color? fill}) => Container(

@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../platform/document_import.dart';
 import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
@@ -237,11 +238,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
   }
 
-  Future<void> _editFolder({LibraryFolder? folder, String? parentId}) async {
+  Future<void> _editFolder({
+    LibraryFolder? folder,
+    String? parentId,
+    bool renameOnly = false,
+  }) async {
     final edit = await folderDialog(
       context,
       folder: folder,
       nested: parentId != null,
+      renameOnly: renameOnly,
+      onDelete: folder == null ? null : () => _deleteFolder(folder),
     );
     if (edit == null || !mounted) return;
     await _change((library) async {
@@ -250,12 +257,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
           id: folder.id,
           name: edit.name,
           color: edit.color,
+          emoji: edit.emoji,
         );
       }
       final durable = await library.createFolder(
         name: edit.name,
         parentId: parentId,
         color: edit.color,
+        emoji: edit.emoji,
       );
       if (mounted && parentId != null) setState(() => _expanded.add(parentId));
       return durable;
@@ -278,6 +287,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           context,
           book,
           _workspace!.folders,
+          createFolder: () async {
+            await _editFolder();
+            return _workspace!.folders;
+          },
         );
         if (target != null && mounted && target.folder != book.folderId) {
           await _change(
@@ -824,11 +837,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
         _scaffold.currentState?.closeDrawer();
         setState(() => _folder = folder);
       },
-      onExpand: (id) => setState(() {
-        if (!_expanded.remove(id)) _expanded.add(id);
+      onExpansionChanged: (ids) => setState(() {
+        _expanded
+          ..clear()
+          ..addAll(ids);
       }),
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),
+      onRenameFolder: (folder) => _editFolder(folder: folder, renameOnly: true),
       onDeleteFolder: _deleteFolder,
       onSettings: _settings,
     );
@@ -952,7 +968,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           onPressed: _busy ? null : _restoreBackup,
                           icon: const Icon(Icons.file_open_outlined),
                         ),
-                        PopupMenuButton<NotebookSort>(
+                        AppMenuButton<NotebookSort>(
                           tooltip: _label('Sort by', 'מיון לפי'),
                           enabled: !_busy,
                           icon: const Icon(Icons.sort),

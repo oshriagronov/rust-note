@@ -17,6 +17,7 @@ import 'editor_toolbar.dart';
 import 'page_browser.dart';
 import '../../platform/file_share.dart';
 import '../../platform/photo_picker.dart';
+import '../../popup_menu.dart';
 import '../../rendering/page_image.dart';
 import 'share_sheet.dart';
 import 'stroke_capture.dart';
@@ -738,21 +739,18 @@ class _TextEntryState extends State<_TextEntry> {
                       : null,
                 ),
               ),
-              DropdownButton<double>(
+              PopupChoice<double>(
                 value: _size,
                 onChanged: _busy
                     ? null
-                    : (size) => setState(() => _size = size!),
-                items: [
-                  for (final (size, title) in [
-                    if (!const [16.0, 24.0, 36.0].contains(widget.initialSize))
-                      (widget.initialSize, '${widget.initialSize.toInt()} pt'),
-                    (16.0, label('Small', 'קטן')),
-                    (24.0, label('Medium', 'בינוני')),
-                    (36.0, label('Large', 'גדול')),
-                  ])
-                    DropdownMenuItem(value: size, child: Text(title)),
-                ],
+                    : (size) => setState(() => _size = size),
+                options: {
+                  if (!const [16.0, 24.0, 36.0].contains(widget.initialSize))
+                    widget.initialSize: '${widget.initialSize.toInt()} pt',
+                  16: label('Small', 'קטן'),
+                  24: label('Medium', 'בינוני'),
+                  36: label('Large', 'גדול'),
+                },
               ),
             ],
           ),

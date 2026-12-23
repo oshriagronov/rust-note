@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
@@ -138,72 +139,40 @@ class _NotebookTile extends StatelessWidget {
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
         Builder(
-          builder: (menuContext) => PopupMenuButton<NotebookAction>(
+          builder: (menuContext) => AppMenuButton<NotebookAction>(
             enabled: onAction != null,
             position: PopupMenuPosition.under,
             icon: const Icon(Icons.more_horiz_rounded),
-            color: colors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: colors.outlineVariant.withValues(alpha: .5),
-              ),
-            ),
             tooltip: label('Notebook options', 'אפשרויות מחברת'),
             onSelected: (action) {
               final box = menuContext.findRenderObject() as RenderBox;
               onAction?.call(action, box.localToGlobal(Offset.zero) & box.size);
             },
             itemBuilder: (_) => [
-              for (final (action, icon, name) in [
-                (
-                  NotebookAction.favorite,
-                  book.favorite
-                      ? Icons.star_rounded
-                      : Icons.star_outline_rounded,
-                  book.favorite
-                      ? label('Remove from favorites', 'הסרה מהמועדפים')
-                      : label('Add to favorites', 'הוספה למועדפים'),
-                ),
-                (
-                  NotebookAction.move,
-                  Icons.drive_file_move_outline,
-                  label('Move notebook', 'העברת מחברת'),
-                ),
-                (
-                  NotebookAction.rename,
-                  Icons.edit_outlined,
-                  label('Rename notebook', 'שינוי שם המחברת'),
-                ),
-                (
-                  NotebookAction.backup,
-                  Icons.file_download_outlined,
-                  label('Export notebook backup', 'ייצוא גיבוי מחברת'),
-                ),
-                (
-                  NotebookAction.delete,
-                  Icons.delete_outline,
-                  label('Delete notebook', 'מחיקת מחברת'),
-                ),
-              ]) ...[
-                if (action == NotebookAction.backup) const PopupMenuDivider(),
-                PopupMenuItem(
-                  value: action,
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        size: 21,
-                        color: action == NotebookAction.delete
-                            ? colors.error
-                            : colors.primary,
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(child: Text(name)),
-                    ],
-                  ),
-                ),
-              ],
+              popupAction(
+                NotebookAction.favorite,
+                book.favorite
+                    ? label('Remove from favorites', 'הסרה מהמועדפים')
+                    : label('Add to favorites', 'הוספה למועדפים'),
+              ),
+              popupAction(
+                NotebookAction.move,
+                label('Move notebook', 'העברת מחברת'),
+              ),
+              popupAction(
+                NotebookAction.rename,
+                label('Rename notebook', 'שינוי שם המחברת'),
+              ),
+              popupDivider,
+              popupAction(
+                NotebookAction.backup,
+                label('Export notebook backup', 'ייצוא גיבוי מחברת'),
+              ),
+              popupDivider,
+              popupAction(
+                NotebookAction.delete,
+                label('Delete notebook', 'מחיקת מחברת'),
+              ),
             ],
           ),
         ),

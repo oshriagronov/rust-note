@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
 
 typedef SettingsLabel = String Function(String, String);
@@ -192,17 +193,10 @@ class EditorSettings extends StatelessWidget {
       ValueChanged<int> changed,
     ) => ListTile(
       title: Text(name),
-      trailing: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: selected,
-          items: [
-            for (final (index, text) in labels.indexed)
-              DropdownMenuItem(value: index, child: Text(text)),
-          ],
-          onChanged: (value) {
-            if (value != null) changed(value);
-          },
-        ),
+      trailing: PopupChoice<int>(
+        value: selected,
+        options: labels.asMap(),
+        onChanged: changed,
       ),
     );
     Widget toggle(
@@ -355,19 +349,11 @@ class EditorSettings extends StatelessWidget {
               border: const OutlineInputBorder(),
               isDense: true,
             ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                isDense: true,
-                isExpanded: true,
-                value: index,
-                items: [
-                  for (final (i, text) in options.indexed)
-                    DropdownMenuItem(value: i, child: Text(text)),
-                ],
-                onChanged: (v) {
-                  if (v != null) pick(v);
-                },
-              ),
+            child: PopupChoice<int>(
+              expanded: true,
+              value: index,
+              options: options.asMap(),
+              onChanged: pick,
             ),
           ),
         );

@@ -163,9 +163,10 @@ impl Library {
         name: String,
         parent_id: Option<String>,
         color: Option<u32>,
+        emoji: Option<String>,
     ) -> Result<bool, StoreError> {
         self.update_workspace(|workspace| {
-            workspace.create_folder(name, parent_id, color)?;
+            workspace.create_folder(name, parent_id, color, emoji)?;
             Ok(())
         })
     }
@@ -175,6 +176,7 @@ impl Library {
         id: &str,
         name: &str,
         color: Option<u32>,
+        emoji: Option<String>,
     ) -> Result<bool, StoreError> {
         self.update_workspace(|workspace| {
             let folder = workspace
@@ -183,6 +185,7 @@ impl Library {
                 .ok_or(StoreError::FolderNotFound)?;
             folder.name = name.trim().to_owned();
             folder.color = color;
+            folder.emoji = emoji;
             Ok(())
         })
     }

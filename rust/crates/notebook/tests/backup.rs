@@ -472,7 +472,9 @@ fn expect_disk_full<T>(result: Result<T, StoreError>) {
 fn restored_canvas_retains_layout_grid_history_and_edge_ink_without_folder_membership() {
     let root = tempfile::tempdir().unwrap();
     let library = Library::open(root.path()).unwrap();
-    library.create_folder("Maps".into(), None, None).unwrap();
+    library
+        .create_folder("Maps".into(), None, None, None)
+        .unwrap();
     let folder = library.workspace().unwrap().folders.pop().unwrap();
     let book = library
         .create_with_layout("Sketch", Some(&folder.id), true)

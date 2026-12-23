@@ -186,6 +186,7 @@ fn wire__crate__api__NotebookLibrary_create_folder_impl(
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_parent_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_color = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_emoji = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -209,6 +210,7 @@ fn wire__crate__api__NotebookLibrary_create_folder_impl(
                             api_name,
                             api_parent_id,
                             api_color,
+                            api_emoji,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -412,6 +414,7 @@ fn wire__crate__api__NotebookLibrary_edit_folder_impl(
             let api_id = <String>::sse_decode(&mut deserializer);
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_color = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_emoji = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -435,6 +438,7 @@ fn wire__crate__api__NotebookLibrary_edit_folder_impl(
                             api_id,
                             api_name,
                             api_color,
+                            api_emoji,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -3518,11 +3522,13 @@ impl SseDecode for crate::api::LibraryFolder {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_parentId = <Option<String>>::sse_decode(deserializer);
         let mut var_color = <Option<u32>>::sse_decode(deserializer);
+        let mut var_emoji = <Option<String>>::sse_decode(deserializer);
         return crate::api::LibraryFolder {
             id: var_id,
             name: var_name,
             parent_id: var_parentId,
             color: var_color,
+            emoji: var_emoji,
         };
     }
 }
@@ -4833,6 +4839,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::LibraryFolder {
             self.name.into_into_dart().into_dart(),
             self.parent_id.into_into_dart().into_dart(),
             self.color.into_into_dart().into_dart(),
+            self.emoji.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5572,6 +5579,7 @@ impl SseEncode for crate::api::LibraryFolder {
         <String>::sse_encode(self.name, serializer);
         <Option<String>>::sse_encode(self.parent_id, serializer);
         <Option<u32>>::sse_encode(self.color, serializer);
+        <Option<String>>::sse_encode(self.emoji, serializer);
     }
 }
 

@@ -95,6 +95,7 @@ abstract class RustLibApi extends BaseApi {
     required String name,
     String? parentId,
     int? color,
+    String? emoji,
   });
 
   Future<LibraryChange> crateApiNotebookLibraryCreateInFolder({
@@ -119,6 +120,7 @@ abstract class RustLibApi extends BaseApi {
     required String id,
     required String name,
     int? color,
+    String? emoji,
   });
 
   Future<void> crateApiNotebookLibraryExportBackup({
@@ -512,6 +514,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String name,
     String? parentId,
     int? color,
+    String? emoji,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -524,6 +527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(name, serializer);
           sse_encode_opt_String(parentId, serializer);
           sse_encode_opt_box_autoadd_u_32(color, serializer);
+          sse_encode_opt_String(emoji, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -536,7 +540,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookLibraryCreateFolderConstMeta,
-        argValues: [that, name, parentId, color],
+        argValues: [that, name, parentId, color, emoji],
         apiImpl: this,
       ),
     );
@@ -545,7 +549,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotebookLibraryCreateFolderConstMeta =>
       const TaskConstMeta(
         debugName: "NotebookLibrary_create_folder",
-        argNames: ["that", "name", "parentId", "color"],
+        argNames: ["that", "name", "parentId", "color", "emoji"],
       );
 
   @override
@@ -672,6 +676,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String id,
     required String name,
     int? color,
+    String? emoji,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -684,6 +689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(id, serializer);
           sse_encode_String(name, serializer);
           sse_encode_opt_box_autoadd_u_32(color, serializer);
+          sse_encode_opt_String(emoji, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -696,7 +702,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookLibraryEditFolderConstMeta,
-        argValues: [that, id, name, color],
+        argValues: [that, id, name, color, emoji],
         apiImpl: this,
       ),
     );
@@ -705,7 +711,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotebookLibraryEditFolderConstMeta =>
       const TaskConstMeta(
         debugName: "NotebookLibrary_edit_folder",
-        argNames: ["that", "id", "name", "color"],
+        argNames: ["that", "id", "name", "color", "emoji"],
       );
 
   @override
@@ -3060,13 +3066,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LibraryFolder dco_decode_library_folder(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return LibraryFolder(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       parentId: dco_decode_opt_String(arr[2]),
       color: dco_decode_opt_box_autoadd_u_32(arr[3]),
+      emoji: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -4042,11 +4049,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_parentId = sse_decode_opt_String(deserializer);
     var var_color = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_emoji = sse_decode_opt_String(deserializer);
     return LibraryFolder(
       id: var_id,
       name: var_name,
       parentId: var_parentId,
       color: var_color,
+      emoji: var_emoji,
     );
   }
 
@@ -5246,6 +5255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.name, serializer);
     sse_encode_opt_String(self.parentId, serializer);
     sse_encode_opt_box_autoadd_u_32(self.color, serializer);
+    sse_encode_opt_String(self.emoji, serializer);
   }
 
   @protected
@@ -5976,11 +5986,13 @@ class NotebookLibraryImpl extends RustOpaque implements NotebookLibrary {
     required String name,
     String? parentId,
     int? color,
+    String? emoji,
   }) => RustLib.instance.api.crateApiNotebookLibraryCreateFolder(
     that: this,
     name: name,
     parentId: parentId,
     color: color,
+    emoji: emoji,
   );
 
   Future<LibraryChange> createInFolder({
@@ -6008,11 +6020,13 @@ class NotebookLibraryImpl extends RustOpaque implements NotebookLibrary {
     required String id,
     required String name,
     int? color,
+    String? emoji,
   }) => RustLib.instance.api.crateApiNotebookLibraryEditFolder(
     that: this,
     id: id,
     name: name,
     color: color,
+    emoji: emoji,
   );
 
   Future<void> exportBackup({
