@@ -15,6 +15,7 @@ import '../../platform/zoom_haptics.dart';
 import '../../rendering/artwork_images.dart';
 import '../../rendering/ink_path.dart';
 import '../../rendering/paper.dart';
+import '../../rendering/scroll_ink.dart';
 import 'document_view.dart';
 import 'editor_controller.dart';
 import '../../popup_menu.dart';
@@ -231,6 +232,8 @@ class WritingCanvasState extends State<WritingCanvas>
     _pull.dispose();
     _eraserTip.dispose();
     _laser.dispose();
+    _scrollEnd?.cancel();
+    _scrollInk.dispose();
     super.dispose();
   }
 
@@ -1253,6 +1256,26 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
+  final _scrollInk = ScrollInkCache();
+  Timer? _scrollEnd;
+
+  void _prepareScrollInk(DocumentView document) {
+    if (document.layout.infiniteCanvas) return;
+    final center = document.primary;
+    final nearby = <List<InkPath>, Size>{};
+    for (final i in [center, center + 1, center - 1]) {
+      if (i < 0 || i >= document.layout.pages.length) continue;
+      final marks = _pageMarks(i);
+      if (marks.length >= 48) nearby[marks] = document.layout.pages[i];
+    }
+    _scrollInk.prepare(nearby);
+    if (_reported == document || _reported == null) return;
+    _scrollEnd?.cancel();
+    _scrollEnd = Timer(const Duration(milliseconds: 110), () {
+      setState(() => _scrollEnd = null);
+    });
+  }
+
   void _reportViewport(DocumentView document, int primary) {
     if (_reported == document) {
       if (!_controller.pageReady && _controller.canReopen) {
@@ -1335,6 +1358,7 @@ class WritingCanvasState extends State<WritingCanvas>
           _lastLassoTap = null;
           _lassoMenu = null;
         }
+        _prepareScrollInk(document);
         _reportViewport(
           document,
           reset || jumped || changedPages ? index : document.primary,
@@ -1530,6 +1554,7 @@ class WritingCanvasState extends State<WritingCanvas>
     final cached = active ? null : _controller.artworkAt(id);
     return _PageLayer(
       key: ValueKey(id),
+      scrollInk: _scrollEnd == null ? null : _scrollInk,
       view: document.pageAt(index),
       paperRgb: active ? _controller.page.paperRgb : cached?.paperRgb,
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
@@ -1548,7 +1573,9 @@ class WritingCanvasState extends State<WritingCanvas>
 }
 
 class _PageLayer extends StatelessWidget {
+  final ScrollInkCache? scrollInk;
   const _PageLayer({
+    required this.scrollInk,
     required this.view,
     required this.paper,
     this.paperRgb,
@@ -1630,6 +1657,31 @@ class _PageLayer extends StatelessWidget {
                       height: size.height,
                       child: boundary,
                     ),
+                  ],
+                );
+              }
+
+              final cached = scrollInk?[ink];
+              if (cached != null &&
+                  eraser == null &&
+                  moving.isEmpty &&
+                  size.longestSide <= 3072) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (cached.start > 0) layer(0, cached.start),
+                    Positioned(
+                      left: view.offset.dx,
+                      top: view.offset.dy,
+                      width: size.width,
+                      height: size.height,
+                      child: RawImage(
+                        image: cached.image,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.low,
+                      ),
+                    ),
+                    if (cached.end < ink.length) layer(cached.end, ink.length),
                   ],
                 );
               }

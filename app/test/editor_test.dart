@@ -489,6 +489,89 @@ void main() {
     expect(controller.boxSelection, isFalse);
   });
 
+  testWidgets(
+    'scrolling reuses neighboring ink across page changes and reversals',
+    (tester) async {
+      final pages = [
+        for (var id = 1; id <= 2; id++)
+          PageSize(id: id, width: 768, height: 1024),
+      ];
+      final controller = EditorController(
+        page: _blankPage,
+        pages: pages,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        loadSizes: () async => pages,
+        loadPage: (id) async => PageSnapshot(
+          infiniteCanvas: false,
+          paper: PagePaper.blank,
+          canUndo: false,
+          canRedo: false,
+          notebookId: 'test-notebook',
+          title: 'Test notebook',
+          pageId: id,
+          width: 768,
+          height: 1024,
+          maxStrokeSamples: 16384,
+          strokes: [
+            for (var i = 1; i <= 200; i++)
+              RenderedStroke(
+                brush: InkBrush.pen,
+                id: i,
+                rgb: 0,
+                opacity: 1,
+                points: [
+                  RenderPoint(
+                    x: 100,
+                    y: i * 3.0,
+                    radius: 2,
+                    breakBefore: false,
+                  ),
+                ],
+              ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      final surface = find.byKey(writingSurfaceKey);
+      final raster = find.descendant(
+        of: surface,
+        matching: find.byType(RawImage),
+      );
+      Future<void> scroll(double dy) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(surface),
+            scrollDelta: Offset(0, dy),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await scroll(600);
+      final image = tester.widget<RawImage>(raster).image;
+      await scroll(320);
+      expect(controller.pageNumber, 2);
+      expect(tester.widget<RawImage>(raster).image, same(image));
+      await scroll(-320);
+      expect(controller.pageNumber, 1);
+      expect(tester.widget<RawImage>(raster).image, same(image));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(raster, findsNothing);
+      await scroll(320);
+      expect(raster, findsOneWidget);
+      controller.committed.value = [];
+      await tester.pump();
+      expect(raster, findsNothing);
+    },
+  );
+
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {

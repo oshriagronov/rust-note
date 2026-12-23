@@ -389,7 +389,25 @@ class EditorController extends ChangeNotifier {
           }
           if (_disposed) return;
           if (next != page.id && _nearby.contains(next)) {
-            _cachedPages[next] = _cache(snapshot);
+            // Let navigation and pointer events run between batches of paths.
+            final ink = <InkPath>[];
+            final slice = Stopwatch()..start();
+            bool stale() =>
+                _disposed ||
+                revision != layoutRevision ||
+                artworkRevision != _artworkRevision ||
+                next == page.id ||
+                !_nearby.contains(next);
+            for (final stroke in snapshot.strokes) {
+              ink.add(InkPath.committed(stroke));
+              if (slice.elapsedMicroseconds >= 1500) {
+                await Future<void>.delayed(Duration.zero);
+                if (stale()) break;
+                slice.reset();
+              }
+            }
+            if (stale()) continue;
+            _cachedPages[next] = _cache(snapshot, ink);
           }
         } catch (error) {
           if (_disposed) return;
@@ -957,12 +975,12 @@ class EditorController extends ChangeNotifier {
     artwork: (paperRgb: page.paperRgb, paper: paper, ink: committed.value),
   );
 
-  static _CachedPage _cache(PageSnapshot page) => (
+  static _CachedPage _cache(PageSnapshot page, [List<InkPath>? prepared]) => (
     details: _pageDetails(page),
     artwork: (
       paperRgb: page.paperRgb,
       paper: page.paper,
-      ink: page.strokes.map(InkPath.committed).toList(),
+      ink: prepared ?? page.strokes.map(InkPath.committed).toList(),
     ),
   );
 
