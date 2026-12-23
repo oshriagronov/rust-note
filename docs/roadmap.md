@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**In progress** · RN-214 pull to add a page and RN-243 smoother scrolling through handwriting.
+**In progress** · RN-214 pull to add a page.
 
 **Ready** · RN-217 theme palette review, RN-227 page counter, RN-228 add button, RN-232 moving selections between pages, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
@@ -70,7 +70,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-243 | In progress | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. |
+| RN-243 | Done | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. [Verification](#rn-243-dense-handwriting-scrolling) |
 | RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
 | RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
 
@@ -573,6 +573,10 @@ With the Android emulators stopped, a second iPad run reported 4 over-budget fra
 #### RN-243 thumbnail work during page crossings
 
 The follow-up recording showed 67–83 ms frame intervals near 0.86, 1.66, 2.96 and 3.51 seconds, about 400 ms after the corresponding page divider crossed the viewport center. That timing matches the Pages warmup delay. The previous benchmark omitted the thumbnail loader. A Mac regression reproduced a second request for the same pending thumbnail after scrolling away and back. Page activation now preserves thumbnail requests. Background preparation defers during navigation and a committed stylus stroke still refreshes the preview. All 60 focused editor, viewport, page image and thumbnail grid tests and targeted Dart analysis passed. The recording establishes timing correlation. Confirmation on a tablet with the original notebook is pending.
+
+#### RN-243 merge verification
+
+Flutter 3.50.2 formatting, analysis and all 97 host tests passed. Rust 1.99.1 formatting, Clippy, 60 active tests and both benchmarks passed. The disposable full-volume test remained ignored. The Android 15 tablet emulator (2560 × 1600, host GPU) passed the isolated debug and profile suites. The iPad Air 11-inch M4 simulator (iPadOS 27.0) passed the debug suite. All three runs completed the 36 integration cases, including dense scrolling in both orientations, pinch and pan alignment, momentum, page reordering, cross-page history and preview updates. Both receivers restored the other platform’s synthetic backup. Physical-device smoothness and peak memory on the original notebook remain unmeasured.
 
 ## Updating the roadmap
 
