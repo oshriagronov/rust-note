@@ -4211,10 +4211,7 @@ void main() {
       Future<void> openDelete(String name, {bool hebrew = false}) async {
         await tester.longPress(row(name));
         await tester.pumpAndSettle();
-        await _tap(
-          tester,
-          _menuItem(hebrew ? 'מחיקת תיקייה' : 'Delete folder'),
-        );
+        await _tap(tester, _menuItem(hebrew ? 'מחיקה' : 'Delete'));
         expect(
           find.text(hebrew ? 'למחוק את ״$name״?' : 'Delete “$name”?'),
           findsOneWidget,
@@ -4353,7 +4350,7 @@ void main() {
       await _waitFor(tester, find.text('School'));
       await tester.longPress(find.widgetWithText(ListTile, 'School'));
       await tester.pumpAndSettle();
-      await _tap(tester, _menuItem('New subfolder'));
+      await _tap(tester, _menuItem('Insert folder'));
       await _name(tester, 'Folder name', 'Science', 'Create');
       await _waitFor(tester, find.widgetWithText(ListTile, 'Science'));
       expect(_folderTile(tester, 'School').selected, isFalse);
@@ -4701,10 +4698,10 @@ Future<void> _selectSetting(
     tester,
     find.descendant(
       of: row,
-      matching: find.byWidgetPredicate((widget) => widget is DropdownButton),
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuButton),
     ),
   );
-  await _tap(tester, find.text(value).last);
+  await _tap(tester, _menuItem(value));
 }
 
 Finder _menuItem(String title) => find.ancestor(

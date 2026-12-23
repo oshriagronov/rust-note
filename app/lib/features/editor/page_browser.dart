@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
 import '../../rendering/preview_cache.dart';
@@ -394,72 +395,26 @@ class _PageBrowserState extends State<PageBrowser> {
         enabled: controller.canReopen,
         icon: const Icon(Icons.more_vert_rounded),
         position: PopupMenuPosition.under,
-        color: colors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         onSelected: (action) => _action(id, number, action),
         itemBuilder: (_) => [
-          for (final (action, name, icon) in [
-            (
-              PageAction.add,
-              label('Add page', 'הוספת עמוד'),
-              Icons.note_add_outlined,
-            ),
-            (
-              PageAction.duplicate,
-              label('Duplicate', 'שכפול'),
-              Icons.copy_outlined,
-            ),
-            (
-              PageAction.move,
-              label('Move page', 'העברת עמוד'),
-              Icons.drive_file_move_outlined,
-            ),
-            (
-              PageAction.setTemplate,
-              label('Set template', 'הגדרת תבנית'),
-              Icons.grid_on_outlined,
-            ),
-            (
-              PageAction.clear,
-              label('Clear page', 'ניקוי עמוד'),
-              Icons.layers_clear_outlined,
-            ),
-            (
-              PageAction.delete,
-              label('Delete', 'מחיקה'),
-              Icons.delete_outline_rounded,
-            ),
-          ]) ...[
-            if (action == PageAction.delete) const PopupMenuDivider(),
-            PopupMenuItem(
-              value: action,
-              enabled:
-                  (action != PageAction.delete && action != PageAction.move) ||
-                  controller.pageCount > 1,
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    color:
-                        action == PageAction.delete && controller.pageCount > 1
-                        ? colors.error
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      name,
-                      style:
-                          action == PageAction.delete &&
-                              controller.pageCount > 1
-                          ? TextStyle(color: colors.error)
-                          : null,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          popupAction(PageAction.add, label('Add page', 'הוספת עמוד')),
+          popupAction(PageAction.duplicate, label('Duplicate', 'שכפול')),
+          popupAction(
+            PageAction.move,
+            label('Move page', 'העברת עמוד'),
+            enabled: controller.pageCount > 1,
+          ),
+          popupAction(
+            PageAction.setTemplate,
+            label('Set template', 'הגדרת תבנית'),
+          ),
+          popupAction(PageAction.clear, label('Clear page', 'ניקוי עמוד')),
+          popupDivider,
+          popupAction(
+            PageAction.delete,
+            label('Delete', 'מחיקה'),
+            enabled: controller.pageCount > 1,
+          ),
         ],
       ),
     );

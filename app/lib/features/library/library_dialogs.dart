@@ -27,17 +27,20 @@ Future<NameEdit?> folderDialog(
   BuildContext context, {
   LibraryFolder? folder,
   required bool nested,
+  bool renameOnly = false,
 }) => showDialog<NameEdit>(
   context: context,
   builder: (context) => _NameDialog(
-    title: folder != null
+    title: renameOnly
+        ? libraryLabel(context, 'Rename folder', 'שינוי שם התיקייה')
+        : folder != null
         ? libraryLabel(context, 'Edit folder', 'עריכת תיקייה')
         : nested
         ? libraryLabel(context, 'New subfolder', 'תיקיית משנה חדשה')
         : libraryLabel(context, 'New folder', 'תיקייה חדשה'),
     initial: folder?.name ?? '',
     fieldLabel: libraryLabel(context, 'Folder name', 'שם התיקייה'),
-    showColor: true,
+    showColor: !renameOnly,
     initialColor: folder?.color,
   ),
 );

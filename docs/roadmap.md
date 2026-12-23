@@ -398,7 +398,7 @@ Android emulator and iPad simulator acceptance is pending.
 
 ### RN-225 folder navigation
 
-Host widget tests in `app/test/library_sidebar_test.dart` passed in English and Hebrew. They cover directional indentation and control placement, chosen badge color, hidden zero counts, selection, expansion one level at a time, collapse and reopen, and all three long-press actions. Android tablet emulator and iPad simulator acceptance remain pending, including live count updates and restart checks.
+Host widget tests in `app/test/library_sidebar_test.dart` passed in English and Hebrew. They cover directional indentation and control placement, chosen badge color, hidden zero counts, selection, expansion one level at a time, collapse and reopen, and the four long-press actions (Insert folder, Edit, Rename and Delete). Tests also check light and dark menu surfaces, group spacing and color preservation during rename. Android tablet emulator and iPad simulator acceptance remain pending, including live count updates and restart checks.
 
 ### RN-215 library deletion
 

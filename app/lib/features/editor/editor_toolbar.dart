@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import '../../platform/photo_picker.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
@@ -145,47 +146,24 @@ class EditorToolbar extends StatelessWidget {
               icon: const Icon(Icons.add_circle_outline),
               position: PopupMenuPosition.under,
               offset: const Offset(0, 10),
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? const Color(0xff20252b)
-                  : Theme.of(context).colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                side: BorderSide(color: Theme.of(context).colorScheme.outline),
-              ),
               enabled:
                   onPhotoSelected != null &&
                   controller.canReopen &&
                   controller.pageReady,
               onSelected: onPhotoSelected,
               itemBuilder: (_) => [
-                for (final (source, title, icon) in [
-                  (
-                    PhotoSource.files,
-                    label('From your files', 'מהקבצים שלך'),
-                    Icons.insert_drive_file_outlined,
-                  ),
-                  (
-                    PhotoSource.gallery,
-                    label('From your photos', 'מהתמונות שלך'),
-                    Icons.photo_outlined,
-                  ),
-                  (
-                    PhotoSource.camera,
-                    label('Take a photo', 'צילום תמונה'),
-                    Icons.photo_camera_outlined,
-                  ),
-                ])
-                  PopupMenuItem(
-                    value: source,
-                    height: 56,
-                    padding: const EdgeInsets.symmetric(horizontal: 22),
-                    child: Row(
-                      children: [
-                        Icon(icon),
-                        const SizedBox(width: 12),
-                        Flexible(child: Text(title)),
-                      ],
-                    ),
-                  ),
+                popupAction(
+                  PhotoSource.files,
+                  label('From your files', 'מהקבצים שלך'),
+                ),
+                popupAction(
+                  PhotoSource.gallery,
+                  label('From your photos', 'מהתמונות שלך'),
+                ),
+                popupAction(
+                  PhotoSource.camera,
+                  label('Take a photo', 'צילום תמונה'),
+                ),
               ],
             ),
         ],
@@ -846,7 +824,6 @@ class _Presets extends StatelessWidget {
       Offset(0, box.size.height + 10),
       ancestor: overlay,
     );
-    final theme = Theme.of(context);
     final remove = await showMenu<bool>(
       context: context,
       position: RelativeRect.fromRect(
@@ -854,24 +831,7 @@ class _Presets extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       popUpAnimationStyle: _popupMotion(context),
-      color: theme.brightness == Brightness.dark
-          ? const Color(0xff20252b)
-          : theme.colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: theme.colorScheme.outline),
-      ),
-      items: [
-        PopupMenuItem(
-          value: true,
-          child: Row(
-            children: [
-              const Icon(Icons.delete_outline),
-              const SizedBox(width: 12),
-              Text(label('Delete color', 'מחיקת צבע')),
-            ],
-          ),
-        ),
-      ],
+      items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
     );
     if (context.mounted && remove == true) controller.removeColor(rgb);
   }
@@ -1037,10 +997,8 @@ class _LinePicker extends StatelessWidget {
                       style: TextButton.styleFrom(
                         backgroundColor: controller.line == line
                             ? colors.primaryContainer
-                            : colors.surfaceContainer,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                            : Colors.transparent,
+                        shape: const RoundedRectangleBorder(),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 8,

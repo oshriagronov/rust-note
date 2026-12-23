@@ -237,11 +237,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
   }
 
-  Future<void> _editFolder({LibraryFolder? folder, String? parentId}) async {
+  Future<void> _editFolder({
+    LibraryFolder? folder,
+    String? parentId,
+    bool renameOnly = false,
+  }) async {
     final edit = await folderDialog(
       context,
       folder: folder,
       nested: parentId != null,
+      renameOnly: renameOnly,
     );
     if (edit == null || !mounted) return;
     await _change((library) async {
@@ -831,6 +836,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }),
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),
+      onRenameFolder: (folder) => _editFolder(folder: folder, renameOnly: true),
       onDeleteFolder: _deleteFolder,
       onSettings: _settings,
     );

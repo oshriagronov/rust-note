@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bridge/generated/api.dart';
 import 'bridge/local_notebook.dart';
 import 'features/library/library_screen.dart';
+import 'popup_menu.dart';
 
 void main() => runApp(const RustNoteApp());
 
@@ -20,8 +21,8 @@ class _RustNoteAppState extends State<RustNoteApp> {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness brightness) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
+    ThemeData theme(Brightness brightness) => appTheme(
+      ColorScheme.fromSeed(
         seedColor: const Color(0xff564a83),
         brightness: brightness,
       ),

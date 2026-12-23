@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../popup_menu.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum _FolderAction { newFolder, edit, delete }
+enum _FolderAction { newFolder, edit, rename, delete }
 
 enum LibraryFilter { all, recent, favorites }
 
@@ -27,6 +28,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.onFolder,
     required this.onExpansionChanged,
     required this.onEditFolder,
+    required this.onRenameFolder,
     required this.onDeleteFolder,
     required this.onNewFolder,
     required this.onSettings,
@@ -43,6 +45,7 @@ class LibrarySidebar extends StatelessWidget {
   final ValueChanged<LibraryFolder> onFolder;
   final ValueChanged<Set<String>> onExpansionChanged;
   final ValueChanged<LibraryFolder> onEditFolder;
+  final ValueChanged<LibraryFolder> onRenameFolder;
   final ValueChanged<LibraryFolder> onDeleteFolder;
   final ValueChanged<String?> onNewFolder;
   final VoidCallback onSettings;
@@ -93,18 +96,15 @@ class LibrarySidebar extends StatelessWidget {
           Offset.zero & overlay.size,
         ),
         items: [
-          PopupMenuItem(
-            value: _FolderAction.newFolder,
-            child: Text(label('New subfolder', 'תיקיית משנה חדשה')),
+          popupAction(
+            _FolderAction.newFolder,
+            label('Insert folder', 'הוספת תיקייה'),
           ),
-          PopupMenuItem(
-            value: _FolderAction.edit,
-            child: Text(label('Edit folder', 'עריכת תיקייה')),
-          ),
-          PopupMenuItem(
-            value: _FolderAction.delete,
-            child: Text(label('Delete folder', 'מחיקת תיקייה')),
-          ),
+          popupDivider,
+          popupAction(_FolderAction.edit, label('Edit', 'עריכה')),
+          popupAction(_FolderAction.rename, label('Rename', 'שינוי שם')),
+          popupDivider,
+          popupAction(_FolderAction.delete, label('Delete', 'מחיקה')),
         ],
       );
       if (!rowContext.mounted) return;
@@ -113,6 +113,8 @@ class LibrarySidebar extends StatelessWidget {
           onNewFolder(folder.id);
         case _FolderAction.edit:
           onEditFolder(folder);
+        case _FolderAction.rename:
+          onRenameFolder(folder);
         case _FolderAction.delete:
           onDeleteFolder(folder);
         case null:

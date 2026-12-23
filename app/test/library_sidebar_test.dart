@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/features/library/library_sidebar.dart';
+import 'package:rust_note/features/library/library_dialogs.dart';
+import 'package:rust_note/popup_menu.dart';
 
 void main() {
   for (final rtl in [false, true]) {
@@ -14,6 +16,9 @@ void main() {
         String? action;
         await tester.pumpWidget(
           MaterialApp(
+            theme: appTheme(
+              rtl ? const ColorScheme.light() : const ColorScheme.dark(),
+            ),
             locale: locale,
             supportedLocales: [locale],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -34,6 +39,7 @@ void main() {
                     onExpansionChanged: (ids) => update(() => expanded = ids),
                     onFolder: (folder) => action = 'select ${folder.id}',
                     onNewFolder: (id) => action = 'new $id',
+                    onRenameFolder: (folder) => action = 'rename ${folder.id}',
                     onEditFolder: (folder) => action = 'edit ${folder.id}',
                     onDeleteFolder: (folder) => action = 'delete ${folder.id}',
                     enabled: true,
@@ -85,14 +91,35 @@ void main() {
         await tester.tap(row('b'));
         expect(action, 'select b');
         for (final (name, result) in [
-          (rtl ? 'תיקיית משנה חדשה' : 'New subfolder', 'new a'),
-          (rtl ? 'עריכת תיקייה' : 'Edit folder', 'edit a'),
-          (rtl ? 'מחיקת תיקייה' : 'Delete folder', 'delete a'),
+          (rtl ? 'הוספת תיקייה' : 'Insert folder', 'new a'),
+          (rtl ? 'עריכה' : 'Edit', 'edit a'),
+          (rtl ? 'שינוי שם' : 'Rename', 'rename a'),
+          (rtl ? 'מחיקה' : 'Delete', 'delete a'),
         ]) {
           final previous = action;
           await tester.longPress(badge('a'));
           await tester.pumpAndSettle();
           expect(action, previous);
+          expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+          final labels = rtl
+              ? ['הוספת תיקייה', 'עריכה', 'שינוי שם', 'מחיקה']
+              : ['Insert folder', 'Edit', 'Rename', 'Delete'];
+          final positions = labels
+              .map((title) => tester.getCenter(find.text(title)).dy)
+              .toList();
+          expect(positions[1] - positions[0], 68);
+          expect(positions[2] - positions[1], 52);
+          expect(positions[3] - positions[2], 68);
+          final surface = find.ancestor(
+            of: find.text(name),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Material &&
+                  w.shape is RoundedRectangleBorder &&
+                  w.color == (rtl ? Colors.white : const Color(0xff151515)),
+            ),
+          );
+          expect(surface, findsOneWidget);
           await tester.tap(find.text(name));
           await tester.pumpAndSettle();
           expect(action, result);
@@ -100,4 +127,41 @@ void main() {
       },
     );
   }
+
+  testWidgets('Rename keeps the color without showing the palette', (
+    tester,
+  ) async {
+    NameEdit? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                saved = await folderDialog(
+                  context,
+                  folder: const LibraryFolder(
+                    id: 'a',
+                    name: 'School',
+                    color: 0x8033dd,
+                  ),
+                  nested: false,
+                  renameOnly: true,
+                );
+              },
+              child: const Text('Rename'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('No color'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Study');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved?.name, 'Study');
+    expect(saved?.color, 0x8033dd);
+  });
 }
