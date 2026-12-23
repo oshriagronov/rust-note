@@ -484,7 +484,16 @@ impl NotebookLibrary {
     }
 
     pub fn open_notebook(&self, id: String) -> Result<NotebookSession> {
-        Ok(self.session(self.library.open_notebook(&id)?))
+        match self
+            .library
+            .wait_for_notebook(&id, std::time::Duration::from_secs(10))
+        {
+            Ok(store) => Ok(self.session(store)),
+            Err(StoreError::Busy) => Err(anyhow!(
+                "The notebook is still in use after 10 seconds. Please try again."
+            )),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub fn export_backup(&self, id: String, destination: String) -> Result<()> {

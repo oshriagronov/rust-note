@@ -36,6 +36,8 @@ pub enum StoreError {
     Ink(#[from] InkError),
     #[error("The notebook is already open for editing.")]
     Busy,
+    #[error("The notebook library is busy. Please try again.")]
+    LibraryBusy,
     #[error("Notebook format version {0} is unsupported.")]
     UnsupportedVersion(u32),
     #[error("The notebook journal is incomplete or contains unexpected data.")]

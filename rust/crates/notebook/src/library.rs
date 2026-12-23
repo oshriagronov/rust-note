@@ -3,6 +3,8 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -415,6 +417,22 @@ impl Library {
         self.open_locked(id)
     }
 
+    pub fn wait_for_notebook(&self, id: &str, timeout: Duration) -> Result<Store, StoreError> {
+        // An outgoing editor can still have bridge calls in flight. Release
+        // the library lock between attempts and revalidate the path each time.
+        let deadline = Instant::now() + timeout;
+        let mut delay = Duration::from_millis(5);
+        loop {
+            match self.open_notebook(id) {
+                Err(StoreError::Busy | StoreError::LibraryBusy) if Instant::now() < deadline => {
+                    thread::sleep(delay.min(deadline.saturating_duration_since(Instant::now())));
+                    delay = (delay * 2).min(Duration::from_millis(50));
+                }
+                result => return result,
+            }
+        }
+    }
+
     pub fn export_backup(&self, id: &str, destination: impl AsRef<Path>) -> Result<(), StoreError> {
         self.open_notebook(id)?.write_archive(destination.as_ref())
     }
@@ -536,7 +554,10 @@ impl Library {
     }
 
     fn lock(&self) -> Result<File, StoreError> {
-        let lock = lock_directory(&self.directory, LIBRARY_LOCK)?;
+        let lock = lock_directory(&self.directory, LIBRARY_LOCK).map_err(|error| match error {
+            StoreError::Busy => StoreError::LibraryBusy,
+            other => other,
+        })?;
         let path = self.directory.join(FOLDER_DELETION_FILE);
         if path_exists(&path)? {
             let bytes = read_limited(&path, MAX_WORKSPACE_BYTES)?;
