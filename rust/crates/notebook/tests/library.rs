@@ -792,3 +792,43 @@ fn folder_markers_replace_each_other_and_reopen_without_changing_names() {
         .create_folder("New".into(), None, None, Some("⭐".into()))
         .unwrap();
 }
+
+#[test]
+fn reopen_after_brief_lock_contention() {
+    use std::{thread, time::Duration};
+
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let id = "first-notebook";
+    let lock = fs::File::open(support.path().join("notebooks-v1/.library.lock")).unwrap();
+    lock.lock().unwrap();
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(40));
+        drop(lock);
+    });
+    let session = library.open_notebook(id).unwrap();
+    release.join().unwrap();
+
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(40));
+        drop(session);
+    });
+    let reopened = library.open_notebook(id).unwrap();
+    release.join().unwrap();
+    assert_eq!(reopened.notebook().strokes().len(), 1);
+    assert!(matches!(library.open_notebook(id), Err(StoreError::Busy)));
+}
+
+#[test]
+fn library_contention_is_distinct_from_an_open_editor() {
+    let support = tempfile::tempdir().unwrap();
+    seed_legacy(support.path());
+    let library = Library::open(support.path()).unwrap();
+    let lock = fs::File::open(support.path().join("notebooks-v1/.library.lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(matches!(
+        library.open_notebook("first-notebook"),
+        Err(StoreError::LibraryBusy)
+    ));
+}
