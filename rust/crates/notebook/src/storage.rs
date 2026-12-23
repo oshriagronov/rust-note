@@ -644,6 +644,7 @@ impl Store {
         source_id: u32,
         destination_id: u32,
         mut ids: Vec<u32>,
+        position: [f64; 2],
     ) -> Result<EditChange, StoreError> {
         if source_id == destination_id {
             return Err(StoreError::InvalidEdit);
@@ -652,11 +653,6 @@ impl Store {
         let destination = self.index(destination_id)?;
         ids.sort_unstable();
         let clipboard = self.copy_selection(source_id, &ids)?;
-        let page = &self.notebook.manifest.pages[destination];
-        let position = [
-            ((clipboard.min[0] + clipboard.max[0]) / 2.0).clamp(0.0, page.width),
-            ((clipboard.min[1] + clipboard.max[1]) / 2.0).clamp(0.0, page.height),
-        ];
         let sequence = self.next_history_sequence()?;
         let (record, paste) = self.prepare_paste(destination, &clipboard, position, sequence)?;
         let (erase, journal) = self.histories[source].prepare_erase(

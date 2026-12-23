@@ -632,17 +632,17 @@ fn transfers_mixed_annotations_between_different_pdf_pages_as_one_edit() {
     let original = pdf::export(&store, None).unwrap();
     let ids = vec![2, 3, 4, 5];
     assert!(matches!(
-        store.transfer_selection(source, destination, vec![1, 2]),
+        store.transfer_selection(source, destination, vec![1, 2], [200., 300.]),
         Err(StoreError::InvalidEdit)
     ));
     assert!(matches!(
-        store.transfer_selection(source, tiny, ids.clone()),
+        store.transfer_selection(source, tiny, ids.clone(), [10., 10.]),
         Err(StoreError::InvalidEdit)
     ));
     assert_eq!(pdf::export(&store, None).unwrap(), original);
 
     let moved = store
-        .transfer_selection(source, destination, vec![5, 3, 4, 2])
+        .transfer_selection(source, destination, vec![5, 3, 4, 2], [200., 300.])
         .unwrap();
     assert_eq!(moved.restored, ids);
     assert_eq!(moved.other_page.unwrap().removed, ids);

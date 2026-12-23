@@ -105,7 +105,8 @@ class EditorController extends ChangeNotifier {
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
   transformSelection;
-  final Future<EditorUpdate> Function(List<int>, int)? transferSelection;
+  final Future<EditorUpdate> Function(List<int>, int, EraserPoint)?
+  transferSelection;
   final Future<EditorUpdate> Function(List<int>)? deleteSelection;
   final Future<EditorUpdate?> Function(List<int>, bool)? copySelection;
   final Future<EditorUpdate> Function(EraserPoint)? pasteSelection;
@@ -445,14 +446,14 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<void> goToPage(int number) async {
+  Future<void> goToPage(int number, {bool jump = true}) async {
     if (!canReopen || number < 1 || number > pageCount) return;
     final id = pageIdAt(number - 1);
     final load = loadPage;
     if (!activatePage(id) && load != null) {
       await _replacePage(() => load(id));
     }
-    if (!_disposed && page.id == id) {
+    if (!_disposed && page.id == id && jump) {
       pageJump++;
       notifyListeners();
     }
@@ -809,10 +810,20 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<List<int>> transferLasso(List<int> ids, int destination) async {
+  Future<List<int>> transferLasso(
+    List<int> ids,
+    int destination,
+    Offset position,
+  ) async {
     final transfer = transferSelection;
     if (transfer == null || ids.isEmpty) return const [];
-    final update = await _applyEdit(() => transfer(ids, destination));
+    final update = await _applyEdit(
+      () => transfer(
+        ids,
+        destination,
+        EraserPoint(x: position.dx, y: position.dy),
+      ),
+    );
     return update?.restored.map((stroke) => stroke.id).toList() ?? const [];
   }
 

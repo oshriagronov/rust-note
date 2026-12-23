@@ -386,6 +386,7 @@ abstract class RustLibApi extends BaseApi {
     required int sourceId,
     required int destinationId,
     required List<int> ids,
+    required EraserPoint position,
   });
 
   Future<EditorUpdate> crateApiNotebookSessionTransformSelection({
@@ -2569,6 +2570,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required int sourceId,
     required int destinationId,
     required List<int> ids,
+    required EraserPoint position,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2581,6 +2583,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(sourceId, serializer);
           sse_encode_u_32(destinationId, serializer);
           sse_encode_list_prim_u_32_loose(ids, serializer);
+          sse_encode_box_autoadd_eraser_point(position, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2593,7 +2596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebookSessionTransferSelectionConstMeta,
-        argValues: [that, sourceId, destinationId, ids],
+        argValues: [that, sourceId, destinationId, ids, position],
         apiImpl: this,
       ),
     );
@@ -2602,7 +2605,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotebookSessionTransferSelectionConstMeta =>
       const TaskConstMeta(
         debugName: "NotebookSession_transfer_selection",
-        argNames: ["that", "sourceId", "destinationId", "ids"],
+        argNames: ["that", "sourceId", "destinationId", "ids", "position"],
       );
 
   @override
@@ -6502,11 +6505,13 @@ class NotebookSessionImpl extends RustOpaque implements NotebookSession {
     required int sourceId,
     required int destinationId,
     required List<int> ids,
+    required EraserPoint position,
   }) => RustLib.instance.api.crateApiNotebookSessionTransferSelection(
     that: this,
     sourceId: sourceId,
     destinationId: destinationId,
     ids: ids,
+    position: position,
   );
 
   Future<EditorUpdate> transformSelection({

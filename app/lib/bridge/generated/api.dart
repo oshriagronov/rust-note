@@ -220,6 +220,7 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required int sourceId,
     required int destinationId,
     required List<int> ids,
+    required EraserPoint position,
   });
 
   Future<EditorUpdate> transformSelection({

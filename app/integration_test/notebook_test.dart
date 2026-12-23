@@ -1926,19 +1926,23 @@ void main() {
     late List<Rect> movedBounds;
     final selection = find.byKey(lassoSelectionKey);
 
-    Future<void> chooseDestination() async {
+    Future<void> dragToNextPage({bool cancel = false}) async {
       final topLeft = tester.getCenter(
         find.byKey(const ValueKey(SelectionHandle.topLeft)),
       );
       final bottomRight = tester.getCenter(
         find.byKey(const ValueKey(SelectionHandle.bottomRight)),
       );
-      final position = (topLeft + bottomRight) / 2;
-      await tester.tapAt(position);
-      await tester.pump(const Duration(milliseconds: 70));
-      await tester.tapAt(position);
-      await _tap(tester, find.text('Move to page…'));
-      await _waitFor(tester, find.text('Move to page'));
+      final drag = await tester.startGesture((topLeft + bottomRight) / 2);
+      await drag.moveTo(Offset(viewport.center.dx, viewport.bottom - 8));
+      await tester.pump(const Duration(seconds: 2));
+      expect(controller.pageNumber, 1);
+      if (cancel) {
+        await drag.cancel();
+      } else {
+        await drag.up();
+      }
+      await tester.pump();
     }
 
     await _tap(tester, find.byTooltip('Lasso'));
@@ -1959,15 +1963,15 @@ void main() {
       await pen.moveTo(mode == 'Free' ? rect.bottomLeft : rect.bottomRight);
       await pen.up();
       await _waitFor(tester, selection);
-      await chooseDestination();
       if (mode == 'Free') {
-        await _tap(tester, find.text('Cancel'));
+        await dragToNextPage(cancel: true);
+        await controller.goToPage(1);
+        await tester.pumpAndSettle();
         expect(controller.pageNumber, 1);
         expect(annotations(), sourceBounds);
         expect(controller.canRedo, isFalse);
-        await chooseDestination();
       }
-      await _tap(tester, find.text('Page 2'));
+      await dragToNextPage();
       await _waitUntil(tester, () => controller.pageNumber == 2);
       expect(controller.editError, isNull);
       expect(controller.committed.value.first.media?.fixed, isTrue);

@@ -3072,6 +3072,7 @@ fn wire__crate__api__NotebookSession_transfer_selection_impl(
             let api_source_id = <u32>::sse_decode(&mut deserializer);
             let api_destination_id = <u32>::sse_decode(&mut deserializer);
             let api_ids = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_position = <crate::api::EraserPoint>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -3095,6 +3096,7 @@ fn wire__crate__api__NotebookSession_transfer_selection_impl(
                             api_source_id,
                             api_destination_id,
                             api_ids,
+                            api_position,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),

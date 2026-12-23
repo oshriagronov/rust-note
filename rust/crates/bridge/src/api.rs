@@ -851,9 +851,11 @@ impl NotebookSession {
         source_id: u32,
         destination_id: u32,
         ids: Vec<u32>,
+        position: EraserPoint,
     ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
-        let change = store.transfer_selection(source_id, destination_id, ids)?;
+        let change =
+            store.transfer_selection(source_id, destination_id, ids, [position.x, position.y])?;
         editor_update(&store, destination_id, change)
     }
 
