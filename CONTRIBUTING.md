@@ -32,6 +32,24 @@ flutter pub get --enforce-lockfile
 
 ## Checks and builds
 
+### Local check runner
+
+Run these commands from the repository root. The runner stops at the first failure and prints the log path. Each run keeps a private temporary directory with one log per step. AI contributors use the summary and inspect only failed checks' logs.
+
+| Command | Coverage |
+| --- | --- |
+| `./scripts/check.sh quick diff` | Check staged and unstaged changes against HEAD for whitespace errors. |
+| `./scripts/check.sh quick` | Rust formatting and Clippy, Dart formatting and Flutter analysis. Append `rust` or `flutter` to select one side. |
+| `./scripts/check.sh quick rust restores_multipage_ink` | Run Rust tests matching the filter. |
+| `./scripts/check.sh quick flutter test/brush_test.dart` | Run a single test file relative to `app/`. |
+| `./scripts/check.sh premerge <android-serial> <ipad-id>` | Run quick checks, workspace and Flutter host suites, then isolated Android and iPad integration tests on booted tablets. Append `--backup` to include both transfer directions in the same run. |
+| `./scripts/check.sh backup <android-serial> <ipad-id>` | Run just the Android → iPad → Android profile sequence and verify both transferred restores. |
+| `./scripts/check.sh performance ink <android-serial> [ipad-id]` | Run an Android profile benchmark and optionally an iPad debug benchmark. Choose `ink`, `grid`, `document`, or `eraser`. The summary includes up to six measurement lines per device. |
+
+Use the [device checks](#required-emulator-and-simulator-checks) for interpreting measurements and manual smoke tests. Run change-specific builds, Rust benchmarks and special fixtures separately as applicable.
+
+### Individual commands
+
 Choose the commands relevant to the change and its stage in the [feature workflow](#feature-workflow). Run the Rust commands from the repository root and the Flutter commands from `app/`.
 
 ```sh
