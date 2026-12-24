@@ -45,6 +45,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 ## Verification and updates
 
+- Run all Android emulator and iPad simulator tests locally. Keep them out of GitHub CI/CD workflows and record local results in the roadmap before merging.
 - Run checks through [scripts/check.sh](scripts/check.sh) whenever it covers the task. Use the summary and exit status. Open a full log only when its check fails, starting with the relevant error lines. Keep passing logs and backup fixtures out of chat. For checks outside the runner, redirect output to a local log and follow the same rule.
 - During development use `./scripts/check.sh quick diff` for docs, `quick rust` or `quick flutter` for formatting and analysis, or append a Rust test filter or Flutter test file for a focused run. At app acceptance use `./scripts/check.sh premerge <android-serial> <ipad-id>`, adding `--backup` for two-way transfers. Use [performance mode](CONTRIBUTING.md#local-check-runner) for relevant device benchmarks.
 - Use the pinned toolchains and commands in [CONTRIBUTING.md](CONTRIBUTING.md). Apply this guide's timing to the checks listed there and in the roadmap. Reserve full test suites, benchmarks, device builds, and emulator or simulator runs for pre-merge verification. For documentation-only changes, use a quick diff check.
