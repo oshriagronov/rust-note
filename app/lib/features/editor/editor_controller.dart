@@ -607,7 +607,7 @@ class EditorController extends ChangeNotifier {
   void _extendEraser(StrokeCapture stroke) {
     final point = stroke.lastSample;
     eraserPreview.extend(
-      committed.value,
+      inkPaintOrder(committed.value),
       Offset(point.x, point.y),
       stroke.width,
       stroke.partialEraser,

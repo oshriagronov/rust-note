@@ -87,7 +87,16 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
         let mut images = Vec::new();
         let mut has_text = false;
         let mut patterns = BTreeMap::new();
-        for stroke in store.visible_strokes(page.id)? {
+        // Match Flutter's inkPaintOrder without mutating the journal. Keep
+        // leading images below the highlights and all other marks in order.
+        let mut strokes: Vec<_> = store.visible_strokes(page.id)?.collect();
+        if let Some(first) = strokes.iter().position(|stroke| {
+            !matches!(stroke.media, Some(Media::Image { .. }))
+                && stroke.style.brush != Brush::Highlighter
+        }) {
+            strokes[first..].sort_by_key(|stroke| stroke.style.brush != Brush::Highlighter);
+        }
+        for stroke in strokes {
             match &stroke.media {
                 Some(Media::Text {
                     bounds,
