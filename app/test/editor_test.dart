@@ -870,6 +870,39 @@ void main() {
     expect(marks.first.draws, greaterThan(firstDraws));
   });
 
+  testWidgets('contact shortcuts reset on lift and cancel without drawing', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      editorDefaults: defaultEditor.copyWith(stylusAction: 1),
+      commitStroke: (_) => fail('A shortcut must not draw'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    controller.selectTool(WritingTool.pencil);
+    final center = tester.getCenter(find.byKey(writingSurfaceKey));
+    for (final tool in [WritingTool.pen, WritingTool.pencil, WritingTool.pen]) {
+      final contact = await tester.startGesture(
+        center,
+        kind: PointerDeviceKind.stylus,
+        buttons: kPrimaryButton | kPrimaryStylusButton,
+      );
+      await contact.moveBy(const Offset(20, 0));
+      expect(controller.tool, tool);
+      if (tool == WritingTool.pencil) {
+        await contact.cancel();
+      } else {
+        await contact.up();
+      }
+      await tester.pumpAndSettle();
+      expect(controller.canReopen, isTrue);
+    }
+  });
+
   testWidgets('stylus holds end at release and preserve the selected preset', (
     tester,
   ) async {

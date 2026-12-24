@@ -464,7 +464,13 @@ class _EditorScreenState extends State<EditorScreen> {
                               label: label,
                               onContact: _closePresets,
                               onFocus: () => setState(() => _focus = !_focus),
-                              onOptions: () => _tapTool(controller.tool),
+                              onOptions: () {
+                                if (!controller.tool.hasPresets) return;
+                                setState(() {
+                                  _focus = false;
+                                  _showPresets = true;
+                                });
+                              },
                               onAddPage:
                                   controller.addPage != null &&
                                       controller.canReopen &&

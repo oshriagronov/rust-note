@@ -29,7 +29,10 @@ export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
-enum _EraserHold { squeeze, barrel, contact }
+enum _StylusHold { squeeze, barrel, contact }
+
+// In the persisted order of Settings → Note editor → Gestures.
+enum _StylusAction { eraser, previous, undo, options, none }
 
 enum _LassoAction { copy, cut, delete, paste }
 
@@ -78,19 +81,20 @@ class WritingCanvas extends StatefulWidget {
 class WritingCanvasState extends State<WritingCanvas>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const _stylus = MethodChannel('org.rustnote/stylus');
-  _EraserHold? _hold;
+  _StylusHold? _hold;
   final _gestures = HistoryGestures();
-  bool _pressed = false;
+  _StylusAction get _stylusAction =>
+      _StylusAction.values[_controller.editorDefaults?.stylusAction ?? 0];
 
   void _shortcut(CanvasShortcut? action) {
-    if (!_controller.canReopen || _ink != null) return;
+    if (_ink != null) return;
     switch (action) {
       case CanvasShortcut.undo:
-        if (_controller.canUndo) {
+        if (_controller.canReopen && _controller.canUndo) {
           unawaited(_controller.editHistory(PageEdit.undo));
         }
       case CanvasShortcut.redo:
-        if (_controller.canRedo) {
+        if (_controller.canReopen && _controller.canRedo) {
           unawaited(_controller.editHistory(PageEdit.redo));
         }
       case CanvasShortcut.focus:
@@ -116,24 +120,34 @@ class WritingCanvasState extends State<WritingCanvas>
       }
       switch (call.method) {
         case 'barrel':
-          _setHold(call.arguments == true ? _EraserHold.barrel : null);
+          _setHold(call.arguments == true ? _StylusHold.barrel : null);
         case 'squeeze':
-          _setHold(call.arguments == true ? _EraserHold.squeeze : null);
+          _setHold(call.arguments == true ? _StylusHold.squeeze : null);
         case 'toggleEraser':
-          if (_controller.editorDefaults?.stylusAction == 0 ||
-              _controller.editorDefaults == null) {
-            if (_ink == null) _controller.toggleEraser();
-          } else {
-            _setHold(_EraserHold.squeeze);
-            _setHold(null);
-          }
+          if (_ink == null && _hold == null) _runStylusAction();
       }
     });
   }
 
+  void _runStylusAction() {
+    switch (_stylusAction) {
+      case _StylusAction.eraser:
+        _controller.toggleEraser();
+      case _StylusAction.previous:
+        widget.onContact();
+        _controller.selectTool(_controller.previousTool);
+      case _StylusAction.undo:
+        _shortcut(CanvasShortcut.undo);
+      case _StylusAction.options:
+        widget.onOptions?.call();
+      case _StylusAction.none:
+        return;
+    }
+  }
+
   void _readButtons(PointerEvent event) {
     if (event.kind != PointerDeviceKind.stylus ||
-        _hold == _EraserHold.squeeze) {
+        _hold == _StylusHold.squeeze) {
       return;
     }
     // Android can report a button only in the contact mask. A standalone
@@ -141,30 +155,19 @@ class WritingCanvasState extends State<WritingCanvas>
     if (event.buttons & kPrimaryStylusButton == 0) {
       _setHold(null);
     } else if (_hold == null) {
-      _setHold(_EraserHold.contact);
+      _setHold(_StylusHold.contact);
     }
   }
 
-  void _setHold(_EraserHold? value) {
-    final action = _controller.editorDefaults?.stylusAction ?? 0;
-    if (action != 0) {
-      final first = !_pressed && value != null;
-      _pressed = value != null;
-      if (first && _ink == null) {
-        switch (action) {
-          case 1:
-            _controller.selectTool(_controller.previousTool);
-          case 2:
-            _shortcut(CanvasShortcut.undo);
-          case 3:
-            widget.onOptions?.call();
-        }
-      }
+  void _setHold(_StylusHold? value) {
+    if (_hold == value) return;
+    final first = _hold == null;
+    _hold = value;
+    if (_stylusAction != _StylusAction.eraser) {
+      if (first && _ink == null) _runStylusAction();
       return;
     }
-    if (_hold == value) return;
     _eraserTip.value = null;
-    _hold = value;
     final held = value != null;
     final ink = _ink;
     final next = held ? WritingTool.eraser : _controller.selectedTool;
@@ -191,7 +194,6 @@ class WritingCanvasState extends State<WritingCanvas>
     _eraserTip.value = null;
     if (_ink != null) _cancelInk();
     _hold = null;
-    _pressed = false;
     _gestures.cancel();
     _controller.setTemporaryEraser(false);
   }
@@ -895,6 +897,12 @@ class WritingCanvasState extends State<WritingCanvas>
       if (_navigating) return;
     } else if (event.kind == PointerDeviceKind.stylus) {
       _gestures.cancel();
+      // A button-only shortcut on tip down must not also leave an ink dot.
+      if (_hold == _StylusHold.contact &&
+          _stylusAction != _StylusAction.eraser &&
+          _stylusAction != _StylusAction.none) {
+        return;
+      }
       _selectionTap = null;
       if (_ink?.kind == PointerDeviceKind.touch) {
         _cancelInk();
@@ -956,7 +964,10 @@ class WritingCanvasState extends State<WritingCanvas>
       if (tool != WritingTool.laser) {
         _trackSelectionTap(event, document, index, canDismiss: bounds != null);
       }
-      if (!_fingerEdits || _hold != null) return;
+      if (!_fingerEdits ||
+          (_hold != null && _stylusAction == _StylusAction.eraser)) {
+        return;
+      }
     }
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final isPage = (Offset.zero & view.page).contains(position);
@@ -1028,7 +1039,7 @@ class WritingCanvasState extends State<WritingCanvas>
     if (event.kind == PointerDeviceKind.touch) {
       final mode = _controller.editorDefaults?.historyGesture ?? 3;
       _gestures.move(event, mode);
-      if (mode == 2 && _fingers.length >= 3) return;
+      if (_gestures.trackingSwipe(mode)) return;
     }
     _readButtons(event);
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
@@ -1203,7 +1214,7 @@ class WritingCanvasState extends State<WritingCanvas>
       _carry = 0;
     }
     if (event.kind == PointerDeviceKind.stylus &&
-        (event is PointerCancelEvent || _hold == _EraserHold.contact)) {
+        (event is PointerCancelEvent || _hold == _StylusHold.contact)) {
       _setHold(null);
     }
   }
