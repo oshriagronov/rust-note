@@ -24,11 +24,14 @@ import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/document_view.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/editor_toolbar.dart'
+    show EditorToolbar;
 import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
-import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
+import 'package:rust_note/features/editor/stroke_capture.dart'
+    show HighlighterOpacity, WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/main.dart';
@@ -795,6 +798,60 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('highlighter opacity survives restart and PDF export', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Highlights');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Highlights'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _tap(tester, find.byTooltip('Highlighter'));
+    expect(editor.highlighterOpacity, HighlighterOpacity.medium);
+    final center = tester.getCenter(_canvas);
+    for (final (i, name) in ['Light', 'Medium', 'Strong'].indexed) {
+      await _tap(tester, find.byTooltip('Highlighter'));
+      await _tap(tester, find.byTooltip('$name opacity'));
+      final gesture = await tester.startGesture(
+        center + Offset(-60, (i - 1) * 60.0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.moveBy(const Offset(120, 0));
+      await gesture.up();
+      await _waitUntil(
+        tester,
+        () => editor.canReopen && editor.committed.value.length == i + 1,
+      );
+      await tester.pumpAndSettle();
+    }
+    final original = editor.committed.value
+        .map((stroke) => stroke.paint.color)
+        .toList();
+    expect(original.toSet(), hasLength(3));
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Highlights'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.highlighterOpacity, HighlighterOpacity.strong);
+    expect(
+      reopened.committed.value.map((stroke) => stroke.paint.color),
+      original,
+    );
+    final pdf = latin1.decode(await reopened.exportPdf!(reopened.page.id));
+    for (final (i, alpha) in [.30, .45, .60].indexed) {
+      expect(original[i].a, closeTo(alpha, .001));
+      final value = alpha.toStringAsFixed(6);
+      expect(pdf, contains('/ca $value /CA $value'));
+    }
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets(
     'editor presets, whole-stroke history and paper survive reopening',
     (tester) async {
@@ -1135,6 +1192,73 @@ void main() {
     }
     session.dispose();
     check.dispose();
+  });
+
+  testWidgets('committed highlights stay behind handwriting after restart', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Layer order');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Layer order'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    const blue = 0x3364c2;
+    Future<void> draw(double x, WritingTool tool) async {
+      final pen = tool == WritingTool.pen;
+      editor
+        ..selectTool(tool)
+        ..selectColor(pen ? blue : 0xf1be49)
+        ..selectWidth(pen ? 14 : 28)
+        ..selectLine(StrokeLine.fixed);
+      await tester.pumpAndSettle();
+      final mid = tester.getCenter(_canvas) + Offset(x, 0);
+      final delta = pen ? const Offset(44, 0) : const Offset(0, 44);
+      final count = editor.committed.value.length;
+      final gesture = await tester.startGesture(
+        mid - delta,
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.moveTo(mid);
+      await gesture.moveTo(mid + delta);
+      await gesture.up();
+      await _waitUntil(
+        tester,
+        () => editor.canReopen && editor.committed.value.length == count + 1,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> checkColors() async {
+      await tester.pumpAndSettle();
+      final sample = tester
+          .widget<EditorToolbar>(find.byType(EditorToolbar))
+          .sample;
+      for (final x in [-60.0, 60.0]) {
+        final mid = tester.getCenter(_canvas) + Offset(x, 0);
+        expect(await sample(mid), blue);
+        expect(
+          await sample(mid + const Offset(0, 30)),
+          isNot(await sample(mid + const Offset(40, 30))),
+        );
+      }
+    }
+
+    await draw(-60, WritingTool.pen);
+    await draw(-60, WritingTool.highlighter);
+    await draw(60, WritingTool.highlighter);
+    await draw(60, WritingTool.pen);
+    await checkColors();
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Layer order'));
+    await _waitFor(tester, _canvas);
+    await checkColors();
+    await _returnToLibrary(tester);
+    await _unmount(tester);
   });
 
   testWidgets(

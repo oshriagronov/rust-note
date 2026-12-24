@@ -56,6 +56,8 @@ pub struct ToolSelection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width_slot: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity_percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<LineStyle>,
@@ -268,6 +270,9 @@ impl Workspace {
                 || selection
                     .width_slot
                     .is_some_and(|slot| slot > 2 || tool == "lasso")
+                || selection.opacity_percent.is_some_and(|opacity| {
+                    tool != "highlighter" || !matches!(opacity, 30 | 45 | 60)
+                })
                 || selection
                     .color
                     .is_some_and(|color| color > 0xff_ffff || !(ink || tool == "laser"))

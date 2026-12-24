@@ -91,6 +91,8 @@ class EditorToolbar extends StatelessWidget {
                       label: label,
                       sample: sample,
                     ),
+                  if (controller.tool == WritingTool.highlighter)
+                    _OpacityPresets(controller: controller, label: label),
                 ],
               )
             : null,
@@ -483,6 +485,59 @@ class _LassoShape extends CustomPainter {
 
   @override
   bool shouldRepaint(_LassoShape old) => old.box != box || old.color != color;
+}
+
+class _OpacityPresets extends StatelessWidget {
+  const _OpacityPresets({required this.controller, required this.label});
+
+  final EditorController controller;
+  final EditorLabel label;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Color(0xff000000 | controller.color);
+    final current = controller.highlighterOpacity;
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final level in HighlighterOpacity.values)
+          IconButton(
+            tooltip: switch (level) {
+              HighlighterOpacity.light => label(
+                'Light opacity',
+                'אטימות נמוכה',
+              ),
+              HighlighterOpacity.medium => label(
+                'Medium opacity',
+                'אטימות בינונית',
+              ),
+              HighlighterOpacity.strong => label(
+                'Strong opacity',
+                'אטימות גבוהה',
+              ),
+            },
+            isSelected: current == level,
+            onPressed: () => controller.selectHighlighterOpacity(level),
+            icon: _disc(
+              Icon(
+                Icons.notes,
+                size: 20,
+                color: Color.alphaBlend(
+                  ink.withValues(alpha: level.alpha),
+                  colors.onSurface,
+                ),
+              ),
+              current == level,
+              fill: Color.alphaBlend(
+                ink.withValues(alpha: level.alpha),
+                colors.surface,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _Presets extends StatelessWidget {

@@ -1158,6 +1158,7 @@ class ToolPresets {
 class ToolSelection {
   final String tool;
   final int? widthSlot;
+  final int? opacityPercent;
   final int? color;
   final StrokeLine? line;
   final bool? alternateMode;
@@ -1165,6 +1166,7 @@ class ToolSelection {
   const ToolSelection({
     required this.tool,
     this.widthSlot,
+    this.opacityPercent,
     this.color,
     this.line,
     this.alternateMode,
@@ -1174,6 +1176,7 @@ class ToolSelection {
   int get hashCode =>
       tool.hashCode ^
       widthSlot.hashCode ^
+      opacityPercent.hashCode ^
       color.hashCode ^
       line.hashCode ^
       alternateMode.hashCode;
@@ -1185,6 +1188,7 @@ class ToolSelection {
           runtimeType == other.runtimeType &&
           tool == other.tool &&
           widthSlot == other.widthSlot &&
+          opacityPercent == other.opacityPercent &&
           color == other.color &&
           line == other.line &&
           alternateMode == other.alternateMode;

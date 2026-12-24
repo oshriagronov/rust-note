@@ -110,6 +110,7 @@ pub struct ToolPresets {
 pub struct ToolSelection {
     pub tool: String,
     pub width_slot: Option<u8>,
+    pub opacity_percent: Option<u8>,
     pub color: Option<u32>,
     pub line: Option<StrokeLine>,
     pub alternate_mode: Option<bool>,
@@ -1146,6 +1147,7 @@ impl From<Preferences> for LocalPreferences {
                 .map(|s| ToolSelection {
                     tool: s.tool,
                     width_slot: s.width_slot,
+                    opacity_percent: s.opacity_percent,
                     color: s.color,
                     line: s.line.and_then(|line| match line {
                         LineStyle::Variable => Some(StrokeLine::Variable),
@@ -1224,6 +1226,7 @@ impl From<LocalPreferences> for Preferences {
                 .map(|s| notebook::workspace::ToolSelection {
                     tool: s.tool,
                     width_slot: s.width_slot,
+                    opacity_percent: s.opacity_percent,
                     color: s.color,
                     line: s.line.map(|line| match line {
                         StrokeLine::Variable => LineStyle::Variable,

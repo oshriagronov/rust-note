@@ -44,7 +44,7 @@ Future<Uint8List> renderPageImage({
     ..scale(width / bounds.width, height / bounds.height)
     ..translate(-bounds.left, -bounds.top);
   paintPaper(canvas, bounds, paper, rgb: paperRgb);
-  for (final mark in marks) {
+  for (final mark in inkPaintOrder(marks)) {
     if (mark.png case final png?) {
       final image = await decodeImageFromList(png);
       try {

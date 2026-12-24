@@ -178,7 +178,7 @@ Future<ui.Image> _render(PageThumbnail page, Size pixels) async {
     ..scale(scale)
     ..translate(-area.left, -area.top);
   paintPaper(canvas, area, page.paper, rgb: page.paperRgb);
-  for (final mark in marks) {
+  for (final mark in inkPaintOrder(marks)) {
     final media = mark.media;
     final png = mark.png;
     if (media == null || png == null) {

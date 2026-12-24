@@ -5,6 +5,29 @@ import 'dart:ui';
 
 import '../bridge/generated/api.dart';
 
+// Committed lists are immutable snapshots. Resolve their order once, before
+// splitting into scroll, eraser or retained paint layers. Keep journal order
+// for editing, and keep leading images (including imported pages) underneath.
+final _paintOrders = Expando<List<InkPath>>();
+
+List<InkPath> inkPaintOrder(List<InkPath> marks) {
+  if (marks.length < 2) return marks;
+  return _paintOrders[marks] ??= _orderInk(marks);
+}
+
+List<InkPath> _orderInk(List<InkPath> marks) {
+  bool highlight(InkPath mark) => mark.brush == InkBrush.highlighter;
+  final first = marks.indexWhere(
+    (mark) => mark.png == null && !highlight(mark),
+  );
+  if (first < 0 || marks.indexWhere(highlight, first + 1) < 0) return marks;
+  return [
+    ...marks.take(first),
+    ...marks.skip(first).where(highlight),
+    ...marks.skip(first).where((mark) => !highlight(mark)),
+  ];
+}
+
 class InkPath {
   InkPath({
     this.brush = InkBrush.pen,
