@@ -36,6 +36,7 @@ import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
+import '../test/editor_test.dart' show registerTextSizeTests;
 import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
 import 'grid_scroll.dart';
 import 'ink_scroll.dart';
@@ -353,6 +354,7 @@ void main() {
   if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
 
   registerThumbnailGridTests();
+  registerTextSizeTests();
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -3059,6 +3061,8 @@ void main() {
         await editor.insertText(const Offset(100, 100), 'PDF ink', 20),
         isTrue,
       );
+      final originalText = editor.committed.value.last.media!;
+      expect(originalText.label, 'PDF ink');
       await editor.goToPage(5);
       await tester.pumpAndSettle();
       expect(editor.pageNumber, 5);
@@ -3072,6 +3076,13 @@ void main() {
       final check = await openLibraryIn(scratch.path);
       final reopened = await check.openNotebook(id: created.entry.id);
       expect(await reopened.pageIds(), [1, 2, 3, 4, 5, 6]);
+      final savedText = (await reopened.loadPage(pageId: 3))
+          .strokes
+          .last
+          .media!;
+      expect(savedText.label, 'PDF ink');
+      expect(savedText.width, originalText.width);
+      expect(savedText.height, originalText.height);
       Future<List<int>> pixel(int id, double x, double y) async {
         final page = await reopened.loadPage(pageId: id);
         final media = page.strokes.first.media!;
@@ -4727,7 +4738,7 @@ void main() {
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Typing'));
       await _tap(tester, find.byTooltip('Bold'));
-      await _tap(tester, find.byTooltip('Increase size'));
+      await _selectSetting(tester, 'Size', 'Extra Large');
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Handwriting & drawing'));
       expect(find.text('Writing hand'), findsNothing);
@@ -4758,7 +4769,7 @@ void main() {
       expect(defaults.historyGesture, 1);
       expect(defaults.shapeHold, isFalse);
       expect(defaults.bold, isTrue);
-      expect(defaults.fontSize, 15);
+      expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');
       await _tap(tester, _enabledNewNotebook());
       expect(find.text('Journal'), findsOneWidget);
