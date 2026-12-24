@@ -20,7 +20,8 @@ import 'package:rust_note/features/editor/share_sheet.dart';
 import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
-import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
+import 'package:rust_note/features/editor/stroke_capture.dart'
+    show HighlighterOpacity, WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/text_size.dart';
 import 'package:rust_note/rendering/artwork_images.dart';
