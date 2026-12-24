@@ -7,6 +7,16 @@ import 'package:flutter/gestures.dart';
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 
+enum HighlighterOpacity {
+  light(30),
+  medium(45),
+  strong(60);
+
+  const HighlighterOpacity(this.percent);
+  final int percent;
+  double get alpha => percent / 100;
+}
+
 enum WritingTool {
   pen(width: 3.2, rgb: 0x292842, opacity: 1),
   fountain(width: 3.2, rgb: 0x292842, opacity: 1),
@@ -54,16 +64,18 @@ class StrokeCapture {
     required this.line,
     required this.partialEraser,
     double? width,
+    double? opacity,
     int? rgb,
   }) : pointer = first.pointer,
        _started = first.timeStamp,
        _stylus = first.kind == PointerDeviceKind.stylus,
        width = width ?? tool.width,
+       opacity = opacity ?? tool.opacity,
        rgb = rgb ?? tool.rgb,
        preview = InkPath(
          brush: tool.brush,
          rgb: rgb ?? tool.rgb,
-         opacity: tool.opacity,
+         opacity: opacity ?? tool.opacity,
        ) {
     add(first, pagePosition);
   }
@@ -76,6 +88,7 @@ class StrokeCapture {
   final bool partialEraser;
   final double width;
   final int rgb;
+  final double opacity;
   final Duration _started;
   final bool _stylus;
   final InkPath preview;
@@ -178,7 +191,7 @@ class StrokeCapture {
   StrokeInput finish() => StrokeInput(
     width: width,
     rgb: rgb,
-    opacity: tool.opacity,
+    opacity: opacity,
     brush: tool.brush,
     line: line,
     samples: _samples,

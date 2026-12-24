@@ -3656,14 +3656,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ToolSelection dco_decode_tool_selection(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return ToolSelection(
       tool: dco_decode_String(arr[0]),
       widthSlot: dco_decode_opt_box_autoadd_u_8(arr[1]),
-      color: dco_decode_opt_box_autoadd_u_32(arr[2]),
-      line: dco_decode_opt_box_autoadd_stroke_line(arr[3]),
-      alternateMode: dco_decode_opt_box_autoadd_bool(arr[4]),
+      opacityPercent: dco_decode_opt_box_autoadd_u_8(arr[2]),
+      color: dco_decode_opt_box_autoadd_u_32(arr[3]),
+      line: dco_decode_opt_box_autoadd_stroke_line(arr[4]),
+      alternateMode: dco_decode_opt_box_autoadd_bool(arr[5]),
     );
   }
 
@@ -4914,12 +4915,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_tool = sse_decode_String(deserializer);
     var var_widthSlot = sse_decode_opt_box_autoadd_u_8(deserializer);
+    var var_opacityPercent = sse_decode_opt_box_autoadd_u_8(deserializer);
     var var_color = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_line = sse_decode_opt_box_autoadd_stroke_line(deserializer);
     var var_alternateMode = sse_decode_opt_box_autoadd_bool(deserializer);
     return ToolSelection(
       tool: var_tool,
       widthSlot: var_widthSlot,
+      opacityPercent: var_opacityPercent,
       color: var_color,
       line: var_line,
       alternateMode: var_alternateMode,
@@ -6053,6 +6056,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.tool, serializer);
     sse_encode_opt_box_autoadd_u_8(self.widthSlot, serializer);
+    sse_encode_opt_box_autoadd_u_8(self.opacityPercent, serializer);
     sse_encode_opt_box_autoadd_u_32(self.color, serializer);
     sse_encode_opt_box_autoadd_stroke_line(self.line, serializer);
     sse_encode_opt_box_autoadd_bool(self.alternateMode, serializer);

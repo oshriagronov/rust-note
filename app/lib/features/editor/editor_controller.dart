@@ -204,6 +204,7 @@ class EditorController extends ChangeNotifier {
   void _changeToolSelection(
     WritingTool target, {
     int? widthSlot,
+    int? opacityPercent,
     int? color,
     StrokeLine? line,
     bool? alternateMode,
@@ -212,6 +213,7 @@ class EditorController extends ChangeNotifier {
     final selection = ToolSelection(
       tool: target.name,
       widthSlot: widthSlot ?? old?.widthSlot,
+      opacityPercent: opacityPercent ?? old?.opacityPercent,
       color: color ?? old?.color,
       line: line ?? old?.line,
       alternateMode: alternateMode ?? old?.alternateMode,
@@ -225,6 +227,21 @@ class EditorController extends ChangeNotifier {
     _updatePresets(sizes: widths.toList()..[index] = size);
     selectSlot(index);
   }
+
+  HighlighterOpacity get highlighterOpacity {
+    final percent =
+        _toolSelections[WritingTool.highlighter.name]?.opacityPercent;
+    return HighlighterOpacity.values.firstWhere(
+      (level) => level.percent == percent,
+      orElse: () => HighlighterOpacity.medium,
+    );
+  }
+
+  void selectHighlighterOpacity(HighlighterOpacity level) =>
+      _changeToolSelection(
+        WritingTool.highlighter,
+        opacityPercent: level.percent,
+      );
 
   void selectSlot(int index) {
     _widths.remove(tool);
@@ -588,6 +605,9 @@ class EditorController extends ChangeNotifier {
       pageSize: page.size,
       maxSamples: page.maxStrokeSamples,
       tool: tool,
+      opacity: tool == WritingTool.highlighter
+          ? highlighterOpacity.alpha
+          : null,
       width: width,
       rgb: color,
       line: line,
@@ -607,7 +627,7 @@ class EditorController extends ChangeNotifier {
   void _extendEraser(StrokeCapture stroke) {
     final point = stroke.lastSample;
     eraserPreview.extend(
-      committed.value,
+      inkPaintOrder(committed.value),
       Offset(point.x, point.y),
       stroke.width,
       stroke.partialEraser,

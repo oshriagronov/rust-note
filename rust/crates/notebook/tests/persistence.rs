@@ -43,6 +43,42 @@ fn pdf_page_streams(pdf: &[u8]) -> Vec<String> {
 }
 
 #[test]
+fn pdf_paints_highlights_before_pen_in_either_order_after_reopen() {
+    let highlighter = Style {
+        width: 18.,
+        brush: Brush::Highlighter,
+        rgb: 0xffff00,
+        opacity: 0.45,
+        ..PEN
+    };
+    let pen = Style {
+        rgb: 0x0000ff,
+        line_style: LineStyle::Fixed,
+        ..PEN
+    };
+    for styles in [[pen, highlighter], [highlighter, pen]] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+        for style in styles {
+            store
+                .commit(style, vec![sample(20., 40., 0), sample(100., 40., 10)])
+                .unwrap();
+        }
+        let before = notebook::pdf::export(&store, None).unwrap();
+        drop(store);
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.notebook().strokes()[0].style, styles[0]);
+        let after = notebook::pdf::export(&reopened, None).unwrap();
+        for pdf in [before, after] {
+            let page = &pdf_page_streams(&pdf)[0];
+            let marker = page.find("1.000000 1.000000 0.000000 rg").unwrap();
+            let blue = page.find("0.000000 0.000000 1.000000 RG").unwrap();
+            assert!(marker < blue);
+        }
+    }
+}
+
+#[test]
 fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();

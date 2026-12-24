@@ -1366,7 +1366,9 @@ class WritingCanvasState extends State<WritingCanvas>
     final nearby = <List<InkPath>, Size>{};
     for (final i in document.inkWindow(primary)) {
       final marks = _pageMarks(i);
-      if (marks.length >= 48) nearby[marks] = document.layout.pages[i];
+      if (marks.length >= 48) {
+        nearby[inkPaintOrder(marks)] = document.layout.pages[i];
+      }
     }
     if (_reported != document && _reported != null) {
       _scrollEnd?.cancel();
@@ -1548,7 +1550,7 @@ class WritingCanvasState extends State<WritingCanvas>
                             builder: (images) => CustomPaint(
                               painter: _InkPainter(
                                 view,
-                                marks: marks,
+                                marks: inkPaintOrder(marks),
                                 end: marks.length,
                                 images: images,
                                 moving: _selection,
@@ -1736,7 +1738,7 @@ class _PageLayer extends StatelessWidget {
       ListenableBuilder(
         listenable: activeMarks ?? _idle,
         builder: (context, _) {
-          final ink = activeMarks?.value ?? marks;
+          final ink = inkPaintOrder(activeMarks?.value ?? marks);
           final size = view.page * view.scale;
           final cached =
               eraser == null && moving.isEmpty && size.longestSide <= 3072
