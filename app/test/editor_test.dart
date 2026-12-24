@@ -1169,6 +1169,10 @@ void main() {
       expect(state.photoPlacement!.pageId, 2);
       final end = state.photoPlacement!;
 
+      final counter = tester.widget<Text>(find.text('2 / 2'));
+      expect(counter.textDirection, TextDirection.ltr);
+      expect(counter.semanticsLabel, rtl ? 'עמוד 2 מתוך 2' : 'Page 2 of 2');
+
       // A short pull stretches the page, then springs back.
       var finger = await tester.startGesture(tester.getCenter(surface));
       await finger.moveBy(const Offset(0, -100));
@@ -1207,6 +1211,7 @@ void main() {
       expect(added, [3]);
       expect(controller.pageCount, 3);
       expect(controller.pageNumber, 3);
+      expect(find.text('3 / 3'), findsOneWidget);
       expect(state.photoPlacement!.pageId, 3);
       expect(find.text(armed), findsNothing);
       expect(find.text(idle), findsNothing);

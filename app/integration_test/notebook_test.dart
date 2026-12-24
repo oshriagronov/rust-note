@@ -603,7 +603,7 @@ void main() {
         controller.committed.value.first.paint.color.toARGB32(),
         0xff3364c2,
       );
-      expect(find.text('Page 1 of 2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await _returnToLibrary(tester);
       await _unmount(tester);
       expect(await damaged.readAsString(), '{damaged');
@@ -638,21 +638,21 @@ void main() {
       await _tap(tester, find.text(title));
       await _waitFor(tester, _canvas);
       if (count > 1) {
-        await _waitFor(tester, find.text('Page $page of $count'));
+        await _waitFor(tester, find.text('$page / $count'));
       }
     }
 
     await open(first.title, 1, 3);
     await _tap(tester, find.byTooltip('Pages'));
     await _tap(tester, find.bySemanticsLabel('Open page 3'));
-    await _waitFor(tester, find.text('Page 3 of 3'));
+    await _waitFor(tester, find.text('3 / 3'));
     await _returnToLibrary(tester);
 
     tester.view.physicalSize = const Size(1200, 800);
     await tester.pumpAndSettle();
     await open(second.title, 1, 3);
     await _scrollPages(tester, 1);
-    await _waitFor(tester, find.text('Page 2 of 3'));
+    await _waitFor(tester, find.text('2 / 3'));
     // Save even when the app goes to the background with the editor open.
     final workspaceFile = File('${scratch.path}/notebooks-v1/.workspace.json');
     Future<int?> savedPage() async {
@@ -3945,7 +3945,7 @@ void main() {
       await _tap(tester, pages);
       await _waitFor(tester, find.bySemanticsLabel('Open page 2'));
       await _tap(tester, find.bySemanticsLabel('Open page 2'));
-      await _waitFor(tester, find.text('Page 2 of 2'));
+      await _waitFor(tester, find.text('2 / 2'));
 
       await _tap(tester, share);
       expect(find.text('Share “PDF sample”'), findsOneWidget);
@@ -3961,7 +3961,7 @@ void main() {
         binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         await _returnToLibrary(tester);
         await _tap(tester, find.text('PDF sample'));
-        await _waitFor(tester, find.text('Page 2 of 2'));
+        await _waitFor(tester, find.text('2 / 2'));
         expect(
           tester.widget<EditorScreen>(_editor).controller.committed.value,
           hasLength(1),
@@ -4252,12 +4252,12 @@ void main() {
           .map((mark) => mark.bounds)
           .toList();
       await _tap(tester, find.byTooltip('Add page'));
-      await _waitFor(tester, find.text('Page 1 of 7'));
+      await _waitFor(tester, find.text('1 / 7'));
 
       final touch = await tester.startGesture(onCanvas(rotated.center));
       await touch.moveBy(const Offset(0, -1100));
       await touch.up();
-      await _waitFor(tester, find.text('Page 2 of 7'));
+      await _waitFor(tester, find.text('2 / 7'));
       expect(find.byKey(lassoSelectionKey), findsNothing);
       expect(controller.committed.value, hasLength(100));
 
@@ -4306,19 +4306,19 @@ void main() {
 
       for (var number = 3; number <= 6; number++) {
         await _scrollPages(tester, 1);
-        await _waitFor(tester, find.text('Page $number of 7'));
+        await _waitFor(tester, find.text('$number / 7'));
         expect(controller.committed.value, hasLength(100));
       }
       expect(controller.artworkAt(1), isNull);
       await _scrollPages(tester, 1);
-      await _waitFor(tester, find.text('Page 7 of 7'));
+      await _waitFor(tester, find.text('7 / 7'));
       expect(controller.committed.value, isEmpty);
 
       await _returnToLibrary(tester);
       tester.view.physicalSize = const Size(800, 1200);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
-      await _waitFor(tester, find.text('Page 7 of 7'));
+      await _waitFor(tester, find.text('7 / 7'));
       final reopen = tester.widget<EditorScreen>(_editor).controller;
       await reopen.goToPage(1);
       await tester.pumpAndSettle();
@@ -4399,17 +4399,17 @@ void main() {
     );
 
     await _tap(tester, find.byTooltip('Add page'));
-    await _waitFor(tester, find.text('Page 1 of 2'));
+    await _waitFor(tester, find.text('1 / 2'));
     expect(find.byTooltip('Previous page'), findsNothing);
     expect(find.byTooltip('Next page'), findsNothing);
     await _scrollPages(tester, 1);
-    await _waitFor(tester, find.text('Page 2 of 2'));
+    await _waitFor(tester, find.text('2 / 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       isEmpty,
     );
     await _scrollPages(tester, -1);
-    await _waitFor(tester, find.text('Page 1 of 2'));
+    await _waitFor(tester, find.text('1 / 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
@@ -4418,13 +4418,13 @@ void main() {
     await _returnToLibrary(tester);
     await _restart(tester, app);
     await _tap(tester, find.text('Field notes'));
-    await _waitFor(tester, find.text('Page 1 of 2'));
+    await _waitFor(tester, find.text('1 / 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       hasLength(1),
     );
     await _scrollPages(tester, 1);
-    await _waitFor(tester, find.text('Page 2 of 2'));
+    await _waitFor(tester, find.text('2 / 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
       isEmpty,
@@ -4745,9 +4745,9 @@ void main() {
       expect(editor.leftHanded, isFalse);
       final rightToolbarX = tester.getCenter(find.byTooltip('Add page')).dx;
       await _tap(tester, find.byTooltip('Add page'));
-      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _waitFor(tester, find.text('1 / 2'));
       await _scrollPages(tester, 1);
-      await _waitFor(tester, find.text('Page 2 of 2'));
+      await _waitFor(tester, find.text('2 / 2'));
       final secondPen = await tester.startGesture(
         tester.getCenter(_canvas),
         kind: PointerDeviceKind.stylus,
@@ -4923,7 +4923,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
       );
-      await _waitFor(tester, find.text('Page 2 of 2'));
+      await _waitFor(tester, find.text('2 / 2'));
       expect(
         tester.widget<EditorScreen>(_editor).controller.leftHanded,
         isFalse,
@@ -4942,7 +4942,7 @@ void main() {
       expect(reopened.committed.value.single.path.getBounds(), secondInkBounds);
 
       await _scrollPages(tester, -1);
-      await _waitFor(tester, find.text('Page 1 of 2'));
+      await _waitFor(tester, find.text('1 / 2'));
       expect(reopened.committed.value.single.path.getBounds(), firstInkBounds);
       await _returnToLibrary(tester);
       expect(tester.widget<Text>(_libraryLocation).data, 'Science');
@@ -4980,7 +4980,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('first-notebook')).hitTestable(),
       );
-      await _waitFor(tester, find.text('עמוד 1 מתוך 2'));
+      await _waitFor(tester, find.text('1 / 2'));
       expect(tester.getSize(_canvas), const Size(800, 1200));
       expect(find.byTooltip('מחק').hitTestable(), findsOneWidget);
       await _tap(tester, find.byTooltip('תבנית נייר'));

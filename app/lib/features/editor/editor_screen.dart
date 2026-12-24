@@ -562,20 +562,25 @@ class _EditorScreenState extends State<EditorScreen> {
                                     horizontal: 12,
                                     vertical: 8,
                                   ),
-                                  child: Text(switch (controller.tool) {
-                                    WritingTool.text => label(
-                                      'Tap the page to add text',
-                                      'יש להקיש על הדף להוספת טקסט',
+                                  child: switch (controller.tool) {
+                                    WritingTool.text => Text(
+                                      label(
+                                        'Tap the page to add text',
+                                        'יש להקיש על הדף להוספת טקסט',
+                                      ),
                                     ),
-                                    _ when controller.infiniteCanvas => label(
-                                      'Infinite canvas',
-                                      'קנבס אינסופי',
+                                    _ when controller.infiniteCanvas => Text(
+                                      label('Infinite canvas', 'קנבס אינסופי'),
                                     ),
-                                    _ => label(
-                                      'Page $pageNumber of $pageCount',
-                                      'עמוד $pageNumber מתוך $pageCount',
+                                    _ => Text(
+                                      '$pageNumber / $pageCount',
+                                      textDirection: TextDirection.ltr,
+                                      semanticsLabel: label(
+                                        'Page $pageNumber of $pageCount',
+                                        'עמוד $pageNumber מתוך $pageCount',
+                                      ),
                                     ),
-                                  }),
+                                  },
                                 ),
                               ),
                             ),
