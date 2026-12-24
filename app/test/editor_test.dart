@@ -54,20 +54,7 @@ class _CountedMark extends InkPath {
   }
 }
 
-void main() {
-  test('older typing defaults use the nearest named size for new text', () {
-    for (final (saved, expected) in [
-      (8, 16),
-      (14, 16),
-      (20, 16),
-      (23, 24),
-      (37, 36),
-      (72, 48),
-    ]) {
-      expect(NoteTextSize.nearest(saved).points, expected);
-    }
-  });
-
+void registerTextSizeTests() {
   for (final (language, names) in [
     ('en', ['Small', 'Medium', 'Large', 'Extra Large']),
     ('he', ['קטן', 'בינוני', 'גדול', 'גדול מאוד']),
@@ -157,6 +144,23 @@ void main() {
       }
     });
   }
+}
+
+void main() {
+  test('older typing defaults use the nearest named size for new text', () {
+    for (final (saved, expected) in [
+      (8, 16),
+      (14, 16),
+      (20, 16),
+      (23, 24),
+      (37, 36),
+      (72, 48),
+    ]) {
+      expect(NoteTextSize.nearest(saved).points, expected);
+    }
+  });
+
+  registerTextSizeTests();
 
   testWidgets('note view applies and releases system preferences', (
     tester,
