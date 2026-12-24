@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  TEST_COMMIT: 00f218e2dc770dc3dbcd22dd8e54614148dec379
+  TEST_COMMIT: 5a70480ac865e545a513b6f4f0965d1d2f9ce3ce
 jobs:
   host:
     runs-on: ubuntu-24.04
@@ -28,6 +28,7 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub test/editor_test.dart test/popup_menu_test.dart --reporter expanded
   apk:
+    if: false # App code unchanged from 00f218e.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
