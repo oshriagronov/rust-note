@@ -1,0 +1,69 @@
+name: RN-238 host checks and test APK
+on:
+  push:
+    branches: [ci/rn-238-preview]
+permissions:
+  contents: read
+env:
+  TEST_COMMIT: b24d7ab42a5db0885d2cb2e8bd8f843d04ebb3c4
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.TEST_COMMIT }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+      - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt
+      - run: cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
+      - run: cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml -p notebook --test library
+      - run: cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml -p notebook --test persistence --test mixed_media
+      - name: Check Flutter
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub test/editor_test.dart test/popup_menu_test.dart test/page_image_test.dart test/thumbnail_grids_test.dart --reporter expanded
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.TEST_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+      - run: rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+      - name: Build isolated ARM64 preview
+        working-directory: app
+        run: |
+          sed -i 's/org.rustnote.rust_note"/org.rustnote.rust_note.rn238"/g' android/app/build.gradle.kts
+          sed -i 's/android:label="Rust Note"/android:label="Rust Note RN-237 + 238"/;s/android:name=".MainActivity"/android:name="org.rustnote.rust_note.MainActivity"/' android/app/src/main/AndroidManifest.xml
+          flutter pub get --enforce-lockfile
+          flutter build apk --profile --target-platform android-arm64 --no-pub
+          apk=build/app/outputs/flutter-apk/app-profile.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='org.rustnote.rust_note.rn238'" "$RUNNER_TEMP/badging"
+          grep -F "application-label:'Rust Note RN-237 + 238'" "$RUNNER_TEMP/badging"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rn238-apk
+          path: app/build/app/outputs/flutter-apk/app-profile.apk
+          retention-days: 3
+          if-no-files-found: error
