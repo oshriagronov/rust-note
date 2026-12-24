@@ -795,6 +795,60 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('highlighter opacity survives restart and PDF export', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Highlights');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Highlights'));
+    await _waitFor(tester, _canvas);
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _tap(tester, find.byTooltip('Highlighter'));
+    expect(editor.highlighterOpacity, HighlighterOpacity.medium);
+    final center = tester.getCenter(_canvas);
+    for (final (i, name) in ['Light', 'Medium', 'Strong'].indexed) {
+      await _tap(tester, find.byTooltip('Highlighter'));
+      await _tap(tester, find.byTooltip('$name opacity'));
+      final gesture = await tester.startGesture(
+        center + Offset(-60, (i - 1) * 60.0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.moveBy(const Offset(120, 0));
+      await gesture.up();
+      await _waitUntil(
+        tester,
+        () => editor.canReopen && editor.committed.value.length == i + 1,
+      );
+      await tester.pumpAndSettle();
+    }
+    final original = editor.committed.value
+        .map((stroke) => stroke.paint.color)
+        .toList();
+    expect(original.toSet(), hasLength(3));
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Highlights'));
+    await _waitFor(tester, _canvas);
+    final reopened = tester.widget<EditorScreen>(_editor).controller;
+    expect(reopened.highlighterOpacity, HighlighterOpacity.strong);
+    expect(
+      reopened.committed.value.map((stroke) => stroke.paint.color),
+      original,
+    );
+    final pdf = latin1.decode(await reopened.exportPdf!(reopened.page.id));
+    for (final (i, alpha) in [.30, .45, .60].indexed) {
+      expect(original[i].a, closeTo(alpha, .001));
+      final value = alpha.toStringAsFixed(6);
+      expect(pdf, contains('/ca $value /CA $value'));
+    }
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets(
     'editor presets, whole-stroke history and paper survive reopening',
     (tester) async {

@@ -1516,6 +1516,73 @@ void main() {
   );
 
   testWidgets(
+    'highlighter opacity follows the stroke and survives tool changes',
+    (tester) async {
+      final drawn = <StrokeInput>[];
+      ToolSelection? saved;
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (input) async {
+          drawn.add(input);
+          return _update(input, drawn.length);
+        },
+        onToolPreferencesChanged: (selection, _) => saved = selection,
+      )..selectTool(WritingTool.highlighter);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.tap(find.byTooltip('Highlighter'));
+      await tester.pumpAndSettle();
+      expect(controller.highlighterOpacity, HighlighterOpacity.medium);
+      for (final (name, percent) in [
+        ('Light', 30),
+        ('Medium', 45),
+        ('Strong', 60),
+      ]) {
+        final button = find.byTooltip('$name opacity');
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(saved!.opacityPercent, percent);
+        expect(controller.width, 18);
+        expect(controller.color, WritingTool.highlighter.rgb);
+        const kind = PointerDeviceKind.stylus;
+        controller.start(
+          const PointerDownEvent(kind: kind),
+          const Offset(100, 100),
+        );
+        controller.move(
+          const PointerMoveEvent(kind: kind),
+          const Offset(180, 100),
+        );
+        expect(
+          controller.preview.value.single.paint.color.a,
+          closeTo(percent / 100, .001),
+        );
+        controller.end(
+          const PointerUpEvent(kind: kind),
+          const Offset(180, 100),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(drawn.map((stroke) => stroke.opacity), [.30, .45, .60]);
+      controller
+        ..selectSlot(2)
+        ..selectColor(0x3364c2)
+        ..selectLine(StrokeLine.dotted);
+      expect(saved!.opacityPercent, 60);
+      controller.selectTool(WritingTool.pen);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Strong opacity'), findsNothing);
+      controller.selectTool(WritingTool.highlighter);
+      expect(controller.highlighterOpacity, HighlighterOpacity.strong);
+      expect(controller.width, 28);
+      expect(controller.color, 0x3364c2);
+    },
+  );
+
+  testWidgets(
     'highlighter locks only lines with shape detection off and ignores lift drift',
     (tester) async {
       final shapes = <ShapeInput>[];
@@ -1535,6 +1602,7 @@ void main() {
               commitStroke: (_) => fail('unexpected freehand save'),
             )
             ..selectTool(WritingTool.highlighter)
+            ..selectHighlighterOpacity(HighlighterOpacity.light)
             ..selectWidth(28)
             ..selectColor(0x123456);
       addTearDown(controller.dispose);
@@ -1560,10 +1628,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 550));
       final fixed = controller.preview.value.single;
       expect(fixed.paint.strokeWidth, 28);
-      expect(
-        fixed.paint.color.a,
-        closeTo(WritingTool.highlighter.opacity, .001),
-      );
+      expect(fixed.paint.color.a, closeTo(.30, .001));
       controller.end(
         const PointerUpEvent(kind: kind, position: Offset(130, 40)),
         const Offset(130, 40),
@@ -1573,6 +1638,7 @@ void main() {
       final line = shapes.single;
       expect(line.kind, ShapeKind.line);
       expect(line.brush, InkBrush.highlighter);
+      expect(line.opacity, .30);
       expect(line.width, 28);
       expect(line.rgb, 0x123456);
       expect(line.end, const EraserPoint(x: 100, y: 0));
