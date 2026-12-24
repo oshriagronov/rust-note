@@ -3076,7 +3076,10 @@ void main() {
       final check = await openLibraryIn(scratch.path);
       final reopened = await check.openNotebook(id: created.entry.id);
       expect(await reopened.pageIds(), [1, 2, 3, 4, 5, 6]);
-      final savedText = (await reopened.loadPage(pageId: 3)).strokes.last.media!;
+      final savedText = (await reopened.loadPage(pageId: 3))
+          .strokes
+          .last
+          .media!;
       expect(savedText.label, 'PDF ink');
       expect(savedText.width, originalText.width);
       expect(savedText.height, originalText.height);
