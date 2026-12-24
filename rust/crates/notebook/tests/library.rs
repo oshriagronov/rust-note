@@ -500,6 +500,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         ToolSelection {
             tool: "pen".into(),
             width_slot: Some(2),
+            opacity_percent: None,
             color: Some(0xabcdef),
             line: Some(LineStyle::Dashed),
             alternate_mode: None,
@@ -507,15 +508,34 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         ToolSelection {
             tool: "eraser".into(),
             width_slot: Some(0),
+            opacity_percent: None,
             color: None,
             line: None,
             alternate_mode: Some(true),
         },
+        ToolSelection {
+            tool: "highlighter".into(),
+            width_slot: Some(1),
+            opacity_percent: Some(60),
+            color: None,
+            line: None,
+            alternate_mode: None,
+        },
     ];
     assert!(library.set_preferences(preferences.clone()).unwrap());
     let good = fs::read(path).unwrap();
+    let mut invalid = preferences.clone();
+    invalid.tool_selections[2].opacity_percent = Some(50);
+    assert!(matches!(
+        library.set_preferences(invalid),
+        Err(StoreError::InvalidWorkspace)
+    ));
     let pen = preferences.tool_selections[0].clone();
     for selection in [
+        ToolSelection {
+            opacity_percent: Some(30),
+            ..pen.clone()
+        },
         ToolSelection {
             width_slot: Some(3),
             ..pen.clone()

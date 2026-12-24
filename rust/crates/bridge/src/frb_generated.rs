@@ -4395,12 +4395,14 @@ impl SseDecode for crate::api::ToolSelection {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_tool = <String>::sse_decode(deserializer);
         let mut var_widthSlot = <Option<u8>>::sse_decode(deserializer);
+        let mut var_opacityPercent = <Option<u8>>::sse_decode(deserializer);
         let mut var_color = <Option<u32>>::sse_decode(deserializer);
         let mut var_line = <Option<crate::api::StrokeLine>>::sse_decode(deserializer);
         let mut var_alternateMode = <Option<bool>>::sse_decode(deserializer);
         return crate::api::ToolSelection {
             tool: var_tool,
             width_slot: var_widthSlot,
+            opacity_percent: var_opacityPercent,
             color: var_color,
             line: var_line,
             alternate_mode: var_alternateMode,
@@ -5400,6 +5402,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ToolSelection {
         [
             self.tool.into_into_dart().into_dart(),
             self.width_slot.into_into_dart().into_dart(),
+            self.opacity_percent.into_into_dart().into_dart(),
             self.color.into_into_dart().into_dart(),
             self.line.into_into_dart().into_dart(),
             self.alternate_mode.into_into_dart().into_dart(),
@@ -6354,6 +6357,7 @@ impl SseEncode for crate::api::ToolSelection {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.tool, serializer);
         <Option<u8>>::sse_encode(self.width_slot, serializer);
+        <Option<u8>>::sse_encode(self.opacity_percent, serializer);
         <Option<u32>>::sse_encode(self.color, serializer);
         <Option<crate::api::StrokeLine>>::sse_encode(self.line, serializer);
         <Option<bool>>::sse_encode(self.alternate_mode, serializer);
