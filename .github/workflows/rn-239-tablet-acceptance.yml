@@ -99,7 +99,7 @@ jobs:
 
   ipad:
     name: iPad simulator
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -110,7 +110,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-ios-sim
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-apple-ios
       - name: Boot iPad and run integration suite
         working-directory: app
         shell: bash
