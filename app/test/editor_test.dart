@@ -22,6 +22,7 @@ import 'package:rust_note/features/editor/selection_overlay.dart'
     show LassoOverlay;
 import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
+import 'package:rust_note/features/text_size.dart';
 import 'package:rust_note/rendering/artwork_images.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
@@ -54,6 +55,109 @@ class _CountedMark extends InkPath {
 }
 
 void main() {
+  test('older typing defaults use the nearest named size for new text', () {
+    for (final (saved, expected) in [
+      (8, 16),
+      (14, 16),
+      (20, 16),
+      (23, 24),
+      (37, 36),
+      (72, 48),
+    ]) {
+      expect(NoteTextSize.nearest(saved).points, expected);
+    }
+  });
+
+  for (final (language, names) in [
+    ('en', ['Small', 'Medium', 'Large', 'Extra Large']),
+    ('he', ['קטן', 'בינוני', 'גדול', 'גדול מאוד']),
+  ]) {
+    testWidgets('typing and insertion share four named sizes in $language', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Widget app(Widget home) => MaterialApp(
+        supportedLocales: const [Locale('en'), Locale('he')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        locale: Locale(language),
+        home: home,
+      );
+      Future<void> choose(int index) async {
+        await tester.tap(find.byType(TextSizeChoice));
+        await tester.pumpAndSettle();
+        final rows = find.byType(CheckedPopupMenuItem<NoteTextSize>);
+        expect(rows, findsNWidgets(4));
+        for (final (i, name) in names.indexed) {
+          expect(
+            find.descendant(of: rows.at(i), matching: find.text(name)),
+            findsOneWidget,
+          );
+        }
+        await tester.tap(rows.at(index));
+        await tester.pumpAndSettle();
+      }
+
+      var defaults = defaultEditor.copyWith(fontSize: 14);
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: EditorSettings(
+                section: EditorSection.typing,
+                defaults: defaults,
+                fingerDrawing: false,
+                onChanged: (value) => defaults = value,
+                onFinger: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text(names.first), findsOneWidget);
+      expect(defaults.fontSize, 14);
+      await choose(3);
+      expect(defaults.fontSize, 48);
+
+      double? insertedSize;
+      final controller = EditorController(
+        page: _blankPage,
+        editorDefaults: defaults,
+        commitStroke: (_) => fail('Unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        commitText: (_, _, size, _) async {
+          insertedSize = size;
+          return EditorUpdate(
+            pageId: 1,
+            removed: Uint32List(0),
+            restored: [],
+            paper: PagePaper.blank,
+            canUndo: true,
+            canRedo: false,
+            durable: true,
+          );
+        },
+      )..selectTool(WritingTool.text);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(app(EditorScreen(controller: controller)));
+      await tester.pumpAndSettle();
+      for (final (index, points) in [16, 24, 36, 48].indexed) {
+        await tester.tap(find.byKey(writingSurfaceKey));
+        await tester.pumpAndSettle();
+        expect(find.text(names.last), findsOneWidget);
+        await choose(index);
+        expect(find.text(names[index]), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'Hello שלום');
+        await tester.pump();
+        await tester.tap(
+          find.text(language == 'he' ? 'הכנסת טקסט' : 'Insert text'),
+        );
+        await tester.pumpAndSettle();
+        expect(insertedSize, points.toDouble());
+      }
+    });
+  }
+
   testWidgets('note view applies and releases system preferences', (
     tester,
   ) async {

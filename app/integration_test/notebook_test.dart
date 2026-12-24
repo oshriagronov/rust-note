@@ -4727,7 +4727,7 @@ void main() {
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Typing'));
       await _tap(tester, find.byTooltip('Bold'));
-      await _tap(tester, find.byTooltip('Increase size'));
+      await _selectSetting(tester, 'Size', 'Extra Large');
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Handwriting & drawing'));
       expect(find.text('Writing hand'), findsNothing);
@@ -4758,7 +4758,7 @@ void main() {
       expect(defaults.historyGesture, 1);
       expect(defaults.shapeHold, isFalse);
       expect(defaults.bold, isTrue);
-      expect(defaults.fontSize, 15);
+      expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');
       await _tap(tester, _enabledNewNotebook());
       expect(find.text('Journal'), findsOneWidget);

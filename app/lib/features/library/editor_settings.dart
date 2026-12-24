@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
+import '../text_size.dart';
 
 typedef SettingsLabel = String Function(String, String);
 
@@ -38,7 +39,7 @@ const defaultEditor = EditorDefaults(
   pageSize: 0,
   landscape: false,
   paperRgb: 0xfffefa,
-  fontSize: 14,
+  fontSize: 16,
   fontRgb: 0,
   bold: false,
   italic: false,
@@ -441,27 +442,10 @@ class EditorSettings extends StatelessWidget {
               ),
               ListTile(
                 title: Text(l('Size', 'גודל')),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: l('Decrease size', 'הקטנה'),
-                      onPressed: d.fontSize <= 8
-                          ? null
-                          : () =>
-                                onChanged(d.copyWith(fontSize: d.fontSize - 1)),
-                      icon: const Icon(Icons.remove),
-                    ),
-                    Text('${d.fontSize}'),
-                    IconButton(
-                      tooltip: l('Increase size', 'הגדלה'),
-                      onPressed: d.fontSize >= 72
-                          ? null
-                          : () =>
-                                onChanged(d.copyWith(fontSize: d.fontSize + 1)),
-                      icon: const Icon(Icons.add),
-                    ),
-                  ],
+                trailing: TextSizeChoice(
+                  value: NoteTextSize.nearest(d.fontSize),
+                  onChanged: (size) =>
+                      onChanged(d.copyWith(fontSize: size.points)),
                 ),
               ),
               ListTile(
