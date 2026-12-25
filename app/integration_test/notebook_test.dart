@@ -5178,7 +5178,10 @@ void main() {
       await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
       final note = find.text('יצירת מחברת');
       final canvasAction = find.text('קנבס אינסופי');
-      expect(tester.getTopRight(note).dx, tester.getTopRight(canvasAction).dx);
+      expect(
+        tester.getTopRight(note).dx,
+        closeTo(tester.getTopRight(canvasAction).dx, 0.01),
+      );
       expect(tester.getCenter(note).dy, lessThan(addPosition.dy));
       expect(
         tester.getCenter(canvasAction).dy,

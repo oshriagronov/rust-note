@@ -5,26 +5,33 @@ import 'library_settings.dart';
 
 enum NotebookType { pages, canvas }
 
-class NotebookCreationButton extends StatelessWidget {
+class NotebookCreationButton extends StatefulWidget {
   const NotebookCreationButton({super.key, required this.onSelected});
 
   final ValueChanged<NotebookType>? onSelected;
 
-  static const _diameter = 72.0;
+  @override
+  State<NotebookCreationButton> createState() => _NotebookCreationButtonState();
+}
+
+class _NotebookCreationButtonState extends State<NotebookCreationButton> {
+  final _anchor = LayerLink();
   static const _blue = Color(0xff5da9f3);
 
   Future<void> _choose(BuildContext context) async {
     final type = await showFadingPopup<NotebookType>(
       context: context,
-      builder: (context) => SafeArea(
+      builder: (context) => CompositedTransformFollower(
+        link: _anchor,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topRight,
+        followerAnchor: Alignment.bottomRight,
+        offset: const Offset(0, -10),
         child: Align(
           alignment: Alignment.bottomRight,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              kFloatingActionButtonMargin,
-              0,
-              kFloatingActionButtonMargin,
-              kFloatingActionButtonMargin + _diameter + 10,
+            padding: const EdgeInsets.only(
+              left: 2 * kFloatingActionButtonMargin,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -50,7 +57,7 @@ class NotebookCreationButton extends StatelessWidget {
         ),
       ),
     );
-    if (type != null && context.mounted) onSelected?.call(type);
+    if (type != null && context.mounted) widget.onSelected?.call(type);
   }
 
   Widget _action(
@@ -81,15 +88,18 @@ class NotebookCreationButton extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: _diameter,
-    child: FloatingActionButton(
-      tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
-      onPressed: onSelected == null ? null : () => _choose(context),
-      shape: const CircleBorder(),
-      backgroundColor: _blue,
-      foregroundColor: Colors.black,
-      child: const Icon(Icons.add, size: 30),
+  Widget build(BuildContext context) => CompositedTransformTarget(
+    link: _anchor,
+    child: SizedBox.square(
+      dimension: 72,
+      child: FloatingActionButton(
+        tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
+        onPressed: widget.onSelected == null ? null : () => _choose(context),
+        shape: const CircleBorder(),
+        backgroundColor: _blue,
+        foregroundColor: Colors.black,
+        child: const Icon(Icons.add, size: 30),
+      ),
     ),
   );
 }
