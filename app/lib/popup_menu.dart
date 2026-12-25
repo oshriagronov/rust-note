@@ -121,11 +121,12 @@ Future<T?> showFadingPopup<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool dialog = false,
+  bool barrierDismissible = true,
 }) {
   return showGeneralDialog<T>(
     context: context,
     useRootNavigator: false,
-    barrierDismissible: true,
+    barrierDismissible: barrierDismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: dialog ? Colors.black54 : Colors.transparent,
     transitionDuration: popupDuration(context),
@@ -137,6 +138,28 @@ Future<T?> showFadingPopup<T>({
         dialog ? SafeArea(child: Builder(builder: builder)) : builder(ctx),
   );
 }
+
+Future<T?> showAppDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) => showFadingPopup<T>(
+  context: context,
+  dialog: true,
+  barrierDismissible: barrierDismissible,
+  builder: (context) {
+    final menu = Theme.of(context).popupMenuTheme;
+    return DialogTheme(
+      data: DialogTheme.of(context).copyWith(
+        backgroundColor: menu.color,
+        surfaceTintColor: menu.surfaceTintColor,
+        shape: menu.shape,
+        elevation: menu.elevation,
+      ),
+      child: Builder(builder: builder),
+    );
+  },
+);
 
 /// Lay out the complete panel before fading it in. Flutter's default popup
 /// route animates width, height and each entry independently.

@@ -12,7 +12,7 @@ Future<NameEdit?> notebookTitleDialog(
   BuildContext context, {
   required String initial,
 }) {
-  return showDialog<NameEdit>(
+  return showAppDialog<NameEdit>(
     context: context,
     builder: (context) => _NameDialog(
       title: libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת'),
@@ -27,7 +27,7 @@ Future<FolderDeletionMode?> confirmFolderDeletion(
   required LibraryFolder folder,
   required LibraryFolder? parent,
   required bool hasContents,
-}) => showDialog<FolderDeletionMode>(
+}) => showAppDialog<FolderDeletionMode>(
   context: context,
   builder: (context) {
     String label(String en, String he) => libraryLabel(context, en, he);

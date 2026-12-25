@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_dialogs.dart';
+import 'package:rust_note/features/library/library_settings.dart';
 import 'package:rust_note/popup_menu.dart';
 
 const school = LibraryFolder(id: 'a', name: 'School', color: 0x7155a6);
@@ -52,6 +53,67 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
     }
+
+    void expectDialogSurface(WidgetTester tester) {
+      final dialog = find.byType(AlertDialog);
+      final menu = Theme.of(tester.element(dialog)).popupMenuTheme;
+      final surface = tester.widget<Material>(
+        find.descendant(of: dialog, matching: find.byType(Material)).first,
+      );
+      expect(surface.shape, menu.shape);
+      expect(surface.color, menu.color);
+      expect(surface.surfaceTintColor, menu.surfaceTintColor);
+    }
+
+    testWidgets('rename uses the shared dialog and trims titles, RTL $rtl', (
+      tester,
+    ) async {
+      NameEdit? result;
+      await launch(
+        tester,
+        (context) => () async {
+          result = await notebookTitleDialog(context, initial: book.title);
+        },
+      );
+      expectDialogSurface(tester);
+      await tester.enterText(find.byType(TextField), '  Canvas  ');
+      await tester.pump();
+      await tester.tap(find.text(rtl ? 'שמירה' : 'Save'));
+      await tester.pumpAndSettle();
+      expect(result?.name, 'Canvas');
+    });
+
+    testWidgets('cancel folder and notebook deletion, RTL $rtl', (
+      tester,
+    ) async {
+      FolderDeletionMode? mode;
+      bool? deleted;
+      await launch(
+        tester,
+        (context) => () async {
+          mode = await confirmFolderDeletion(
+            context,
+            folder: lab,
+            parent: school,
+            hasContents: true,
+          );
+        },
+      );
+      expectDialogSurface(tester);
+      await tester.tap(find.text(rtl ? 'ביטול' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(mode, isNull);
+      await launch(
+        tester,
+        (context) => () async {
+          deleted = await confirmNotebookDeletion(context, book.title);
+        },
+      );
+      expectDialogSurface(tester);
+      await tester.tap(find.text(rtl ? 'ביטול' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(deleted, isFalse);
+    });
 
     testWidgets('switch an existing emoji marker to a color, RTL $rtl', (
       tester,

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
+import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
 import 'package:rust_note/features/editor/eraser_preview.dart';
@@ -363,19 +364,21 @@ void main() {
     ShareChoice? result;
     await tester.pumpWidget(
       MaterialApp(
+        theme: appTheme(const ColorScheme.dark()),
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async {
-                result = await showModalBottomSheet<ShareChoice>(
+                result = await showAppDialog<ShareChoice>(
                   context: context,
-                  isScrollControlled: true,
-                  builder: (_) => ShareSheet(
-                    controller: controller,
-                    title: 'Test',
-                    canvas: false,
-                    allowNote: true,
-                    label: (en, _) => en,
+                  builder: (_) => Dialog(
+                    child: ShareSheet(
+                      controller: controller,
+                      title: 'Test',
+                      canvas: false,
+                      allowNote: true,
+                      label: (en, _) => en,
+                    ),
                   ),
                 );
               },
@@ -391,6 +394,12 @@ void main() {
     }
 
     await tap(find.text('Open'));
+    final theme = DialogTheme.of(tester.element(find.byType(ShareSheet)));
+    expect(
+      theme.shape,
+      const RoundedRectangleBorder(side: BorderSide(color: Color(0xff737373))),
+    );
+    expect(theme.backgroundColor, const Color(0xff151515));
     expect(find.text('All'), findsOneWidget);
     await tap(find.text('Page range'));
     await tap(find.text('Deselect All'));
@@ -1726,88 +1735,83 @@ void main() {
     },
   );
 
-  testWidgets('reselecting opacity edits only that button and restores it', (
-    tester,
-  ) async {
-    ToolSelection? saved;
-    ToolPresets? presets;
-    EditorController makeController() => EditorController(
-      page: _blankPage,
-      reopenPage: () async => _blankPage,
-      commitStroke: (_) => fail('Unexpected stroke'),
-      presets: [?presets],
-      toolSelections: [?saved],
-      onToolPreferencesChanged: (selection, preset) {
-        saved = selection;
-        presets = preset;
-      },
-    )..selectTool(WritingTool.highlighter);
-    final controller = makeController();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: EditorScreen(controller: controller)),
-    );
-    Future<void> tap(String name) async {
-      await tester.tap(find.byTooltip(name));
-      await tester.pumpAndSettle();
-    }
+  testWidgets(
+    'line styles share one slider and retain the previous highlighter setting',
+    (tester) async {
+      ToolSelection? saved;
+      ToolPresets? presets;
+      EditorController makeController() => EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (_) => fail('Unexpected stroke'),
+        presets: [?presets],
+        toolSelections: [?saved],
+        onToolPreferencesChanged: (selection, preset) {
+          saved = selection;
+          presets = preset;
+        },
+      )..selectTool(WritingTool.highlighter);
+      final controller = makeController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      Future<void> tap(String name) async {
+        await tester.tap(find.byTooltip(name));
+        await tester.pumpAndSettle();
+      }
 
-    await tap('Highlighter');
-    await tap('Light opacity');
-    expect(find.byType(Slider), findsNothing);
-    await tap('Light opacity');
-    expect(find.text('Opacity: 30%'), findsOneWidget);
-    final slider = find.byType(Slider);
-    await tester.tap(slider);
-    await tester.pumpAndSettle();
-    final value = controller.opacityFor(HighlighterOpacity.light);
-    expect(value, inInclusiveRange(49, 52));
-    expect(find.text('Opacity: $value%'), findsOneWidget);
-    expect(HighlighterOpacity.values.map(controller.opacityFor), [
-      value,
-      45,
-      60,
-    ]);
-    await tester.tapAt(const Offset(20, 550));
-    await tester.pumpAndSettle();
-    await tap('Medium opacity');
-    expect(find.byType(Slider), findsNothing);
-    await tap('Opacity 1 · $value%');
-    expect(find.byType(Slider), findsNothing);
-    await tap('Opacity 1 · $value%');
-    expect(tester.widget<Slider>(slider).value, value.toDouble());
-    await tester.tapAt(const Offset(20, 550));
-    await tester.pumpAndSettle();
-    await tester.longPress(find.byTooltip('Strong opacity'));
-    await tester.pumpAndSettle();
-    expect(find.text('Opacity: 60%'), findsOneWidget);
-    await tester.tap(slider);
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(20, 550));
-    await tester.pumpAndSettle();
-    controller
-      ..customizeWidth(1, 22)
-      ..addColor(0x123456);
-    final restored = makeController();
-    addTearDown(restored.dispose);
-    expect(restored.highlighterOpacity, HighlighterOpacity.strong);
-    expect(HighlighterOpacity.values.map(restored.opacityFor), [
-      value,
-      45,
-      value,
-    ]);
-    expect(restored.width, 22);
-    expect(restored.color, 0x123456);
-    restored.start(
-      const PointerDownEvent(kind: PointerDeviceKind.stylus),
-      const Offset(100, 100),
-    );
-    expect(
-      restored.preview.value.single.paint.color.a,
-      closeTo(value / 100, .001),
-    );
-    restored.cancel(0);
-  });
+      await tap('Highlighter');
+      expect(find.byTooltip('Light opacity'), findsNothing);
+      controller.customizeOpacity(HighlighterOpacity.strong, 67);
+      await tester.pumpAndSettle();
+      await tap('Line style');
+      final slider = find.byType(Slider);
+      expect(find.text('67%'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Variable')).dy,
+        tester.getTopLeft(find.text('Fixed')).dy,
+      );
+      expect(
+        tester.getTopLeft(find.text('Dotted')).dy,
+        lessThan(tester.getTopLeft(slider).dy),
+      );
+      await tester.tap(slider);
+      await tester.pumpAndSettle();
+      final value = controller.markerOpacity;
+      expect(value, inInclusiveRange(49, 52));
+      expect(find.text('$value%'), findsOneWidget);
+      await tester.tap(find.text('Dashed'));
+      await tester.pumpAndSettle();
+      expect(controller.line, StrokeLine.dashed);
+      await tap('Line style');
+      expect(tester.widget<Slider>(slider).value, value.toDouble());
+      await tester.tapAt(const Offset(20, 550));
+      await tester.pumpAndSettle();
+      controller
+        ..customizeWidth(1, 22)
+        ..addColor(0x123456);
+      final restored = makeController();
+      addTearDown(restored.dispose);
+      expect(restored.highlighterOpacity, HighlighterOpacity.strong);
+      expect(HighlighterOpacity.values.map(restored.opacityFor), [
+        30,
+        45,
+        value,
+      ]);
+      expect(restored.width, 22);
+      expect(restored.color, 0x123456);
+      restored.start(
+        const PointerDownEvent(kind: PointerDeviceKind.stylus),
+        const Offset(100, 100),
+      );
+      expect(
+        restored.preview.value.single.paint.color.a,
+        closeTo(value / 100, .001),
+      );
+      restored.cancel(0);
+    },
+  );
 
   testWidgets(
     'highlighter opacity follows the stroke and survives tool changes',
@@ -1830,15 +1834,20 @@ void main() {
       await tester.tap(find.byTooltip('Highlighter'));
       await tester.pumpAndSettle();
       expect(controller.highlighterOpacity, HighlighterOpacity.medium);
-      for (final (name, percent) in [
-        ('Light', 30),
-        ('Medium', 45),
-        ('Strong', 60),
-      ]) {
-        final button = find.byTooltip('$name opacity');
-        await tester.tap(button);
+      for (final percent in [30, 45, 60]) {
+        await tester.tap(find.byTooltip('Line style'));
         await tester.pumpAndSettle();
-        expect(saved!.opacityPercent, percent);
+        final rail = tester.getRect(find.byType(Slider));
+        await tester.tapAt(
+          Offset(
+            rail.left + 10 + (rail.width - 20) * (percent - 1) / 99,
+            rail.center.dy,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(20, 550));
+        await tester.pumpAndSettle();
+        expect(controller.markerOpacity, percent);
         expect(controller.width, 18);
         expect(controller.color, WritingTool.highlighter.rgb);
         const kind = PointerDeviceKind.stylus;
@@ -1865,12 +1874,16 @@ void main() {
         ..selectSlot(2)
         ..selectColor(0x3364c2)
         ..selectLine(StrokeLine.dotted);
-      expect(saved!.opacityPercent, 60);
+      expect(saved!.opacityPercent, 45);
       controller.selectTool(WritingTool.pen);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Strong opacity'), findsNothing);
+      await tester.tap(find.byTooltip('Line style'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsNothing);
+      await tester.tapAt(const Offset(20, 550));
+      await tester.pumpAndSettle();
       controller.selectTool(WritingTool.highlighter);
-      expect(controller.highlighterOpacity, HighlighterOpacity.strong);
+      expect(controller.markerOpacity, 60);
       expect(controller.width, 28);
       expect(controller.color, 0x3364c2);
     },

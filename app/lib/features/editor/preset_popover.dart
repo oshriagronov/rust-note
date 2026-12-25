@@ -2,7 +2,11 @@ part of 'editor_toolbar.dart';
 
 const _blue = Color(0xff4576ff);
 
-Future<T?> _popover<T>(BuildContext context, Widget child) {
+Future<T?> _popover<T>(
+  BuildContext context,
+  Widget child, {
+  double maxWidth = 440,
+}) {
   final button = context.findRenderObject()! as RenderBox;
   final anchor = button.localToGlobal(button.size.bottomCenter(Offset.zero));
   return showFadingPopup<T>(
@@ -12,7 +16,7 @@ Future<T?> _popover<T>(BuildContext context, Widget child) {
         final insets = MediaQuery.paddingOf(ctx);
         final width = (bounds.maxWidth - insets.horizontal - 16).clamp(
           0.0,
-          440.0,
+          maxWidth,
         );
         final left = (anchor.dx - width / 2).clamp(
           insets.left + 8,
@@ -28,7 +32,16 @@ Future<T?> _popover<T>(BuildContext context, Widget child) {
               top: top,
               left: left,
               width: width,
-              child: PopupSurface(
+              child: Material(
+                color: Theme.of(ctx).brightness == Brightness.dark
+                    ? Colors.black
+                    : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                elevation: 6,
+                surfaceTintColor: Colors.transparent,
+                clipBehavior: Clip.antiAlias,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxHeight:
@@ -74,8 +87,9 @@ Widget _disc(Widget child, bool selected, {Color? fill}) => Container(
   ),
 );
 
-class _WidthTrack extends CustomPainter {
-  const _WidthTrack(this.fraction, this.rtl);
+class _ToolTrack extends CustomPainter {
+  const _ToolTrack(this.fraction, this.rtl, this.accent, this.inactive);
+  final Color accent, inactive;
   final bool rtl;
   final double fraction;
   @override
@@ -93,15 +107,15 @@ class _WidthTrack extends CustomPainter {
     canvas.drawLine(
       Offset(10, y),
       Offset(size.width - 10, y),
-      stroke..color = const Color(0xffecf1ff),
+      stroke..color = inactive,
     );
-    canvas.drawLine(Offset(10, y), Offset(x, y), stroke..color = _blue);
+    canvas.drawLine(Offset(10, y), Offset(x, y), stroke..color = accent);
     for (var i = 0; i <= 12; i++) {
       final dx = 10 + (size.width - 20) * i / 12;
       canvas.drawCircle(
         Offset(dx, y),
         2,
-        Paint()..color = dx <= x ? Colors.white : _blue,
+        Paint()..color = dx <= x ? Colors.white : accent,
       );
     }
     void bar(double width, Color color) => canvas.drawLine(
@@ -112,13 +126,16 @@ class _WidthTrack extends CustomPainter {
         ..color = color,
     );
     bar(13, Colors.white);
-    bar(5, _blue);
+    bar(5, accent);
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_WidthTrack old) =>
-      old.fraction != fraction || old.rtl != rtl;
+  bool shouldRepaint(_ToolTrack old) =>
+      old.fraction != fraction ||
+      old.rtl != rtl ||
+      old.accent != accent ||
+      old.inactive != inactive;
 }
 
 const _palette = [

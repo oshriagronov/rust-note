@@ -240,7 +240,7 @@ class _PageBrowserState extends State<PageBrowser> {
     required String title,
     required bool delete,
   }) async =>
-      await showDialog<bool>(
+      await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(title),
@@ -274,7 +274,7 @@ class _PageBrowserState extends State<PageBrowser> {
         if (!ids.contains(controller.pageIdAt(index))) index + 1,
     ];
     int? destination;
-    return showDialog<int>(
+    return showAppDialog<int>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, refresh) => AlertDialog(
@@ -350,7 +350,7 @@ class _PageBrowserState extends State<PageBrowser> {
         return;
       }
       if (!mounted) return;
-      template = await showDialog<PagePaper>(
+      template = await showAppDialog<PagePaper>(
         context: context,
         builder: (_) => TemplateDialog(
           current: preview.paper,
