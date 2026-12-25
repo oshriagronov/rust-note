@@ -2,7 +2,7 @@
 
 You’ll need an iPad running iPadOS 15 or later, a Mac or Windows PC, a USB cable and a free Apple Account. You can install and refresh Rust Note without a VPN.
 
-With a free account, the app’s signature expires after **7 days**. Set up automatic refresh during installation so your computer can renew it before it expires.
+With a free account, the app’s signature expires after **7 days**. **After installation, Sideloadly should renew Rust Note automatically over Wi-Fi** once you enable AutoRefresh and set up Wi-Fi sync. You can then unplug the USB cable.
 
 ## 1. Download Sideloadly and Rust Note
 
@@ -27,22 +27,22 @@ With a free account, the app’s signature expires after **7 days**. Set up auto
 2. Open **Settings → General → VPN & Device Management**. Under **Developer App**, select the Apple Account you used in Sideloadly and follow the prompts to trust it.
 3. Open **Rust Note**.
 
-## 4. Set up automatic refresh
+## 4. Set up wireless automatic refresh
 
-For USB refresh, connect the iPad to your computer regularly. For wireless refresh, keep the cable connected while you set up Wi-Fi sync.
+Keep the cable connected while you set up Wi-Fi sync.
 
 - **Mac** — Open **Finder**, select your iPad under **Locations**, then open **General**. Select **Show this iPad when on Wi-Fi** and click **Apply**.
 - **Windows** — Open **iTunes**, click the iPad icon and go to **Summary → Options**. Select **Sync with this iPad over Wi-Fi** and click **Apply** or **Sync**.
 
 Disconnect the cable and check that Sideloadly can see your iPad while both devices are on the same Wi-Fi network. If the iPad is missing, wake its screen and open Finder or iTunes again.
 
-### Check that refresh works
+### Test wireless refresh with the cable unplugged
 
 1. Click the Sideloadly icon in the Mac menu bar or Windows system tray. On Windows, check the hidden icons if needed.
 2. Set the Sideloadly background service (Daemon) to start when you sign in.
 3. Open **Current Installs**, find **Rust Note** under your iPad and check how much time remains before it expires. Choose **Refresh Now** for Rust Note and wait for a successful refresh notification.
 
-Keep your computer awake with the daemon running when your iPad is connected by USB or on the same Wi-Fi network. Give the devices time to connect regularly throughout the week.
+Sideloadly tries to renew the signature when it detects your iPad close to the expiration date. During the last few days before expiry, make sure both devices share the same Wi-Fi network while your computer is awake and the daemon is running. You can also refresh over USB. [How Sideloadly refreshes apps](https://sideloadly.io/faq)
 
 ## 5. Renew or update Rust Note
 
