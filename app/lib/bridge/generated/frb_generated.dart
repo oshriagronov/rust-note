@@ -3643,12 +3643,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ToolPresets dco_decode_tool_presets(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return ToolPresets(
       tool: dco_decode_String(arr[0]),
       widthsTenths: dco_decode_list_prim_u_32_strict(arr[1]),
-      colors: dco_decode_list_prim_u_32_strict(arr[2]),
+      opacityPercents: dco_decode_opt_list_prim_u_8_strict(arr[2]),
+      colors: dco_decode_list_prim_u_32_strict(arr[3]),
     );
   }
 
@@ -4902,10 +4903,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_tool = sse_decode_String(deserializer);
     var var_widthsTenths = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_opacityPercents = sse_decode_opt_list_prim_u_8_strict(deserializer);
     var var_colors = sse_decode_list_prim_u_32_strict(deserializer);
     return ToolPresets(
       tool: var_tool,
       widthsTenths: var_widthsTenths,
+      opacityPercents: var_opacityPercents,
       colors: var_colors,
     );
   }
@@ -6048,6 +6051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.tool, serializer);
     sse_encode_list_prim_u_32_strict(self.widthsTenths, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.opacityPercents, serializer);
     sse_encode_list_prim_u_32_strict(self.colors, serializer);
   }
 
