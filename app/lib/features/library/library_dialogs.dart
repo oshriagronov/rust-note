@@ -10,20 +10,13 @@ typedef NameEdit = ({String name, int? color, String? emoji});
 
 Future<NameEdit?> notebookTitleDialog(
   BuildContext context, {
-  String? initial,
-  String suggestedTitle = "",
-  bool canvas = false,
-}) async {
+  required String initial,
+}) {
   return showDialog<NameEdit>(
     context: context,
     builder: (context) => _NameDialog(
-      title: initial != null
-          ? libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת')
-          : canvas
-          ? libraryLabel(context, 'Infinite canvas', 'קנבס אינסופי')
-          : libraryLabel(context, 'New notebook', 'מחברת חדשה'),
-      creating: initial == null,
-      initial: initial ?? suggestedTitle,
+      title: libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת'),
+      initial: initial,
       fieldLabel: libraryLabel(context, 'Notebook title', 'שם המחברת'),
     ),
   );
@@ -94,7 +87,6 @@ class _NameDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.fieldLabel,
-    this.creating = false,
     this.initialColor,
     this.initialEmoji,
   });
@@ -102,7 +94,6 @@ class _NameDialog extends StatefulWidget {
   final String title;
   final String initial;
   final String fieldLabel;
-  final bool creating;
   final int? initialColor;
   final String? initialEmoji;
 
@@ -156,11 +147,7 @@ class _NameDialogState extends State<_NameDialog> {
           valueListenable: _name,
           builder: (context, value, _) => FilledButton(
             onPressed: value.text.trim().isEmpty ? null : submit,
-            child: Text(
-              widget.creating || widget.initial.isEmpty
-                  ? label('Create', 'יצירה')
-                  : label('Save', 'שמירה'),
-            ),
+            child: Text(label('Save', 'שמירה')),
           ),
         ),
       ],

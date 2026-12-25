@@ -29,7 +29,7 @@ void main() {
       ),
     );
     final add = find.byType(FloatingActionButton);
-    expect(tester.getSize(add), const Size.square(72));
+    expect(tester.getSize(add), const Size.square(64));
     await tester.tap(add);
     await tester.pumpAndSettle();
     final pages = find.widgetWithText(ElevatedButton, 'Create Note');
@@ -40,6 +40,8 @@ void main() {
       final plus = tester.getRect(add);
       final note = tester.getRect(pages);
       final board = tester.getRect(canvas);
+      expect(note.height, closeTo(58, 0.01));
+      expect(board.height, closeTo(58, 0.01));
       expect(note.right, closeTo(plus.right, 0.01));
       expect(board.right, closeTo(plus.right, 0.01));
       expect(note.bottom, closeTo(plus.top - 10, 0.01));

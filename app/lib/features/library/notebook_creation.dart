@@ -73,12 +73,12 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
         backgroundColor: pages ? _blue : const Color(0xff132330),
         foregroundColor: pages ? Colors.black : Colors.white,
         iconColor: pages ? Colors.black : _blue,
-        iconSize: 26,
-        minimumSize: const Size(0, 66),
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+        iconSize: 24,
+        minimumSize: const Size(0, 58),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
         shape: const StadiumBorder(),
         textStyle: TextStyle(
-          fontSize: 18,
+          fontSize: 16,
           fontWeight: pages ? FontWeight.w600 : FontWeight.w400,
         ),
       ),
@@ -91,14 +91,14 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
   Widget build(BuildContext context) => CompositedTransformTarget(
     link: _anchor,
     child: SizedBox.square(
-      dimension: 72,
+      dimension: 64,
       child: FloatingActionButton(
         tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
         onPressed: widget.onSelected == null ? null : () => _choose(context),
         shape: const CircleBorder(),
         backgroundColor: _blue,
         foregroundColor: Colors.black,
-        child: const Icon(Icons.add, size: 30),
+        child: const Icon(Icons.add, size: 28),
       ),
     ),
   );
