@@ -503,8 +503,14 @@ void main() {
       final options = find.byTooltip(rtl ? 'דק' : 'Fine width');
       expect(options, action == 3 ? findsOneWidget : findsNothing);
       if (action == 3) {
+        await send(button, true);
+        await send(button, true);
+        await send(button, false);
+        expect(options, findsNothing);
         await send('toggleEraser');
         expect(options, findsOneWidget);
+        await send('toggleEraser');
+        expect(options, findsNothing);
       }
       if (action == 1 || action == 4) {
         await send('toggleEraser');
@@ -514,10 +520,6 @@ void main() {
         if (action == 2) {
           await editor.editHistory(PageEdit.redo);
           expect(editor.committed.value, hasLength(1));
-        }
-        if (action == 3) {
-          await tester.tapAt(center);
-          await tester.pumpAndSettle();
         }
         final count = editor.committed.value.length;
         Future<void> hover(int buttons) => tester.sendEventToBinding(

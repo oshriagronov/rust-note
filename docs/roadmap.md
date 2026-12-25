@@ -606,6 +606,8 @@ Both tablet suites reopened saved preferences and exercised undo and redo by tap
 
 After a physical S Pen report that only the eraser worked, the full host, isolated Android tablet and iPad simulator suites passed again. Android tests simulated repeated hover masks and barrel presses after tip down. Host tests combined hover, native press and contact reports, checked one action per press and verified that Undo during movement cancels the current stroke without deleting earlier ink. The fix still needs confirmation on a physical S Pen.
 
+Show tool options now opens the panel on one press and closes it on the next. Repeated signals during a hold and button release leave the panel in place. Host, isolated Android tablet and iPad simulator suites passed with simulated press, squeeze and double-tap coverage. A Hebrew text-size test on Android reported an active semantics handle at teardown and passed on the full rerun. The user confirmed the earlier S Pen fix on hardware. The toggle was tested with simulated input.
+
 ### RN-245 app updates
 
 Host verification covers stable-version selection, current-version handling, platform asset selection and rejection of an unexpected APK URL. Flutter analysis and six focused release and About tests passed. The Android arm64 debug APK built successfully and declares network access and package installation permissions. The live GitHub Latest endpoint returned the versioned APK and IPA in the expected format.

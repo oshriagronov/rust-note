@@ -945,6 +945,18 @@ void main() {
       );
       expect(options, action == 3 ? findsOneWidget : findsNothing);
 
+      if (action == 3) {
+        await barrel(true);
+        await barrel(true);
+        await barrel(false);
+        await tester.pumpAndSettle();
+        expect(options, findsNothing);
+        await hover(side);
+        await hover(0);
+        await tester.pumpAndSettle();
+        expect(options, findsOneWidget);
+      }
+
       final stroke = await tester.startGesture(center, kind: stylus);
       expect(controller.canReopen, isFalse);
       await barrel(true);

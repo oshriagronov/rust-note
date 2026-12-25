@@ -467,8 +467,8 @@ class _EditorScreenState extends State<EditorScreen> {
                               onOptions: () {
                                 if (!controller.tool.hasPresets) return;
                                 setState(() {
+                                  _showPresets = _focus || !_showPresets;
                                   _focus = false;
-                                  _showPresets = true;
                                 });
                               },
                               onAddPage:
