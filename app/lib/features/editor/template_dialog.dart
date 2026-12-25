@@ -38,7 +38,6 @@ class _TemplateDialogState extends State<TemplateDialog> {
     ];
     return Dialog(
       insetPadding: const EdgeInsets.all(20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1040),
         child: Padding(

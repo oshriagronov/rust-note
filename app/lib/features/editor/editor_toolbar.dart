@@ -5,6 +5,7 @@ import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/photo_picker.dart';
 import 'editor_controller.dart';
+import 'editor_dialog.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
 
@@ -91,8 +92,6 @@ class EditorToolbar extends StatelessWidget {
                       label: label,
                       sample: sample,
                     ),
-                  if (controller.tool == WritingTool.highlighter)
-                    _OpacityPresets(controller: controller, label: label),
                 ],
               )
             : null,
@@ -249,7 +248,7 @@ class EditorActions extends StatelessWidget {
                     controller.pageReady &&
                     controller.setPaper != null
                 ? () async {
-                    final paper = await showDialog<PagePaper>(
+                    final paper = await showEditorDialog<PagePaper>(
                       context: context,
                       builder: (_) => TemplateDialog(
                         current: controller.paper,
@@ -487,115 +486,6 @@ class _LassoShape extends CustomPainter {
   bool shouldRepaint(_LassoShape old) => old.box != box || old.color != color;
 }
 
-class _OpacityPresets extends StatelessWidget {
-  const _OpacityPresets({required this.controller, required this.label});
-
-  final EditorController controller;
-  final EditorLabel label;
-
-  Future<void> _editOpacity(
-    BuildContext context,
-    HighlighterOpacity slot,
-  ) async {
-    var value = controller.opacityFor(slot);
-    void save() {
-      if (context.mounted &&
-          controller.tool == WritingTool.highlighter &&
-          controller.opacityFor(slot) != value) {
-        controller.customizeOpacity(slot, value);
-      }
-    }
-
-    await _popover<void>(
-      context,
-      StatefulBuilder(
-        builder: (ctx, update) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                _sample(ctx, value, false),
-                const SizedBox(width: 10),
-                Text(
-                  "${label('Opacity', 'אטימות')}: $value%",
-                  style: Theme.of(ctx).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            Slider(
-              value: value.toDouble(),
-              min: 1,
-              max: 100,
-              divisions: 99,
-              semanticFormatterCallback: (v) => '${v.round()}%',
-              onChanged: (v) => update(() => value = v.round()),
-              onChangeEnd: (_) => save(),
-            ),
-          ],
-        ),
-      ),
-    );
-    save();
-  }
-
-  Widget _sample(BuildContext context, int value, bool selected) {
-    final ink = Color(0xff000000 | controller.color)
-        .withValues(alpha: value / 100);
-    final colors = Theme.of(context).colorScheme;
-    return _disc(
-      Icon(
-        Icons.notes,
-        size: 20,
-        color: Color.alphaBlend(ink, colors.onSurface),
-      ),
-      selected,
-      fill: Color.alphaBlend(ink, colors.surface),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final current = controller.highlighterOpacity;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (final level in HighlighterOpacity.values)
-          Builder(
-            builder: (ctx) {
-              final percent = controller.opacityFor(level);
-              void edit() => _editOpacity(ctx, level);
-              return IconButton(
-                tooltip: percent != level.defaultPercent
-                    ? "${label('Opacity', 'אטימות')} ${level.index + 1} · $percent%"
-                    : switch (level) {
-                        HighlighterOpacity.light => label(
-                          'Light opacity',
-                          'אטימות נמוכה',
-                        ),
-                        HighlighterOpacity.medium => label(
-                          'Medium opacity',
-                          'אטימות בינונית',
-                        ),
-                        HighlighterOpacity.strong => label(
-                          'Strong opacity',
-                          'אטימות גבוהה',
-                        ),
-                      },
-                isSelected: current == level,
-                onPressed: current == level
-                    ? edit
-                    : () => controller.selectHighlighterOpacity(level),
-                onLongPress: edit,
-                icon: _sample(ctx, percent, current == level),
-              );
-            },
-          ),
-      ],
-    );
-  }
-}
-
 class _Presets extends StatelessWidget {
   final Future<int?> Function(Offset) sample;
   const _Presets({
@@ -827,7 +717,12 @@ class _Presets extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               CustomPaint(
-                painter: _WidthTrack(position(width), rtl),
+                painter: _ToolTrack(
+                  position(width),
+                  rtl,
+                  _blue,
+                  const Color(0xffecf1ff),
+                ),
                 child: Opacity(
                   opacity: 0,
                   alwaysIncludeSemantics: true,
@@ -1054,53 +949,111 @@ class _LinePicker extends StatelessWidget {
       (StrokeLine.dotted, label('Dotted', 'מנוקד')),
     ];
     Future<void> open() async {
-      final choice = await showAppMenu<StrokeLine>(
-        context: context,
-        position: PopupMenuPosition.under,
-        offset: const Offset(0, 5),
-        items: [
-          for (final (row, tiles) in styles.indexed.where(
-            (entry) => entry.$1.isEven,
-          ))
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (line, name) in [tiles, styles[row + 1]])
-                  SizedBox(
-                    width: 116,
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Builder(
-                        builder: (menuContext) => TextButton(
-                          onPressed: () => Navigator.pop(menuContext, line),
-                          style: TextButton.styleFrom(
-                            backgroundColor: controller.line == line
-                                ? colors.primaryContainer
-                                : Colors.transparent,
-                            shape: const RoundedRectangleBorder(),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 8,
-                            ),
-                          ),
-                          child: SizedBox(
-                            width: 94,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _LineSample(line: line),
-                                Text(name),
-                              ],
-                            ),
-                          ),
+      final marker = controller.tool == WritingTool.highlighter;
+      var percent = controller.markerOpacity;
+      void save() {
+        if (marker && context.mounted && controller.markerOpacity != percent) {
+          controller.customizeOpacity(controller.highlighterOpacity, percent);
+        }
+      }
+
+      final choice = await _popover<StrokeLine>(
+        context,
+        StatefulBuilder(
+          builder: (ctx, update) {
+            final theme = Theme.of(ctx);
+            final dark = theme.brightness == Brightness.dark;
+            final accent = dark
+                ? const Color(0xff60aaf5)
+                : const Color(0xff216ac1);
+            final tile = dark
+                ? const Color(0xff161616)
+                : const Color(0xfff2f2f4);
+            final tint = Color.alphaBlend(
+              accent.withValues(alpha: .19),
+              dark ? Colors.black : Colors.white,
+            );
+            Widget styleTile(StrokeLine line, String name) {
+              final selected = controller.line == line;
+              return Semantics(
+                selected: selected,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(ctx, line),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.onSurface,
+                    backgroundColor: selected ? tint : tile,
+                    side: BorderSide(
+                      width: 2,
+                      color: selected ? accent : Colors.transparent,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _LineSample(line: line),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var row = 0; row < styles.length; row += 2)
+                  Padding(
+                    padding: EdgeInsets.only(top: row == 0 ? 0 : 10),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        for (final (line, name) in styles.skip(row).take(2))
+                          Expanded(child: styleTile(line, name)),
+                      ],
                     ),
                   ),
+                if (marker) ...[
+                  const Divider(height: 40),
+                  DefaultTextStyle.merge(
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(label('Opacity', 'אטימות'))),
+                        Text('$percent%'),
+                      ],
+                    ),
+                  ),
+                  _MarkerOpacitySlider(
+                    percent: percent,
+                    title: label('Opacity', 'אטימות'),
+                    line: controller.line,
+                    color: controller.color,
+                    accent: accent,
+                    tint: tint,
+                    tile: tile,
+                    onChanged: (v) => update(() => percent = v),
+                    onEnd: save,
+                  ),
+                ],
               ],
-            ),
-        ],
+            );
+          },
+        ),
+        maxWidth: 320,
       );
+      save();
       if (context.mounted && choice != null) controller.selectLine(choice);
     }
 
@@ -1124,6 +1077,69 @@ class _LinePicker extends StatelessWidget {
   }
 }
 
+class _MarkerOpacitySlider extends StatelessWidget {
+  const _MarkerOpacitySlider({
+    required this.percent,
+    required this.title,
+    required this.line,
+    required this.color,
+    required this.accent,
+    required this.tint,
+    required this.tile,
+    required this.onChanged,
+    required this.onEnd,
+  });
+
+  final int percent, color;
+  final String title;
+  final StrokeLine line;
+  final Color accent, tint, tile;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 16,
+    children: [
+      Expanded(
+        child: CustomPaint(
+          painter: _ToolTrack(
+            (percent - 1) / 99,
+            Directionality.of(context) == TextDirection.rtl,
+            accent,
+            tint,
+          ),
+          child: Opacity(
+            opacity: 0,
+            alwaysIncludeSemantics: true,
+            child: Slider(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+              min: 1,
+              max: 100,
+              divisions: 99,
+              value: percent.toDouble(),
+              semanticFormatterCallback: (v) => "$title ${v.round()}%",
+              onChanged: (v) => onChanged(v.round()),
+              onChangeEnd: (_) => onEnd(),
+            ),
+          ),
+        ),
+      ),
+      CircleAvatar(
+        radius: 20,
+        backgroundColor: tile,
+        child: CustomPaint(
+          size: const Size(38, 25),
+          painter: _LineSamplePainter(
+            line,
+            Color(0xff000000 | color).withValues(alpha: percent / 100),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class _LineSample extends StatelessWidget {
   const _LineSample({required this.line});
   final StrokeLine line;
@@ -1143,8 +1159,10 @@ class _LineSamplePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final wave = Path()
-      ..moveTo(3, 17)
-      ..cubicTo(14, 1, 23, 25, 35, 10);
+      ..moveTo(4, 16)
+      ..cubicTo(17, -1, 31, -1, 17, 12)
+      ..cubicTo(3, 26, 12, 26, 24, 15)
+      ..cubicTo(32, 8, 21, 29, 34, 20);
     final paint = Paint()
       ..color = color
       ..strokeCap = StrokeCap.round

@@ -1004,10 +1004,20 @@ void main() {
     await _tap(tester, find.byTooltip('Highlighter'));
     expect(editor.highlighterOpacity, HighlighterOpacity.medium);
     final center = tester.getCenter(_canvas);
-    for (final (i, name) in ['Light', 'Medium', 'Strong'].indexed) {
+    for (final (i, percent) in [30, 45, 60].indexed) {
       await _tap(tester, find.byTooltip('Highlighter'));
-      await _tap(tester, find.byTooltip('$name opacity'));
-      expect(find.byType(Slider), findsNothing);
+      await _tap(tester, find.byTooltip('Line style'));
+      final rail = tester.getRect(find.byType(Slider));
+      await tester.tapAt(
+        Offset(
+          rail.left + 10 + (rail.width - 20) * (percent - 1) / 99,
+          rail.center.dy,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(editor.markerOpacity, percent);
+      await tester.tapAt(const Offset(15, 400));
+      await tester.pumpAndSettle();
       final gesture = await tester.startGesture(
         center + Offset(-60, (i - 1) * 60.0),
         kind: PointerDeviceKind.stylus,
@@ -1021,11 +1031,11 @@ void main() {
       await tester.pumpAndSettle();
     }
     await _tap(tester, find.byTooltip('Highlighter'));
-    await _tap(tester, find.byTooltip('Strong opacity'));
+    await _tap(tester, find.byTooltip('Line style'));
     await _tap(tester, find.byType(Slider));
-    final custom = editor.opacityFor(HighlighterOpacity.strong);
+    final custom = editor.markerOpacity;
     expect(custom, inInclusiveRange(49, 52));
-    expect(find.text('Opacity: $custom%'), findsOneWidget);
+    expect(find.text('$custom%'), findsOneWidget);
     await tester.tapAt(const Offset(15, 400));
     await tester.pumpAndSettle();
     final fourth = await tester.startGesture(
@@ -1047,12 +1057,7 @@ void main() {
     await _tap(tester, find.text('Highlights'));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
-    expect(reopened.highlighterOpacity, HighlighterOpacity.strong);
-    expect(HighlighterOpacity.values.map(reopened.opacityFor), [
-      30,
-      45,
-      custom,
-    ]);
+    expect(reopened.markerOpacity, custom);
     expect(
       reopened.committed.value.map((stroke) => stroke.paint.color),
       original,

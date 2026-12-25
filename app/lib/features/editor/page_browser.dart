@@ -8,6 +8,7 @@ import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
 import '../../rendering/preview_cache.dart';
 import 'editor_controller.dart';
+import 'editor_dialog.dart';
 import 'editor_toolbar.dart';
 import 'template_dialog.dart';
 
@@ -240,7 +241,7 @@ class _PageBrowserState extends State<PageBrowser> {
     required String title,
     required bool delete,
   }) async =>
-      await showDialog<bool>(
+      await showEditorDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(title),
@@ -274,7 +275,7 @@ class _PageBrowserState extends State<PageBrowser> {
         if (!ids.contains(controller.pageIdAt(index))) index + 1,
     ];
     int? destination;
-    return showDialog<int>(
+    return showEditorDialog<int>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, refresh) => AlertDialog(
@@ -350,7 +351,7 @@ class _PageBrowserState extends State<PageBrowser> {
         return;
       }
       if (!mounted) return;
-      template = await showDialog<PagePaper>(
+      template = await showEditorDialog<PagePaper>(
         context: context,
         builder: (_) => TemplateDialog(
           current: preview.paper,

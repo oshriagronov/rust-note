@@ -121,11 +121,12 @@ Future<T?> showFadingPopup<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool dialog = false,
+  bool barrierDismissible = true,
 }) {
   return showGeneralDialog<T>(
     context: context,
     useRootNavigator: false,
-    barrierDismissible: true,
+    barrierDismissible: barrierDismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: dialog ? Colors.black54 : Colors.transparent,
     transitionDuration: popupDuration(context),

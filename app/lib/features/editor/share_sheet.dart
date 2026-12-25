@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../platform/file_share.dart';
 import 'editor_toolbar.dart';
 import 'editor_controller.dart';
+import 'editor_dialog.dart';
 import 'page_browser.dart';
 
 typedef ShareChoice = ({ExportFileType type, List<int> numbers});
@@ -38,90 +39,98 @@ class _ShareSheetState extends State<ShareSheet> {
   Future<void> _choose() async {
     final controller = widget.controller!;
     final label = widget.label;
-    await showModalBottomSheet<void>(
+    await showEditorDialog<void>(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxWidth: 560),
-      builder: (context) => StatefulBuilder(
-        builder: (context, refresh) {
-          final total = numbers.length;
-          return FractionallySizedBox(
-            heightFactor: .82,
-            child: SafeArea(
-              top: false,
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const BackButton(),
-                    title: Text(
-                      label('Page range', 'טווח עמודים'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  Expanded(
-                    child: GridView.builder(
-                      padding: const EdgeInsets.all(16),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            childAspectRatio: .7,
-                            crossAxisSpacing: 16,
-                            mainAxisSpacing: 12,
-                          ),
-                      itemCount: count,
-                      itemBuilder: (_, i) => PageTile(
-                        selectable: true,
-                        number: i + 1,
-                        name: label(
-                          'Select page ${i + 1}',
-                          'בחירת עמוד ${i + 1}',
+      builder: (context) => Dialog(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: StatefulBuilder(
+            builder: (context, refresh) {
+              final total = numbers.length;
+              return FractionallySizedBox(
+                heightFactor: .82,
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const BackButton(),
+                        title: Text(
+                          label('Page range', 'טווח עמודים'),
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        unavailable: label(
-                          'Preview unavailable',
-                          'אין תצוגה מקדימה',
-                        ),
-                        load: () =>
-                            controller.loadPagePreview!(controller.pageIdAt(i)),
-                        current: selected[i],
-                        onTap: () => refresh(() => selected[i] = !selected[i]),
                       ),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                          onPressed: () => refresh(
-                            () => selected.fillRange(0, count, total != count),
-                          ),
-                          child: Text(
-                            total == count
-                                ? label('Deselect All', 'ביטול בחירת הכול')
-                                : label('Select All', 'בחירת הכול'),
+                      Expanded(
+                        child: GridView.builder(
+                          padding: const EdgeInsets.all(16),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                childAspectRatio: .7,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 12,
+                              ),
+                          itemCount: count,
+                          itemBuilder: (_, i) => PageTile(
+                            selectable: true,
+                            number: i + 1,
+                            name: label(
+                              'Select page ${i + 1}',
+                              'בחירת עמוד ${i + 1}',
+                            ),
+                            unavailable: label(
+                              'Preview unavailable',
+                              'אין תצוגה מקדימה',
+                            ),
+                            load: () => controller.loadPagePreview!(
+                              controller.pageIdAt(i),
+                            ),
+                            current: selected[i],
+                            onTap: () =>
+                                refresh(() => selected[i] = !selected[i]),
                           ),
                         ),
-                        Text(
-                          label(
-                            '$total of $count selected',
-                            'נבחרו $total מתוך $count',
-                          ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
                         ),
-                      ],
-                    ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            TextButton(
+                              onPressed: () => refresh(
+                                () => selected.fillRange(
+                                  0,
+                                  count,
+                                  total != count,
+                                ),
+                              ),
+                              child: Text(
+                                total == count
+                                    ? label('Deselect All', 'ביטול בחירת הכול')
+                                    : label('Select All', 'בחירת הכול'),
+                              ),
+                            ),
+                            Text(
+                              label(
+                                '$total of $count selected',
+                                'נבחרו $total מתוך $count',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          );
-        },
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
     if (mounted) setState(() {});
