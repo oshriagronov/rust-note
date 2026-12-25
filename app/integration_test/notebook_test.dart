@@ -482,8 +482,15 @@ void main() {
 
       editor.selectTool(WritingTool.pencil);
       final button = Platform.isAndroid ? 'barrel' : 'squeeze';
+      // The first barrel press may arrive after tip down. Repeated reports
+      // must not trigger a second action or leave an ink dot.
+      final contact = Platform.isAndroid && action != 0 && action != 4
+          ? await tester.startGesture(center, kind: PointerDeviceKind.stylus)
+          : null;
       await send(button, true);
       await send(button, true);
+      await contact?.up();
+      await tester.pumpAndSettle();
       expect(editor.tool, switch (action) {
         0 => WritingTool.eraser,
         1 => WritingTool.pen,
@@ -502,6 +509,40 @@ void main() {
       if (action == 1 || action == 4) {
         await send('toggleEraser');
         expect(editor.tool, WritingTool.pencil);
+      }
+      if (Platform.isAndroid) {
+        if (action == 2) {
+          await editor.editHistory(PageEdit.redo);
+          expect(editor.committed.value, hasLength(1));
+        }
+        if (action == 3) {
+          await tester.tapAt(center);
+          await tester.pumpAndSettle();
+        }
+        final count = editor.committed.value.length;
+        Future<void> hover(int buttons) => tester.sendEventToBinding(
+          PointerHoverEvent(
+            kind: PointerDeviceKind.stylus,
+            position: center,
+            buttons: buttons,
+          ),
+        );
+        await hover(kPrimaryStylusButton);
+        await hover(kPrimaryStylusButton);
+        await tester.pumpAndSettle();
+        expect(editor.tool, switch (action) {
+          0 => WritingTool.eraser,
+          1 => WritingTool.pen,
+          _ => WritingTool.pencil,
+        });
+        expect(options, action == 3 ? findsOneWidget : findsNothing);
+        await hover(0);
+        await _waitUntil(tester, () => editor.canReopen);
+        expect(
+          editor.committed.value,
+          hasLength(action == 2 ? count - 1 : count),
+        );
+        expect(editor.tool, action == 1 ? WritingTool.pen : WritingTool.pencil);
       }
       await _unmount(tester);
     });

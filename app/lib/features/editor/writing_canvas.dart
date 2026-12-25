@@ -29,7 +29,7 @@ export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
 const writingSurfaceKey = ValueKey('writing-surface');
 
-enum _StylusHold { squeeze, barrel, contact }
+enum _StylusHold { squeeze, barrel, hover, contact }
 
 // In the persisted order of Settings → Note editor → Gestures.
 enum _StylusAction { eraser, previous, undo, options, none }
@@ -130,6 +130,22 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 
   void _runStylusAction() {
+    if (_stylusAction == _StylusAction.none) return;
+    final ink = _ink;
+    if (ink != null) {
+      if (ink.kind != PointerDeviceKind.stylus) return;
+      // A side press can first arrive after tip down. Drop a stationary
+      // contact so Undo targets the previous edit and options leave no dot.
+      if (!_controller.hasStrokeMovement) {
+        _cancelInk();
+      } else if (_stylusAction == _StylusAction.undo) {
+        // The current stroke is the edit the user is undoing.
+        _cancelInk();
+        return;
+      } else {
+        _finishInkForShortcut(ink);
+      }
+    }
     switch (_stylusAction) {
       case _StylusAction.eraser:
         _controller.toggleEraser();
@@ -155,7 +171,9 @@ class WritingCanvasState extends State<WritingCanvas>
     if (event.buttons & kPrimaryStylusButton == 0) {
       _setHold(null);
     } else if (_hold == null) {
-      _setHold(_StylusHold.contact);
+      _setHold(
+        event is PointerHoverEvent ? _StylusHold.hover : _StylusHold.contact,
+      );
     }
   }
 
@@ -164,7 +182,9 @@ class WritingCanvasState extends State<WritingCanvas>
     final first = _hold == null;
     _hold = value;
     if (_stylusAction != _StylusAction.eraser) {
-      if (first && _ink == null) _runStylusAction();
+      if (first && (value != _StylusHold.squeeze || _ink == null)) {
+        _runStylusAction();
+      }
       return;
     }
     _eraserTip.value = null;
@@ -172,17 +192,21 @@ class WritingCanvasState extends State<WritingCanvas>
     final ink = _ink;
     final next = held ? WritingTool.eraser : _controller.selectedTool;
     if (ink != null && _inkTool != next) {
-      if (_drag == null && _inkTool!.usesStrokeCapture) {
-        _controller.finishCapture(ink.pointer);
-        _ink = null;
-        _eraserTip.value = null;
-        _inkView = null;
-        _inkTool = null;
-      } else {
-        _cancelInk();
-      }
+      _finishInkForShortcut(ink);
     }
     _controller.setTemporaryEraser(held);
+  }
+
+  void _finishInkForShortcut(PointerDownEvent ink) {
+    if (_drag != null || !_inkTool!.usesStrokeCapture) {
+      _cancelInk();
+      return;
+    }
+    _controller.finishCapture(ink.pointer);
+    _ink = null;
+    _eraserTip.value = null;
+    _inkView = null;
+    _inkTool = null;
   }
 
   @override
@@ -215,6 +239,8 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _hover(PointerHoverEvent event) {
     if (_ink != null || event.kind != PointerDeviceKind.stylus) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _readButtons(event);
     _eraserTip.value = _controller.tool == WritingTool.eraser
         ? event.localPosition
         : null;
@@ -879,8 +905,18 @@ class WritingCanvasState extends State<WritingCanvas>
       _dropPull();
     }
     if (_ink == null) _eraserTip.value = null;
-    widget.onContact();
+    // The native barrel message or a hover sample may precede the same
+    // press on the tip. Keep options open and consume that contact once.
     _readButtons(event);
+    if (event.kind == PointerDeviceKind.stylus &&
+        _hold != null &&
+        _hold != _StylusHold.squeeze &&
+        _stylusAction != _StylusAction.eraser &&
+        _stylusAction != _StylusAction.none) {
+      _gestures.cancel();
+      return;
+    }
+    widget.onContact();
     if (event.kind == PointerDeviceKind.touch) {
       if (_fingers.isEmpty && !_fingerEdits && _ink == null) {
         _swipe = VelocityTracker.withKind(event.kind)
@@ -897,12 +933,6 @@ class WritingCanvasState extends State<WritingCanvas>
       if (_navigating) return;
     } else if (event.kind == PointerDeviceKind.stylus) {
       _gestures.cancel();
-      // A button-only shortcut on tip down must not also leave an ink dot.
-      if (_hold == _StylusHold.contact &&
-          _stylusAction != _StylusAction.eraser &&
-          _stylusAction != _StylusAction.none) {
-        return;
-      }
       _selectionTap = null;
       if (_ink?.kind == PointerDeviceKind.touch) {
         _cancelInk();
