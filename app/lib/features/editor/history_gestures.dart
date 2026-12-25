@@ -11,6 +11,10 @@ class HistoryGestures {
   Duration _start = Duration.zero;
   (int, Duration, Offset)? _last;
   bool _invalid = false;
+
+  // Keep a swipe out of pan and pinch even as its fingers lift one by one.
+  bool trackingSwipe(int mode) => mode == 2 && _starts.length == 3;
+
   void down(PointerDownEvent event, {required bool first}) {
     if (first) {
       _starts.clear();
@@ -20,7 +24,7 @@ class HistoryGestures {
     }
     if (_ends.isNotEmpty ||
         event.timeStamp - _start > const Duration(milliseconds: 180)) {
-      _invalid = true;
+      cancel();
     }
     _starts[event.pointer] = event.localPosition;
   }
@@ -34,8 +38,7 @@ class HistoryGestures {
     final start = _starts[event.pointer];
     if (start == null) return;
     final delta = event.localPosition - start;
-    if (delta.distance > 14 &&
-        !(mode == 2 && _starts.length == 3 && delta.dy.abs() < 35)) {
+    if (delta.distance > 14 && !(trackingSwipe(mode) && delta.dy.abs() < 35)) {
       cancel();
     }
   }
@@ -45,7 +48,9 @@ class HistoryGestures {
     EditorDefaults d, {
     required bool last,
   }) {
-    if (event is! PointerUpEvent) cancel();
+    if (event is! PointerUpEvent) {
+      cancel();
+    }
     _ends[event.pointer] = event.localPosition;
     if (!last) return null;
     final previous = _last;

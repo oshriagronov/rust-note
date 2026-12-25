@@ -143,6 +143,7 @@ class EditorController extends ChangeNotifier {
   final ValueNotifier<List<InkPath>> preview = ValueNotifier(const []);
   final Queue<StrokeCapture> _pending = Queue();
   StrokeCapture? _active;
+  bool get hasStrokeMovement => _active?.hasMovement ?? false;
   PageDetails page;
   WritingTool _selectedTool = WritingTool.pen;
   WritingTool _lastNonEraser = WritingTool.pen;

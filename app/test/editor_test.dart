@@ -870,6 +870,179 @@ void main() {
     expect(marks.first.draws, greaterThan(firstDraws));
   });
 
+  for (final action in [1, 2, 3, 4]) {
+    testWidgets('S Pen action $action on hover and after tip down', (
+      tester,
+    ) async {
+      final history = <PageEdit>[];
+      final controller = EditorController(
+        page: _blankPage,
+        editorDefaults: defaultEditor.copyWith(stylusAction: action),
+        commitStroke: (_) => fail('Shortcut left an ink dot'),
+        reopenPage: () async => _blankPage,
+        stepHistory: (command) async {
+          history.add(command);
+          return EditorUpdate(
+            pageId: 1,
+            removed: Uint32List(0),
+            restored: [],
+            paper: PagePaper.blank,
+            canUndo: true,
+            canRedo: true,
+            durable: true,
+          );
+        },
+      )..canUndo = true;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      controller.selectTool(WritingTool.pencil);
+      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      const stylus = PointerDeviceKind.stylus;
+      const side = kPrimaryStylusButton;
+      Future<void> hover(int buttons) => tester.sendEventToBinding(
+        PointerHoverEvent(kind: stylus, position: center, buttons: buttons),
+      );
+      Future<void> barrel(bool held) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'org.rustnote/stylus',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('barrel', held),
+          ),
+          (_) {},
+        );
+      }
+
+      // Hover alone must work even if no standalone press was delivered.
+      await hover(side);
+      await hover(side);
+      await tester.pumpAndSettle();
+      expect(
+        controller.tool,
+        action == 1 ? WritingTool.pen : WritingTool.pencil,
+      );
+      expect(history, action == 2 ? [PageEdit.undo] : isEmpty);
+      final options = find.byTooltip('Fine width');
+      expect(options, action == 3 ? findsOneWidget : findsNothing);
+
+      // One physical press can be reported again through the platform
+      // channel and the contact mask before the tip lifts.
+      await barrel(true);
+      final tip = await tester.startGesture(
+        center,
+        kind: stylus,
+        buttons: kPrimaryButton | side,
+      );
+      await tip.cancel();
+      await barrel(false);
+      await hover(0);
+      await tester.pumpAndSettle();
+      expect(history, action == 2 ? [PageEdit.undo] : isEmpty);
+      expect(
+        controller.tool,
+        action == 1 ? WritingTool.pen : WritingTool.pencil,
+      );
+      expect(options, action == 3 ? findsOneWidget : findsNothing);
+
+      if (action == 3) {
+        await barrel(true);
+        await barrel(true);
+        await barrel(false);
+        await tester.pumpAndSettle();
+        expect(options, findsNothing);
+        await hover(side);
+        await hover(0);
+        await tester.pumpAndSettle();
+        expect(options, findsOneWidget);
+      }
+
+      final stroke = await tester.startGesture(center, kind: stylus);
+      expect(controller.canReopen, isFalse);
+      await barrel(true);
+      await tester.pumpAndSettle();
+      expect(controller.tool, WritingTool.pencil);
+      expect(history, action == 2 ? [PageEdit.undo, PageEdit.undo] : isEmpty);
+      expect(options, action == 3 ? findsOneWidget : findsNothing);
+      expect(controller.canReopen, action != 4);
+      await barrel(false);
+      await stroke.cancel();
+      await tester.pumpAndSettle();
+      expect(controller.canReopen, isTrue);
+    });
+  }
+
+  testWidgets('S Pen undo during movement removes only the unfinished stroke', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      editorDefaults: defaultEditor.copyWith(stylusAction: 2),
+      commitStroke: (_) => fail('Undo should discard the preview'),
+      stepHistory: (_) => fail('Previous ink must survive'),
+      reopenPage: () async => _blankPage,
+    )..canUndo = true;
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final center = tester.getCenter(find.byKey(writingSurfaceKey));
+    final pen = await tester.startGesture(
+      center,
+      pointer: 91,
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveBy(const Offset(42, 0));
+    expect(controller.preview.value, isNotEmpty);
+    await tester.sendEventToBinding(
+      PointerMoveEvent(
+        pointer: 91,
+        kind: PointerDeviceKind.stylus,
+        position: center + const Offset(44, 0),
+        delta: const Offset(2, 0),
+        buttons: kPrimaryButton | kPrimaryStylusButton,
+      ),
+    );
+    expect(controller.preview.value, isEmpty);
+    await pen.up();
+    await tester.pumpAndSettle();
+    expect(controller.canUndo, isTrue);
+    expect(controller.canReopen, isTrue);
+  });
+
+  testWidgets('contact shortcuts reset on lift and cancel without drawing', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: _blankPage,
+      editorDefaults: defaultEditor.copyWith(stylusAction: 1),
+      commitStroke: (_) => fail('A shortcut must not draw'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    controller.selectTool(WritingTool.pencil);
+    final center = tester.getCenter(find.byKey(writingSurfaceKey));
+    for (final tool in [WritingTool.pen, WritingTool.pencil, WritingTool.pen]) {
+      final contact = await tester.startGesture(
+        center,
+        kind: PointerDeviceKind.stylus,
+        buttons: kPrimaryButton | kPrimaryStylusButton,
+      );
+      await contact.moveBy(const Offset(20, 0));
+      expect(controller.tool, tool);
+      if (tool == WritingTool.pencil) {
+        await contact.cancel();
+      } else {
+        await contact.up();
+      }
+      await tester.pumpAndSettle();
+      expect(controller.canReopen, isTrue);
+    }
+  });
+
   testWidgets('stylus holds end at release and preserve the selected preset', (
     tester,
   ) async {
