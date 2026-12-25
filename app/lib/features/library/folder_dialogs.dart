@@ -96,9 +96,8 @@ Future<NameEdit?> folderDialog(
   required bool nested,
   bool renameOnly = false,
   VoidCallback? onDelete,
-}) => showFadingPopup<NameEdit>(
+}) => showAppDialog<NameEdit>(
   context: context,
-  dialog: true,
   builder: (context) => renameOnly
       ? _NameDialog(
           title: libraryLabel(context, 'Rename folder', 'שינוי שם התיקייה'),

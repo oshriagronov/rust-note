@@ -51,7 +51,7 @@ Future<bool> confirmNotebookDeletion(
   bool permanent = false,
 }) async {
   String label(String en, String he) => libraryLabel(context, en, he);
-  return await showDialog<bool>(
+  return await showAppDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,

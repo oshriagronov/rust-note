@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../platform/file_share.dart';
 import 'editor_toolbar.dart';
+import '../../popup_menu.dart';
 import 'editor_controller.dart';
-import 'editor_dialog.dart';
 import 'page_browser.dart';
 
 typedef ShareChoice = ({ExportFileType type, List<int> numbers});
@@ -39,7 +39,7 @@ class _ShareSheetState extends State<ShareSheet> {
   Future<void> _choose() async {
     final controller = widget.controller!;
     final label = widget.label;
-    await showEditorDialog<void>(
+    await showAppDialog<void>(
       context: context,
       builder: (context) => Dialog(
         constraints: const BoxConstraints(maxWidth: 560),

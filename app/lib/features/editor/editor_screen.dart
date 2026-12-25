@@ -14,7 +14,6 @@ import '../../rendering/ink_path.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
-import 'editor_dialog.dart';
 import 'editor_toolbar.dart';
 import 'page_browser.dart';
 import '../../platform/file_share.dart';
@@ -211,7 +210,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context,
       () => mounted && _pagesOpen,
     );
-    final number = await showEditorDialog<int>(
+    final number = await showAppDialog<int>(
       context: context,
       builder: (context) => FutureBuilder<void>(
         future: prepared,
@@ -259,7 +258,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_inserting || _exporting || !controller.canReopen) return;
     setState(() => _inserting = true);
     try {
-      await showEditorDialog<void>(
+      await showAppDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _TextEntry(
@@ -321,7 +320,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(Rect origin, EditorLabel label) async {
     final export = controller.exportPdf;
     if (export == null || !controller.canReopen || _exporting) return;
-    final choice = await showEditorDialog<ShareChoice>(
+    final choice = await showAppDialog<ShareChoice>(
       context: context,
       builder: (context) => Dialog(
         constraints: const BoxConstraints(maxWidth: 560),

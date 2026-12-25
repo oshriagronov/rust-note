@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
-import 'package:rust_note/features/editor/editor_dialog.dart';
 import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
@@ -370,7 +369,7 @@ void main() {
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async {
-                result = await showEditorDialog<ShareChoice>(
+                result = await showAppDialog<ShareChoice>(
                   context: context,
                   builder: (_) => Dialog(
                     child: ShareSheet(

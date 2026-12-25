@@ -5,7 +5,6 @@ import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/photo_picker.dart';
 import 'editor_controller.dart';
-import 'editor_dialog.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
 
@@ -248,7 +247,7 @@ class EditorActions extends StatelessWidget {
                     controller.pageReady &&
                     controller.setPaper != null
                 ? () async {
-                    final paper = await showEditorDialog<PagePaper>(
+                    final paper = await showAppDialog<PagePaper>(
                       context: context,
                       builder: (_) => TemplateDialog(
                         current: controller.paper,
