@@ -604,6 +604,8 @@ The full local pre-merge checks passed on the host, isolated Android 15 tablet e
 
 Both tablet suites reopened saved preferences and exercised undo and redo by tap, double tap and horizontal swipe, disabled history, four-finger focus on and off, cancellation, finger drawing on and off, stylus drawing and pinch navigation. The cases used portrait and landscape layouts in English and Hebrew RTL. Simulated Android barrel and iPad squeeze events covered eraser, previous tool, undo, options and None. Simulated double taps exercised tool switching, options and None. Host tests covered repeated contact-only presses, cancellation and double-tap timing. Physical pen delivery and system interception of multi-finger gestures were not tested.
 
+After a physical S Pen report that only the eraser worked, the full host, isolated Android tablet and iPad simulator suites passed again. Android tests simulated repeated hover masks and barrel presses after tip down. Host tests combined hover, native press and contact reports, checked one action per press and verified that Undo during movement cancels the current stroke without deleting earlier ink. The fix still needs confirmation on a physical S Pen.
+
 ### RN-245 app updates
 
 Host verification covers stable-version selection, current-version handling, platform asset selection and rejection of an unexpected APK URL. Flutter analysis and six focused release and About tests passed. The Android arm64 debug APK built successfully and declares network access and package installation permissions. The live GitHub Latest endpoint returned the versioned APK and IPA in the expected format.
