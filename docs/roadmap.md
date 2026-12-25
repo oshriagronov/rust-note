@@ -35,6 +35,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | RN-228 | Ready | Make the library's `+` button for creating a new note bigger and more circular. Tapping it opens two buttons above it, one for a notebook and one for an infinite canvas, following the user's reference photo. | On the Android tablet emulator and iPad simulator, check the larger circular button reveals both actions above it and each creates the correct notebook type. Verify dismissal and usability in portrait, landscape and Hebrew RTL, and compare the layout with the reference photo. |
 | RN-249 | Ready | Align dialogs throughout the notebook editor with the shared visual style in `AGENTS.md`, applying its popup-menu rules to menus and preserving each dialog's purpose and controls. | On the Android tablet emulator and iPad simulator, inspect notebook editor dialogs and popup menus for consistent styling and verify existing actions, confirmations, cancellation and accessibility. Check light and dark themes, reduced motion, portrait, landscape and Hebrew RTL. |
 | RN-250 | Ready | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. | On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
+| RN-252 | In progress | [Redesign the editor toolbar icons](#rn-252-toolbar-icons) to match the supplied artwork. | Compare all nine icons in both states on the Android tablet emulator and iPad simulator. Verify ink changes, contrast, tool selection, preset access and photo insertion in portrait and landscape. |
 
 ## Performance
 
@@ -53,6 +54,12 @@ Automated checks and builds, device packaging, signing, installation, and releas
 No active tasks.
 
 ## Active task details
+
+### RN-252 toolbar icons
+
+- Draw matching outlines for pen, fountain pen, pencil, highlighter, eraser, laser, lasso, text and Add photo. Keep the existing tool order, tap targets, localized labels and menu behavior.
+- Shade the selected writing tool with its current ink. Use a blue eraser, an orange Add button while its menu is open and outlined lasso and text symbols. Show a subtle selection tint and rounded underline for the current tool.
+- Check light and dark themes, pale and dark inks, English and Hebrew layouts, disabled controls and repeated taps. Cover state changes with Flutter widget tests.
 
 ### RN-242 notebook audio
 
