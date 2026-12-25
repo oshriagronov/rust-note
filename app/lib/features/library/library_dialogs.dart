@@ -6,26 +6,17 @@ import 'library_settings.dart';
 
 part 'folder_dialogs.dart';
 
-typedef NameEdit = ({
-  String name,
-  int? color,
-  String? emoji,
-  bool infiniteCanvas,
-});
+typedef NameEdit = ({String name, int? color, String? emoji});
 
 Future<NameEdit?> notebookTitleDialog(
   BuildContext context, {
-  String? initial,
-  String suggestedTitle = "",
-}) async {
+  required String initial,
+}) {
   return showDialog<NameEdit>(
     context: context,
     builder: (context) => _NameDialog(
-      title: initial == null
-          ? libraryLabel(context, 'New notebook', 'מחברת חדשה')
-          : libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת'),
-      showLayout: initial == null,
-      initial: initial ?? suggestedTitle,
+      title: libraryLabel(context, 'Rename notebook', 'שינוי שם המחברת'),
+      initial: initial,
       fieldLabel: libraryLabel(context, 'Notebook title', 'שם המחברת'),
     ),
   );
@@ -96,7 +87,6 @@ class _NameDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.fieldLabel,
-    this.showLayout = false,
     this.initialColor,
     this.initialEmoji,
   });
@@ -104,7 +94,6 @@ class _NameDialog extends StatefulWidget {
   final String title;
   final String initial;
   final String fieldLabel;
-  final bool showLayout;
   final int? initialColor;
   final String? initialEmoji;
 
@@ -114,7 +103,6 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   late final _name = TextEditingController(text: widget.initial);
-  bool _canvas = false;
 
   @override
   void dispose() {
@@ -132,7 +120,6 @@ class _NameDialogState extends State<_NameDialog> {
           name: name,
           color: widget.initialColor,
           emoji: widget.initialEmoji,
-          infiniteCanvas: _canvas,
         ));
       }
     }
@@ -140,33 +127,16 @@ class _NameDialogState extends State<_NameDialog> {
     return AlertDialog(
       title: Text(widget.title),
       scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _name,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            maxLength: 256,
-            onSubmitted: (_) => submit(),
-            decoration: InputDecoration(
-              labelText: widget.fieldLabel,
-              counterText: '',
-            ),
-          ),
-          if (widget.showLayout)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(label('Infinite canvas', 'קנבס אינסופי')),
-              subtitle: Text(
-                _canvas
-                    ? label('One large drawing area', 'משטח כתיבה אחד גדול')
-                    : label('Continuous pages', 'עמודים רציפים'),
-              ),
-              value: _canvas,
-              onChanged: (value) => setState(() => _canvas = value),
-            ),
-        ],
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        maxLength: 256,
+        onSubmitted: (_) => submit(),
+        decoration: InputDecoration(
+          labelText: widget.fieldLabel,
+          counterText: '',
+        ),
       ),
       actions: [
         TextButton(
@@ -177,11 +147,7 @@ class _NameDialogState extends State<_NameDialog> {
           valueListenable: _name,
           builder: (context, value, _) => FilledButton(
             onPressed: value.text.trim().isEmpty ? null : submit,
-            child: Text(
-              widget.showLayout || widget.initial.isEmpty
-                  ? label('Create', 'יצירה')
-                  : label('Save', 'שמירה'),
-            ),
+            child: Text(label('Save', 'שמירה')),
           ),
         ),
       ],

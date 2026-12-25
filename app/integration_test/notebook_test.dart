@@ -1210,14 +1210,23 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await _launch(tester, _app(scratch));
     await _tap(tester, _enabledNewNotebook());
-    await _tap(tester, find.text('Infinite canvas'));
-    await _name(tester, 'Notebook title', 'Sketch map', 'Create');
-    await _waitFor(tester, _enabledNewNotebook());
-    await _tap(tester, find.text('Sketch map'));
+    final pages = find.text('Create Note');
+    final canvas = find.text('Infinite canvas');
+    expect(
+      tester.getBottomRight(canvas).dy,
+      lessThan(tester.getTopRight(pages).dy),
+    );
+    expect(
+      tester.getBottomRight(pages).dy,
+      lessThan(tester.getTopRight(find.byType(FloatingActionButton)).dy),
+    );
+    final canvasTitle = defaultEditor.noteTitle(tester.element(canvas));
+    await _tap(tester, canvas);
     await _waitFor(tester, _canvas);
     expect(find.byTooltip('Add page'), findsNothing);
     expect(find.byTooltip('Pages'), findsNothing);
     final controller = tester.widget<EditorScreen>(_editor).controller;
+    expect(controller.page.title, canvasTitle);
     expect(controller.infiniteCanvas, isTrue);
     final center = tester.getCenter(_canvas);
     Future<void> draw() async {
@@ -1267,7 +1276,7 @@ void main() {
     final content = bounds.reduce((a, b) => a.expandToInclude(b));
     expect((afterFit - content.center).distance, lessThan(.01));
     await _returnToLibrary(tester);
-    await _tap(tester, find.text('Sketch map'));
+    await _tap(tester, find.text(canvasTitle));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.infiniteCanvas, isTrue);
@@ -4583,15 +4592,12 @@ void main() {
     expect(find.byType(AppBar), findsNothing);
     expect(find.text('Rust Note'), findsNothing);
     await _tap(tester, _enabledNewNotebook());
-    await _name(tester, 'Notebook title', 'Field notes', 'Create');
-    await _waitFor(tester, _enabledNewNotebook());
-    final paper = find.byKey(const ValueKey('notebook-paper-preview'));
-    final card = find.ancestor(of: paper, matching: find.byType(Card));
-    final paperSize = tester.getSize(paper);
-    expect(paperSize.width, closeTo(paperSize.height, 0.01));
-    expect(paperSize.width, tester.getSize(card).width);
-    await _tap(tester, find.text('Field notes'));
+    await _tap(tester, find.text('Create Note'));
     await _waitFor(tester, _canvas);
+    final first = tester.widget<EditorScreen>(_editor).controller;
+    expect(first.infiniteCanvas, isFalse);
+    final title = first.page.title;
+    expect(title, defaultEditor.noteTitle(tester.element(_editor)));
 
     final pen = await tester.startGesture(
       tester.getCenter(_canvas),
@@ -4631,8 +4637,13 @@ void main() {
     );
     expect(find.byTooltip('Reopen notebook'), findsNothing);
     await _returnToLibrary(tester);
+    final paper = find.byKey(const ValueKey('notebook-paper-preview'));
+    final card = find.ancestor(of: paper, matching: find.byType(Card));
+    final paperSize = tester.getSize(paper);
+    expect(paperSize.width, closeTo(paperSize.height, 0.01));
+    expect(paperSize.width, tester.getSize(card).width);
     await _restart(tester, app);
-    await _tap(tester, find.text('Field notes'));
+    await _tap(tester, find.text(title));
     await _waitFor(tester, find.text('1 of 2'));
     expect(
       tester.widget<EditorScreen>(_editor).controller.committed.value,
@@ -5055,8 +5066,15 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isFalse);
       await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(tester, _enabledNewNotebook());
-      await _name(tester, 'Notebook title', 'Lab journal', 'Create');
-      await _waitFor(tester, find.text('Lab journal'));
+      await _tap(tester, find.text('Create Note'));
+      await _waitFor(tester, _canvas);
+      final folderTitle = tester
+          .widget<EditorScreen>(_editor)
+          .controller
+          .page
+          .title;
+      await _returnToLibrary(tester);
+      await _waitFor(tester, find.text(folderTitle));
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
 
@@ -5115,9 +5133,13 @@ void main() {
       expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');
       await _tap(tester, _enabledNewNotebook());
-      expect(find.text('Journal'), findsOneWidget);
-      await _tap(tester, find.text('Create'));
-      await _waitFor(tester, find.text('Journal'));
+      await _tap(tester, find.text('Create Note'));
+      await _waitFor(tester, _canvas);
+      final journal = tester.widget<EditorScreen>(_editor).controller;
+      expect(journal.page.title, defaults.title);
+      expect(journal.paper, PagePaper.lined);
+      await _returnToLibrary(tester);
+      await _waitFor(tester, find.text(defaults.title));
       final created = (await check.workspace()).notebooks.singleWhere(
         (book) => book.title == 'Journal',
       );
@@ -5130,7 +5152,7 @@ void main() {
       );
       expect(
         restored.notebooks
-            .singleWhere((book) => book.title == 'Lab journal')
+            .singleWhere((book) => book.title == folderTitle)
             .folderId,
         restored.folders.singleWhere((folder) => folder.name == 'Science').id,
       );
@@ -5186,6 +5208,28 @@ void main() {
       final addPosition = tester.getCenter(_enabledNewNotebook('מחברת חדשה'));
       expect(addPosition.dx, greaterThan(600));
       expect(addPosition.dy, greaterThan(900));
+      await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
+      final note = find.text('יצירת מחברת');
+      final canvasAction = find.text('קנבס אינסופי');
+      expect(
+        tester.getTopRight(note).dx,
+        closeTo(tester.getTopRight(canvasAction).dx, 0.01),
+      );
+      expect(tester.getCenter(note).dy, lessThan(addPosition.dy));
+      expect(
+        tester.getCenter(canvasAction).dy,
+        lessThan(tester.getCenter(note).dy),
+      );
+      await tester.tapAt(addPosition);
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
+      await _tap(tester, canvasAction);
+      await _waitFor(tester, _canvas);
+      final board = tester.widget<EditorScreen>(_editor).controller;
+      expect(board.infiniteCanvas, isTrue);
+      expect(board.page.title, defaults.title);
+      await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
       expect(
         find.descendant(

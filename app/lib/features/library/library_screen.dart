@@ -23,6 +23,7 @@ import 'library_settings.dart';
 import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
+import 'notebook_creation.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -217,22 +218,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _newNotebook() async {
+  Future<void> _newNotebook(NotebookType type) async {
     final folder = _folder;
-    final edit = await notebookTitleDialog(
+    final suggested = (_preferences?.editor ?? defaultEditor).noteTitle(
       context,
-      suggestedTitle: (_preferences?.editor ?? defaultEditor).noteTitle(
-        context,
-      ),
     );
-    if (edit == null || !mounted) return;
-    final title = edit.name;
+    final title = suggested.isEmpty ? defaultEditor.title : suggested;
+    String? createdId;
     await _change((library) async {
-      final change = edit.infiniteCanvas
+      final change = type == NotebookType.canvas
           ? await library.createCanvas(title: title, folderId: folder?.id)
           : folder == null
           ? await library.create(title: title)
           : await library.createInFolder(title: title, folderId: folder.id);
+      createdId = change.entry.id;
       if (mounted) {
         _search.clear();
         if (folder == null && _filter != LibraryFilter.all) {
@@ -241,6 +240,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
       return change.durable;
     });
+    final id = createdId;
+    if (mounted && id != null) await _openBook(id);
   }
 
   Future<void> _editFolder({
@@ -481,14 +482,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _openBook(WorkspaceBook book) async {
+  Future<void> _openBook(String id) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _openingBook = true;
     });
     try {
-      await _showBook(book.id);
+      await _showBook(id);
     } finally {
       _openingBook = false;
       if (mounted) setState(() => _busy = false);
@@ -958,10 +959,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Directionality.of(context) == TextDirection.rtl
           ? FloatingActionButtonLocation.startFloat
           : FloatingActionButtonLocation.endFloat,
-      floatingActionButton: FloatingActionButton(
-        tooltip: _label('New notebook', 'מחברת חדשה'),
-        onPressed: _busy ? null : _newNotebook,
-        child: const Icon(Icons.add),
+      floatingActionButton: NotebookCreationButton(
+        onSelected: _busy ? null : _newNotebook,
       ),
       drawer: persistentSidebar
           ? null
@@ -1171,7 +1170,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             folders: workspace.folders,
                             view: preferences.view,
                             thumbnail: _thumbnail,
-                            onOpen: _openBook,
+                            onOpen: (book) => _openBook(book.id),
                             onAction: _notebookAction,
                             interactive: !_busy,
                             location: location,

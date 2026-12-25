@@ -140,12 +140,7 @@ class _FolderEditorState extends State<_FolderEditor> {
   void save() {
     final title = name.text.trim();
     if (title.isNotEmpty && title.characters.length <= 256) {
-      Navigator.pop(context, (
-        name: title,
-        color: color,
-        emoji: marker,
-        infiniteCanvas: false,
-      ));
+      Navigator.pop(context, (name: title, color: color, emoji: marker));
     }
   }
 
