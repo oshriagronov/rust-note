@@ -59,6 +59,8 @@ No active tasks.
 
 Reopened for independent slider editing. Tap the selected button again or long-press a button to edit it. Each slot retains its identity even when values match. Existing strokes keep the opacity captured at pen-down.
 
+Slider follow-up checks passed on Windows with `scripts/check.sh` for Rust formatting, Clippy, Dart formatting, Flutter analysis and `test/editor_test.dart`. The tests exercised second taps, long presses, duplicate percentages and restoration after width and color changes. The [Linux persistence check](https://github.com/oshriagronov/rust-note/actions/runs/51789523102/job/160107379898) verified workspace validation and reopening. Local tablet acceptance for the slider remains pending.
+
 Previous release verification follows.
 
 At `5a70480`, [Linux host checks](https://github.com/oshriagronov/rust-note/actions/runs/51606829531/job/159508933749) passed all 17 Rust library tests and 57 Flutter editor and popup tests. Flutter analysis and Rust formatting passed. Two focused Windows widget tests also passed, covering the three levels, live previews, saved stroke inputs, tool changes and corrected lines. The [Android 15 tablet suite](https://github.com/oshriagronov/rust-note/actions/runs/51613907953/job/159532728421) passed all 41 tests at `00774c9`, including restart and PDF opacity checks. The iPad opacity test also passed. See [RN-238](#rn-238-highlighter-layering) for the approved exception to full iPad acceptance.

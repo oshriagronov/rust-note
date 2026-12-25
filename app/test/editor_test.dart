@@ -1735,8 +1735,8 @@ void main() {
       page: _blankPage,
       reopenPage: () async => _blankPage,
       commitStroke: (_) => fail('Unexpected stroke'),
-      presets: [if (presets case final p?) p],
-      toolSelections: [if (saved case final s?) s],
+      presets: [?presets],
+      toolSelections: [?saved],
       onToolPreferencesChanged: (selection, preset) {
         saved = selection;
         presets = preset;
