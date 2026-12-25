@@ -1134,16 +1134,22 @@ class StrokeUpdate {
 class ToolPresets {
   final String tool;
   final Uint32List widthsTenths;
+  final Uint8List? opacityPercents;
   final Uint32List colors;
 
   const ToolPresets({
     required this.tool,
     required this.widthsTenths,
+    this.opacityPercents,
     required this.colors,
   });
 
   @override
-  int get hashCode => tool.hashCode ^ widthsTenths.hashCode ^ colors.hashCode;
+  int get hashCode =>
+      tool.hashCode ^
+      widthsTenths.hashCode ^
+      opacityPercents.hashCode ^
+      colors.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1152,6 +1158,7 @@ class ToolPresets {
           runtimeType == other.runtimeType &&
           tool == other.tool &&
           widthsTenths == other.widthsTenths &&
+          opacityPercents == other.opacityPercents &&
           colors == other.colors;
 }
 

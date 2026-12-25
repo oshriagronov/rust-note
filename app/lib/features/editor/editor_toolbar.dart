@@ -493,47 +493,103 @@ class _OpacityPresets extends StatelessWidget {
   final EditorController controller;
   final EditorLabel label;
 
+  Future<void> _editOpacity(
+    BuildContext context,
+    HighlighterOpacity slot,
+  ) async {
+    var value = controller.opacityFor(slot);
+    void save() {
+      if (context.mounted &&
+          controller.tool == WritingTool.highlighter &&
+          controller.opacityFor(slot) != value) {
+        controller.customizeOpacity(slot, value);
+      }
+    }
+
+    await _popover<void>(
+      context,
+      StatefulBuilder(
+        builder: (ctx, update) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                _sample(ctx, value, false),
+                const SizedBox(width: 10),
+                Text(
+                  "${label('Opacity', 'אטימות')}: $value%",
+                  style: Theme.of(ctx).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            Slider(
+              value: value.toDouble(),
+              min: 1,
+              max: 100,
+              divisions: 99,
+              semanticFormatterCallback: (v) => '${v.round()}%',
+              onChanged: (v) => update(() => value = v.round()),
+              onChangeEnd: (_) => save(),
+            ),
+          ],
+        ),
+      ),
+    );
+    save();
+  }
+
+  Widget _sample(BuildContext context, int value, bool selected) {
+    final ink = Color(0xff000000 | controller.color)
+        .withValues(alpha: value / 100);
+    final colors = Theme.of(context).colorScheme;
+    return _disc(
+      Icon(
+        Icons.notes,
+        size: 20,
+        color: Color.alphaBlend(ink, colors.onSurface),
+      ),
+      selected,
+      fill: Color.alphaBlend(ink, colors.surface),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ink = Color(0xff000000 | controller.color);
     final current = controller.highlighterOpacity;
-    final colors = Theme.of(context).colorScheme;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (final level in HighlighterOpacity.values)
-          IconButton(
-            tooltip: switch (level) {
-              HighlighterOpacity.light => label(
-                'Light opacity',
-                'אטימות נמוכה',
-              ),
-              HighlighterOpacity.medium => label(
-                'Medium opacity',
-                'אטימות בינונית',
-              ),
-              HighlighterOpacity.strong => label(
-                'Strong opacity',
-                'אטימות גבוהה',
-              ),
+          Builder(
+            builder: (ctx) {
+              final percent = controller.opacityFor(level);
+              void edit() => _editOpacity(ctx, level);
+              return IconButton(
+                tooltip: percent != level.defaultPercent
+                    ? "${label('Opacity', 'אטימות')} ${level.index + 1} · $percent%"
+                    : switch (level) {
+                        HighlighterOpacity.light => label(
+                          'Light opacity',
+                          'אטימות נמוכה',
+                        ),
+                        HighlighterOpacity.medium => label(
+                          'Medium opacity',
+                          'אטימות בינונית',
+                        ),
+                        HighlighterOpacity.strong => label(
+                          'Strong opacity',
+                          'אטימות גבוהה',
+                        ),
+                      },
+                isSelected: current == level,
+                onPressed: current == level
+                    ? edit
+                    : () => controller.selectHighlighterOpacity(level),
+                onLongPress: edit,
+                icon: _sample(ctx, percent, current == level),
+              );
             },
-            isSelected: current == level,
-            onPressed: () => controller.selectHighlighterOpacity(level),
-            icon: _disc(
-              Icon(
-                Icons.notes,
-                size: 20,
-                color: Color.alphaBlend(
-                  ink.withValues(alpha: level.alpha),
-                  colors.onSurface,
-                ),
-              ),
-              current == level,
-              fill: Color.alphaBlend(
-                ink.withValues(alpha: level.alpha),
-                colors.surface,
-              ),
-            ),
           ),
       ],
     );

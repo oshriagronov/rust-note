@@ -104,6 +104,7 @@ pub struct FontFormat {
 pub struct ToolPresets {
     pub tool: String,
     pub widths_tenths: Vec<u32>,
+    pub opacity_percents: Option<Vec<u8>>,
     pub colors: Vec<u32>,
 }
 
@@ -1138,6 +1139,7 @@ impl From<Preferences> for LocalPreferences {
                 .map(|p| ToolPresets {
                     tool: p.tool,
                     widths_tenths: p.widths_tenths,
+                    opacity_percents: p.opacity_percents,
                     colors: p.colors,
                 })
                 .collect(),
@@ -1217,6 +1219,7 @@ impl From<LocalPreferences> for Preferences {
                 .map(|p| notebook::workspace::ToolPresets {
                     tool: p.tool,
                     widths_tenths: p.widths_tenths,
+                    opacity_percents: p.opacity_percents,
                     colors: p.colors,
                 })
                 .collect(),

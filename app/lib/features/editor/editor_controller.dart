@@ -1,4 +1,4 @@
-import 'dart:typed_data' show Uint32List;
+import 'dart:typed_data' show Uint8List, Uint32List;
 import 'dart:async';
 import 'dart:collection';
 import 'dart:developer';
@@ -192,13 +192,18 @@ class EditorController extends ChangeNotifier {
           ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
           : [tool.rgb, 0x3364c2, 0xc04968]);
 
-  void _updatePresets({List<double>? sizes, List<int>? colors}) {
+  void _updatePresets({
+    List<double>? sizes,
+    List<int>? colors,
+    Uint8List? opacities,
+  }) {
     _presets[tool.name] = ToolPresets(
       tool: tool.name,
       widthsTenths: Uint32List.fromList(
         (sizes ?? widths).map((w) => (w * 10).round()).toList(),
       ),
       colors: Uint32List.fromList(colors ?? swatches),
+      opacityPercents: opacities ?? _presets[tool.name]?.opacityPercents,
     );
   }
 
@@ -229,11 +234,25 @@ class EditorController extends ChangeNotifier {
     selectSlot(index);
   }
 
+  int opacityFor(HighlighterOpacity slot) =>
+      _presets[WritingTool.highlighter.name]?.opacityPercents?[slot.index] ??
+      slot.defaultPercent;
+
+  void customizeOpacity(HighlighterOpacity slot, int percent) {
+    if (tool != WritingTool.highlighter || percent < 1 || percent > 100) return;
+    final values = Uint8List.fromList([
+      for (final level in HighlighterOpacity.values) opacityFor(level),
+    ]);
+    values[slot.index] = percent;
+    _updatePresets(opacities: values);
+    selectHighlighterOpacity(slot);
+  }
+
   HighlighterOpacity get highlighterOpacity {
     final percent =
         _toolSelections[WritingTool.highlighter.name]?.opacityPercent;
     return HighlighterOpacity.values.firstWhere(
-      (level) => level.percent == percent,
+      (level) => level.defaultPercent == percent,
       orElse: () => HighlighterOpacity.medium,
     );
   }
@@ -241,7 +260,7 @@ class EditorController extends ChangeNotifier {
   void selectHighlighterOpacity(HighlighterOpacity level) =>
       _changeToolSelection(
         WritingTool.highlighter,
-        opacityPercent: level.percent,
+        opacityPercent: level.defaultPercent,
       );
 
   void selectSlot(int index) {
@@ -607,7 +626,7 @@ class EditorController extends ChangeNotifier {
       maxSamples: page.maxStrokeSamples,
       tool: tool,
       opacity: tool == WritingTool.highlighter
-          ? highlighterOpacity.alpha
+          ? opacityFor(highlighterOpacity) / 100
           : null,
       width: width,
       rgb: color,
