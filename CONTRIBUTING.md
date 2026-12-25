@@ -52,6 +52,8 @@ Use the [device checks](#required-emulator-and-simulator-checks) for interpretin
 
 Choose the commands relevant to the change and its stage in the [feature workflow](#feature-workflow). Run the Rust commands from the repository root and the Flutter commands from `app/`.
 
+GitHub's Checks workflow skips pushes and pull requests that change only Markdown files or files under `docs/`. Changes that also include code, build configuration, scripts, or workflows still run the checks. Release packaging runs only for version tags and verifies that the tagged commit includes app changes.
+
 ```sh
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo +1.99.1 clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
