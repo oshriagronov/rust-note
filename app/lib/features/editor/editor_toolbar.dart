@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import 'stroke_capture.dart';
 import 'template_dialog.dart';
 
 part 'preset_popover.dart';
+part 'tool_icons.dart';
 
 typedef EditorLabel = String Function(String english, String hebrew);
 
@@ -119,53 +122,31 @@ class EditorToolbar extends StatelessWidget {
                       (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
-              icon: CustomPaint(
-                size: const Size(24, 34),
-                painter: _ToolPainter(
-                  tool,
-                  colors.onSurfaceVariant,
-                  controller.tool != tool
-                      ? null
-                      : switch (tool) {
-                          WritingTool.eraser => const Color(0xffa9b5c5),
-                          WritingTool.lasso => colors.onSurfaceVariant,
-                          WritingTool.text => Color(
-                            0xff000000 | controller.penColor,
-                          ),
-                          _ => Color(0xff000000 | controller.color),
-                        },
-                ),
+              padding: const EdgeInsets.all(4),
+              icon: _ToolIcon(
+                tool,
+                controller.tool == tool
+                    ? switch (tool) {
+                        WritingTool.eraser => const Color(0xff3884df),
+                        WritingTool.lasso => colors.primary,
+                        WritingTool.text => Color(
+                          0xff000000 | controller.penColor,
+                        ),
+                        _ => Color(0xff000000 | controller.color),
+                      }
+                    : null,
               ),
             ),
           ],
           if (controller.commitImage != null)
-            AppMenuButton<PhotoSource>(
+            _PhotoButton(
+              label: label,
               style: onPhotoSelected != null && controller.pageReady
                   ? stable
                   : null,
-              tooltip: label('Add photo', 'הוספת תמונה'),
-              icon: const Icon(Icons.add_circle_outline),
-              position: PopupMenuPosition.under,
-              offset: const Offset(0, 10),
-              enabled:
-                  onPhotoSelected != null &&
-                  controller.canReopen &&
-                  controller.pageReady,
-              onSelected: onPhotoSelected,
-              itemBuilder: (_) => [
-                popupAction(
-                  PhotoSource.files,
-                  label('From your files', 'מהקבצים שלך'),
-                ),
-                popupAction(
-                  PhotoSource.gallery,
-                  label('From your photos', 'מהתמונות שלך'),
-                ),
-                popupAction(
-                  PhotoSource.camera,
-                  label('Take a photo', 'צילום תמונה'),
-                ),
-              ],
+              onSelected: controller.canReopen && controller.pageReady
+                  ? onPhotoSelected
+                  : null,
             ),
         ],
       ),
@@ -1182,314 +1163,55 @@ class _LineSamplePainter extends CustomPainter {
       oldDelegate.line != line || oldDelegate.color != color;
 }
 
-// The outlined tools share a 48-unit drawing grid.
-class _ToolPainter extends CustomPainter {
-  _ToolPainter(this.tool, this.color, this.fillColor);
+class _PhotoButton extends StatefulWidget {
+  const _PhotoButton({
+    required this.label,
+    required this.style,
+    required this.onSelected,
+  });
+  final EditorLabel label;
+  final ButtonStyle? style;
+  final ValueChanged<PhotoSource>? onSelected;
 
-  final WritingTool tool;
-  final Color color;
-  final Color? fillColor;
+  @override
+  State<_PhotoButton> createState() => _PhotoButtonState();
+}
 
-  // In the 48-unit icon grid, x - y runs from the tip to the cap.
-  // Clip the color bands and beveled edge to the original silhouette.
-  void _shade(Canvas canvas, Path shape, Paint line) {
-    if (fillColor == null) return;
-    final ink = tool == WritingTool.eraser
-        ? const Color(0xfff28eac)
-        : fillColor!;
-    Color tint(double amount) => Color.lerp(ink, Colors.white, amount)!;
-    final edge = Color.lerp(ink, Colors.black, .55)!;
-    line.color = color.computeLuminance() > .5
-        ? Color.lerp(edge, color, .72)!
-        : edge;
-    canvas.save();
-    canvas.clipPath(shape);
-    void band(double from, double to, Color shade) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(from, 0)
-          ..lineTo(to, 0)
-          ..lineTo(to + 48, 48)
-          ..lineTo(from + 48, 48)
-          ..close(),
-        Paint()..color = shade,
+class _PhotoButtonState extends State<_PhotoButton> {
+  bool open = false;
+
+  Future<void> _show() async {
+    final label = widget.label;
+    setState(() => open = true);
+    try {
+      final result = await showAppMenu<PhotoSource>(
+        context: context,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 10),
+        items: [
+          popupAction(
+            PhotoSource.files,
+            label('From your files', 'מהקבצים שלך'),
+          ),
+          popupAction(
+            PhotoSource.gallery,
+            label('From your photos', 'מהתמונות שלך'),
+          ),
+          popupAction(PhotoSource.camera, label('Take a photo', 'צילום תמונה')),
+        ],
       );
+      if (mounted && result != null) widget.onSelected?.call(result);
+    } finally {
+      if (mounted) setState(() => open = false);
     }
-
-    canvas.drawColor(ink, BlendMode.srcOver);
-    switch (tool) {
-      case WritingTool.pen:
-        band(-30, 12, tint(.73));
-        band(28, 48, tint(.82));
-      case WritingTool.fountain:
-        band(-48, -9, tint(.82));
-        band(19, 48, tint(.84));
-      case WritingTool.pencil:
-        band(-33, -23, tint(.82));
-        band(19, 48, tint(.84));
-      case WritingTool.highlighter:
-        band(-30, -13, tint(.78));
-        band(15, 48, tint(.76));
-      case WritingTool.eraser:
-        band(-14, 48, tint(.78));
-      default:
-        break;
-    }
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, 55)
-        ..lineTo(55, 0)
-        ..lineTo(55, 55)
-        ..close(),
-      Paint()..color = Colors.black.withValues(alpha: .20),
-    );
-    if (tool == WritingTool.fountain ||
-        tool == WritingTool.pencil ||
-        tool == WritingTool.pen) {
-      canvas.drawLine(
-        const Offset(10, 30),
-        const Offset(36, 4),
-        Paint()
-          ..color = Colors.white.withValues(alpha: .40)
-          ..strokeWidth = 4,
-      );
-    }
-    canvas.restore();
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final fill = fillColor == null ? null : (Paint()..color = fillColor!);
-    if (fill != null && tool != WritingTool.lasso) {
-      final thickness = switch (tool) {
-        WritingTool.fountain => 1.5,
-        WritingTool.highlighter => 4.0,
-        _ => 2.5,
-      };
-      final original = tool == WritingTool.text || tool == WritingTool.laser;
-      final center = original ? 31.25 : 31.0;
-      final underline = RRect.fromLTRBR(
-        1,
-        center - thickness / 2,
-        23,
-        center + thickness / 2,
-        const Radius.circular(2),
-      );
-      if (original ||
-          tool == WritingTool.highlighter ||
-          (color.computeLuminance() > .5 &&
-              fill.color.computeLuminance() < .15)) {
-        canvas.drawRRect(underline.inflate(.7), Paint()..color = color);
-      }
-      canvas.drawRRect(underline, fill);
-    }
-    canvas.save();
-    canvas.translate(0, 2);
-    final rotated = tool == WritingTool.laser;
-    if (rotated) {
-      canvas.translate(12, 12);
-      canvas.rotate(.72);
-    } else {
-      canvas.scale(.5, .5);
-    }
-    final line = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = rotated ? 1.55 : 2.6
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round;
-
-    switch (tool) {
-      case WritingTool.pen:
-        final pen = Path()
-          ..moveTo(3, 44)
-          ..lineTo(4, 32)
-          ..quadraticBezierTo(4, 30, 6, 28)
-          ..lineTo(27, 7)
-          ..quadraticBezierTo(31, 3, 35, 7)
-          ..lineTo(43, 15)
-          ..quadraticBezierTo(47, 19, 43, 23)
-          ..lineTo(22, 44)
-          ..quadraticBezierTo(20, 46, 17, 46)
-          ..lineTo(5, 46)
-          ..quadraticBezierTo(3, 46, 3, 44)
-          ..close()
-          ..moveTo(4, 34)
-          ..lineTo(16, 46)
-          ..moveTo(23, 11)
-          ..lineTo(39, 27)
-          ..moveTo(35, 7)
-          ..lineTo(38, 4)
-          ..quadraticBezierTo(41, 1, 44, 4)
-          ..lineTo(45, 5)
-          ..quadraticBezierTo(48, 8, 45, 11)
-          ..lineTo(42, 14)
-          ..moveTo(41, 25)
-          ..quadraticBezierTo(44, 28, 41, 31)
-          ..lineTo(33, 39);
-        _shade(canvas, pen, line);
-        canvas.drawPath(pen, line);
-      case WritingTool.fountain:
-      case WritingTool.pencil:
-        final fountain = tool == WritingTool.fountain;
-        final body = Path()
-          ..moveTo(13, 22)
-          ..lineTo(30, 5)
-          ..quadraticBezierTo(33, 2, 36, 5)
-          ..lineTo(44, 13)
-          ..quadraticBezierTo(47, 16, 44, 19)
-          ..lineTo(27, 36)
-          ..close()
-          ..moveTo(27, 8)
-          ..lineTo(41, 22);
-        if (fountain) {
-          body
-            ..moveTo(15, 24)
-            ..lineTo(4, 31)
-            ..lineTo(3, 46)
-            ..lineTo(18, 45)
-            ..lineTo(25, 34)
-            ..moveTo(3, 46)
-            ..lineTo(13, 36);
-        } else {
-          body
-            ..moveTo(13, 22)
-            ..lineTo(6, 29)
-            ..lineTo(3, 46)
-            ..lineTo(20, 43)
-            ..lineTo(27, 36)
-            ..moveTo(6, 29)
-            ..lineTo(20, 43)
-            ..moveTo(5, 38)
-            ..lineTo(11, 44)
-            ..moveTo(18, 27)
-            ..lineTo(32, 13)
-            ..moveTo(23, 32)
-            ..lineTo(37, 18);
-        }
-        _shade(canvas, body, line);
-        canvas.drawPath(body, line);
-        if (fountain) canvas.drawCircle(const Offset(13, 36), 2, line);
-      case WritingTool.highlighter:
-        final marker = Path()
-          ..moveTo(8, 25)
-          ..lineTo(28, 5)
-          ..quadraticBezierTo(32, 1, 36, 5)
-          ..lineTo(45, 14)
-          ..quadraticBezierTo(49, 18, 45, 22)
-          ..lineTo(25, 42)
-          ..quadraticBezierTo(23, 44, 20, 44)
-          ..lineTo(15, 44)
-          ..lineTo(6, 35)
-          ..lineTo(6, 30)
-          ..quadraticBezierTo(6, 27, 8, 25)
-          ..close()
-          ..moveTo(24, 9)
-          ..lineTo(41, 26)
-          ..moveTo(10, 23)
-          ..lineTo(27, 40)
-          ..moveTo(7, 36)
-          ..lineTo(2, 41)
-          ..lineTo(7, 46)
-          ..lineTo(12, 46)
-          ..lineTo(15, 43);
-        _shade(canvas, marker, line);
-        canvas.drawPath(marker, line);
-      case WritingTool.lasso:
-        const square = Rect.fromLTWH(5, 5, 38, 38);
-        const blue = Color(0xff60acf5);
-        canvas.drawRect(
-          square,
-          Paint()..color = blue.withValues(alpha: fill == null ? 0.12 : .62),
-        );
-        _dashedOutline(canvas, Path()..addRect(square), line, 9.5);
-        for (final corner in [
-          square.topLeft,
-          square.topRight,
-          square.bottomLeft,
-          square.bottomRight,
-        ]) {
-          final handle = RRect.fromRectAndRadius(
-            Rect.fromCenter(center: corner, width: 8, height: 8),
-            const Radius.circular(1.5),
-          );
-          canvas.drawRRect(
-            handle,
-            Paint()..color = fill == null ? color : blue,
-          );
-          canvas.drawRRect(handle, line);
-        }
-      case WritingTool.eraser:
-        final eraser = Path()
-          ..moveTo(3, 29)
-          ..lineTo(29, 3)
-          ..quadraticBezierTo(32, 0, 36, 4)
-          ..lineTo(45, 13)
-          ..quadraticBezierTo(48, 16, 45, 19)
-          ..lineTo(20, 44)
-          ..quadraticBezierTo(18, 46, 15, 46)
-          ..lineTo(11, 46)
-          ..lineTo(3, 38)
-          ..quadraticBezierTo(-1, 34, 3, 29)
-          ..close()
-          ..moveTo(9, 23)
-          ..lineTo(25, 39);
-        _shade(canvas, eraser, line);
-        canvas.drawPath(eraser, line);
-      case WritingTool.text:
-        final letters = Path()
-          ..moveTo(3, 3)
-          ..lineTo(32, 3)
-          ..lineTo(31, 11)
-          ..lineTo(21, 11)
-          ..lineTo(17, 45)
-          ..lineTo(8, 45)
-          ..lineTo(12, 11)
-          ..lineTo(2, 11)
-          ..close()
-          ..moveTo(33, 20)
-          ..lineTo(34, 15)
-          ..lineTo(42, 12)
-          ..lineTo(41, 20)
-          ..lineTo(46, 20)
-          ..lineTo(45, 26)
-          ..lineTo(40, 26)
-          ..lineTo(39, 36)
-          ..quadraticBezierTo(38, 40, 44, 38)
-          ..lineTo(43, 45)
-          ..quadraticBezierTo(29, 48, 31, 36)
-          ..lineTo(32, 26)
-          ..lineTo(27, 26)
-          ..lineTo(28, 20)
-          ..close();
-        if (fill != null) canvas.drawPath(letters, fill);
-        canvas.drawPath(letters, line);
-      case WritingTool.laser:
-        final body = RRect.fromRectAndCorners(
-          const Rect.fromLTRB(-3.7, -13, 3.7, 4),
-          topLeft: const Radius.circular(3.7),
-          topRight: const Radius.circular(3.7),
-          bottomLeft: const Radius.circular(1.5),
-          bottomRight: const Radius.circular(1.5),
-        );
-        if (fill != null) canvas.drawRRect(body, fill);
-        canvas.drawRRect(body, line);
-        canvas.drawLine(const Offset(-3.6, 0), const Offset(3.6, 0), line);
-        canvas.drawCircle(
-          const Offset(0, -4),
-          1.2,
-          Paint()..color = line.color,
-        );
-        if (fill != null) canvas.drawCircle(const Offset(0, 11), 4, fill);
-        canvas.drawCircle(const Offset(0, 11), 4, line);
-        canvas.drawLine(const Offset(0, 4), const Offset(0, 11), line);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_ToolPainter oldDelegate) =>
-      oldDelegate.tool != tool ||
-      oldDelegate.color != color ||
-      oldDelegate.fillColor != fillColor;
+  Widget build(BuildContext context) => IconButton(
+    padding: const EdgeInsets.all(4),
+    style: widget.style,
+    tooltip: widget.label('Add photo', 'הוספת תמונה'),
+    onPressed: widget.onSelected == null ? null : _show,
+    icon: _ToolIcon(null, open ? const Color(0xffff8500) : null),
+  );
 }

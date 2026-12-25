@@ -548,10 +548,12 @@ void main() {
   });
 
   testWidgets(
-    'selected tool colors stay confined to their accents and underline',
+    'toolbar outlines, tinted selection and ink follow the active tool',
     (tester) async {
       final controller = EditorController(
         page: _blankPage,
+        commitText: (_, _, _, _) => fail('unexpected text'),
+        commitImage: (_, _) => fail('unexpected image'),
         commitStroke: (_) => fail('unexpected ink'),
         reopenPage: () async => _blankPage,
         erase: (_, _, _) => fail('unexpected erase'),
@@ -576,7 +578,7 @@ void main() {
         final recorder = ui.PictureRecorder();
         icon.painter!.paint(Canvas(recorder)..scale(4), icon.size);
         final picture = recorder.endRecording();
-        final image = picture.toImageSync(96, 136);
+        final image = picture.toImageSync(160, 160);
         final bytes = await tester.runAsync(() => image.toByteData());
         image.dispose();
         picture.dispose();
@@ -584,47 +586,83 @@ void main() {
       }
 
       int pixel(ByteData data, int x, int y) =>
-          data.getUint32((y * 96 + x) * 4);
-      for (final (tool, name, accent, light) in [
-        (WritingTool.pen, 'Pen', (62, 37), (44, 55)),
-        (WritingTool.fountain, 'Fountain pen', (50, 52), (18, 74)),
-        (WritingTool.pencil, 'Pencil', (50, 52), (20, 84)),
-        (WritingTool.highlighter, 'Highlighter', (46, 54), (65, 26)),
-        (WritingTool.eraser, 'Eraser', (25, 76), (47, 48)),
+          data.getUint32((y * 160 + x) * 4);
+      for (final (tool, name) in [
+        (WritingTool.pen, 'Pen'),
+        (WritingTool.fountain, 'Fountain pen'),
+        (WritingTool.pencil, 'Pencil'),
+        (WritingTool.highlighter, 'Highlighter'),
+        (WritingTool.eraser, 'Eraser'),
+        (WritingTool.laser, 'Laser pointer'),
+        (WritingTool.lasso, 'Lasso'),
+        (WritingTool.text, 'Text'),
       ]) {
-        controller.selectTool(WritingTool.lasso);
+        controller.selectTool(
+          tool == WritingTool.pen ? WritingTool.pencil : WritingTool.pen,
+        );
         await tester.pumpAndSettle();
         final before = await renderIcon(name);
-        expect(pixel(before, 48, 124), 0);
-        expect(pixel(before, accent.$1, accent.$2), 0, reason: name);
+        expect(pixel(before, 80, 154), 0, reason: name);
+        expect(pixel(before, 24, 28), 0, reason: name);
         controller.selectTool(tool);
-        final eraser = tool == WritingTool.eraser;
-        if (!eraser) controller.selectColor(0x3364c2);
+        final writing = tool.width > 0 && tool != WritingTool.eraser;
+        if (writing) controller.selectColor(0x3364c2);
         await tester.pumpAndSettle();
         final after = await renderIcon(name);
         expect(
-          pixel(after, 48, 124),
-          eraser ? 0xa9b5c5ff : 0x3364c2ff,
+          pixel(after, 24, 28) & 255,
+          inInclusiveRange(30, 45),
           reason: name,
         );
-        expect(
-          pixel(after, accent.$1, accent.$2),
-          eraser ? 0xf28eacff : 0x3364c2ff,
-          reason: name,
-        );
-        expect(
-          pixel(after, light.$1, light.$2) >> 24,
-          greaterThan(160),
-          reason: name,
-        );
+        expect(pixel(after, 80, 154) & 255, 255, reason: name);
+        if (writing || tool == WritingTool.eraser) {
+          final expected = writing ? 0x3364c2ff : 0x3884dfff;
+          expect(pixel(after, 80, 154), expected, reason: name);
+          final x = tool == WritingTool.laser ? 54 : 91;
+          final y = 156 - x;
+          expect(pixel(before, x, y), 0, reason: name);
+          expect(pixel(after, x, y), expected, reason: name);
+          if (writing) {
+            controller.selectColor(0x9944cc);
+            await tester.pumpAndSettle();
+            expect(
+              pixel(await renderIcon(name), x, y),
+              0x9944ccff,
+              reason: name,
+            );
+          }
+        }
       }
-      final before = await renderIcon('Lasso');
-      controller.selectTool(WritingTool.lasso);
+      final idle = await renderIcon('Add photo');
+      expect(pixel(idle, 100, 96), 0);
+      await tester.tap(find.byTooltip('Add photo'));
       await tester.pumpAndSettle();
-      final after = await renderIcon('Lasso');
-      expect(pixel(after, 48, 56) & 0xff, 158);
-      expect(pixel(before, 48, 56), isNot(pixel(after, 48, 56)));
-      expect(pixel(after, 10, 18), 0x60acf5ff);
+      final orange = pixel(await renderIcon('Add photo'), 100, 96);
+      expect(orange >> 24, greaterThan(230));
+      expect((orange >> 8) & 255, lessThan(20));
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(pixel(await renderIcon('Add photo'), 100, 96), 0);
+
+      controller.selectTool(WritingTool.pen);
+      controller.selectColor(0x000000);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: EditorScreen(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dark = await renderIcon('Pen');
+      expect(pixel(dark, 91, 65), 0x000000ff);
+      expect(pixel(dark, 80, 154) >> 24, greaterThan(60));
+      expect(
+        tester.getCenter(find.byTooltip('Pen')).dx,
+        greaterThan(tester.getCenter(find.byTooltip('Add photo')).dx),
+      );
     },
   );
 
@@ -2152,16 +2190,18 @@ void main() {
           'Share',
           'Paper template',
         ])
-          label: tester
-              .widget<RichText>(
-                find.descendant(
-                  of: find.byTooltip(label),
-                  matching: find.byType(RichText),
-                ),
-              )
-              .text
-              .style
-              ?.color,
+          label: IconTheme.of(
+            tester.element(
+              find
+                  .descendant(
+                    of: find.byTooltip(label),
+                    matching: label == 'Add photo'
+                        ? find.byType(CustomPaint)
+                        : find.byType(RichText),
+                  )
+                  .last,
+            ),
+          ).color,
       };
       final before = tints();
       expect(before['Undo'], isNotNull);

@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-252 editor toolbar icons. Review the artwork and verify it on both tablet platforms.
+
 **Ready** · RN-217 theme palette review, RN-228 add button, RN-233 faster page duplication, and RN-234 direct on-page text editing.
 
 ## Verification policy
@@ -60,6 +62,7 @@ No active tasks.
 - Draw matching outlines for pen, fountain pen, pencil, highlighter, eraser, laser, lasso, text and Add photo. Keep the existing tool order, tap targets, localized labels and menu behavior.
 - Shade the selected writing tool with its current ink. Use a blue eraser, an orange Add button while its menu is open and outlined lasso and text symbols. Show a subtle selection tint and rounded underline for the current tool.
 - Check light and dark themes, pale and dark inks, English and Hebrew layouts, disabled controls and repeated taps. Cover state changes with Flutter widget tests.
+- Local Flutter editor and photo menu tests passed, including ink changes, the dark theme with right-to-left layout, stable button tints during writing and the Add photo menu. Android tablet emulator and iPad simulator acceptance remain pending.
 
 ### RN-242 notebook audio
 
