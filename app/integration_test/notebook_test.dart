@@ -1007,6 +1007,7 @@ void main() {
     for (final (i, name) in ['Light', 'Medium', 'Strong'].indexed) {
       await _tap(tester, find.byTooltip('Highlighter'));
       await _tap(tester, find.byTooltip('$name opacity'));
+      expect(find.byType(Slider), findsNothing);
       final gesture = await tester.startGesture(
         center + Offset(-60, (i - 1) * 60.0),
         kind: PointerDeviceKind.stylus,
@@ -1019,22 +1020,45 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+    await _tap(tester, find.byTooltip('Highlighter'));
+    await _tap(tester, find.byTooltip('Strong opacity'));
+    await _tap(tester, find.byType(Slider));
+    final custom = editor.opacityFor(HighlighterOpacity.strong);
+    expect(custom, inInclusiveRange(49, 52));
+    expect(find.text('Opacity: $custom%'), findsOneWidget);
+    await tester.tapAt(const Offset(15, 400));
+    await tester.pumpAndSettle();
+    final fourth = await tester.startGesture(
+      center + const Offset(-60, 120),
+      kind: PointerDeviceKind.stylus,
+    );
+    await fourth.moveBy(const Offset(120, 0));
+    await fourth.up();
+    await _waitUntil(
+      tester,
+      () => editor.canReopen && editor.committed.value.length == 4,
+    );
     final original = editor.committed.value
         .map((stroke) => stroke.paint.color)
         .toList();
-    expect(original.toSet(), hasLength(3));
+    expect(original.toSet(), hasLength(4));
     await _returnToLibrary(tester);
     await _restart(tester, app);
     await _tap(tester, find.text('Highlights'));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.highlighterOpacity, HighlighterOpacity.strong);
+    expect(HighlighterOpacity.values.map(reopened.opacityFor), [
+      30,
+      45,
+      custom,
+    ]);
     expect(
       reopened.committed.value.map((stroke) => stroke.paint.color),
       original,
     );
     final pdf = latin1.decode(await reopened.exportPdf!(reopened.page.id));
-    for (final (i, alpha) in [.30, .45, .60].indexed) {
+    for (final (i, alpha) in [.30, .45, .60, custom / 100].indexed) {
       expect(original[i].a, closeTo(alpha, .001));
       final value = alpha.toStringAsFixed(6);
       expect(pdf, contains('/ca $value /CA $value'));

@@ -46,6 +46,8 @@ pub enum SortBy {
 pub struct ToolPresets {
     pub tool: String,
     pub widths_tenths: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity_percents: Option<Vec<u8>>,
     pub colors: Vec<u32>,
 }
 
@@ -248,6 +250,11 @@ impl Workspace {
                 p.tool.as_str(),
                 "pen" | "fountain" | "pencil" | "highlighter" | "eraser" | "laser"
             ) || presets[..i].iter().any(|other| other.tool == p.tool)
+                || p.opacity_percents.as_ref().is_some_and(|values| {
+                    p.tool != "highlighter"
+                        || values.len() != 3
+                        || values.iter().any(|v| !(1..=100).contains(v))
+                })
                 || p.widths_tenths.len() != 3
                 || p.widths_tenths.iter().any(|w| !(3..=1280).contains(w))
                 || p.colors.is_empty()

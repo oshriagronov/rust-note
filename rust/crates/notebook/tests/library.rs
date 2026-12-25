@@ -483,6 +483,7 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
         presets: vec![ToolPresets {
             tool: "pen".into(),
             widths_tenths: vec![16, 32, 61],
+            opacity_percents: None,
             colors: vec![0x292842, 0xabcdef],
         }],
         tool_selections: vec![],
@@ -496,6 +497,26 @@ fn workspace_mutations_are_atomic_and_persist_with_notebook_metadata() {
             .unwrap()
             .contains("tool_selections")
     );
+    let mut wrong_tool = preferences.clone();
+    wrong_tool.presets[0].opacity_percents = Some(vec![30, 45, 60]);
+    assert!(matches!(
+        library.set_preferences(wrong_tool),
+        Err(StoreError::InvalidWorkspace)
+    ));
+    preferences.presets.push(ToolPresets {
+        tool: "highlighter".into(),
+        widths_tenths: vec![100, 180, 280],
+        colors: vec![0xf1be49],
+        opacity_percents: Some(vec![1, 100, 100]),
+    });
+    for values in [vec![30, 45], vec![0, 45, 60], vec![30, 45, 101]] {
+        let mut invalid = preferences.clone();
+        invalid.presets[1].opacity_percents = Some(values);
+        assert!(matches!(
+            library.set_preferences(invalid),
+            Err(StoreError::InvalidWorkspace)
+        ));
+    }
     preferences.tool_selections = vec![
         ToolSelection {
             tool: "pen".into(),

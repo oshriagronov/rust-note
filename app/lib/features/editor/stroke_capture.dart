@@ -12,9 +12,9 @@ enum HighlighterOpacity {
   medium(45),
   strong(60);
 
-  const HighlighterOpacity(this.percent);
-  final int percent;
-  double get alpha => percent / 100;
+  const HighlighterOpacity(this.defaultPercent);
+  // The original percentages are stable slot identifiers in saved selections.
+  final int defaultPercent;
 }
 
 enum WritingTool {

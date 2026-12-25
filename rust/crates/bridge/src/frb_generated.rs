@@ -4381,10 +4381,12 @@ impl SseDecode for crate::api::ToolPresets {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_tool = <String>::sse_decode(deserializer);
         let mut var_widthsTenths = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_opacityPercents = <Option<Vec<u8>>>::sse_decode(deserializer);
         let mut var_colors = <Vec<u32>>::sse_decode(deserializer);
         return crate::api::ToolPresets {
             tool: var_tool,
             widths_tenths: var_widthsTenths,
+            opacity_percents: var_opacityPercents,
             colors: var_colors,
         };
     }
@@ -5385,6 +5387,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ToolPresets {
         [
             self.tool.into_into_dart().into_dart(),
             self.widths_tenths.into_into_dart().into_dart(),
+            self.opacity_percents.into_into_dart().into_dart(),
             self.colors.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -6348,6 +6351,7 @@ impl SseEncode for crate::api::ToolPresets {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.tool, serializer);
         <Vec<u32>>::sse_encode(self.widths_tenths, serializer);
+        <Option<Vec<u8>>>::sse_encode(self.opacity_percents, serializer);
         <Vec<u32>>::sse_encode(self.colors, serializer);
     }
 }
