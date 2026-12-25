@@ -60,6 +60,7 @@ class WritingCanvas extends StatefulWidget {
     this.onFocus,
     this.onOptions,
     this.onAddPage,
+    this.onPageScroll,
     required this.onInsertText,
     super.key,
   });
@@ -72,6 +73,7 @@ class WritingCanvas extends StatefulWidget {
 
   /// Appends a page. Null while the notebook cannot take one.
   final Future<void> Function()? onAddPage;
+  final VoidCallback? onPageScroll;
   final ValueChanged<Offset> onInsertText;
 
   @override
@@ -332,6 +334,9 @@ class WritingCanvasState extends State<WritingCanvas>
         vsync: this,
         duration: const Duration(milliseconds: 240),
       )..addListener(() {
+        if (_momentum != null && !_controller.infiniteCanvas) {
+          widget.onPageScroll?.call();
+        }
         final t = _curve.transform(_motion.value);
         setState(() {
           _document = t == 1
@@ -1386,6 +1391,11 @@ class WritingCanvasState extends State<WritingCanvas>
       _controller.pageNumber - 1,
     );
     if (updated != document) {
+      if (!_controller.infiniteCanvas &&
+          factor == 1 &&
+          updated.offset.dy != document.offset.dy) {
+        widget.onPageScroll?.call();
+      }
       setState(() {
         _document = updated;
         if (_heldPinch == null && updated.scale != document.scale) {

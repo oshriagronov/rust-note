@@ -1333,6 +1333,37 @@ void main() {
   }
 
   for (final (rtl, reduced) in [(false, false), (true, false), (false, true)]) {
+    testWidgets('page counter appears only during scrolling '
+        '(RTL $rtl, reduced motion $reduced)', (tester) async {
+      final pull = await _pullEditor(tester, rtl: rtl, reduced: reduced);
+      final counterText = rtl ? '2 מתוך 2' : '2 of 2';
+      final counter = find.text(counterText);
+      AnimatedOpacity opacity() => tester.widget<AnimatedOpacity>(
+        find
+            .ancestor(of: counter, matching: find.byType(AnimatedOpacity))
+            .first,
+      );
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(opacity().opacity, 0);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(pull.surface),
+          scrollDelta: const Offset(0, -100),
+        ),
+      );
+      await tester.pump();
+      expect(opacity().opacity, 1);
+      expect(
+        tester.widget<Text>(counter).semanticsLabel,
+        rtl ? 'עמוד 2 מתוך 2' : 'Page 2 of 2',
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(opacity().opacity, 0);
+    });
+
     testWidgets('pulling past the last page adds one page '
         '(RTL $rtl, reduced motion $reduced)', (tester) async {
       final pull = await _pullEditor(tester, rtl: rtl, reduced: reduced);
@@ -1341,6 +1372,11 @@ void main() {
       final armed = rtl ? 'שחררו להוספת עמוד' : 'Release to add a page';
       expect(state.photoPlacement!.pageId, 2);
       final end = state.photoPlacement!;
+
+      final counter = tester.widget<Text>(
+        find.text(rtl ? '2 מתוך 2' : '2 of 2'),
+      );
+      expect(counter.semanticsLabel, rtl ? 'עמוד 2 מתוך 2' : 'Page 2 of 2');
 
       // A short pull stretches the page, then springs back.
       var finger = await tester.startGesture(tester.getCenter(surface));
@@ -1380,6 +1416,7 @@ void main() {
       expect(added, [3]);
       expect(controller.pageCount, 3);
       expect(controller.pageNumber, 3);
+      expect(find.text(rtl ? '3 מתוך 3' : '3 of 3'), findsOneWidget);
       expect(state.photoPlacement!.pageId, 3);
       expect(find.text(armed), findsNothing);
       expect(find.text(idle), findsNothing);
