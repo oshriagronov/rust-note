@@ -23,6 +23,7 @@ import 'library_settings.dart';
 import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
+import 'notebook_creation.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -217,10 +218,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _newNotebook() async {
+  Future<void> _newNotebook(NotebookType type) async {
     final folder = _folder;
     final edit = await notebookTitleDialog(
       context,
+      canvas: type == NotebookType.canvas,
       suggestedTitle: (_preferences?.editor ?? defaultEditor).noteTitle(
         context,
       ),
@@ -228,7 +230,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (edit == null || !mounted) return;
     final title = edit.name;
     await _change((library) async {
-      final change = edit.infiniteCanvas
+      final change = type == NotebookType.canvas
           ? await library.createCanvas(title: title, folderId: folder?.id)
           : folder == null
           ? await library.create(title: title)
@@ -958,10 +960,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Directionality.of(context) == TextDirection.rtl
           ? FloatingActionButtonLocation.startFloat
           : FloatingActionButtonLocation.endFloat,
-      floatingActionButton: FloatingActionButton(
-        tooltip: _label('New notebook', 'מחברת חדשה'),
-        onPressed: _busy ? null : _newNotebook,
-        child: const Icon(Icons.add),
+      floatingActionButton: NotebookCreationButton(
+        onSelected: _busy ? null : _newNotebook,
       ),
       drawer: persistentSidebar
           ? null

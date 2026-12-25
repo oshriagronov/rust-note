@@ -1186,7 +1186,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await _launch(tester, _app(scratch));
     await _tap(tester, _enabledNewNotebook());
-    await _tap(tester, find.text('Infinite canvas'));
+    final pages = find.text('Create Note');
+    final canvas = find.text('Infinite canvas');
+    expect(
+      tester.getBottomRight(canvas).dy,
+      lessThan(tester.getTopRight(pages).dy),
+    );
+    expect(
+      tester.getBottomRight(pages).dy,
+      lessThan(tester.getTopRight(find.byType(FloatingActionButton)).dy),
+    );
+    await _tap(tester, canvas);
     await _name(tester, 'Notebook title', 'Sketch map', 'Create');
     await _waitFor(tester, _enabledNewNotebook());
     await _tap(tester, find.text('Sketch map'));
@@ -4559,6 +4569,7 @@ void main() {
     expect(find.byType(AppBar), findsNothing);
     expect(find.text('Rust Note'), findsNothing);
     await _tap(tester, _enabledNewNotebook());
+    await _tap(tester, find.text('Create Note'));
     await _name(tester, 'Notebook title', 'Field notes', 'Create');
     await _waitFor(tester, _enabledNewNotebook());
     final paper = find.byKey(const ValueKey('notebook-paper-preview'));
@@ -5031,6 +5042,7 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isFalse);
       await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(tester, _enabledNewNotebook());
+      await _tap(tester, find.text('Create Note'));
       await _name(tester, 'Notebook title', 'Lab journal', 'Create');
       await _waitFor(tester, find.text('Lab journal'));
       expect(_folderTile(tester, 'Science').selected, isTrue);
@@ -5091,6 +5103,7 @@ void main() {
       expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');
       await _tap(tester, _enabledNewNotebook());
+      await _tap(tester, find.text('Create Note'));
       expect(find.text('Journal'), findsOneWidget);
       await _tap(tester, find.text('Create'));
       await _waitFor(tester, find.text('Journal'));
@@ -5162,6 +5175,21 @@ void main() {
       final addPosition = tester.getCenter(_enabledNewNotebook('מחברת חדשה'));
       expect(addPosition.dx, greaterThan(600));
       expect(addPosition.dy, greaterThan(900));
+      await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
+      final note = find.text('יצירת מחברת');
+      final canvasAction = find.text('קנבס אינסופי');
+      expect(tester.getTopRight(note).dx, tester.getTopRight(canvasAction).dx);
+      expect(tester.getCenter(note).dy, lessThan(addPosition.dy));
+      expect(
+        tester.getCenter(canvasAction).dy,
+        lessThan(tester.getCenter(note).dy),
+      );
+      await tester.tapAt(addPosition);
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
+      await _tap(tester, canvasAction);
+      await _tap(tester, find.text('ביטול'));
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
       expect(
         find.descendant(
