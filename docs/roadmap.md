@@ -161,7 +161,7 @@ At `9a6f8bd`, formatting, analysis, Clippy and the Rust and Flutter host suites 
 
 Host checks covered a previously customized 67% selection, changing style and retaining opacity after reopening. Additional tablet-size widget checks exercised light English landscape and dark Hebrew portrait, reduced motion, 1% and 100% endpoints, the slider's accessible value and its increase action. Physical devices, TalkBack and VoiceOver were untested.
 
-The library follow-up uses the same dialog theme for folder, notebook and canvas rename and deletion, including permanent deletion. Host formatting, analysis and the focused folder and editor suites passed. Widget checks covered the rendered surface and outline, title submission and cancellation of folder and notebook deletion in English dark landscape and Hebrew light portrait. Tablet integration results above predate the library follow-up.
+The library follow-up uses the same dialog theme for folder, notebook and canvas rename and deletion, including permanent deletion. Host formatting, analysis and the focused folder and editor suites passed. Widget checks covered the rendered surface and outline, title submission and cancellation of folder and notebook deletion in English dark landscape and Hebrew light portrait. The final pre-merge run at `f5033cf` passed formatting, Clippy, Flutter analysis, both full host suites and both debug integration suites on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator running iPadOS 27. This run included the library dialog changes.
 
 ### RN-245 app updates
 
