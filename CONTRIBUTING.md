@@ -162,7 +162,7 @@ On macOS, use `openssl base64 -A -in <keystore-file> | pbcopy` to copy the encod
 ### Install release packages
 
 - **Android**. Download the APK from the matching GitHub release and open it on an ARM64 tablet. If Android prompts, allow **Install unknown apps** for the app opening the file. With USB debugging enabled, `adb install -r rust-note-v0.12.1.apk` also works for release `v0.12.1`. An earlier locally signed test package can have a different signing key. Export or back up its notebooks before removing it to install the release APK.
-- **iPad**. Install the release through [SideStore](#install-and-update-with-sidestore), which signs the IPA using your free Apple Account. For a direct install from source, use the [free Personal Team setup](#set-up-ipad-signing-once).
+- **iPad**. Sign and install the release IPA with a free Apple Account using [Sideloadly on Mac or Windows](docs/install-sideloadly.md) or [SideStore on iPad](#install-and-update-with-sidestore). For a direct install from source, use the [free Personal Team setup](#set-up-ipad-signing-once).
 
 ### Install and update with SideStore
 

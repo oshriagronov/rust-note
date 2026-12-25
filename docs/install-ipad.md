@@ -1,5 +1,9 @@
 # Install Rust Note on your iPad
 
+If you have a Mac or Windows PC, you can also [install Rust Note with Sideloadly](install-sideloadly.md) without a VPN.
+
+## Install with SideStore
+
 Rust Note requires iPadOS 15 or later and can be installed through SideStore with a free Apple Account. If you need to set up SideStore, follow the [official SideStore installation guide](https://docs.sidestore.io/docs/installation/install).
 
 ## Add Rust Note and install it
