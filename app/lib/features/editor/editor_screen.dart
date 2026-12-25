@@ -42,7 +42,17 @@ class _EditorScreenState extends State<EditorScreen> {
 
   late final _pagePreviews = PageBrowserPreviews(controller);
   Timer? _warmup;
+  Timer? _pageCounterTimer;
+  bool _pageCounterVisible = false;
   bool _pagesOpen = false;
+
+  void _onPageScroll() {
+    _pageCounterTimer?.cancel();
+    if (!_pageCounterVisible) setState(() => _pageCounterVisible = true);
+    _pageCounterTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) setState(() => _pageCounterVisible = false);
+    });
+  }
 
   void _onArtworkChanged() {
     _pagePreviews.invalidateCurrent();
@@ -90,6 +100,7 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void dispose() {
     _warmup?.cancel();
+    _pageCounterTimer?.cancel();
     controller.artworkEdits.removeListener(_onArtworkChanged);
     unawaited(_configureNoteView(active: false));
     super.dispose();
@@ -463,6 +474,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               controller: controller,
                               label: label,
                               onContact: _closePresets,
+                              onPageScroll: _onPageScroll,
                               onFocus: () => setState(() => _focus = !_focus),
                               onOptions: () {
                                 if (!controller.tool.hasPresets) return;
@@ -562,31 +574,55 @@ class _EditorScreenState extends State<EditorScreen> {
                                     : CrossAxisAlignment.end),
                           children: [
                             IgnorePointer(
-                              child: EditorPalette(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                              child: ExcludeSemantics(
+                                excluding:
+                                    controller.tool != WritingTool.text &&
+                                    !controller.infiniteCanvas &&
+                                    !_pageCounterVisible,
+                                child: AnimatedOpacity(
+                                  opacity:
+                                      controller.tool == WritingTool.text ||
+                                          controller.infiniteCanvas ||
+                                          _pageCounterVisible
+                                      ? 1
+                                      : 0,
+                                  duration:
+                                      MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 160),
+                                  child: EditorPalette(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      child: switch (controller.tool) {
+                                        WritingTool.text => Text(
+                                          label(
+                                            'Tap the page to add text',
+                                            'יש להקיש על הדף להוספת טקסט',
+                                          ),
+                                        ),
+                                        _ when controller.infiniteCanvas =>
+                                          Text(
+                                            label(
+                                              'Infinite canvas',
+                                              'קנבס אינסופי',
+                                            ),
+                                          ),
+                                        _ => Text(
+                                          label(
+                                            '$pageNumber of $pageCount',
+                                            '$pageNumber מתוך $pageCount',
+                                          ),
+                                          semanticsLabel: label(
+                                            'Page $pageNumber of $pageCount',
+                                            'עמוד $pageNumber מתוך $pageCount',
+                                          ),
+                                        ),
+                                      },
+                                    ),
                                   ),
-                                  child: switch (controller.tool) {
-                                    WritingTool.text => Text(
-                                      label(
-                                        'Tap the page to add text',
-                                        'יש להקיש על הדף להוספת טקסט',
-                                      ),
-                                    ),
-                                    _ when controller.infiniteCanvas => Text(
-                                      label('Infinite canvas', 'קנבס אינסופי'),
-                                    ),
-                                    _ => Text(
-                                      '$pageNumber / $pageCount',
-                                      textDirection: TextDirection.ltr,
-                                      semanticsLabel: label(
-                                        'Page $pageNumber of $pageCount',
-                                        'עמוד $pageNumber מתוך $pageCount',
-                                      ),
-                                    ),
-                                  },
                                 ),
                               ),
                             ),
