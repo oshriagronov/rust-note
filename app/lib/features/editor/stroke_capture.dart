@@ -101,6 +101,11 @@ class StrokeCapture {
   int _patternTransitions = 0;
 
   PointerSample get lastSample => _samples.last;
+  bool get hasMovement => _samples
+      .skip(1)
+      .any(
+        (point) => point.x != _samples.first.x || point.y != _samples.first.y,
+      );
 
   bool add(PointerEvent event, Offset pagePosition) {
     if (_samples.length >= maxSamples) return false;

@@ -105,18 +105,27 @@ class MainActivity : FlutterActivity() {
 
     private var stylus: MethodChannel? = null
 
-    // Flutter forwards hover moves and contact button masks, but skips hover exit and standalone presses.
+    // Flutter forwards hover moves and contact masks, but skips hover entry,
+    // exit and standalone button events. Some pens set only the button mask.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT &&
-            event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
-        ) {
-            stylus?.invokeMethod("hoverExit", null)
-        }
-        if ((event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
-                event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
-            event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY
-        ) {
-            stylus?.invokeMethod("barrel", event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS)
+        val pen = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+        val primary = MotionEvent.BUTTON_STYLUS_PRIMARY
+        val held = event.buttonState and primary != 0
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER -> if (pen && held) {
+                stylus?.invokeMethod("barrel", true)
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> if (pen) {
+                stylus?.invokeMethod("hoverExit", null)
+            }
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                val pressed = event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+                if (event.actionButton == primary ||
+                    (pen && event.actionButton == 0 && held == pressed)
+                ) {
+                    stylus?.invokeMethod("barrel", pressed)
+                }
+            }
         }
         return super.dispatchGenericMotionEvent(event)
     }

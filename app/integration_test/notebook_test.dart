@@ -34,6 +34,8 @@ import 'package:rust_note/features/editor/stroke_capture.dart'
     show HighlighterOpacity, WritingTool;
 import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
+import 'package:rust_note/features/library/editor_settings.dart';
+import 'package:rust_note/features/library/library_settings.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
@@ -358,6 +360,195 @@ void main() {
 
   registerThumbnailGridTests();
   registerTextSizeTests();
+
+  for (final (mode, action, draw, rtl) in [
+    (0, 0, false, false),
+    (1, 1, true, false),
+    (2, 2, false, true),
+    (3, 3, true, true),
+    (3, 4, false, false),
+  ]) {
+    testWidgets('RN-246 history $mode stylus $action fingers $draw RTL $rtl', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = draw
+          ? const Size(1200, 800)
+          : const Size(800, 1200);
+      tester.view.padding = const FakeViewPadding();
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetPadding);
+      if (rtl) {
+        binding.platformDispatcher.localesTestValue = const [Locale('he')];
+      }
+      final scratch = await _scratch();
+      final library = await openLibraryIn(scratch.path);
+      const title = 'Gesture notebook';
+      await library.create(title: title);
+      final defaults = defaultEditor.copyWith(
+        historyGesture: mode,
+        stylusAction: action,
+        focusTap: action != 4,
+      );
+      await library.setPreferences(
+        preferences: (await library.workspace()).preferences.withChanges(
+          editor: defaults,
+          fingerDrawing: draw,
+        ),
+      );
+      library.dispose();
+      await _launch(tester, _app(scratch));
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      final editor = tester.widget<EditorScreen>(_editor).controller;
+      expect(editor.editorDefaults, defaults);
+      expect(editor.fingerDrawing, draw);
+      final center = tester.getCenter(_canvas);
+      Future<void> chord(
+        int count, {
+        double dx = 0,
+        bool cancel = false,
+      }) async {
+        final fingers = [
+          for (var i = 0; i < count; i++)
+            await tester.startGesture(center + Offset(50.0 * i - 75, 0)),
+        ];
+        if (dx != 0) {
+          for (final finger in fingers) {
+            await finger.moveBy(Offset(dx, 0));
+          }
+        }
+        if (cancel) await fingers.removeLast().cancel();
+        for (final finger in fingers) {
+          await finger.up();
+        }
+        await tester.pump();
+        await _waitUntil(tester, () => editor.canReopen);
+      }
+
+      await tester.dragFrom(center, const Offset(65, 0));
+      await _waitUntil(tester, () => editor.canReopen);
+      expect(editor.committed.value, hasLength(draw ? 1 : 0));
+      if (!draw) {
+        await tester.dragFrom(
+          center,
+          const Offset(65, 0),
+          kind: PointerDeviceKind.stylus,
+        );
+        await _waitUntil(tester, () => editor.canReopen);
+      }
+
+      final canvas = tester.state<WritingCanvasState>(
+        find.byType(WritingCanvas),
+      );
+      final before = canvas.photoPlacement!.center;
+      final left = await tester.startGesture(center - const Offset(60, 0));
+      final right = await tester.startGesture(center + const Offset(60, 0));
+      await right.moveBy(const Offset(160, 0));
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+      expect(canvas.photoPlacement!.center, isNot(before));
+      expect(editor.committed.value, hasLength(1));
+
+      await chord(2, cancel: true);
+      expect(editor.committed.value, hasLength(1));
+      if (mode == 1) {
+        await chord(2);
+        expect(editor.committed.value, hasLength(1));
+      }
+      await chord(mode == 2 ? 3 : 2, dx: mode == 2 ? -80 : 0);
+      expect(editor.committed.value, hasLength(mode == 3 ? 1 : 0));
+      if (mode == 1) await chord(3);
+      await chord(3, dx: mode == 2 ? 80 : 0);
+      expect(editor.committed.value, hasLength(1));
+      final exit = find.byTooltip(rtl ? 'יציאה ממצב ריכוז' : 'Exit focus mode');
+      await chord(4);
+      expect(exit, action == 4 ? findsNothing : findsOneWidget);
+      await chord(4);
+      expect(exit, findsNothing);
+
+      Future<void> send(String name, [bool? pressed]) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'org.rustnote/stylus',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(name, pressed),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      editor.selectTool(WritingTool.pencil);
+      final button = Platform.isAndroid ? 'barrel' : 'squeeze';
+      // The first barrel press may arrive after tip down. Repeated reports
+      // must not trigger a second action or leave an ink dot.
+      final contact = Platform.isAndroid && action != 0 && action != 4
+          ? await tester.startGesture(center, kind: PointerDeviceKind.stylus)
+          : null;
+      await send(button, true);
+      await send(button, true);
+      await contact?.up();
+      await tester.pumpAndSettle();
+      expect(editor.tool, switch (action) {
+        0 => WritingTool.eraser,
+        1 => WritingTool.pen,
+        _ => WritingTool.pencil,
+      });
+      await send(button, false);
+      expect(editor.tool, action == 1 ? WritingTool.pen : WritingTool.pencil);
+      await _waitUntil(tester, () => editor.canReopen);
+      expect(editor.committed.value, hasLength(action == 2 ? 0 : 1));
+      final options = find.byTooltip(rtl ? 'דק' : 'Fine width');
+      expect(options, action == 3 ? findsOneWidget : findsNothing);
+      if (action == 3) {
+        await send(button, true);
+        await send(button, true);
+        await send(button, false);
+        expect(options, findsNothing);
+        await send('toggleEraser');
+        expect(options, findsOneWidget);
+        await send('toggleEraser');
+        expect(options, findsNothing);
+      }
+      if (action == 1 || action == 4) {
+        await send('toggleEraser');
+        expect(editor.tool, WritingTool.pencil);
+      }
+      if (Platform.isAndroid) {
+        if (action == 2) {
+          await editor.editHistory(PageEdit.redo);
+          expect(editor.committed.value, hasLength(1));
+        }
+        final count = editor.committed.value.length;
+        Future<void> hover(int buttons) => tester.sendEventToBinding(
+          PointerHoverEvent(
+            kind: PointerDeviceKind.stylus,
+            position: center,
+            buttons: buttons,
+          ),
+        );
+        await hover(kPrimaryStylusButton);
+        await hover(kPrimaryStylusButton);
+        await tester.pumpAndSettle();
+        expect(editor.tool, switch (action) {
+          0 => WritingTool.eraser,
+          1 => WritingTool.pen,
+          _ => WritingTool.pencil,
+        });
+        expect(options, action == 3 ? findsOneWidget : findsNothing);
+        await hover(0);
+        await _waitUntil(tester, () => editor.canReopen);
+        expect(
+          editor.committed.value,
+          hasLength(action == 2 ? count - 1 : count),
+        );
+        expect(editor.tool, action == 1 ? WritingTool.pen : WritingTool.pencil);
+      }
+      await _unmount(tester);
+    });
+  }
 
   testWidgets('portable ink survives a failed import, editing and reopening', (
     tester,
@@ -4870,6 +5061,9 @@ void main() {
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Gestures'));
       await _tap(tester, find.text('2 finger double tap'));
+      await tester.ensureVisible(find.text('Switch to previous tool'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Switch to previous tool'));
       await tester.ensureVisible(find.text('Draw with fingers'));
       await tester.pumpAndSettle();
       await _tap(tester, find.text('Draw with fingers'));
@@ -4891,6 +5085,7 @@ void main() {
       expect(restored.preferences.fingerDrawing, isTrue);
       final defaults = restored.preferences.editor!;
       expect(defaults.historyGesture, 1);
+      expect(defaults.stylusAction, 1);
       expect(defaults.shapeHold, isFalse);
       expect(defaults.bold, isTrue);
       expect(defaults.fontSize, 48);

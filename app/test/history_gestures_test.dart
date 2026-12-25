@@ -70,4 +70,59 @@ void main() {
       expect(perform(4, focus: false), isNull);
     },
   );
+
+  test('cancel, late contacts and distant taps break a double tap', () {
+    final gestures = HistoryGestures();
+    final defaults = defaultEditor.copyWith(historyGesture: 1);
+    CanvasShortcut? tap(
+      int ms, {
+      double x = 0,
+      int delay = 0,
+      bool cancel = false,
+    }) {
+      for (final i in [1, 2]) {
+        gestures.down(
+          PointerDownEvent(
+            pointer: i,
+            position: Offset(x + 60 * i, 100),
+            timeStamp: Duration(milliseconds: ms + (i - 1) * delay),
+          ),
+          first: i == 1,
+        );
+      }
+      final end = Duration(milliseconds: ms + delay + 30);
+      expect(
+        gestures.end(
+          cancel
+              ? PointerCancelEvent(pointer: 1, timeStamp: end)
+              : PointerUpEvent(
+                  pointer: 1,
+                  position: Offset(x + 60, 100),
+                  timeStamp: end,
+                ),
+          defaults,
+          last: false,
+        ),
+        isNull,
+      );
+      return gestures.end(
+        PointerUpEvent(
+          pointer: 2,
+          position: Offset(x + 120, 100),
+          timeStamp: end,
+        ),
+        defaults,
+        last: true,
+      );
+    }
+
+    expect(tap(0), isNull);
+    expect(tap(70, cancel: true), isNull);
+    expect(tap(140), isNull);
+    expect(tap(210, x: 200), isNull);
+    expect(tap(680, x: 200), isNull);
+    expect(tap(750, x: 200, delay: 200), isNull);
+    expect(tap(1000, x: 200), isNull);
+    expect(tap(1100, x: 200), CanvasShortcut.undo);
+  });
 }
