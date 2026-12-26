@@ -5,9 +5,26 @@ import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'stroke_capture.dart';
 
-// Recognition is a preview decision. Rust validates and renders the resulting
-// element just like every other shape in the notebook.
-ShapeInput? recognizeShape(
+part 'symbol_fit.dart';
+
+// The existing notebook format has compact records for four solid shapes.
+// More complex or patterned outlines travel through the ordinary ink queue.
+sealed class ShapeFit {
+  const ShapeFit();
+}
+
+class GeometryFit extends ShapeFit {
+  const GeometryFit(this.shape);
+  final ShapeInput shape;
+}
+
+class OutlineFit extends ShapeFit {
+  const OutlineFit(this.points, this.width);
+  final List<Offset> points;
+  final double width;
+}
+
+ShapeFit? recognizeShape(
   StrokeInput ink,
   double scale, {
   bool lines = true,
@@ -36,17 +53,24 @@ ShapeInput? recognizeShape(
   final first = points.first;
   final chord = points.last - first;
   final span = chord.distance;
-  ShapeInput shape(ShapeKind kind, Offset a, Offset b, [Offset? c]) =>
-      ShapeInput(
-        kind: kind,
-        start: EraserPoint(x: a.dx, y: a.dy),
-        end: EraserPoint(x: b.dx, y: b.dy),
-        third: c == null ? null : EraserPoint(x: c.dx, y: c.dy),
-        width: paintedWidth(ink.width, ink.line, pressureIntegral / length),
-        brush: ink.brush,
-        opacity: ink.opacity,
-        rgb: ink.rgb,
+  final width = paintedWidth(ink.width, ink.line, pressureIntegral / length);
+  GeometryFit shape(ShapeKind kind, Offset a, Offset b, [Offset? c]) =>
+      GeometryFit(
+        ShapeInput(
+          kind: kind,
+          start: EraserPoint(x: a.dx, y: a.dy),
+          end: EraserPoint(x: b.dx, y: b.dy),
+          third: c == null ? null : EraserPoint(x: c.dx, y: c.dy),
+          width: width,
+          brush: ink.brush,
+          opacity: ink.opacity,
+          rgb: ink.rgb,
+        ),
       );
+  if (shapes) {
+    final arrow = _arrow(points, scale, length, ink.line, width);
+    if (arrow != null) return OutlineFit(arrow, width);
+  }
   if (span * scale >= 28 && length <= span * 1.30) {
     double error = 0;
     for (var i = 1; i < points.length; i++) {
@@ -63,6 +87,11 @@ ShapeInput? recognizeShape(
   if (!shapes) return null;
   if (short * scale < 24 || span > short * .62 || points.length < 4) {
     return null;
+  }
+
+  if (span <= short * .34 && short * scale >= 32) {
+    final symbol = _closedSymbol(points, bounds, length + span);
+    if (symbol != null) return OutlineFit(symbol, width);
   }
 
   // Find three extreme vertices regardless of drawing direction or where
@@ -182,35 +211,7 @@ InkPath shapePreview(ShapeInput shape) {
   final start = Offset(shape.start.x, shape.start.y);
   final end = Offset(shape.end.x, shape.end.y);
   if (shape.brush == InkBrush.fountain || shape.brush == InkBrush.pencil) {
-    final rect = Rect.fromPoints(start, end);
-    final segments = (math.sqrt(rect.longestSide / 2).floor() * 4).clamp(
-      32,
-      512,
-    );
-    final points = switch (shape.kind) {
-      ShapeKind.line => [start, end],
-      ShapeKind.triangle => [
-        start,
-        end,
-        Offset(shape.third!.x, shape.third!.y),
-        start,
-      ],
-      ShapeKind.rectangle => [
-        start,
-        Offset(end.dx, start.dy),
-        end,
-        Offset(start.dx, end.dy),
-        start,
-      ],
-      ShapeKind.ellipse => [
-        for (var i = 0; i <= segments; i++)
-          rect.center +
-              Offset(
-                rect.width * math.cos(2 * math.pi * i / segments) / 2,
-                rect.height * math.sin(2 * math.pi * i / segments) / 2,
-              ),
-      ],
-    };
+    final points = shapeOutline(shape);
     for (final point in points) {
       ink.add(point, shape.width / 2);
     }
@@ -239,4 +240,35 @@ InkPath shapePreview(ShapeInput shape) {
       ink.path.addOval(Rect.fromPoints(start, end));
   }
   return ink;
+}
+
+List<Offset> shapeOutline(ShapeInput shape) {
+  final start = Offset(shape.start.x, shape.start.y);
+  final end = Offset(shape.end.x, shape.end.y);
+  final rect = Rect.fromPoints(start, end);
+  final segments = (math.sqrt(rect.longestSide / 2).floor() * 4).clamp(32, 512);
+  return switch (shape.kind) {
+    ShapeKind.line => [start, end],
+    ShapeKind.triangle => [
+      start,
+      end,
+      Offset(shape.third!.x, shape.third!.y),
+      start,
+    ],
+    ShapeKind.rectangle => [
+      start,
+      Offset(end.dx, start.dy),
+      end,
+      Offset(start.dx, end.dy),
+      start,
+    ],
+    ShapeKind.ellipse => [
+      for (var i = 0; i <= segments; i++)
+        rect.center +
+            Offset(
+              rect.width * math.cos(2 * math.pi * i / segments) / 2,
+              rect.height * math.sin(2 * math.pi * i / segments) / 2,
+            ),
+    ],
+  };
 }

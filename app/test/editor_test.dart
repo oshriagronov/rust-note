@@ -2045,6 +2045,100 @@ void main() {
     },
   );
 
+  for (final style in [StrokeLine.dashed, StrokeLine.dotted]) {
+    testWidgets('held $style outlines freeze and save one patterned stroke', (
+      tester,
+    ) async {
+      final saved = <StrokeInput>[];
+      final controller =
+          EditorController(
+              page: _blankPage,
+              reopenPage: () async => _blankPage,
+              commitShape: (_) =>
+                  fail('pattern would be lost on a solid record'),
+              commitStroke: (stroke) async {
+                saved.add(stroke);
+                return StrokeUpdate(
+                  durable: true,
+                  stroke: RenderedStroke(
+                    id: saved.length,
+                    brush: stroke.brush,
+                    rgb: stroke.rgb,
+                    opacity: stroke.opacity,
+                    points: const [],
+                  ),
+                );
+              },
+            )
+            ..selectLine(style)
+            ..selectWidth(4)
+            ..selectColor(0x3467ab);
+      addTearDown(controller.dispose);
+      const kind = PointerDeviceKind.stylus;
+      for (final path in [
+        const [Offset(0, 0), Offset(60, 3), Offset(120, 0)],
+        const [
+          Offset(0, 0),
+          Offset(120, 0),
+          Offset(120, 80),
+          Offset(0, 80),
+          Offset(0, 0),
+        ],
+        const [Offset(0, 0), Offset(60, 100), Offset(120, 0), Offset.zero],
+        [
+          for (int i = 0; i <= 24; i++)
+            const Offset(60, 60) + Offset.fromDirection(math.pi * i / 12, 60),
+        ],
+        const [
+          Offset(0, 0),
+          Offset(120, 0),
+          Offset(90, 20),
+          Offset(120, 0),
+          Offset(90, -20),
+        ],
+      ]) {
+        const origin = Offset(100, 100);
+        controller.start(
+          const PointerDownEvent(kind: kind),
+          origin + path.first,
+        );
+        for (final p in path.skip(1)) {
+          controller.move(
+            PointerMoveEvent(kind: kind, position: origin + p),
+            origin + p,
+          );
+        }
+        final free = controller.preview.value.single;
+        await tester.pump(const Duration(milliseconds: 550));
+        final fitted = controller.preview.value.single;
+        expect(fitted, isNot(same(free)), reason: '$path');
+        if (path.length == 3) {
+          expect(
+            fitted.path.contains(origin + const Offset(4, 0)),
+            style == StrokeLine.dashed,
+          );
+          expect(fitted.path.contains(origin + const Offset(13, 0)), isFalse);
+        }
+        final count = saved.length;
+        controller.move(
+          const PointerMoveEvent(kind: kind, position: Offset(400, 400)),
+          const Offset(400, 400),
+        );
+        expect(controller.preview.value.single, same(fitted));
+        controller.end(
+          const PointerUpEvent(kind: kind),
+          const Offset(400, 400),
+        );
+        await tester.pump();
+        expect(saved, hasLength(count + 1));
+        expect(saved.last.line, style);
+        expect(saved.last.rgb, 0x3467ab);
+        expect(saved.last.width, 4);
+        expect(saved.last.samples.last.x, lessThan(300));
+      }
+    });
+  }
+
   testWidgets(
     'highlighter locks only lines with shape detection off and ignores lift drift',
     (tester) async {

@@ -665,7 +665,7 @@ class EditorController extends ChangeNotifier {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
     // Once corrected, even lift-off drift must leave the fitted geometry intact.
-    if (stroke.correction != null) return;
+    if (stroke.correctedPreview != null) return;
     final added = stroke.add(event, pagePosition);
     if (stroke.tool == WritingTool.eraser) {
       if (added) _extendEraser(stroke);
@@ -733,10 +733,25 @@ class EditorController extends ChangeNotifier {
       if (_disposed || _active != stroke || capture != _recognitionRequest) {
         return;
       }
-      shape ??= recognizeShape(input, _scale, lines: lines, shapes: shapes);
-      if (shape == null) return;
-      stroke.correction = shape;
-      stroke.correctedPreview = shapePreview(shape);
+      final fit = shape == null
+          ? recognizeShape(input, _scale, lines: lines, shapes: shapes)
+          : GeometryFit(shape);
+      switch (fit) {
+        case null:
+          return;
+        case GeometryFit(:final shape):
+          if (input.line == StrokeLine.dotted ||
+              input.line == StrokeLine.dashed) {
+            if (!stroke.correctOutline(shapeOutline(shape), shape.width)) {
+              return;
+            }
+          } else {
+            stroke.correction = shape;
+            stroke.correctedPreview = shapePreview(shape);
+          }
+        case OutlineFit(:final points, :final width):
+          if (!stroke.correctOutline(points, width)) return;
+      }
       _updatePreview();
       if (defaults?.canvasHaptics == true) unawaited(vibrateZoomStop());
     });
@@ -747,7 +762,7 @@ class EditorController extends ChangeNotifier {
   void end(PointerUpEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    if (stroke.correction == null) stroke.add(event, pagePosition);
+    if (stroke.correctedPreview == null) stroke.add(event, pagePosition);
     finishCapture(event.pointer);
   }
 
