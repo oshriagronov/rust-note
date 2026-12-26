@@ -128,6 +128,11 @@ impl PasteGeometry {
         self.trimmed
             .iter()
             .flat_map(|paths| paths.iter().flatten().map(|p| [p.x, p.y]))
+            .chain(
+                self.centerline
+                    .iter()
+                    .flat_map(|line| line.iter().map(|p| [p.x, p.y])),
+            )
             .chain(shape.into_iter().flatten().map(|p| [p.x, p.y]))
             .chain(samples.into_iter().flatten().map(|p| [p.x, p.y]))
             .chain(media.into_iter().flatten())
@@ -330,12 +335,7 @@ impl History {
             if let Some((ids, _)) = entry.command.transformation(page)
                 && ids.iter().any(|&id| {
                     let stroke = &strokes[id as usize - 1];
-                    !fits_page(
-                        stroke,
-                        history.trimmed.get(&id).map(AsRef::as_ref),
-                        history.transform(id),
-                        page,
-                    )
+                    !history.fits_page(stroke, history.transform(id), page)
                 })
             {
                 return Err(StoreError::Incomplete);
@@ -659,12 +659,6 @@ impl History {
         }
         for (point, position) in line.iter_mut().zip(points) {
             [point.x, point.y] = transform.inverse_point(position);
-            if point.x.abs() < 1e-8 {
-                point.x = 0.;
-            }
-            if point.y.abs() < 1e-8 {
-                point.y = 0.;
-            }
         }
         if !valid_line(&line, transform, page) {
             return Err(StoreError::InvalidEdit);
@@ -701,6 +695,19 @@ impl History {
         self.commit_transform(write, page, strokes, Command::Transform { ids, transform })
     }
 
+    fn fits_page(&self, stroke: &Stroke, transform: Transform, page: &Page) -> bool {
+        // A patterned stroke can end inside a gap beyond the last visible dash.
+        fits_page(
+            stroke,
+            self.trimmed.get(&stroke.id).map(AsRef::as_ref),
+            transform,
+            page,
+        ) && self
+            .centerlines
+            .get(&stroke.id)
+            .is_none_or(|line| valid_line(line, transform, page))
+    }
+
     fn commit_transform(
         &mut self,
         write: EditWrite<'_>,
@@ -716,13 +723,7 @@ impl History {
             || !transform.valid()
             || ids.iter().any(|&id| {
                 let composed = self.transform(id).then(transform);
-                !composed.valid()
-                    || !fits_page(
-                        &strokes[id as usize - 1],
-                        self.trimmed.get(&id).map(AsRef::as_ref),
-                        composed,
-                        page,
-                    )
+                !composed.valid() || !self.fits_page(&strokes[id as usize - 1], composed, page)
             })
         {
             return Err(StoreError::InvalidEdit);
@@ -1187,9 +1188,13 @@ fn valid_paths(paths: &InkPaths, transform: Transform, page: &Page) -> bool {
             .flatten()
             .all(|p| valid_point(p, transform, page))
 }
+
 fn valid_point(p: &InkPoint, transform: Transform, page: &Page) -> bool {
-    (0.0..=MAX_PAGE_DIMENSION).contains(&p.x)
-        && (0.0..=MAX_PAGE_DIMENSION).contains(&p.y)
+    // After moving or rotating, an on-page handle can cross the original
+    // local origin. Bound local magnitudes and check the actual page below.
+    let limit = MAX_PAGE_DIMENSION * 64.;
+    (-limit..=limit).contains(&p.x)
+        && (-limit..=limit).contains(&p.y)
         && in_transformed_page(transform.point([p.x, p.y]), page)
         && (0.0 < p.radius && p.radius <= 64.0)
 }

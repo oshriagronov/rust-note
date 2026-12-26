@@ -66,6 +66,18 @@ ShapeControls controls(List<Offset> vertices, {bool corrected = false}) {
 }
 
 void main() {
+  test('intermediate samples on a short straight stroke leave its middle free to move', () {
+    final shape = controls([
+      const Offset(10, 10),
+      const Offset(30, 16),
+      const Offset(55, 25),
+    ]);
+    expect(shape.locations, [const Offset(10, 10), const Offset(55, 25)]);
+    final edited = shape.drag(1, const Offset(15, 5), const Size(120, 120));
+    expect(edited.first, shape.points.first);
+    expect(edited[1].dx, greaterThan(30));
+    expect(edited.last, const Offset(70, 30));
+  });
   const page = Size(700, 700);
   for (final corrected in [false, true]) {
     test(

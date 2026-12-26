@@ -34,7 +34,11 @@ class ShapeControls {
       handles = [0, count ~/ 4, count ~/ 2, 3 * count ~/ 4];
     } else {
       _kind = _Geometry.outline;
-      handles = count <= 12 ? List.generate(count, (i) => i) : _anchors(count);
+      // Freehand lines can have extra pointer samples at their midpoint.
+      // Keep the span between their endpoints available for moving the mark.
+      handles = anchored && count <= 12
+          ? List.generate(count, (i) => i)
+          : _anchors(count);
     }
     // One handle for coincident vertices, particularly the arrowhead.
     anchorIndices = List.of(handles);

@@ -721,7 +721,8 @@ fn reshape_persists_through_history_transform_pdf_and_backup() {
             .collect::<Vec<_>>()
     };
     let mut rotated = outline(&store, 1);
-    rotated[1] = [270., 170.];
+    // Pull the tip beyond the original local origin after rotation.
+    rotated[1] = [330., 170.];
     store.reshape(1, 1, rotated.clone()).unwrap();
     assert_eq!(outline(&store, 1), rotated);
     for style in [LineStyle::Dashed, LineStyle::Dotted] {
