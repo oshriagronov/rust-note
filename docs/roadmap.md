@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**Ready** · RN-217 theme palette review, RN-233 faster page duplication, and RN-234 direct on-page text editing.
+**Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
 ## Verification policy
 
@@ -39,7 +39,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-217 | Ready | Review the app's color palette across all themes. Use a subtle, minimalist visual style inspired by OpenAI and Apple, with black, white and gray tones, while keeping controls, text, icons and selected states distinguishable. | On the Android tablet emulator and iPad simulator, inspect all themes and verify readable text, visible controls and clear selected states throughout the library, settings and editor. Check color presets and custom ink against the relevant backgrounds in portrait, landscape and Hebrew RTL. |
 | RN-250 | Ready | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. | On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
 
 ## Performance
@@ -121,6 +120,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-217 | Done | Review the app's color palette across all themes. Use a subtle, minimalist visual style inspired by OpenAI and Apple, with black, white and gray tones, while keeping controls, text, icons and selected states distinguishable. | On the Android tablet emulator and iPad simulator, inspect all themes and verify readable text, visible controls and clear selected states throughout the library, settings and editor. Check color presets and custom ink against the relevant backgrounds in portrait, landscape and Hebrew RTL. [Verification](#rn-217-monochrome-palette) |
 | RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
 | RN-212 | Done | Polish the notebook editor: let users increase or decrease each tool's three default width presets; add color presets through the existing palette `+` button and a color picker, and let users long-press a color to open a delete menu styled like the image and camera `+` menu. Remove the red eraser trail. Add a box selection option alongside freehand lasso in a tool options menu like the pen's. Make all laser pointer marks stay visible and disappear together. | On the Android tablet emulator and iPad simulator, customize and use each width preset, add and delete color presets, and verify the menus in portrait, landscape, and Hebrew RTL. Check erasing without a red trail in both eraser modes, freehand and box selection with existing selection actions, and multiple laser marks disappearing together. Verify affected editor workflows, including undo, reopening, and export where relevant, and record test evidence. [Verification](#rn-212-editor-presets-and-selection) |
 | RN-216 | Done | Redesign Settings with a left-side menu for Appearance, Note editor (Template and Note title under Document defaults, then Typing, Handwriting & drawing and Gestures under More options, with automatic saving), About, and Recently deleted. Selecting a subject shows its related settings or content alongside the menu. Use the subtle, minimalist visual style described in RN-217. Remove the Writing hand selector while preserving saved page control positions. Connect Recently deleted to the library deletion workflow. Coordinate with RN-215 for deleted items and their recovery or permanent removal. | On the Android tablet emulator and iPad simulator, switch between all menu subjects and verify each shows its related content, change and restore editor and appearance preferences after restart, and check Recently deleted, including recovery and permanent deletion where supported. Verify the RN-217 visual style and existing settings and deletion flows in portrait, landscape and Hebrew RTL. [Verification](#rn-216-settings-and-notebook-recovery) |
@@ -162,6 +162,14 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-217 monochrome palette
+
+At `e61752b`, formatting, Clippy, Flutter analysis, both host suites and the debug integration suites passed on the isolated RustNoteTablet Android 15 emulator and iPad Air 11-inch (M4) simulator running iPadOS 27. Host tests checked neutral color channels and at least 4.5:1 contrast for the tested foreground and background pairs. Both tablet suites verified selection rings and unchanged black, white and custom purple swatches in light and dark themes.
+
+Reviewed 12 renders per platform with System following light and dark brightness in English landscape (1200 × 800) and Hebrew RTL portrait (800 × 1200). Library navigation and creation, Settings selections, editor controls and custom ink remained distinct. The editor retained the original paper color with content matching off. Physical tablets were untested.
+
+At `a647420`, host pixel tests verified a transparent selection interior, counterclockwise dashes, a stationary reduced-motion outline and contrasting rotation controls in both themes. Two earlier Android runs missed the cross-page drop during the two-second edge hold. After batching the dashes and accounting for delayed scroll ticks, the unchanged focused Android test and the full pre-merge checks passed on the host, Android 15 tablet emulator and iPadOS 27 simulator, including cross-page moves, resize and rotation. Physical devices were untested.
 
 ### RN-249 editor dialogs and line styles
 

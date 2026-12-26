@@ -41,7 +41,8 @@ import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
-import '../test/editor_test.dart' show registerTextSizeTests;
+import '../test/editor_test.dart'
+    show registerPaletteTests, registerTextSizeTests;
 import '../test/thumbnail_grids_test.dart' show registerThumbnailGridTests;
 import 'grid_scroll.dart';
 import 'ink_scroll.dart';
@@ -359,6 +360,7 @@ void main() {
   if (const bool.fromEnvironment('RN_ERASER_BENCH')) return;
 
   registerThumbnailGridTests();
+  registerPaletteTests();
   registerTextSizeTests();
 
   for (final (mode, action, draw, rtl) in [

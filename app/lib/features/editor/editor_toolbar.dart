@@ -391,7 +391,6 @@ class _LassoOptions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
     final ink = theme.colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -406,18 +405,14 @@ class _LassoOptions extends StatelessWidget {
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
                     foregroundColor: ink,
-                    backgroundColor: dark
-                        ? const Color(0xff20242b)
-                        : theme.colorScheme.surfaceContainerHigh,
+                    backgroundColor: theme.colorScheme.surfaceContainerHigh,
                     minimumSize: const Size(82, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: const StadiumBorder(),
                     side: BorderSide(
                       width: 1.6,
                       color: controller.boxSelection == box
-                          ? (dark
-                                ? const Color(0xff64affb)
-                                : const Color(0xff287bce))
+                          ? theme.colorScheme.primary
                           : Colors.transparent,
                     ),
                   ),
@@ -536,8 +531,8 @@ class _Presets extends StatelessWidget {
     };
     final swatches = controller.swatches;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final discFill = dark ? const Color(0xff2b2b2e) : const Color(0xffdedfe2);
-    final discInk = dark ? const Color(0xffdedfe2) : const Color(0xff465162);
+    final discFill = dark ? const Color(0xff303030) : const Color(0xffdedede);
+    final discInk = dark ? const Color(0xffdedede) : const Color(0xff505050);
     return SizedBox(
       height: 54,
       child: Row(
@@ -559,6 +554,7 @@ class _Presets extends StatelessWidget {
               builder: (ctx) => IconButton(
                 tooltip: label('More colors', 'צבעים נוספים'),
                 icon: _disc(
+                  context,
                   Icon(Icons.add, size: 20, color: discInk),
                   false,
                   fill: discFill,
@@ -583,6 +579,7 @@ class _Presets extends StatelessWidget {
                       : () => controller.selectSlot(index),
                   onLongPress: adjust,
                   icon: _disc(
+                    context,
                     Icon(
                       Icons.circle,
                       color: discInk,
@@ -624,7 +621,7 @@ class _Presets extends StatelessWidget {
                           backgroundColor: colors.surfaceContainerHigh,
                           side: BorderSide(
                             color: controller.laserTail == tail
-                                ? _blue
+                                ? colors.primary
                                 : Colors.transparent,
                             width: 1.5,
                           ),
@@ -660,7 +657,7 @@ class _Presets extends StatelessWidget {
                     shape: const StadiumBorder(),
                     side: BorderSide(
                       color: controller.partialEraser == partial
-                          ? _blue
+                          ? colors.primary
                           : Colors.transparent,
                       width: 1.5,
                     ),
@@ -719,8 +716,8 @@ class _Presets extends StatelessWidget {
                 painter: _ToolTrack(
                   position(width),
                   rtl,
-                  _blue,
-                  const Color(0xffecf1ff),
+                  Theme.of(ctx).colorScheme.primary,
+                  Theme.of(ctx).colorScheme.outlineVariant,
                 ),
                 child: Opacity(
                   opacity: 0,
@@ -840,11 +837,12 @@ class _Presets extends StatelessWidget {
           ? () => _pickColor(context, labels, original: rgb)
           : () => controller.selectColor(rgb),
       icon: _disc(
+        context,
         selected
             ? Icon(
                 Icons.keyboard_arrow_down,
                 size: 17,
-                color: fill.computeLuminance() > .45
+                color: fill.computeLuminance() > .179
                     ? Colors.black
                     : Colors.white,
               )
@@ -962,12 +960,8 @@ class _LinePicker extends StatelessWidget {
           builder: (ctx, update) {
             final theme = Theme.of(ctx);
             final dark = theme.brightness == Brightness.dark;
-            final accent = dark
-                ? const Color(0xff60aaf5)
-                : const Color(0xff216ac1);
-            final tile = dark
-                ? const Color(0xff161616)
-                : const Color(0xfff2f2f4);
+            final accent = theme.colorScheme.primary;
+            final tile = theme.colorScheme.surfaceContainerLow;
             final tint = Color.alphaBlend(
               accent.withValues(alpha: .19),
               dark ? Colors.black : Colors.white,
@@ -1414,10 +1408,11 @@ class _ToolPainter extends CustomPainter {
         canvas.drawPath(marker, line);
       case WritingTool.lasso:
         const square = Rect.fromLTWH(5, 5, 38, 38);
-        const blue = Color(0xff60acf5);
+        const handleFill = Color(0xff909090);
         canvas.drawRect(
           square,
-          Paint()..color = blue.withValues(alpha: fill == null ? 0.12 : .62),
+          Paint()
+            ..color = handleFill.withValues(alpha: fill == null ? 0.12 : .62),
         );
         _dashedOutline(canvas, Path()..addRect(square), line, 9.5);
         for (final corner in [
@@ -1432,7 +1427,7 @@ class _ToolPainter extends CustomPainter {
           );
           canvas.drawRRect(
             handle,
-            Paint()..color = fill == null ? color : blue,
+            Paint()..color = fill == null ? color : handleFill,
           );
           canvas.drawRRect(handle, line);
         }

@@ -37,7 +37,7 @@ class _LoadingPageState extends State<LoadingPage>
     final dark = Theme.of(context).brightness == Brightness.dark;
     final hebrew = Directionality.of(context) == TextDirection.rtl;
     return Scaffold(
-      backgroundColor: dark ? const Color(0xff202025) : const Color(0xffecebf1),
+      backgroundColor: dark ? const Color(0xff191919) : const Color(0xffededed),
       body: SafeArea(
         child: Stack(
           fit: StackFit.expand,
@@ -74,8 +74,8 @@ class _PaperPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paper = dark ? const Color(0xff25252b) : const Color(0xfff7f7fa);
-    final highlight = dark ? const Color(0xff383840) : const Color(0xffffffff);
+    final paper = dark ? const Color(0xff303030) : const Color(0xfffafafa);
+    final highlight = dark ? const Color(0xff424242) : const Color(0xffffffff);
     final rect = Offset.zero & size;
     final y = size.height * (sweep.value * 2 - .5);
     canvas.drawRect(
@@ -88,7 +88,7 @@ class _PaperPainter extends CustomPainter {
         ).createShader(rect.shift(Offset(0, y - size.height / 2))),
     );
     final rule = Paint()
-      ..color = dark ? const Color(0x16ffffff) : const Color(0x120d1934);
+      ..color = dark ? const Color(0x16ffffff) : const Color(0x12000000);
     for (double row = 96; row < size.height; row += 36) {
       canvas.drawLine(Offset(0, row), Offset(size.width, row), rule);
     }

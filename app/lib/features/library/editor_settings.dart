@@ -210,8 +210,6 @@ class EditorSettings extends StatelessWidget {
       subtitle: detail == null ? null : Text(detail),
       value: selected,
       onChanged: changed,
-      activeTrackColor: const Color(0xff62adf8),
-      activeThumbColor: Colors.black,
     );
     Widget palette(int selected, List<int> colors, ValueChanged<int> pick) =>
         Wrap(
@@ -227,12 +225,22 @@ class EditorSettings extends StatelessWidget {
                   height: 30,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0xff000000 | rgb),
+                    color: theme.colorScheme.surface,
                     border: Border.all(
                       color: rgb == selected
-                          ? const Color(0xff4599f3)
+                          ? theme.colorScheme.primary
                           : theme.dividerColor,
-                      width: rgb == selected ? 3 : 1.5,
+                      width: rgb == selected ? 2 : 1,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(2),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xff000000 | rgb),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
                     ),
                   ),
                 ),
@@ -401,7 +409,7 @@ class EditorSettings extends StatelessWidget {
                         side: BorderSide(
                           width: 2,
                           color: paper.index == d.paper
-                              ? const Color(0xff62adf8)
+                              ? theme.colorScheme.primary
                               : theme.dividerColor,
                         ),
                       ),

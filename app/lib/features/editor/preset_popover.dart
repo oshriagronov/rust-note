@@ -1,7 +1,5 @@
 part of 'editor_toolbar.dart';
 
-const _blue = Color(0xff4576ff);
-
 Future<T?> _popover<T>(
   BuildContext context,
   Widget child, {
@@ -66,14 +64,21 @@ Future<T?> _popover<T>(
   );
 }
 
-Widget _disc(Widget child, bool selected, {Color? fill}) => Container(
+Widget _disc(
+  BuildContext context,
+  Widget child,
+  bool selected, {
+  Color? fill,
+}) => Container(
   width: 32,
   height: 32,
   padding: const EdgeInsets.all(1),
   decoration: BoxDecoration(
     shape: BoxShape.circle,
     border: Border.all(
-      color: selected ? _blue : Colors.transparent,
+      color: selected
+          ? Theme.of(context).colorScheme.primary
+          : Colors.transparent,
       width: 1.7,
     ),
   ),
@@ -81,7 +86,7 @@ Widget _disc(Widget child, bool selected, {Color? fill}) => Container(
     decoration: BoxDecoration(
       shape: BoxShape.circle,
       color: fill,
-      border: Border.all(color: const Color(0x22000000)),
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: Center(child: child),
   ),
@@ -99,6 +104,9 @@ class _ToolTrack extends CustomPainter {
       canvas.translate(size.width, 0);
       canvas.scale(-1, 1);
     }
+    final contrast = accent.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
     final y = size.height / 2;
     final x = 10 + fraction * (size.width - 20);
     final stroke = Paint()
@@ -115,7 +123,7 @@ class _ToolTrack extends CustomPainter {
       canvas.drawCircle(
         Offset(dx, y),
         2,
-        Paint()..color = dx <= x ? Colors.white : accent,
+        Paint()..color = dx <= x ? contrast : accent,
       );
     }
     void bar(double width, Color color) => canvas.drawLine(
@@ -125,7 +133,7 @@ class _ToolTrack extends CustomPainter {
         ..strokeWidth = width
         ..color = color,
     );
-    bar(13, Colors.white);
+    bar(13, contrast);
     bar(5, accent);
     canvas.restore();
   }
@@ -206,6 +214,7 @@ class _ColorGridState extends State<_ColorGrid> {
       padding: EdgeInsets.zero,
       onPressed: () => Navigator.pop(context, rgb),
       icon: _disc(
+        context,
         const SizedBox.shrink(),
         controller.color == rgb,
         fill: Color(0xff000000 | rgb),
