@@ -1,0 +1,109 @@
+name: RN-260 Android acceptance after readiness check
+
+on:
+  push:
+    branches: [ci/rn-260-android-recheck]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rn-260-android-recheck
+  cancel-in-progress: true
+
+env:
+  TEST_COMMIT: bf7402f054c3a3a54271edc7b6b3c6eeb6e49f78
+  FLUTTER_VERSION: '3.50.2'
+  RUST_VERSION: '1.99.1'
+
+jobs:
+  android:
+    name: Android tablet emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.TEST_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platform-tools emulator platforms;android-35 platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 system-images;android-35;google_apis;x86_64'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+      - name: Boot Android 15 tablet and run isolated suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
+          sudo chmod a+rw /dev/kvm
+          printf 'no\n' | avdmanager create avd --force --name RustNoteTablet \
+            --package 'system-images;android-35;google_apis;x86_64'
+          config="${ANDROID_AVD_HOME:-$HOME/.android/avd}/RustNoteTablet.avd/config.ini"
+          python3 - "$config" <<'PY'
+          from pathlib import Path
+          import sys
+
+          config = Path(sys.argv[1])
+          settings = {
+              'hw.lcd.width': '2560',
+              'hw.lcd.height': '1600',
+              'hw.lcd.density': '240',
+              'hw.initialOrientation': 'landscape',
+              'hw.ramSize': '4096',
+              'hw.cpu.ncore': '2',
+              'showDeviceFrame': 'no',
+          }
+          lines = [
+              line for line in config.read_text().splitlines()
+              if line.partition('=')[0].strip() not in settings
+          ]
+          config.write_text('\n'.join(lines + [f'{key}={value}' for key, value in settings.items()]) + '\n')
+          PY
+          "$ANDROID_HOME/emulator/emulator" -avd RustNoteTablet -port 5554 -no-window -no-audio \
+            -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on \
+            > "$RUNNER_TEMP/android-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          serial=emulator-5554
+          for attempt in {1..120}; do
+            if [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+              break
+            fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -n 100 "$RUNNER_TEMP/android-emulator.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          test "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb -s "$serial" shell settings put global window_animation_scale 0
+          adb -s "$serial" shell settings put global transition_animation_scale 0
+          adb -s "$serial" shell settings put global animator_duration_scale 0
+          adb -s "$serial" shell input keyevent 82
+          adb -s "$serial" shell getprop ro.build.version.release
+          adb -s "$serial" shell wm size
+          adb -s "$serial" shell wm density
+          ./scripts/test-android-device.sh "$serial"
+      - name: Show emulator log if the suite fails
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/android-emulator.log" || true
+
+  host:
+    name: Host regressions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.TEST_COMMIT }}
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+      - run: ./scripts/check.sh quick rust
+      - run: cargo +"$RUST_VERSION" test --locked --manifest-path rust/Cargo.toml --workspace
