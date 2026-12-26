@@ -1503,6 +1503,7 @@ void main() {
       final app = _app(scratch);
       await _launch(tester, app);
       await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
       final controller = tester.widget<EditorScreen>(_editor).controller;
       final center = tester.getCenter(_canvas);
       Future<Path> hold(List<Offset> points) async {
@@ -1625,6 +1626,7 @@ void main() {
       await _returnToLibrary(tester);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
       final reopened = tester.widget<EditorScreen>(_editor).controller;
       expect(reopened.committed.value, hasLength(5));
       expect(
