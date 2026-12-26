@@ -2,8 +2,6 @@
 
 ## Current focus
 
-**In progress** · RN-260 editor toolbar icons. Verify the integrated toolbar before release.
-
 **Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
 ## Verification policy
@@ -42,7 +40,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-250 | Ready | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. | On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
-| RN-260 | In progress | [Redesign the editor toolbar icons](#rn-260-toolbar-icons) to match the supplied artwork. | Compare all nine icons in both states on the Android tablet emulator and iPad simulator. Verify ink changes, contrast, tool selection, preset access and photo insertion in portrait and landscape. |
 
 ## Performance
 
@@ -61,15 +58,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 No active tasks.
 
 ## Active task details
-
-### RN-260 toolbar icons
-
-The [original toolbar preview](https://github.com/oshriagronov/rust-note/commit/b22d0a34450e3e39fea4e5cb019c7918494ca7cf) used RN-252 before that ID was assigned to scribble-to-erase on main.
-
-- Draw matching outlines for pen, fountain pen, pencil, highlighter, eraser, laser, lasso, text and Add photo. Keep the existing tool order, tap targets, localized labels and menu behavior.
-- Shade the selected writing tool with its current ink. Use a blue eraser, an orange Add button while its menu is open and outlined lasso and text symbols. Show a subtle selection tint and rounded underline for the current tool.
-- Check light and dark themes, pale and dark inks, English and Hebrew layouts, disabled controls and repeated taps. Cover state changes with Flutter widget tests.
-- Local Flutter editor and photo menu tests passed, including ink changes, the dark theme with right-to-left layout, stable button tints during writing and the Add photo menu. Android tablet emulator and iPad simulator acceptance remain pending.
 
 ### RN-242 notebook audio
 
@@ -138,6 +126,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 | RN-216 | Done | Redesign Settings with a left-side menu for Appearance, Note editor (Template and Note title under Document defaults, then Typing, Handwriting & drawing and Gestures under More options, with automatic saving), About, and Recently deleted. Selecting a subject shows its related settings or content alongside the menu. Use the subtle, minimalist visual style described in RN-217. Remove the Writing hand selector while preserving saved page control positions. Connect Recently deleted to the library deletion workflow. Coordinate with RN-215 for deleted items and their recovery or permanent removal. | On the Android tablet emulator and iPad simulator, switch between all menu subjects and verify each shows its related content, change and restore editor and appearance preferences after restart, and check Recently deleted, including recovery and permanent deletion where supported. Verify the RN-217 visual style and existing settings and deletion flows in portrait, landscape and Hebrew RTL. [Verification](#rn-216-settings-and-notebook-recovery) |
 | RN-228 | Done | Make the library's `+` button for creating a new note bigger and more circular. Tapping it opens two buttons above it, one for a notebook and one for an infinite canvas, following the user's reference photo. Both actions open the new document directly with the configured title, date and time. | On the Android tablet emulator and iPad simulator, check the larger circular button reveals both actions above it and each opens the correct notebook type without a title dialog. Verify dismissal and usability in portrait, landscape and Hebrew RTL, and compare the layout with the reference photo. Host checks and both local integration suites passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) iOS 27 simulator. Landscape checks cover action order, direct canvas entry, dated titles and reopening. Paged creation covers folder placement, saved titles and paper defaults. Hebrew portrait checks cover right alignment, dismissal via the plus and opening a canvas with the custom title. The resize test verifies the revised 64-pixel circle, 58-pixel actions and 10-pixel gaps. Compared the original button stack with the reference photo before reducing its size. |
 | RN-249 | Done | Use the shared dialog surface and fade for library rename and deletion dialogs and for non-tool editor dialogs including Pages, Templates, text entry, page actions and sharing. Keep dedicated tool panels for colors, widths and line styles. Restore rounded two-column stroke samples and put one 1–100% opacity slider below the highlighter styles in place of its three buttons. Supersedes the RN-237 button layout. | On the Android tablet emulator and iPad simulator, check actions, confirmation, cancellation and accessibility in light and dark themes, reduced motion, portrait, landscape and Hebrew RTL. Check the four styles, palette, slider, existing opacity preferences, tool switching, reopening, stroke alpha and PDF export. [Verification](#rn-249-editor-dialogs-and-line-styles) |
+| RN-260 | Done | [Redesign the editor toolbar icons](#rn-260-toolbar-icons) to match the supplied artwork. | Compare all nine icons in both states on the Android tablet emulator and iPad simulator. Verify ink changes, contrast, tool selection, preset access and photo insertion in portrait and landscape. |
 
 ### Performance
 
@@ -174,6 +163,19 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-260 toolbar icons
+
+The [original toolbar preview](https://github.com/oshriagronov/rust-note/commit/b22d0a34450e3e39fea4e5cb019c7918494ca7cf) used RN-252 before that ID was assigned to scribble-to-erase on main.
+
+- Draw matching outlines for pen, fountain pen, pencil, highlighter, eraser, laser, lasso, text and Add photo. Keep the existing tool order, tap targets, localized labels and menu behavior.
+- Shade the selected writing tool with its current ink. Use a blue eraser, an orange Add button while its menu is open and outlined lasso and text symbols. Show a subtle selection tint and rounded underline for the current tool.
+- Check light and dark themes, pale and dark inks, English and Hebrew layouts, disabled controls and repeated taps. Cover state changes with Flutter widget tests.
+- Local Flutter editor and photo menu tests passed, including ink changes, the dark theme with right-to-left layout, stable button tints during writing and the Add photo menu.
+
+At [c14cf90](https://github.com/oshriagronov/rust-note/commit/c14cf90fa3b242cccd90854e548bc31ab64c6c77), the toolbar uses RN-217 theme colors for outlines and lasso selection. Local Flutter formatting, analysis and the full serial widget and unit suite passed. The Windows Rust storage recovery test returned access denied. [Linux Rust formatting, Clippy and the full workspace suite](https://github.com/oshriagronov/rust-note/actions/runs/51953843604/job/160631840247) passed on the same revision.
+
+With contributor approval, GitHub Actions ran the platform checks for this merge. The [first run after integrating RN-217](https://github.com/oshriagronov/rust-note/actions/runs/51953843604/job/160631839791) passed 49 tests and failed when the shapes test read the editor before it appeared. The test now waits for the canvas on open and reopen, without changing app code or assertions. The [full isolated Android 15 tablet suite](https://github.com/oshriagronov/rust-note/actions/runs/51955882718/job/160637993005) and [Linux Rust checks](https://github.com/oshriagronov/rust-note/actions/runs/51955882718/job/160637993173) passed at bf7402f. The [iPad simulator suite](https://github.com/oshriagronov/rust-note/actions/runs/51953843604/job/160631840044) passed on c14cf90 with identical app code. The contributor approved the earlier ARM64 preview. No physical-device measurements or exhaustive visual comparisons on either simulator were recorded.
 
 ### RN-217 monochrome palette
 
