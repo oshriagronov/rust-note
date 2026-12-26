@@ -16,7 +16,6 @@ class NotebookCreationButton extends StatefulWidget {
 
 class _NotebookCreationButtonState extends State<NotebookCreationButton> {
   final _anchor = LayerLink();
-  static const _blue = Color(0xff5da9f3);
 
   Future<void> _choose(BuildContext context) async {
     final type = await showFadingPopup<NotebookType>(
@@ -66,13 +65,16 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
     IconData icon,
     String label,
   ) {
+    final colors = Theme.of(context).colorScheme;
     final pages = type == NotebookType.pages;
     return ElevatedButton.icon(
       onPressed: () => Navigator.pop(context, type),
       style: ElevatedButton.styleFrom(
-        backgroundColor: pages ? _blue : const Color(0xff132330),
-        foregroundColor: pages ? Colors.black : Colors.white,
-        iconColor: pages ? Colors.black : _blue,
+        backgroundColor: pages
+            ? colors.primary
+            : colors.surfaceContainerHighest,
+        foregroundColor: pages ? colors.onPrimary : colors.onSurface,
+
         iconSize: 24,
         minimumSize: const Size(0, 58),
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
@@ -96,8 +98,8 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
         tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
         onPressed: widget.onSelected == null ? null : () => _choose(context),
         shape: const CircleBorder(),
-        backgroundColor: _blue,
-        foregroundColor: Colors.black,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
         child: const Icon(Icons.add, size: 28),
       ),
     ),

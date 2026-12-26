@@ -68,11 +68,6 @@ const _palette = [
   0xa7b8bf,
 ];
 
-Color _blue(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? const Color(0xff60aff9)
-    : const Color(0xff0969bc);
-
 class _FolderPanel extends StatelessWidget {
   const _FolderPanel(this.child, {this.maxHeight = 630});
   final double maxHeight;
@@ -183,7 +178,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                   tooltip: widget.folder == null
                       ? l('Create', 'יצירה')
                       : l('Save', 'שמירה'),
-                  color: _blue(context),
+                  color: Theme.of(context).colorScheme.primary,
                   onPressed: value.text.trim().isEmpty ? null : save,
                   icon: const Icon(Icons.check, size: 28),
                 ),
@@ -348,7 +343,8 @@ class _FolderEditorState extends State<_FolderEditor> {
                     isSelected: marker == symbol,
                     style: IconButton.styleFrom(
                       backgroundColor: marker == symbol
-                          ? _blue(context).withValues(alpha: .22)
+                          ? Theme.of(context).colorScheme.primary
+                                .withValues(alpha: .22)
                           : null,
                     ),
                     onPressed: () => setState(() {
@@ -572,7 +568,7 @@ class _DestinationPickerState extends State<_DestinationPicker> {
                               if (current)
                                 Icon(
                                   Icons.check,
-                                  color: _blue(context),
+                                  color: Theme.of(context).colorScheme.primary,
                                   semanticLabel: l(
                                     'Current folder',
                                     'התיקייה הנוכחית',
@@ -606,7 +602,9 @@ class _DestinationPickerState extends State<_DestinationPicker> {
           ),
           TextButton(
             onPressed: creating ? null : create,
-            style: TextButton.styleFrom(foregroundColor: _blue(context)),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.primary,
+            ),
             child: Text(
               l('Create a new folder', 'יצירת תיקייה חדשה'),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),

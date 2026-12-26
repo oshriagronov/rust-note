@@ -1691,7 +1691,7 @@ class WritingCanvasState extends State<WritingCanvas>
                           : const DecoratedBox(
                               decoration: ShapeDecoration(
                                 shape: StadiumBorder(),
-                                color: Color(0xb52a293e),
+                                color: Color(0xb5262626),
                               ),
                               child: Padding(
                                 padding: EdgeInsets.symmetric(
@@ -2214,7 +2214,7 @@ class _EraserTipPainter extends CustomPainter {
       diameter / 2,
       outline
         ..strokeWidth = 1.5
-        ..color = const Color(0xff414c5c),
+        ..color = const Color(0xff555555),
     );
   }
 

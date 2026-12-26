@@ -233,14 +233,9 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       AppearanceMode.dark => true,
       AppearanceMode.light => false,
     };
-    final ink = dark ? Colors.white : const Color(0xff19191b);
-    final surface = dark ? const Color(0xff202022) : Colors.white;
-    final background = dark ? const Color(0xff111113) : const Color(0xfff5f5f7);
-    final colors = ColorScheme.fromSeed(
-      seedColor: Colors.grey,
-      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
-      brightness: dark ? Brightness.dark : Brightness.light,
-    ).copyWith(primary: ink, onPrimary: surface, surface: surface);
+    final colors = appColors(dark ? Brightness.dark : Brightness.light);
+    final ink = colors.primary;
+    final background = dark ? const Color(0xff111111) : const Color(0xfff5f5f5);
     final subjects = {
       _Subject.appearance: (
         Icons.contrast_rounded,

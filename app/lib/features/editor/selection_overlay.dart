@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../rendering/ink_path.dart';
 
 const lassoSelectionKey = ValueKey('lasso-selection');
-const _selectionColor = Color(0xff6652aa);
+const _selectionColor = Color(0xff767676);
 
 enum SelectionHandle { topLeft, topRight, bottomRight, bottomLeft, rotate }
 
