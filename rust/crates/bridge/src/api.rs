@@ -343,6 +343,11 @@ pub struct PointerSample {
     pub orientation: Option<f64>,
 }
 
+pub struct EditableOutline {
+    pub points: Vec<RenderPoint>,
+    pub pattern: Option<StrokeLine>,
+}
+
 pub struct RenderPoint {
     pub x: f64,
     pub y: f64,
@@ -834,6 +839,38 @@ impl NotebookSession {
     ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
         let change = store.move_selection(page_id, ids, [dx, dy])?;
+        editor_update(&store, page_id, change)
+    }
+
+    pub fn editable_outline(&self, page_id: u32, id: u32) -> Result<Option<EditableOutline>> {
+        Ok(self
+            .lock()?
+            .editable_outline(page_id, id)?
+            .map(|(points, style)| EditableOutline {
+                pattern: match style {
+                    LineStyle::Dashed => Some(StrokeLine::Dashed),
+                    LineStyle::Dotted => Some(StrokeLine::Dotted),
+                    _ => None,
+                },
+                points: points
+                    .into_iter()
+                    .map(|p| RenderPoint {
+                        x: p.x,
+                        y: p.y,
+                        radius: p.radius,
+                        break_before: false,
+                    })
+                    .collect(),
+            }))
+    }
+
+    pub fn reshape(&self, page_id: u32, id: u32, points: Vec<EraserPoint>) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let change = store.reshape(
+            page_id,
+            id,
+            points.into_iter().map(|p| [p.x, p.y]).collect(),
+        )?;
         editor_update(&store, page_id, change)
     }
 

@@ -164,17 +164,8 @@ class StrokeCapture {
           p.dy.clamp(0.0, pageSize.height),
         ),
     ];
-    double length = 0;
-    for (var i = 1; i < vertices.length; i++) {
-      length += (vertices[i] - vertices[i - 1]).distance;
-    }
-    if (length == 0) return false;
-    // Match the maximum repeat count in notebook/src/ink.rs.
-    final spacing = math.max(
-      diameter,
-      length / (4096 * (style == StrokeLine.dotted ? 2.2 : 4.3)),
-    );
-    final pattern = _Pattern(fitted, style, diameter, spacing);
+    final pattern = _outlinePattern(fitted, vertices, style, diameter);
+    if (pattern == null) return false;
     final samples = <PointerSample>[];
     for (var i = 0; i < vertices.length; i++) {
       final p = vertices[i];
@@ -221,6 +212,37 @@ class StrokeCapture {
         line: line,
         samples: _samples,
       );
+}
+
+void paintPattern(
+  InkPath ink,
+  List<Offset> points,
+  StrokeLine line,
+  double diameter,
+) {
+  final pattern = _outlinePattern(ink, points, line, diameter);
+  for (final point in points) {
+    pattern?.add(point);
+  }
+}
+
+_Pattern? _outlinePattern(
+  InkPath fitted,
+  List<Offset> vertices,
+  StrokeLine style,
+  double diameter,
+) {
+  double length = 0;
+  for (var i = 1; i < vertices.length; i++) {
+    length += (vertices[i] - vertices[i - 1]).distance;
+  }
+  if (length == 0) return null;
+  // Match the maximum repeat count in notebook/src/ink.rs.
+  final spacing = math.max(
+    diameter,
+    length / (4096 * (style == StrokeLine.dotted ? 2.2 : 4.3)),
+  );
+  return _Pattern(fitted, style, diameter, spacing);
 }
 
 class _Pattern {

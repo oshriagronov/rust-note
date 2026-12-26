@@ -12,7 +12,7 @@ const _selectionColor = Color(0xff767676);
 enum SelectionHandle { topLeft, topRight, bottomRight, bottomLeft, rotate }
 
 class SelectionFrame {
-  SelectionFrame(this.corners, Size viewport) {
+  SelectionFrame(this.corners, Size viewport, {this.controls = const []}) {
     final top = (corners[0] + corners[1]) / 2;
     final bottom = (corners[2] + corners[3]) / 2;
     final axis = (top - bottom) / (top - bottom).distance;
@@ -24,9 +24,22 @@ class SelectionFrame {
     handles = [...corners, useTop ? above : below];
   }
 
-  final List<Offset> corners;
+  final List<Offset> corners, controls;
   late final Offset stem;
   late final List<Offset> handles;
+
+  int? controlAt(Offset position) {
+    int? nearest;
+    var distance = 15.0;
+    for (final (i, p) in controls.indexed) {
+      final gap = (p - position).distance;
+      if (gap < distance) {
+        distance = gap;
+        nearest = i;
+      }
+    }
+    return nearest;
+  }
 
   SelectionHandle? hit(Offset position) {
     SelectionHandle? nearest;
@@ -110,6 +123,19 @@ class LassoOverlay extends StatelessWidget {
             CustomPaint(painter: _OutlinePainter(trace))
           else
             _SelectionBorder(frame),
+          if (frame != null)
+            for (final (i, center) in frame.controls.indexed)
+              Positioned.fromRect(
+                rect: Rect.fromCircle(center: center, radius: 7),
+                child: DecoratedBox(
+                  key: ValueKey('shape-control-$i'),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xff2874e8),
+                    border: Border.all(color: surface, width: 2),
+                  ),
+                ),
+              ),
           if (frame != null)
             for (final handle in SelectionHandle.values)
               Positioned.fromRect(

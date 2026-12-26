@@ -626,6 +626,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           hitTestLasso: (points) =>
               session.selectInk(pageId: controller.page.id, polygon: points),
+          editableOutline: (id) =>
+              session.editableOutline(pageId: controller.page.id, id: id),
+          reshape: (id, points) => session.reshape(
+            pageId: controller.page.id,
+            id: id,
+            points: points,
+          ),
           transformSelection: (ids, transform) => session.transformSelection(
             pageId: controller.page.id,
             ids: Uint32List.fromList(ids),

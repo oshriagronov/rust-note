@@ -24,6 +24,7 @@ import 'eraser_preview.dart';
 import 'laser.dart';
 import 'selection_overlay.dart';
 import 'stroke_capture.dart';
+import 'shape_controls.dart';
 
 export 'selection_overlay.dart' show lassoSelectionKey, SelectionHandle;
 
@@ -283,6 +284,10 @@ class WritingCanvasState extends State<WritingCanvas>
   static const _maxLassoPoints = 256;
   Set<int> _selection = const {};
   List<Offset> _outline = [];
+  ShapeControls? _controls;
+  int? _control;
+  List<Offset>? _deformed;
+  InkPath? _deformedInk;
   _SelectionDrag? _drag;
   Offset? _dragPointer;
   DocumentView? _dragStartView;
@@ -523,8 +528,14 @@ class WritingCanvasState extends State<WritingCanvas>
 
   Rect _frameBounds(Rect ink, PaperViewport view) => Rect.fromCenter(
     center: ink.center,
-    width: math.max(28 / view.scale, ink.width + 10 / view.scale),
-    height: math.max(28 / view.scale, ink.height + 10 / view.scale),
+    width: math.max(
+      28 / view.scale,
+      ink.width + (_controls == null ? 10 : 40) / view.scale,
+    ),
+    height: math.max(
+      28 / view.scale,
+      ink.height + (_controls == null ? 10 : 40) / view.scale,
+    ),
   );
 
   SelectionFrame _frame(
@@ -536,6 +547,15 @@ class WritingCanvasState extends State<WritingCanvas>
         .map((p) => view.toScreen(transform.apply(p)))
         .toList(),
     view.viewport,
+    controls: [
+      if (_controls case final controls?)
+        for (final i in controls.handles)
+          view.toScreen(
+            transform.apply(
+              (_deformed ?? controls.points)[controls.indices[i]],
+            ),
+          ),
+    ],
   );
 
   bool _startLassoTrace(Offset position, PaperViewport view) {
@@ -553,6 +573,7 @@ class WritingCanvasState extends State<WritingCanvas>
 
   bool get _canCarrySelection =>
       _drag != null &&
+      _control == null &&
       _drag!.handle == null &&
       _controller.transferSelection != null &&
       _controller.pageCount > 1;
@@ -607,6 +628,23 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _updateSelectionGesture(Offset position, PaperViewport view) {
     if (_drag case final drag?) {
+      if (_control case final index?) {
+        final controls = _controls!;
+        final points = controls.drag(index, position - drag.origin, view.page);
+        final source = _selectionSource!.firstWhere(
+          (ink) => ink.id == _selection.single,
+        );
+        setState(() {
+          _deformed =
+              identical(points, controls.points) || position == drag.origin
+              ? null
+              : points;
+          _deformedInk = _deformed == null
+              ? null
+              : controls.preview(source, points);
+        });
+        return;
+      }
       final transform = drag.transform(position, view.page);
       if (transform != null && transform != _transform) {
         setState(() => _transform = transform);
@@ -649,6 +687,7 @@ class WritingCanvasState extends State<WritingCanvas>
   bool _handleLassoTap(PointerDownEvent down, PointerUpEvent up) {
     _trackLassoMovement(down, up);
     if (_lassoMoved ||
+        _control != null ||
         _drag?.handle != null ||
         up.timeStamp - down.timeStamp > kDoubleTapTimeout ||
         _selectionSource != _controller.committed.value) {
@@ -731,11 +770,13 @@ class WritingCanvasState extends State<WritingCanvas>
         final transform = carried
             ? drag.transform(view.toPage(pointer), view.page)
             : _transform;
-        if (transform != null && transform != identityTransform) {
+        if (_deformed case final points?) {
+          await _controller.reshapeInk(_selection.single, points);
+        } else if (transform != null && transform != identityTransform) {
           await _controller.transformLasso(_selectedIds, transform);
         }
         if (mounted && _selectionToolActive) {
-          _selectionSource = _controller.committed.value;
+          _selectElements(_selection);
         }
       } else if (_drag == null) {
         final selected = await _controller.selectLasso(outline);
@@ -763,6 +804,9 @@ class WritingCanvasState extends State<WritingCanvas>
     _dragStartView = null;
     _carriedMarks = null;
     _drag = null;
+    _control = null;
+    _deformed = null;
+    _deformedInk = null;
     _transform = identityTransform;
     _lassoMoved = false;
   }
@@ -771,10 +815,35 @@ class WritingCanvasState extends State<WritingCanvas>
     _selection = ids.toSet();
     _selectionSource = _controller.committed.value;
     _selectionTool = _controller.tool;
+    _controls = null;
+    final load = _controller.editableOutline;
+    if (_selection.length == 1 && load != null && _controller.reshape != null) {
+      unawaited(_loadControls(load, _selection));
+    }
+  }
+
+  Future<void> _loadControls(
+    Future<EditableOutline?> Function(int) load,
+    Set<int> selection,
+  ) async {
+    try {
+      final outline = await load(selection.single);
+      if (mounted &&
+          identical(selection, _selection) &&
+          _drag == null &&
+          outline != null &&
+          outline.points.length >= 2) {
+        final controls = ShapeControls(outline);
+        if (controls.handles.length >= 2) setState(() => _controls = controls);
+      }
+    } catch (error) {
+      debugPrint('Could not load shape controls: $error');
+    }
   }
 
   void _resetSelection() {
     _selection = const {};
+    _controls = null;
     _selectionSource = null;
     _selectionTool = null;
     _lassoMenu = null;
@@ -956,14 +1025,14 @@ class WritingCanvasState extends State<WritingCanvas>
         ? _selectionBounds
         : null;
     final currentView = document.pageAt(current);
-    final handle = bounds == null
+    final selectionFrame = bounds == null
         ? null
-        : _frame(
-            bounds,
-            currentView,
-            identityTransform,
-          ).hit(event.localPosition);
-    final index = handle != null
+        : _frame(bounds, currentView, identityTransform);
+    final control = selectionFrame?.controlAt(event.localPosition);
+    final handle = control == null
+        ? selectionFrame?.hit(event.localPosition)
+        : null;
+    final index = handle != null || control != null
         ? current
         : document.visible
               .where(
@@ -988,7 +1057,8 @@ class WritingCanvasState extends State<WritingCanvas>
         : null;
     final drag =
         frame != null &&
-        (handle != null ||
+        (control != null ||
+            handle != null ||
             (event.kind == PointerDeviceKind.touch || _usingLasso) &&
                 frame.contains(position));
     if (event.kind == PointerDeviceKind.touch && !drag) {
@@ -1003,7 +1073,10 @@ class WritingCanvasState extends State<WritingCanvas>
     if (!_controller.activatePage(_controller.pageIdAt(index))) return;
     final isPage = (Offset.zero & view.page).contains(position);
     if (drag) {
-      setState(() => _drag = _SelectionDrag(position, bounds!, frame, handle));
+      setState(() {
+        _control = control;
+        _drag = _SelectionDrag(position, bounds!, frame, handle);
+      });
     }
     final editing =
         drag ||
@@ -1534,7 +1607,11 @@ class WritingCanvasState extends State<WritingCanvas>
             selectionBounds == null ||
                 (_carriedMarks == null && !document.visible.contains(index))
             ? null
-            : _frame(_drag?.bounds ?? selectionBounds, view, _transform);
+            : _frame(
+                _deformedInk?.bounds ?? _drag?.bounds ?? selectionBounds,
+                view,
+                _transform,
+              );
         final ink = _ink;
         if (ink != null && (_inkView != view || _inkTool != _controller.tool)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1748,6 +1825,7 @@ class WritingCanvasState extends State<WritingCanvas>
           ? _controller.eraserPreview
           : null,
       activeMarks: active ? _controller.committed : null,
+      replacement: active ? _deformedInk : null,
       moving: active && selecting ? _selection : const {},
       hideMoving: active && _carriedMarks != null,
       transform: active && selecting ? _transform : identityTransform,
@@ -1764,6 +1842,7 @@ class _PageLayer extends StatelessWidget {
     this.paperRgb,
     required this.marks,
     this.activeMarks,
+    this.replacement,
     this.eraser,
     this.moving = const {},
     this.hideMoving = false,
@@ -1780,6 +1859,7 @@ class _PageLayer extends StatelessWidget {
   static final _idle = Listenable.merge(const []);
   final Set<int> moving;
   final bool hideMoving;
+  final InkPath? replacement;
   final SelectionTransform transform;
 
   @override
@@ -1792,7 +1872,13 @@ class _PageLayer extends StatelessWidget {
       ListenableBuilder(
         listenable: activeMarks ?? _idle,
         builder: (context, _) {
-          final ink = inkPaintOrder(activeMarks?.value ?? marks);
+          final ordered = inkPaintOrder(activeMarks?.value ?? marks);
+          final ink = replacement == null
+              ? ordered
+              : [
+                  for (final mark in ordered)
+                    mark.id == replacement!.id ? replacement! : mark,
+                ];
           final size = view.page * view.scale;
           final cached =
               eraser == null && moving.isEmpty && size.longestSide <= 3072
