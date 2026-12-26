@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TEST_COMMIT: 6e1dd349b3dfa1c3b366db08b7db9c253bf6413c
+  TEST_COMMIT: c14cf90fa3b242cccd90854e548bc31ab64c6c77
   FLUTTER_VERSION: '3.50.2'
   RUST_VERSION: '1.99.1'
 
