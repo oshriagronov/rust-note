@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -203,22 +204,37 @@ class _OutlinePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     if (trace.isEmpty) return;
-    final path = Path()..addPolygon(trace, trace.length >= 3);
-    // Frame corners run clockwise. Decreasing the offset reverses the motion.
-    final offset = phase?.value ?? 0;
-    final spacing = frame == null ? 9.0 : period;
-    final dash = frame == null ? 5.0 : 6.0;
-    for (final metric in path.computeMetrics()) {
-      for (var start = -offset; start < metric.length; start += spacing) {
-        if (start + dash <= 0) continue;
-        canvas.drawPath(
-          metric.extractPath(math.max(0.0, start), start + dash),
-          outline,
-        );
-      }
-    }
     if (frame case final selection?) {
+      // Submit the whole frame as one draw, even while dragging over ink.
+      // The corners run clockwise, so decreasing the offset reverses motion.
+      final points = <Offset>[];
+      var distance = phase!.value;
+      for (var i = 0; i < trace.length; i++) {
+        final a = trace[i];
+        final edge = trace[(i + 1) % trace.length] - a;
+        final length = edge.distance;
+        if (length == 0) continue;
+        final unit = edge / length;
+        for (
+          var start = -(distance % period);
+          start < length;
+          start += period
+        ) {
+          if (start + 6 <= 0) continue;
+          points.add(a + unit * math.max(0.0, start));
+          points.add(a + unit * math.min(length, start + 6));
+        }
+        distance += length;
+      }
+      canvas.drawPoints(PointMode.lines, points, outline);
       canvas.drawLine(selection.stem, selection.handles.last, outline);
+    } else {
+      final path = Path()..addPolygon(trace, trace.length >= 3);
+      for (final metric in path.computeMetrics()) {
+        for (var start = 0.0; start < metric.length; start += 9) {
+          canvas.drawPath(metric.extractPath(start, start + 5), outline);
+        }
+      }
     }
   }
 

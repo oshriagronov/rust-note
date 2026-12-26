@@ -579,13 +579,17 @@ class WritingCanvasState extends State<WritingCanvas>
           .toList();
       _transform = SelectionTransform(a: 1, b: 0, tx: offset.dx, ty: offset.dy);
     });
-    _dragScroll ??= Timer.periodic(
-      const Duration(milliseconds: 16),
-      (_) => _scrollCarriedSelection(),
-    );
+    if (_dragScroll != null) return;
+    var previousTick = 0;
+    _dragScroll = Timer.periodic(const Duration(milliseconds: 16), (timer) {
+      // A busy frame can skip timer callbacks. Limit catch-up after a stall.
+      final ticks = (timer.tick - previousTick).clamp(1, 6);
+      previousTick = timer.tick;
+      _scrollCarriedSelection(ticks);
+    });
   }
 
-  void _scrollCarriedSelection() {
+  void _scrollCarriedSelection(int ticks) {
     final document = _document;
     final pointer = _dragPointer;
     if (_ink == null || document == null || pointer == null) return;
@@ -599,7 +603,7 @@ class WritingCanvasState extends State<WritingCanvas>
     final index = _controller.pageNumber - 1;
     final next = document.zoomAndPan(
       Offset.zero,
-      Offset(0, 15 * (up - down)),
+      Offset(0, 15 * ticks * (up - down)),
       1,
       index,
     );
