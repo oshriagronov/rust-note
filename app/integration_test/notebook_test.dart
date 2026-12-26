@@ -2363,6 +2363,8 @@ void main() {
       expect(controller.committed.value.single.bounds, before.bounds);
       await controller.editHistory(PageEdit.redo);
       expect(controller.committed.value.single.bounds, edited);
+      // Direct controller calls can finish before PopScope rebuilds.
+      await tester.pumpAndSettle();
       await _returnToLibrary(tester);
       await _restart(tester, app);
       await _tap(tester, find.text(title));
