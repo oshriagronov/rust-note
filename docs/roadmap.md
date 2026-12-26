@@ -169,6 +169,8 @@ At `e61752b`, formatting, Clippy, Flutter analysis, both host suites and the deb
 
 Reviewed 12 renders per platform with System following light and dark brightness in English landscape (1200 × 800) and Hebrew RTL portrait (800 × 1200). Library navigation and creation, Settings selections, editor controls and custom ink remained distinct. The editor retained the original paper color with content matching off. Physical tablets were untested.
 
+At `a647420`, host pixel tests verified a transparent selection interior, counterclockwise dashes, a stationary reduced-motion outline and contrasting rotation controls in both themes. Two earlier Android runs missed the cross-page drop during the two-second edge hold. After batching the dashes and accounting for delayed scroll ticks, the unchanged focused Android test and the full pre-merge checks passed on the host, Android 15 tablet emulator and iPadOS 27 simulator, including cross-page moves, resize and rotation. Physical devices were untested.
+
 ### RN-249 editor dialogs and line styles
 
 At `9a6f8bd`, formatting, analysis, Clippy and the Rust and Flutter host suites passed. The isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27 passed the debug integration suite. The first Android run reported two outstanding semantics handles during a System UI timeout. A clean run passed all 46 tests. Coverage included text entry, page actions, templates, sharing and page ranges, color and width controls, stroke styles, highlighter changes, restart and PDF alpha values.
