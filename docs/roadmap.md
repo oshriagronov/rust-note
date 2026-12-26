@@ -2,8 +2,6 @@
 
 ## Current focus
 
-**In progress** · RN-235 shape recognition and patterned outlines.
-
 **Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
 ## Verification policy
@@ -17,7 +15,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-234 | Ready | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, underline and other relevant formatting. Support editing existing text in place. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold and underline, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
-| RN-235 | In progress | Extend hold-to-shape correction to recognize hand-drawn stars, hearts, and arrows. Preserve the original dotted or dashed line style for all corrected shapes, including those already supported by RN-205. | On the Android tablet emulator and iPad simulator, correct rough examples of each shape at different sizes and orientations. Test both dotted and dashed strokes on new and existing shapes. Verify that dots remain dots and dashes remain dashes in the corrected preview, after lifting the pen, and after reopening the notebook. Confirm that arrows retain their direction, existing shapes still correct, and ordinary handwriting remains freehand. |
 | RN-240 | Ready | Support the Xiaomi stylus button as an eraser shortcut using the existing Samsung S Pen interaction. Builds on RN-204. | On a physical Xiaomi tablet and stylus, verify that the applicable button activates the eraser and that the shortcut follows the existing Samsung behavior for returning to the writing tool. Confirm the shortcut still works on a physical Samsung tablet with S Pen. Record both tablet and stylus models and the Android versions. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 | RN-252 | Ready | Erase existing handwritten content by scribbling over it with the pen, fountain pen or pencil, without switching to the eraser. Build on the existing eraser and history behavior. | On the Android tablet emulator and iPad simulator, scribble over existing handwriting with each of the pen, fountain pen and pencil and verify the intended content is erased without leaving the gesture as ink. Check ordinary writing and deliberate scribbles that do not target content, zoom and both notebook modes. Verify undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
@@ -60,12 +57,6 @@ No active tasks.
 
 ## Active task details
 
-### RN-235 shape correction
-
-Draw a five-point outline or crossing star, a heart, or an arrow in one stroke and hold for 500 ms. For arrows, draw the shaft to the tip, draw one wing, return to the tip and draw the other wing. The reverse drawing order also works.
-
-Local Flutter formatting, analysis, shape recognition and editor tests passed. Coverage includes rotated and reversed traces, small marks, handwriting, existing shapes, lift drift and patterned stroke submission. A Flutter render confirmed separate dots and dashes on the retraced arrowhead. The new tablet test for preview, commit and reopen is pending on Android and iPad.
-
 ### RN-242 notebook audio
 
 - Place a recording control in the editor toolbar. Show the active recording state and provide stop and pause controls while leaving the writing tools usable.
@@ -92,6 +83,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 | RN-227 | Done | Show the current page and total as `3 of 12` while scrolling, then fade it out when scrolling stops. Keep the localized screen reader label. | Verify the counter shows correct page numbers without “Page” as navigation and page counts change, in portrait, landscape and Hebrew RTL. Verify it appears during scrolling and hides when idle, including with reduced motion. Pre-merge host checks and integration suites passed on the Android 15 tablet emulator and iPad Air 11-inch (M4) iOS 27 simulator. Host editor tests cover visibility, reduced motion and the localized spoken label in English landscape and Hebrew portrait; integration tests cover page navigation and changed counts. |
 | RN-231 | Done | When Lasso is selected, only the pen can draw a freehand or box selection. Finger input must not draw a lasso. Preserve finger navigation and existing selection actions. | On the Android tablet emulator and iPad simulator, verify stylus selection in both lasso modes and that finger drags do not create a selection, including when finger drawing is enabled. Check finger scrolling, pinch-to-zoom and existing selection actions in portrait and landscape. [Verification](#rn-231-pen-only-lasso) |
 | RN-232 | Done | Let users move lasso-selected objects from one page to another in a notebook. Keep imported PDF source pages fixed, while allowing their editable annotations to move. | On the Android tablet emulator and iPad simulator, move mixed ink, shapes, text and inserted images between pages, including pages of different sizes and imported PDF pages. Verify placement and appearance, source removal, undo and redo, cancellation, reopening, backup and restore, and PDF export. Check both lasso modes and add regression coverage. [Verification](#rn-232-cross-page-lasso-move) |
+| RN-235 | Done | Extend hold-to-shape correction to recognize hand-drawn stars, hearts, and arrows. Preserve the original dotted or dashed line style for all corrected shapes, including those already supported by RN-205. | On the Android tablet emulator and iPad simulator, correct rough examples of each shape at different sizes and orientations. Test both dotted and dashed strokes on new and existing shapes. Verify that dots remain dots and dashes remain dashes in the corrected preview, after lifting the pen, and after reopening the notebook. Confirm that arrows retain their direction, existing shapes still correct, and ordinary handwriting remains freehand. |
 | RN-236 | Done | Shorten the laser pointer trail to two seconds after the last stroke ends. Builds on RN-207 and RN-212. | On the Android tablet emulator and iPad simulator, verify that the trail stays visible during drawing and clears two seconds after the last stroke ends. Confirm that multiple marks clear together and that the pointing dot remains visible while pointing. [Verification](#rn-236-laser-trail-duration) |
 | RN-237 | Done | Customize three highlighter buttons from 1% to 100%, initially 30%, 45% (default) and 60%. Remember the choice independently of color and width. | On the Android tablet emulator and iPad simulator, draw strokes of the same color and width at each opacity level. Verify a second tap edits only the selected button, equal values remain selectable, the custom levels survive restart, new strokes use the selected level, previous strokes retain their opacity, and each stroke looks consistent after reopening and in PDF export. [Verification](#rn-237-highlighter-opacity) |
 | RN-238 | Done | Render finished highlighter strokes behind pen handwriting so highlighting preserves the ink color. | On the Android tablet emulator and iPad simulator, highlight existing handwriting and write over an existing highlight. In both cases, verify that the highlight is visible and the pen ink retains its color once the stroke is committed, after reopening, and in PDF export. [Verification](#rn-238-highlighter-layering) |
@@ -171,6 +163,14 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-235 shape correction
+
+Draw a five-point outline or crossing star, a heart, or an arrow in one stroke and hold for 500 ms. For arrows, draw the shaft to the tip, draw one wing, return to the tip and draw the other wing. The reverse drawing order also works.
+
+Local Flutter formatting, analysis, shape recognition and editor tests passed. Coverage includes rotated and reversed traces, small marks, handwriting, existing shapes, lift drift and patterned stroke submission. A Flutter render confirmed separate dots and dashes on the retraced arrowhead.
+
+At [c47a255](https://github.com/oshriagronov/rust-note/commit/c47a255d207c737f19970eb1ad23b203a6b3faed), the full local Flutter suite and [Linux Rust formatting, Clippy and workspace tests](https://github.com/oshriagronov/rust-note/actions/runs/51980197920/job/160714653577) passed. The contributor approved a one-time GitHub Actions run for the tablet checks. The [isolated Android 15 tablet suite](https://github.com/oshriagronov/rust-note/actions/runs/51980197920/job/160714653295) passed. GitHub could not allocate a Mac runner for the [first iPad attempt](https://github.com/oshriagronov/rust-note/actions/runs/51980197920/job/160714653502). The [iPad retry](https://github.com/oshriagronov/rust-note/actions/runs/51980197920/job/160721128288) was still running at the 30-minute cutoff including queue time. The contributor approved proceeding without an iPad result at that point. The new integration test compares dotted and dashed coverage for rectangles, arrows, crossing stars and hearts in the preview, after lift and after reopening. The contributor approved the ARM64 preview. No physical stylus measurements were recorded.
 
 ### RN-259 canvas toolbar
 
