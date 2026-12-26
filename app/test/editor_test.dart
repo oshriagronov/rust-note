@@ -339,6 +339,43 @@ void main() {
     expect(requests, [1]);
   });
 
+  testWidgets('left toolbar packs canvas actions without page controls', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      page: const PageSnapshot(
+        infiniteCanvas: true,
+        paper: PagePaper.blank,
+        canUndo: false,
+        canRedo: false,
+        notebookId: 'canvas',
+        title: 'Canvas',
+        pageId: 1,
+        width: 32768,
+        height: 32768,
+        maxStrokeSamples: 16_384,
+        strokes: [],
+      ),
+      leftHanded: true,
+      commitStroke: (_) => fail('unexpected stroke'),
+      reopenPage: () => fail('unexpected reopen'),
+      loadPagePreview: (_) => fail('unexpected preview'),
+      addPage: () => fail('unexpected page'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Pages'), findsNothing);
+    expect(find.byTooltip('Add page'), findsNothing);
+    final fit = tester.getRect(find.byTooltip('Fit drawing'));
+    expect(fit.right, lessThan(tester.getCenter(find.byType(EditorScreen)).dx));
+    final paper = tester.getCenter(find.byTooltip('Paper template'));
+    final undo = tester.getCenter(find.byTooltip('Undo'));
+    expect(fit.center, Offset.lerp(paper, undo, 0.5));
+  });
+
   testWidgets('Pages reveals ready thumbnails together and reuses them', (
     tester,
   ) async {

@@ -251,24 +251,26 @@ class EditorActions extends StatelessWidget {
                   : null,
               icon: const Icon(Icons.fit_screen_outlined),
             )
-          else if (controller.loadPagePreview != null)
-            IconButton(
-              style: stable,
-              tooltip: label('Pages', 'עמודים'),
-              onPressed: !exporting && !inserting && controller.canReopen
-                  ? onOpenPages
-                  : null,
-              icon: const Icon(Icons.content_copy_outlined),
-            ),
-          if (!controller.infiniteCanvas && controller.addPage != null)
-            IconButton(
-              style: stable,
-              tooltip: label('Add page', 'הוספת עמוד'),
-              onPressed: !exporting && !inserting && controller.canReopen
-                  ? controller.createPage
-                  : null,
-              icon: const Icon(Icons.note_add_outlined),
-            ),
+          else ...[
+            if (controller.loadPagePreview != null)
+              IconButton(
+                style: stable,
+                tooltip: label('Pages', 'עמודים'),
+                onPressed: !exporting && !inserting && controller.canReopen
+                    ? onOpenPages
+                    : null,
+                icon: const Icon(Icons.content_copy_outlined),
+              ),
+            if (controller.addPage != null)
+              IconButton(
+                style: stable,
+                tooltip: label('Add page', 'הוספת עמוד'),
+                onPressed: !exporting && !inserting && controller.canReopen
+                    ? controller.createPage
+                    : null,
+                icon: const Icon(Icons.note_add_outlined),
+              ),
+          ],
           IconButton(
             style: controller.canUndo && controller.stepHistory != null
                 ? pageStyle

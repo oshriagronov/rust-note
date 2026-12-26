@@ -87,6 +87,30 @@ class _PhotoPicker extends ImagePickerPlatform {
   }
 }
 
+void _expectPageActions(WidgetTester tester, {required bool canvas}) {
+  final rtl = Directionality.of(tester.element(_editor)) == TextDirection.rtl;
+  Finder action(String english, String hebrew) =>
+      find.byTooltip(rtl ? hebrew : english);
+  final pages = action('Pages', 'עמודים');
+  final add = action('Add page', 'הוספת עמוד');
+  final fit = action('Fit drawing', 'התאמת הציור למסך');
+  expect(pages, canvas ? findsNothing : findsOneWidget);
+  expect(add, canvas ? findsNothing : findsOneWidget);
+  expect(fit, canvas ? findsOneWidget : findsNothing);
+
+  final buttons = [
+    action('Paper template', 'תבנית נייר'),
+    if (canvas) fit else ...[pages, add],
+    action('Undo', 'ביטול'),
+  ];
+  final first = tester.getCenter(buttons.first);
+  final spacing = tester.getCenter(buttons[1]).dy - first.dy;
+  expect(spacing, greaterThan(0));
+  for (final (index, button) in buttons.indexed) {
+    expect(tester.getCenter(button), first + Offset(0, spacing * index));
+  }
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
@@ -1230,8 +1254,7 @@ void main() {
     final canvasTitle = defaultEditor.noteTitle(tester.element(canvas));
     await _tap(tester, canvas);
     await _waitFor(tester, _canvas);
-    expect(find.byTooltip('Add page'), findsNothing);
-    expect(find.byTooltip('Pages'), findsNothing);
+    _expectPageActions(tester, canvas: true);
     final controller = tester.widget<EditorScreen>(_editor).controller;
     expect(controller.page.title, canvasTitle);
     expect(controller.infiniteCanvas, isTrue);
@@ -1287,6 +1310,12 @@ void main() {
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.infiniteCanvas, isTrue);
+    binding.platformDispatcher.localesTestValue = const [Locale('he')];
+    tester.view.physicalSize = const Size(800, 1200);
+    await tester.pumpAndSettle();
+    _expectPageActions(tester, canvas: true);
+    binding.platformDispatcher.localesTestValue = const [Locale('en')];
+    await tester.pumpAndSettle();
     expect(reopened.committed.value.map((mark) => mark.bounds), bounds);
     await _returnToLibrary(tester);
     await _unmount(tester);
@@ -3107,10 +3136,7 @@ void main() {
 
     final pagesButton = find.byTooltip('Pages');
     final templateButton = find.byTooltip('Paper template');
-    expect(
-      tester.getCenter(templateButton).dy,
-      lessThan(tester.getCenter(pagesButton).dy),
-    );
+    _expectPageActions(tester, canvas: false);
     await _tap(tester, templateButton);
     final dialog = find.byType(Dialog);
     expect(dialog, findsOneWidget);
@@ -3226,10 +3252,12 @@ void main() {
     await _waitUntil(tester, () => editor.canReopen && editor.pageCount == 4);
     expect(pageIds(), [2, 1, 5, 6]);
     await _tap(tester, find.byTooltip('Close pages'));
+    _expectPageActions(tester, canvas: false);
 
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
     tester.view.physicalSize = const Size(800, 1200);
     await tester.pumpAndSettle();
+    _expectPageActions(tester, canvas: false);
     await _tap(tester, find.byTooltip('עמודים'));
     final first = find.bySemanticsLabel('פתיחת עמוד 1');
     final second = find.bySemanticsLabel('פתיחת עמוד 2');
