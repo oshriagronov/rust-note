@@ -21,18 +21,11 @@ class _RustNoteAppState extends State<RustNoteApp> {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness brightness) => appTheme(
-      ColorScheme.fromSeed(
-        seedColor: const Color(0xff564a83),
-        brightness: brightness,
-      ),
-    );
-
     return MaterialApp(
       title: 'Rust Note',
       debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: appTheme(appColors(Brightness.light)),
+      darkTheme: appTheme(appColors(Brightness.dark)),
       themeMode: _themeMode,
       supportedLocales: const [Locale('en'), Locale('he')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

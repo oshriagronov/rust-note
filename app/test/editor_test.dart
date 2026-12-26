@@ -148,7 +148,81 @@ void registerTextSizeTests() {
   }
 }
 
+void registerPaletteTests() {
+  for (final brightness in Brightness.values) {
+    for (final hebrew in [false, true]) {
+      testWidgets('neutral pen palette $brightness Hebrew: $hebrew', (
+        tester,
+      ) async {
+        final controller = EditorController(
+          page: _blankPage,
+          commitStroke: (_) => fail('ink'),
+          reopenPage: () async => _blankPage,
+        );
+        addTearDown(controller.dispose);
+        final size = hebrew ? const Size(800, 1200) : const Size(1200, 800);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(appColors(brightness)),
+            locale: Locale(hebrew ? 'he' : 'en'),
+            supportedLocales: const [Locale('en'), Locale('he')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: FittedBox(
+              child: SizedBox.fromSize(
+                size: size,
+                child: EditorScreen(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip(hebrew ? 'עט' : 'Pen'));
+        await tester.pumpAndSettle();
+        for (final rgb in [0x000000, 0xffffff, 0x794fa2]) {
+          controller.addColor(rgb);
+          await tester.pumpAndSettle();
+          final swatch = find.byKey(ValueKey(rgb));
+          final button = tester.widget<IconButton>(
+            find.descendant(of: swatch, matching: find.byType(IconButton)),
+          );
+          expect(button.isSelected, isTrue);
+          final disc = button.icon as Container;
+          final ring = (disc.decoration as BoxDecoration).border! as Border;
+          final colors = Theme.of(tester.element(swatch)).colorScheme;
+          expect(ring.top.color, colors.primary);
+          expect(
+            ((disc.child as DecoratedBox).decoration as BoxDecoration).color,
+            Color(0xff000000 | rgb),
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+}
+
 void main() {
+  registerPaletteTests();
+  for (final brightness in Brightness.values) {
+    test('neutral surfaces and readable controls in $brightness', () {
+      final colors = appColors(brightness);
+      for (final (foreground, background) in [
+        (colors.onSurface, colors.surface),
+        (colors.onSurfaceVariant, colors.surfaceContainerHigh),
+        (colors.primary, colors.surface),
+        (colors.onPrimary, colors.primary),
+        (colors.onSecondaryContainer, colors.secondaryContainer),
+      ]) {
+        for (final color in [foreground, background]) {
+          expect(color.r, closeTo(color.g, .005));
+          expect(color.g, closeTo(color.b, .005));
+        }
+        final a = foreground.computeLuminance() + .05;
+        final b = background.computeLuminance() + .05;
+        expect(math.max(a, b) / math.min(a, b), greaterThanOrEqualTo(4.5));
+      }
+    });
+  }
   test('older typing defaults use the nearest named size for new text', () {
     for (final (saved, expected) in [
       (8, 16),
@@ -571,7 +645,10 @@ void main() {
       )..selectColor(0x3364c2);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        MaterialApp(home: EditorScreen(controller: controller)),
+        MaterialApp(
+          theme: appTheme(appColors(Brightness.light)),
+          home: EditorScreen(controller: controller),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -624,6 +701,9 @@ void main() {
           reason: name,
         );
         expect(pixel(after, 80, 154) & 255, 255, reason: name);
+        if (tool == WritingTool.lasso) {
+          expect(pixel(after, 80, 154), 0x191919ff);
+        }
         if (writing || tool == WritingTool.eraser) {
           final expected = writing ? 0x3364c2ff : 0x3884dfff;
           expect(pixel(after, 80, 154), expected, reason: name);

@@ -430,8 +430,8 @@ class _EditorScreenState extends State<EditorScreen> {
           child: Scaffold(
             resizeToAvoidBottomInset: false,
             backgroundColor: dark
-                ? const Color(0xff202025)
-                : const Color(0xffecebf1),
+                ? const Color(0xff191919)
+                : const Color(0xffededed),
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {

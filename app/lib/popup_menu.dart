@@ -3,6 +3,21 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 
+ColorScheme appColors(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final surface = dark ? const Color(0xff202020) : Colors.white;
+  return ColorScheme.fromSeed(
+    seedColor: Colors.grey,
+    dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    brightness: brightness,
+  ).copyWith(
+    primary: dark ? Colors.white : const Color(0xff191919),
+    onPrimary: surface,
+    surface: surface,
+    surfaceTint: Colors.transparent,
+  );
+}
+
 ThemeData appTheme(ColorScheme colors) {
   final dark = colors.brightness == Brightness.dark;
   final surface = dark ? const Color(0xff151515) : Colors.white;

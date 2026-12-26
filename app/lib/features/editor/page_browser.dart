@@ -456,6 +456,7 @@ class _PageBrowserState extends State<PageBrowser> {
                   end: 8,
                   child: Badge(
                     backgroundColor: colors.primary,
+                    textColor: colors.onPrimary,
                     label: Text('${_dragged.length}'),
                   ),
                 ),

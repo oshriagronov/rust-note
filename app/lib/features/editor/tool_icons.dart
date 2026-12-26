@@ -9,8 +9,7 @@ class _ToolIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final outline = dark ? const Color(0xffececf6) : const Color(0xff232434);
+    final outline = Theme.of(context).colorScheme.onSurface;
     return CustomPaint(
       size: const Size.square(40),
       painter: _ToolPainter(

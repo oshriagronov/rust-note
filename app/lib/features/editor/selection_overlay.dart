@@ -1,11 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../rendering/ink_path.dart';
 
 const lassoSelectionKey = ValueKey('lasso-selection');
-const _selectionColor = Color(0xff6652aa);
+const _selectionColor = Color(0xff767676);
 
 enum SelectionHandle { topLeft, topRight, bottomRight, bottomLeft, rotate }
 
@@ -84,25 +86,30 @@ class LassoOverlay extends StatelessWidget {
     required this.trace,
     required this.frame,
     required this.rotateLabel,
+    this.invertedCanvas = false,
     super.key,
   });
 
   final List<Offset> trace;
   final SelectionFrame? frame;
   final String rotateLabel;
+  final bool invertedCanvas;
 
   @override
   Widget build(BuildContext context) {
     final frame = this.frame;
-    final surface = Theme.of(context).colorScheme.surface;
+    // The optional canvas filter also inverts these controls.
+    final dark =
+        (Theme.of(context).brightness == Brightness.dark) != invertedCanvas;
+    final surface = dark ? Colors.black : Colors.white;
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          CustomPaint(
-            key: frame == null ? null : lassoSelectionKey,
-            painter: _OutlinePainter(trace, frame),
-          ),
+          if (frame == null)
+            CustomPaint(painter: _OutlinePainter(trace))
+          else
+            _SelectionBorder(frame),
           if (frame != null)
             for (final handle in SelectionHandle.values)
               Positioned.fromRect(
@@ -124,7 +131,7 @@ class LassoOverlay extends StatelessWidget {
                       ? Icon(
                           Icons.rotate_right,
                           size: 24,
-                          color: _selectionColor,
+                          color: dark ? Colors.white : Colors.black,
                           semanticLabel: rotateLabel,
                         )
                       : null,
@@ -136,10 +143,59 @@ class LassoOverlay extends StatelessWidget {
   }
 }
 
+class _SelectionBorder extends StatefulWidget {
+  const _SelectionBorder(this.frame);
+  final SelectionFrame frame;
+
+  @override
+  State<_SelectionBorder> createState() => _SelectionBorderState();
+}
+
+class _SelectionBorderState extends State<_SelectionBorder> {
+  final _phase = ValueNotifier<double>(0);
+  Timer? _timer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      // Advance a logical pixel per tick without rebuilding the notebook.
+      _timer ??= Timer.periodic(const Duration(milliseconds: 40), (timer) {
+        _phase.value = timer.tick % _OutlinePainter.period;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _phase.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      key: lassoSelectionKey,
+      painter: _OutlinePainter(
+        widget.frame.corners,
+        frame: widget.frame,
+        phase: _phase,
+      ),
+    ),
+  );
+}
+
 class _OutlinePainter extends CustomPainter {
-  _OutlinePainter(this.trace, this.frame);
+  _OutlinePainter(this.trace, {this.frame, this.phase}) : super(repaint: phase);
+  static const period = 10.0;
   final List<Offset> trace;
   final SelectionFrame? frame;
+  final ValueNotifier<double>? phase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -147,15 +203,32 @@ class _OutlinePainter extends CustomPainter {
       ..color = _selectionColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
+    if (trace.isEmpty) return;
     if (frame case final selection?) {
-      final path = Path()..addPolygon(selection.corners, true);
-      canvas.drawPath(
-        path,
-        Paint()..color = _selectionColor.withValues(alpha: .09),
-      );
-      canvas.drawPath(path, outline);
+      // Submit the whole frame as one draw, even while dragging over ink.
+      // The corners run clockwise, so decreasing the offset reverses motion.
+      final points = <Offset>[];
+      var distance = phase!.value;
+      for (var i = 0; i < trace.length; i++) {
+        final a = trace[i];
+        final edge = trace[(i + 1) % trace.length] - a;
+        final length = edge.distance;
+        if (length == 0) continue;
+        final unit = edge / length;
+        for (
+          var start = -(distance % period);
+          start < length;
+          start += period
+        ) {
+          if (start + 6 <= 0) continue;
+          points.add(a + unit * math.max(0.0, start));
+          points.add(a + unit * math.min(length, start + 6));
+        }
+        distance += length;
+      }
+      canvas.drawPoints(PointMode.lines, points, outline);
       canvas.drawLine(selection.stem, selection.handles.last, outline);
-    } else if (trace.isNotEmpty) {
+    } else {
       final path = Path()..addPolygon(trace, trace.length >= 3);
       for (final metric in path.computeMetrics()) {
         for (var start = 0.0; start < metric.length; start += 9) {
