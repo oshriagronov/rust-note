@@ -168,7 +168,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 On infinite canvases, **Undo** follows **Paper template** directly. Paged notebooks show **Pages** and **Add page** when their respective actions are available.
 
-Before removing the fit button, at [5d1bb81](https://github.com/oshriagronov/rust-note/commit/5d1bb81e291cf3acc6219981889fbf28a6246733), the local pre-merge checks passed. The Rust and Flutter host suites passed. A Flutter widget test verified the left-side toolbar with both page callbacks supplied. The Android 15 RustNoteTablet emulator and iPad Air 11-inch (M4) simulator on iPadOS 27 passed the debug integration suite. Both checked evenly spaced actions in landscape and portrait, including Hebrew RTL, fitting a drawing, and opening, reordering and deleting pages in paged notebooks.
+After removing **Fit drawing** in [8b7d677](https://github.com/oshriagronov/rust-note/commit/8b7d6773ce882757c22989e2e706a7b6cee88be2), the local pre-merge checks passed. The Rust and Flutter host suites passed, including a left-side toolbar widget test with both page callbacks supplied. The Android 15 RustNoteTablet emulator and iPad Air 11-inch (M4) simulator on iPadOS 27 passed the debug integration suite. Both verified even button spacing in landscape and portrait, Hebrew RTL, automatic framing when reopening a canvas, and opening, reordering and deleting pages in paged notebooks.
 
 ### RN-260 toolbar icons
 
