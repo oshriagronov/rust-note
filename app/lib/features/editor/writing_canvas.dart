@@ -1648,6 +1648,13 @@ class WritingCanvasState extends State<WritingCanvas>
                         if ((_usingLasso && _outline.isNotEmpty) ||
                             frame != null)
                           LassoOverlay(
+                            invertedCanvas:
+                                Theme.of(context).brightness ==
+                                    Brightness.dark &&
+                                (_controller
+                                        .editorDefaults
+                                        ?.contentMatchesTheme ??
+                                    false),
                             trace: _outline.map(view.toScreen).toList(),
                             frame: frame,
                             rotateLabel: widget.label(
