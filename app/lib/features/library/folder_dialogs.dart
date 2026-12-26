@@ -96,9 +96,8 @@ Future<NameEdit?> folderDialog(
   required bool nested,
   bool renameOnly = false,
   VoidCallback? onDelete,
-}) => showFadingPopup<NameEdit>(
+}) => showAppDialog<NameEdit>(
   context: context,
-  dialog: true,
   builder: (context) => renameOnly
       ? _NameDialog(
           title: libraryLabel(context, 'Rename folder', 'שינוי שם התיקייה'),
@@ -140,12 +139,7 @@ class _FolderEditorState extends State<_FolderEditor> {
   void save() {
     final title = name.text.trim();
     if (title.isNotEmpty && title.characters.length <= 256) {
-      Navigator.pop(context, (
-        name: title,
-        color: color,
-        emoji: marker,
-        infiniteCanvas: false,
-      ));
+      Navigator.pop(context, (name: title, color: color, emoji: marker));
     }
   }
 

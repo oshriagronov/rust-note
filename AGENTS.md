@@ -38,7 +38,7 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 ## Popup menus
 
-- Use the shared theme and controls in `app/lib/popup_menu.dart` for every popup menu, including settings choices, editor tools and long-press actions. Keep square corners, a thin neutral outline, a near-black surface in dark mode and white in light mode. Avoid local shape, tint or elevation overrides.
+- Use the shared theme and controls in `app/lib/popup_menu.dart` for popup menus, including settings choices and long-press actions, and for non-tool editor dialogs and library rename and deletion dialogs. Open these dialogs with `showAppDialog`. Drawing tool panels such as line style, width and color use their own visual controls and surfaces with the shared fade. Keep square corners, a thin neutral outline, a near-black surface in dark mode and white in light mode. Avoid local shape, tint or elevation overrides.
 - Open menus with `AppMenuButton` or `showAppMenu`. Custom panels use `showFadingPopup`. Fade the whole panel at its final size in 160 ms and honor reduced motion. Avoid unfolding or staggered rows.
 - Use `popupAction` for text-only actions with regular 16 logical pixel labels, 52 logical pixel minimum rows and 24 logical pixels of horizontal padding. Separate related groups with `popupDivider` and isolate Delete at the bottom. Preserve selection indicators and visual tool samples where needed. Mirror alignment in Hebrew.
 - The folder long-press menu is the reference layout. Group Insert folder, then Edit and Rename together, then Delete. Keep the two inset rules and the existing deletion confirmation.

@@ -234,6 +234,8 @@ class EditorController extends ChangeNotifier {
     selectSlot(index);
   }
 
+  int get markerOpacity => opacityFor(highlighterOpacity);
+
   int opacityFor(HighlighterOpacity slot) =>
       _presets[WritingTool.highlighter.name]?.opacityPercents?[slot.index] ??
       slot.defaultPercent;
@@ -625,9 +627,7 @@ class EditorController extends ChangeNotifier {
       pageSize: page.size,
       maxSamples: page.maxStrokeSamples,
       tool: tool,
-      opacity: tool == WritingTool.highlighter
-          ? opacityFor(highlighterOpacity) / 100
-          : null,
+      opacity: tool == WritingTool.highlighter ? markerOpacity / 100 : null,
       width: width,
       rgb: color,
       line: line,

@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
+import '../../popup_menu.dart';
 import '../../rendering/ink_path.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -204,49 +205,26 @@ class _EditorScreenState extends State<EditorScreen> {
     _closePresets();
     _warmup?.cancel();
     _pagesOpen = true;
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    final fade = popupDuration(context);
     final prepared = _pagePreviews.prepare(
       context,
       () => mounted && _pagesOpen,
     );
-    final number = await showGeneralDialog<int>(
+    final number = await showAppDialog<int>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black54,
-      transitionDuration: reduced
-          ? Duration.zero
-          : const Duration(milliseconds: 140),
-      transitionBuilder: (_, animation, _, child) => FadeTransition(
-        opacity: animation.drive(
-          CurveTween(curve: const Interval(0, .55, curve: Curves.easeOutCubic)),
-        ),
-        child: child,
-      ),
-      pageBuilder: (context, _, _) => SafeArea(
-        child: FutureBuilder<void>(
-          future: prepared,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const SizedBox.shrink();
-            }
-            return TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: reduced
-                  ? Duration.zero
-                  : const Duration(milliseconds: 190),
-              curve: Curves.easeOutCubic,
-              builder: (_, progress, child) => Opacity(
-                opacity: (progress * 1.25).clamp(0, 1),
-                child: Transform.scale(
-                  scale: .96 + .04 * progress,
-                  child: child,
-                ),
-              ),
-              child: _pagesDialog(context, label),
-            );
-          },
-        ),
+      builder: (context) => FutureBuilder<void>(
+        future: prepared,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const SizedBox.shrink();
+          }
+          return TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            builder: (_, value, child) => Opacity(opacity: value, child: child),
+            duration: fade,
+            child: _pagesDialog(context, label),
+          );
+        },
       ),
     ).whenComplete(() => _pagesOpen = false);
     if (mounted && number != null) await controller.goToPage(number);
@@ -254,7 +232,6 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _pagesDialog(BuildContext context, EditorLabel label) => Dialog(
     insetPadding: const EdgeInsets.all(20),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     clipBehavior: Clip.antiAlias,
     child: FractionallySizedBox(
       heightFactor: .78,
@@ -281,7 +258,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_inserting || _exporting || !controller.canReopen) return;
     setState(() => _inserting = true);
     try {
-      await showDialog<void>(
+      await showAppDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _TextEntry(
@@ -343,18 +320,20 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(Rect origin, EditorLabel label) async {
     final export = controller.exportPdf;
     if (export == null || !controller.canReopen || _exporting) return;
-    final choice = await showModalBottomSheet<ShareChoice>(
+    final choice = await showAppDialog<ShareChoice>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxWidth: 560),
-      builder: (_) => ShareSheet(
-        controller: controller,
-        title: controller.page.title,
-        canvas: controller.infiniteCanvas,
-        allowNote: controller.exportNote != null,
-        label: label,
+      builder: (context) => Dialog(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: ShareSheet(
+            controller: controller,
+            title: controller.page.title,
+            canvas: controller.infiniteCanvas,
+            allowNote: controller.exportNote != null,
+            label: label,
+          ),
+        ),
       ),
     );
     if (!mounted || choice == null || !controller.canReopen) return;

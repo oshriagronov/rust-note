@@ -1,0 +1,105 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../popup_menu.dart';
+import 'library_settings.dart';
+
+enum NotebookType { pages, canvas }
+
+class NotebookCreationButton extends StatefulWidget {
+  const NotebookCreationButton({super.key, required this.onSelected});
+
+  final ValueChanged<NotebookType>? onSelected;
+
+  @override
+  State<NotebookCreationButton> createState() => _NotebookCreationButtonState();
+}
+
+class _NotebookCreationButtonState extends State<NotebookCreationButton> {
+  final _anchor = LayerLink();
+  static const _blue = Color(0xff5da9f3);
+
+  Future<void> _choose(BuildContext context) async {
+    final type = await showFadingPopup<NotebookType>(
+      context: context,
+      builder: (context) => CompositedTransformFollower(
+        link: _anchor,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topRight,
+        followerAnchor: Alignment.bottomRight,
+        offset: const Offset(0, -10),
+        child: Align(
+          alignment: Alignment.bottomRight,
+          child: Padding(
+            padding: const EdgeInsets.only(
+              left: 2 * kFloatingActionButtonMargin,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              textDirection: TextDirection.ltr,
+              spacing: 10,
+              children: [
+                _action(
+                  context,
+                  NotebookType.canvas,
+                  Icons.border_outer,
+                  libraryLabel(context, 'Infinite canvas', 'קנבס אינסופי'),
+                ),
+                _action(
+                  context,
+                  NotebookType.pages,
+                  Icons.edit_square,
+                  libraryLabel(context, 'Create Note', 'יצירת מחברת'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (type != null && context.mounted) widget.onSelected?.call(type);
+  }
+
+  Widget _action(
+    BuildContext context,
+    NotebookType type,
+    IconData icon,
+    String label,
+  ) {
+    final pages = type == NotebookType.pages;
+    return ElevatedButton.icon(
+      onPressed: () => Navigator.pop(context, type),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: pages ? _blue : const Color(0xff132330),
+        foregroundColor: pages ? Colors.black : Colors.white,
+        iconColor: pages ? Colors.black : _blue,
+        iconSize: 24,
+        minimumSize: const Size(0, 58),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+        shape: const StadiumBorder(),
+        textStyle: TextStyle(
+          fontSize: 16,
+          fontWeight: pages ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
+      icon: Icon(icon),
+      label: Text(label),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => CompositedTransformTarget(
+    link: _anchor,
+    child: SizedBox.square(
+      dimension: 64,
+      child: FloatingActionButton(
+        tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
+        onPressed: widget.onSelected == null ? null : () => _choose(context),
+        shape: const CircleBorder(),
+        backgroundColor: _blue,
+        foregroundColor: Colors.black,
+        child: const Icon(Icons.add, size: 28),
+      ),
+    ),
+  );
+}
