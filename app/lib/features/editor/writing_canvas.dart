@@ -469,14 +469,6 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
-  void fitCanvas() {
-    final view = _document;
-    if (view == null) return;
-    _settle(
-      DocumentView.open(view.layout, view.viewport, 0, content: _canvasContent),
-    );
-  }
-
   void _scroll(DocumentView view, Offset delta) {
     _settle(view.zoomAndPan(Offset.zero, delta, 1, _controller.pageNumber - 1));
   }

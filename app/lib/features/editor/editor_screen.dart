@@ -516,8 +516,6 @@ class _EditorScreenState extends State<EditorScreen> {
                             child: EditorActions(
                               controller: controller,
                               label: label,
-                              onFitCanvas: () =>
-                                  _canvas.currentState?.fitCanvas(),
                               onOpenPages: () => _openPages(label),
                               exporting: _exporting,
                               inserting: _inserting,
