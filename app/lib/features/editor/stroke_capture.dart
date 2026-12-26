@@ -96,9 +96,8 @@ class StrokeCapture {
   InkPath? correctedPreview;
   InkPath get visiblePreview => correctedPreview ?? preview;
   final List<PointerSample> _samples = [];
-  double _patternUntilNext = 0;
-  bool _patternDrawing = false;
-  int _patternTransitions = 0;
+  StrokeInput? _outline;
+  late final _pattern = _Pattern(preview, line, width, width);
 
   PointerSample get lastSample => _samples.last;
   bool get hasMovement => _samples
@@ -143,42 +142,61 @@ class StrokeCapture {
     if (tool == WritingTool.eraser) return true;
     final point = Offset(x, y);
     if (line == StrokeLine.dashed || line == StrokeLine.dotted) {
-      _appendPattern(point, last);
+      _pattern.add(point);
     } else {
       preview.add(point, paintedWidth(width, line, pressure) / 2);
     }
     return true;
   }
 
-  void _appendPattern(Offset point, PointerSample? last) {
-    final dotted = line == StrokeLine.dotted;
-    final radius = width / 2;
-    if (last == null) {
-      preview.add(point, radius);
-      _patternDrawing = !dotted;
-      _patternUntilNext = width * (dotted ? 2.2 : 2.5);
-      return;
+  // Tripling interior vertices anchors the middle sample while Rust smooths
+  // its two neighbours along the incoming and outgoing edges. This preserves
+  // the exact centerline, including acute star tips and arrow reversals.
+  bool correctOutline(List<Offset> points, double diameter) {
+    if (points.length * 3 - 4 > maxSamples) return false;
+    final fitted = InkPath(brush: tool.brush, rgb: rgb, opacity: opacity);
+    final patterned = line == StrokeLine.dashed || line == StrokeLine.dotted;
+    final style = patterned ? line : StrokeLine.fixed;
+    final vertices = [
+      for (final p in points)
+        Offset(
+          p.dx.clamp(0.0, pageSize.width),
+          p.dy.clamp(0.0, pageSize.height),
+        ),
+    ];
+    double length = 0;
+    for (var i = 1; i < vertices.length; i++) {
+      length += (vertices[i] - vertices[i - 1]).distance;
     }
-    final start = Offset(last.x, last.y);
-    final delta = point - start;
-    final distance = delta.distance;
-    if (distance == 0 || _patternTransitions >= 8192) return;
-    while (_patternUntilNext <= distance && _patternTransitions < 8192) {
-      final boundary = start + delta * (_patternUntilNext / distance);
-      if (!_patternDrawing) preview.startSegment();
-      preview.add(boundary, radius);
-      if (!dotted) _patternDrawing = !_patternDrawing;
-      _patternUntilNext +=
-          width *
-          (dotted
-              ? 2.2
-              : _patternDrawing
-              ? 2.5
-              : 1.8);
-      _patternTransitions++;
+    if (length == 0) return false;
+    // Match the maximum repeat count in notebook/src/ink.rs.
+    final spacing = math.max(
+      diameter,
+      length / (4096 * (style == StrokeLine.dotted ? 2.2 : 4.3)),
+    );
+    final pattern = _Pattern(fitted, style, diameter, spacing);
+    final samples = <PointerSample>[];
+    for (var i = 0; i < vertices.length; i++) {
+      final p = vertices[i];
+      if (patterned) {
+        pattern.add(p);
+      } else {
+        fitted.add(p, diameter / 2);
+      }
+      final sample = PointerSample(x: p.dx, y: p.dy, pressure: 1, timeMs: 0);
+      samples.add(sample);
+      if (i > 0 && i < vertices.length - 1) samples.addAll([sample, sample]);
     }
-    if (_patternDrawing) preview.add(point, radius);
-    _patternUntilNext -= distance;
+    _outline = StrokeInput(
+      width: diameter,
+      rgb: rgb,
+      opacity: opacity,
+      brush: tool.brush,
+      line: style,
+      samples: samples,
+    );
+    correctedPreview = fitted;
+    return true;
   }
 
   double _pressure(PointerEvent event) {
@@ -193,12 +211,57 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
-  StrokeInput finish() => StrokeInput(
-    width: width,
-    rgb: rgb,
-    opacity: opacity,
-    brush: tool.brush,
-    line: line,
-    samples: _samples,
-  );
+  StrokeInput finish() =>
+      _outline ??
+      StrokeInput(
+        width: width,
+        rgb: rgb,
+        opacity: opacity,
+        brush: tool.brush,
+        line: line,
+        samples: _samples,
+      );
+}
+
+class _Pattern {
+  _Pattern(this.preview, this.line, this.width, this.spacing);
+  final InkPath preview;
+  final StrokeLine line;
+  final double width, spacing;
+  Offset? _previous;
+  double _patternUntilNext = 0;
+  bool _patternDrawing = false;
+  int _patternTransitions = 0;
+
+  void add(Offset point) {
+    final start = _previous;
+    _previous = point;
+    final dotted = line == StrokeLine.dotted;
+    final radius = width / 2;
+    if (start == null) {
+      preview.add(point, radius);
+      _patternDrawing = !dotted;
+      _patternUntilNext = spacing * (dotted ? 2.2 : 2.5);
+      return;
+    }
+    final delta = point - start;
+    final distance = delta.distance;
+    if (distance == 0 || _patternTransitions >= 8192) return;
+    while (_patternUntilNext <= distance && _patternTransitions < 8192) {
+      final boundary = start + delta * (_patternUntilNext / distance);
+      if (!_patternDrawing) preview.startSegment();
+      preview.add(boundary, radius);
+      if (!dotted) _patternDrawing = !_patternDrawing;
+      _patternUntilNext +=
+          spacing *
+          (dotted
+              ? 2.2
+              : _patternDrawing
+              ? 2.5
+              : 1.8);
+      _patternTransitions++;
+    }
+    if (_patternDrawing) preview.add(point, radius);
+    _patternUntilNext -= distance;
+  }
 }

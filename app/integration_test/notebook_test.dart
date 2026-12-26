@@ -1520,6 +1520,115 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('patterned hold corrections survive lift and restart', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    const title = 'Patterned symbols';
+    await library.create(title: title);
+    library.dispose();
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text(title));
+    await _waitFor(tester, _canvas);
+    final controller = tester.widget<EditorScreen>(_editor).controller;
+    final center = tester.getCenter(_canvas);
+    final previews = <Path>[];
+    // Compare actual painted coverage, including the gaps. Rust can
+    // subdivide the same visible dash into several vector segments.
+    void checkOutline(Path preview, Path saved) {
+      final bounds = preview.getBounds();
+      int marked = 0, changed = 0;
+      for (double y = bounds.top; y <= bounds.bottom; y += 2) {
+        for (double x = bounds.left; x <= bounds.right; x += 2) {
+          final point = Offset(x, y);
+          final hit = preview.contains(point);
+          if (hit) marked++;
+          if (hit != saved.contains(point)) changed++;
+        }
+      }
+      expect(marked, greaterThan(10));
+      expect(changed, lessThanOrEqualTo(1 + marked * .02));
+    }
+
+    for (final style in [StrokeLine.dashed, StrokeLine.dotted]) {
+      controller.selectLine(style);
+      controller.selectWidth(4);
+      for (final points in const [
+        [
+          Offset(-65, -50),
+          Offset(65, -50),
+          Offset(65, 50),
+          Offset(-65, 50),
+          Offset(-65, -50),
+        ],
+        [
+          Offset(-70, 0),
+          Offset(-6, 3),
+          Offset(50, 0),
+          Offset(21, -19),
+          Offset(49, 2),
+          Offset(19, 16),
+        ],
+        [
+          Offset(0, -50),
+          Offset(30, 42),
+          Offset(-48, -16),
+          Offset(46, -14),
+          Offset(-30, 39),
+          Offset(0, -50),
+        ],
+        [
+          Offset(0, -26),
+          Offset(15, -42),
+          Offset(35, -42),
+          Offset(50, -26),
+          Offset(51, -10),
+          Offset(42, 10),
+          Offset(0, 50),
+          Offset(-39, 13),
+          Offset(-50, -10),
+          Offset(-49, -30),
+          Offset(-33, -43),
+          Offset(-14, -42),
+          Offset(0, -26),
+        ],
+      ]) {
+        final pen = await tester.startGesture(
+          center + points.first,
+          kind: PointerDeviceKind.stylus,
+        );
+        for (final p in points.skip(1)) {
+          await pen.moveTo(center + p);
+        }
+        final raw = controller.preview.value.single;
+        await _waitUntil(tester, () => controller.preview.value.single != raw);
+        final fitted = controller.preview.value.single.path;
+        previews.add(fitted);
+        await pen.up();
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.committed.value, hasLength(previews.length));
+        checkOutline(fitted, controller.committed.value.last.path);
+      }
+    }
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text(title));
+    await _waitFor(tester, _canvas);
+    final saved = tester
+        .widget<EditorScreen>(_editor)
+        .controller
+        .committed
+        .value;
+    expect(saved, hasLength(previews.length));
+    for (final (i, preview) in previews.indexed) {
+      checkOutline(preview, saved[i].path);
+    }
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets(
     'pen shapes and highlighter lines stay fixed through lift and reopen',
     (tester) async {

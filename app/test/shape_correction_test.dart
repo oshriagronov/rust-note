@@ -4,29 +4,163 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/shape_correction.dart';
 
+ShapeFit? recognize(
+  List<Offset> path, {
+  StrokeLine style = StrokeLine.fixed,
+  double width = 4,
+  bool highlighter = false,
+  bool lines = true,
+  bool shapes = true,
+}) {
+  final fit = recognizeShape(
+    StrokeInput(
+      width: width,
+      rgb: 0,
+      opacity: 1,
+      brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
+      line: style,
+      samples: [
+        for (final p in path)
+          PointerSample(x: p.dx, y: p.dy, pressure: 1, timeMs: 0),
+      ],
+    ),
+    1,
+    lines: lines,
+    shapes: shapes,
+  );
+  return fit;
+}
+
 ShapeInput? fit(
   List<Offset> path, {
   bool highlighter = false,
   bool lines = true,
   bool shapes = true,
-}) => recognizeShape(
-  StrokeInput(
-    width: 4,
-    rgb: 0,
-    opacity: 1,
-    brush: highlighter ? InkBrush.highlighter : InkBrush.pen,
-    line: StrokeLine.fixed,
-    samples: [
-      for (final p in path)
-        PointerSample(x: p.dx, y: p.dy, pressure: 1, timeMs: 0),
-    ],
-  ),
-  1,
-  lines: lines,
-  shapes: shapes,
-);
+}) {
+  final result = recognize(
+    path,
+    highlighter: highlighter,
+    lines: lines,
+    shapes: shapes,
+  );
+  return result == null ? null : (result as GeometryFit).shape;
+}
 
 void main() {
+  const heart = [
+    Offset(0, -26),
+    Offset(15, -42),
+    Offset(35, -42),
+    Offset(50, -26),
+    Offset(51, -10),
+    Offset(42, 10),
+    Offset(0, 50),
+    Offset(-39, 13),
+    Offset(-50, -10),
+    Offset(-49, -30),
+    Offset(-33, -43),
+    Offset(-14, -42),
+    Offset(0, -26),
+  ];
+  const star = [
+    Offset(0, -52),
+    Offset(13, -16),
+    Offset(50, -15),
+    Offset(21, 6),
+    Offset(30, 42),
+    Offset(1, 21),
+    Offset(-29, 41),
+    Offset(-20, 7),
+    Offset(-47, -16),
+    Offset(-13, -17),
+    Offset(0, -52),
+  ];
+  const crossing = [
+    Offset(0, -50),
+    Offset(30, 42),
+    Offset(-48, -16),
+    Offset(46, -14),
+    Offset(-30, 39),
+    Offset(0, -50),
+  ];
+  const arrow = [
+    Offset(-70, 0),
+    Offset(-6, 3),
+    Offset(50, 0),
+    Offset(21, -19),
+    Offset(49, 2),
+    Offset(19, 16),
+  ];
+  for (final (name, path, count) in [
+    ('arrow', arrow, 5),
+    ('heart', heart, 65),
+    ('star', star, 11),
+    ('crossing star', crossing, 6),
+  ]) {
+    test(
+      'rough $name preserves orientation and handles either drawing direction',
+      () {
+        for (final scale in [.6, 1.7]) {
+          for (final rotation in [0.0, .7, 2.8, 4.6]) {
+            Offset map(Offset p) =>
+                const Offset(200, 200) +
+                Offset.fromDirection(
+                  p.direction + rotation,
+                  p.distance * scale,
+                );
+            final trace = path.map(map).toList();
+            for (final input in [
+              trace,
+              trace.reversed.toList(),
+              if (name != 'arrow') [...trace.skip(2), ...trace.skip(1).take(2)],
+            ]) {
+              final result = recognize(input, lines: false);
+              expect(
+                result,
+                isA<OutlineFit>(),
+                reason: '$name $rotation $scale',
+              );
+              final outline = (result as OutlineFit).points;
+              expect(outline, hasLength(count));
+              if (name == 'arrow') {
+                expect(outline.first, trace.first);
+                expect((outline[1] - trace[2]).distance, lessThan(4));
+                expect(outline[1], outline[3]);
+              } else {
+                expect((outline.first - outline.last).distance, lessThan(.001));
+                final tip = name == 'heart' ? trace[6] : trace.first;
+                expect(
+                  outline.any((p) => (p - tip).distance < 12 * scale),
+                  isTrue,
+                );
+              }
+            }
+          }
+        }
+        expect(recognize(path, shapes: false), isNull);
+        expect(recognize(path.map((p) => p * .12).toList()), isNull);
+      },
+    );
+  }
+  test('each patterned arrow retraces the first wing in phase', () {
+    for (final style in [StrokeLine.dotted, StrokeLine.dashed]) {
+      final points = (recognize(arrow, style: style) as OutlineFit).points;
+      final turn =
+          (points[0] - points[1]).distance + (points[1] - points[2]).distance;
+      final dotted = style == StrokeLine.dotted;
+      final phases = (turn - (dotted ? 0 : 5)) / (dotted ? 4.4 : 8.6);
+      expect(phases, closeTo(phases.round(), .001));
+    }
+  });
+  test('a plain oval and a pentagon are not new symbols', () {
+    for (final n in [5, 40]) {
+      final ring = [
+        for (int i = 0; i <= n; i++)
+          Offset.fromDirection(i * math.pi * 2 / n, 60),
+      ];
+      expect(recognize(ring), isNot(isA<OutlineFit>()));
+    }
+  });
   const line = [Offset(0, 15), Offset(30, 20), Offset(60, 2), Offset(110, 15)];
   const rectangle = [
     Offset(10, 10),

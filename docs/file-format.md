@@ -61,6 +61,8 @@ Rendering keeps each endpoint and moves each interior point toward its adjacent-
 
 Fountain and pencil strokes store the brush and explicit line style alongside the original samples. Fountain sweeps a nib tilted 30 degrees above horizontal with a round core 18% of the selected diameter. Pencil layers deterministic grain at 100%, 91%, 82%, 71% and 55% of the stroke diameter, with a grain spacing of 0.2 page units. Existing pencil records use the updated texture without migration. Neither texture data nor nib polygons are stored.
 
+Corrected arrows, stars and hearts, and any dotted or dashed corrected outline, use the existing ink record without a `shape` field. Each interior vertex occurs three times so smoothing keeps the center sample on the corner. The whole outline has one ID and uses the normal stroke limits and line style.
+
 Geometric elements use the same record and sequence, with an additional `shape` field of `line`, `rectangle`, `ellipse`, or `triangle`. Shape samples have pressure 1, time 0, and no stylus angles. A line connects two endpoints. A rectangle or ellipse uses two opposite corners of its bounds. Equal dimensions represent squares and circles. A triangle stores three non-collinear vertices. Rendering closes its third edge back to the first vertex. Builds before RN-205 need an update to open notebooks or backups containing triangles. Shapes use a fixed-width outline and skip freehand smoothing. Their generated outline points count toward the notebook's point limit. App builds that predate shapes need an update to read these records.
 
 ## Text and image records

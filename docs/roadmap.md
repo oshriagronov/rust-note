@@ -60,6 +60,12 @@ No active tasks.
 
 ## Active task details
 
+### RN-235 shape correction
+
+Draw a five-point outline or crossing star, a heart, or an arrow in one stroke and hold for 500 ms. For arrows, draw the shaft to the tip, draw one wing, return to the tip and draw the other wing. The reverse drawing order also works.
+
+Local Flutter formatting, analysis, shape recognition and editor tests passed. Coverage includes rotated and reversed traces, small marks, handwriting, existing shapes, lift drift and patterned stroke submission. A Flutter render confirmed separate dots and dashes on the retraced arrowhead. The new tablet test for preview, commit and reopen is pending on Android and iPad.
+
 ### RN-242 notebook audio
 
 - Place a recording control in the editor toolbar. Show the active recording state and provide stop and pause controls while leaving the writing tools usable.
