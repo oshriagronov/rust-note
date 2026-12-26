@@ -369,11 +369,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Pages'), findsNothing);
     expect(find.byTooltip('Add page'), findsNothing);
-    final fit = tester.getRect(find.byTooltip('Fit drawing'));
-    expect(fit.right, lessThan(tester.getCenter(find.byType(EditorScreen)).dx));
+    expect(find.byTooltip('Fit drawing'), findsNothing);
     final paper = tester.getCenter(find.byTooltip('Paper template'));
     final undo = tester.getCenter(find.byTooltip('Undo'));
-    expect(fit.center, Offset.lerp(paper, undo, 0.5));
+    final redo = tester.getCenter(find.byTooltip('Redo'));
+    expect(undo.dx, lessThan(tester.getCenter(find.byType(EditorScreen)).dx));
+    expect(undo, Offset.lerp(paper, redo, 0.5));
   });
 
   testWidgets('Pages reveals ready thumbnails together and reuses them', (

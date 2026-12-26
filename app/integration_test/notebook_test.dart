@@ -93,15 +93,15 @@ void _expectPageActions(WidgetTester tester, {required bool canvas}) {
       find.byTooltip(rtl ? hebrew : english);
   final pages = action('Pages', 'עמודים');
   final add = action('Add page', 'הוספת עמוד');
-  final fit = action('Fit drawing', 'התאמת הציור למסך');
+  expect(action('Fit drawing', 'התאמת הציור למסך'), findsNothing);
   expect(pages, canvas ? findsNothing : findsOneWidget);
   expect(add, canvas ? findsNothing : findsOneWidget);
-  expect(fit, canvas ? findsOneWidget : findsNothing);
 
   final buttons = [
     action('Paper template', 'תבנית נייר'),
-    if (canvas) fit else ...[pages, add],
+    if (!canvas) ...[pages, add],
     action('Undo', 'ביטול'),
+    action('Redo', 'ביצוע חוזר'),
   ];
   final first = tester.getCenter(buttons.first);
   final spacing = tester.getCenter(buttons[1]).dy - first.dy;
@@ -1293,23 +1293,22 @@ void main() {
       await tester.pump();
       await draw();
     }
-    final surface = tester.state<WritingCanvasState>(
-      find.byType(WritingCanvas),
-    );
-    final beforeFit = surface.photoPlacement!.center;
-    await _tap(tester, find.byTooltip('Fit drawing'));
-    final afterFit = surface.photoPlacement!.center;
-    expect(afterFit, isNot(beforeFit));
     final bounds = controller.committed.value
         .map((mark) => mark.bounds)
         .toList();
-    final content = bounds.reduce((a, b) => a.expandToInclude(b));
-    expect((afterFit - content.center).distance, lessThan(.01));
     await _returnToLibrary(tester);
     await _tap(tester, find.text(canvasTitle));
     await _waitFor(tester, _canvas);
     final reopened = tester.widget<EditorScreen>(_editor).controller;
     expect(reopened.infiniteCanvas, isTrue);
+    final surface = tester.state<WritingCanvasState>(
+      find.byType(WritingCanvas),
+    );
+    final content = bounds.reduce((a, b) => a.expandToInclude(b));
+    expect(
+      (surface.photoPlacement!.center - content.center).distance,
+      lessThan(.01),
+    );
     binding.platformDispatcher.localesTestValue = const [Locale('he')];
     tester.view.physicalSize = const Size(800, 1200);
     await tester.pumpAndSettle();

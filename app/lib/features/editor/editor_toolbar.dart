@@ -191,7 +191,6 @@ class EditorActions extends StatelessWidget {
   const EditorActions({
     required this.controller,
     required this.label,
-    required this.onFitCanvas,
     required this.onOpenPages,
     required this.exporting,
     required this.onExport,
@@ -201,7 +200,6 @@ class EditorActions extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
-  final VoidCallback onFitCanvas;
   final VoidCallback onOpenPages;
   final bool exporting;
   final bool inserting;
@@ -242,16 +240,7 @@ class EditorActions extends StatelessWidget {
                   }
                 : null,
           ),
-          if (controller.infiniteCanvas)
-            IconButton(
-              style: stable,
-              tooltip: label('Fit drawing', 'התאמת הציור למסך'),
-              onPressed: !exporting && !inserting && controller.canReopen
-                  ? onFitCanvas
-                  : null,
-              icon: const Icon(Icons.fit_screen_outlined),
-            )
-          else ...[
+          if (!controller.infiniteCanvas) ...[
             if (controller.loadPagePreview != null)
               IconButton(
                 style: stable,

@@ -166,9 +166,9 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-259 canvas toolbar
 
-Infinite canvases show **Fit drawing** between **Paper template** and **Undo**. Paged notebooks show **Pages** and **Add page** when their respective actions are available.
+On infinite canvases, **Undo** follows **Paper template** directly. Paged notebooks show **Pages** and **Add page** when their respective actions are available.
 
-At [5d1bb81](https://github.com/oshriagronov/rust-note/commit/5d1bb81e291cf3acc6219981889fbf28a6246733), the local pre-merge checks passed. The Rust and Flutter host suites passed. A Flutter widget test verified the left-side toolbar with both page callbacks supplied. The Android 15 RustNoteTablet emulator and iPad Air 11-inch (M4) simulator on iPadOS 27 passed the debug integration suite. Both checked evenly spaced actions in landscape and portrait, including Hebrew RTL, fitting a drawing, and opening, reordering and deleting pages in paged notebooks.
+Before removing the fit button, at [5d1bb81](https://github.com/oshriagronov/rust-note/commit/5d1bb81e291cf3acc6219981889fbf28a6246733), the local pre-merge checks passed. The Rust and Flutter host suites passed. A Flutter widget test verified the left-side toolbar with both page callbacks supplied. The Android 15 RustNoteTablet emulator and iPad Air 11-inch (M4) simulator on iPadOS 27 passed the debug integration suite. Both checked evenly spaced actions in landscape and portrait, including Hebrew RTL, fitting a drawing, and opening, reordering and deleting pages in paged notebooks.
 
 ### RN-260 toolbar icons
 
@@ -403,7 +403,7 @@ Host tests covered early release, jitter, movement, cancellation, an irregular s
 
 ### RN-206 infinite canvas
 
-Enable **Infinite canvas** when creating a notebook. The 32,768 × 32,768 canvas starts at its center and supports panning in all directions and pinch zoom up to 8×. Panning stays close to the drawing and expands as you write. The minimum zoom is 50% or the scale needed to fit larger drawings, whichever is smaller. **Fit drawing** and reopening frame the saved content. The PDF contains one cropped page with grid-aligned padding and a maximum side of 14,400 points. A blank canvas exports a 768 × 1024 sheet.
+Enable **Infinite canvas** when creating a notebook. The 32,768 × 32,768 canvas starts at its center and supports panning in all directions and pinch zoom up to 8×. Panning stays close to the drawing and expands as you write. The minimum zoom is 50% or the scale needed to fit larger drawings, whichever is smaller. Reopening frames the saved content. The PDF contains one cropped page with grid-aligned padding and a maximum side of 14,400 points. A blank canvas exports a 768 × 1024 sheet.
 
 All 15 integration tests passed on the isolated Android 15 tablet emulator and the iPad Air 11-inch (M4) simulator on iPadOS 27.0. The canvas test drew at the center at 1× and 2× and at the moving pan limits in all four directions. It checked bounds after reopening, restored all six strokes from a portable backup, verified their coordinates and lengths, and exported the restored canvas to PDF.
 
@@ -445,7 +445,7 @@ The Pages menu inserts a blank page or duplicate after the selected sheet, sets 
 
 ### RN-210 editor motion
 
-Single-finger swipes glide across continuous pages and the infinite canvas. Pinch and drag stay under direct touch control. Fit drawing animates zoom and position together. New contact interrupts motion before the editor maps input to paper. Tool presets fade and slide, and the photo and laser size popups use shorter transitions.
+Single-finger swipes glide across continuous pages and the infinite canvas. Pinch and drag stay under direct touch control. New contact interrupts motion before the editor maps input to paper. Tool presets fade and slide, and the photo and laser size popups use shorter transitions.
 
 All 50 Flutter host tests, all 18 debug integration tests on each tablet and the Android profile suite passed. Host checks interrupted a glide with a stylus and checked preset opacity and hit testing during transitions. Both tablet suites toggled Flutter’s reduced-motion setting, checked swipe travel and menu durations, verified that closing presets reject taps, centered the canvas artwork, preserved page-relative ink through pinch and pan and scrolled dense pages in both orientations. Android debug and unsigned iOS debug builds passed. Physical devices and signing were not tested.
 
