@@ -65,6 +65,8 @@ For two-button Xiaomi pens, identify the lower button while preserving the upper
 
 On a Redmi Pad 2 Pro (25099RP13G, Android 16, HyperOS 3), the NVTCapacitivePen diagnostic showed no barrel mask. Short lower-button taps produced Page Down (93/109) during hover and contact, from vendor 34 and product 20099. The upper button sent Page Up (92/104). Holding the lower button can open Quick Notes. Test a short tap to toggle the eraser and another to restore the previous tool. Physical verification in Rust Note on both tablets is pending.
 
+Local Flutter editor tests, formatting and analysis passed. A local Kotlin harness replayed the measured 102 ms and 149 ms taps and rejected unrelated keyboards, upper-button events, repeats, cancelled presses, focus loss and a two-second hold. These simulated inputs do not verify physical button delivery in Rust Note.
+
 ### RN-242 notebook audio
 
 - Place a recording control in the editor toolbar. Show the active recording state and provide stop and pause controls while leaving the writing tools usable.
