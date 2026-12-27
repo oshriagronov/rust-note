@@ -174,6 +174,8 @@ The isolated Android 15 tablet emulator and iPad Air 11-inch simulator passed th
 
 The follow-up integration checks on both tablets leave control points hidden after stylus selection and a stylus tap. A finger tap on the selected outline or directly on unselected ink reveals them. Double-tapping a group preserves all selected elements for Cut. Host checks cover fixed-width previews, eraser hit testing, old transform journals, copy and paste, undo, redo, reopening and PDF line widths.
 
+At `07383a6`, the full host, Android tablet emulator and iPad simulator suites passed. Page and zoomed canvas tests verified that direct finger taps and taps on a lasso-selected stroke switch to points alone. They check that the lasso border, corners, rotation handle and action menu stay hidden before, during and after a point drag. A widget test double-taps ink with Pen and Lasso active and dismisses points by tapping blank paper.
+
 ### RN-235 shape correction
 
 Draw a five-point outline or crossing star, a heart, or an arrow in one stroke and hold for 500 ms. For arrows, draw the shaft to the tip, draw one wing, return to the tip and draw the other wing. The reverse drawing order also works.
