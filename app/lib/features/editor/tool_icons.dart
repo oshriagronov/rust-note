@@ -11,7 +11,7 @@ class _ToolIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final outline = Theme.of(context).colorScheme.onSurface;
     return CustomPaint(
-      size: const Size.square(40),
+      size: const Size.square(36),
       painter: _ToolPainter(
         tool,
         outline.withValues(alpha: IconTheme.of(context).color?.a ?? 1),

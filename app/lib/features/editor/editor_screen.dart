@@ -446,10 +446,9 @@ class _EditorScreenState extends State<EditorScreen> {
                     onExport: (rect) => _export(rect, label),
                   );
                   final railOnLeft = controller.leftHanded;
-                  final narrow = !atTop && bounds.maxWidth < 600;
-                  final railSharesLeadingSide = railOnLeft != he;
-                  final symmetricInset =
-                      !atTop && !narrow && railSharesLeadingSide;
+                  final reserveRail =
+                      !atTop && (railOnLeft != he || bounds.maxWidth < 600);
+                  const railInset = 10 + EditorToolbar.sideInset;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -495,12 +494,8 @@ class _EditorScreenState extends State<EditorScreen> {
                       if (!_focus)
                         Positioned(
                           top: 10,
-                          left: symmetricInset || narrow && railOnLeft
-                              ? 62
-                              : 10,
-                          right: symmetricInset || narrow && !railOnLeft
-                              ? 62
-                              : 10,
+                          left: reserveRail && railOnLeft ? railInset : 10,
+                          right: reserveRail && !railOnLeft ? railInset : 10,
                           child: AbsorbPointer(
                             absorbing: _inserting,
                             child: EditorToolbar(

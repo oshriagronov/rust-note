@@ -14,6 +14,8 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/features/editor/editor_toolbar.dart'
+    show EditorPalette;
 import 'package:rust_note/features/library/editor_settings.dart';
 import 'package:rust_note/features/editor/eraser_preview.dart';
 import 'package:rust_note/features/editor/laser.dart';
@@ -340,48 +342,91 @@ void main() {
   });
 
   for (final rtl in [false, true]) {
-    testWidgets('top notebook toolbar adapts to rotation (RTL: $rtl)', (
-      tester,
-    ) async {
-      final controller = EditorController(
-        page: _blankPage,
-        editorDefaults: defaultEditor.copyWith(toolbarAtTop: true),
-        commitStroke: (_) => fail('unexpected stroke'),
-        reopenPage: () async => _blankPage,
-        loadPagePreview: (_) => fail('unexpected preview'),
-        exportPdf: (_) => fail('unexpected export'),
-        addPage: () => fail('unexpected page'),
-      );
-      addTearDown(controller.dispose);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.binding.setSurfaceSize(const Size(1194, 834));
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: Locale(rtl ? 'he' : 'en'),
-          supportedLocales: const [Locale('en'), Locale('he')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: EditorScreen(controller: controller, showLibrary: true),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final pen = find.byTooltip(rtl ? 'עט' : 'Pen');
-      final pages = find.byTooltip(rtl ? 'עמודים' : 'Pages');
-      final share = find.byTooltip(rtl ? 'שיתוף' : 'Share');
-      for (final width in [1194.0, 834.0, 360.0]) {
-        await tester.binding.setSurfaceSize(
-          Size(width, width == 1194 ? 834 : 1194),
+    for (final top in [false, true]) {
+      testWidgets('compact toolbars adapt to rotation (top: $top, RTL: $rtl)', (
+        tester,
+      ) async {
+        final controller = EditorController(
+          page: _blankPage,
+          editorDefaults: defaultEditor.copyWith(toolbarAtTop: top),
+          commitText: (_, _, _, _) => fail('unexpected text'),
+          commitImage: (_, _) => fail('unexpected image'),
+          commitStroke: (_) => fail('unexpected stroke'),
+          reopenPage: () async => _blankPage,
+          loadPagePreview: (_) => fail('unexpected preview'),
+          exportPdf: (_) => fail('unexpected export'),
+          addPage: () => fail('unexpected page'),
+        );
+        addTearDown(controller.dispose);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(1194, 834));
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: Locale(rtl ? 'he' : 'en'),
+            supportedLocales: const [Locale('en'), Locale('he')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: EditorScreen(controller: controller, showLibrary: true),
+          ),
         );
         await tester.pumpAndSettle();
-        final first = tester.getCenter(pages);
-        final last = tester.getCenter(share);
-        expect(first.dy, last.dy);
-        expect(first.dx > last.dx, rtl);
-        expect(first.dy <= tester.getCenter(pen).dy, isTrue);
-        expect(pages.hitTestable(), findsOneWidget);
-        expect(share.hitTestable(), findsOneWidget);
-        expect(pen.hitTestable(), findsOneWidget);
-      }
-    });
+        final pen = find.byTooltip(rtl ? 'עט' : 'Pen');
+        final pages = find.byTooltip(rtl ? 'עמודים' : 'Pages');
+        final share = find.byTooltip(rtl ? 'שיתוף' : 'Share');
+        for (final width in [1194.0, 834.0, 800.0, 768.0, 360.0]) {
+          await tester.binding.setSurfaceSize(
+            Size(width, width == 1194 ? 834 : 1194),
+          );
+          await tester.pumpAndSettle();
+          final first = tester.getCenter(pages);
+          final last = tester.getCenter(share);
+          final writing = tester.getRect(
+            find.ancestor(of: pen, matching: find.byType(EditorPalette)),
+          );
+          final actions = tester.getRect(
+            find.ancestor(of: pages, matching: find.byType(EditorPalette)),
+          );
+          expect(writing.size, const Size(432, 48));
+          expect(actions.size, top ? const Size(288, 48) : const Size(48, 288));
+          final visible = width == 360
+              ? tester.getRect(
+                  find.ancestor(
+                    of: pen,
+                    matching: find.byType(SingleChildScrollView),
+                  ),
+                )
+              : writing;
+          expect(visible.overlaps(actions), isFalse);
+          if (top) {
+            expect(first.dy, last.dy);
+            expect(first.dx > last.dx, rtl);
+            expect(writing.top, actions.top + (width < 800 ? 54 : 0));
+          } else {
+            expect(first.dx, last.dx);
+            expect(first.dy, lessThan(last.dy));
+          }
+          for (final control in [pen, pages, share]) {
+            final button = find.ancestor(
+              of: control,
+              matching: find.byType(IconButton),
+            );
+            expect(tester.getSize(button), const Size.square(48));
+            expect(
+              tester.getSemantics(button).getSemanticsData().tooltip,
+              isNotEmpty,
+            );
+          }
+          expect(pages.hitTestable(), findsOneWidget);
+          expect(share.hitTestable(), findsOneWidget);
+          expect(pen.hitTestable(), findsOneWidget);
+          final photo = find.byTooltip(rtl ? 'הוספת תמונה' : 'Add photo');
+          if (width == 360) {
+            await tester.ensureVisible(photo);
+            await tester.pumpAndSettle();
+          }
+          expect(photo.hitTestable(), findsOneWidget);
+        }
+      });
+    }
   }
 
   testWidgets('left toolbar packs canvas actions without page controls', (
@@ -745,7 +790,11 @@ void main() {
               .last,
         );
         final recorder = ui.PictureRecorder();
-        icon.painter!.paint(Canvas(recorder)..scale(4), icon.size);
+        // Sample the same artwork coordinates at any displayed icon size.
+        icon.painter!.paint(
+          Canvas(recorder)..scale(160 / icon.size.width),
+          icon.size,
+        );
         final picture = recorder.endRecording();
         final image = picture.toImageSync(160, 160);
         final bytes = await tester.runAsync(() => image.toByteData());
@@ -2617,6 +2666,14 @@ void main() {
       await tap(laser);
       await tap(find.byTooltip('Blue'));
       await tap(find.byTooltip('Wide width'));
+      for (final title in ['Tail', 'No Tail']) {
+        final chip = find.widgetWithText(ChoiceChip, title);
+        expect(
+          chip.hitTestable(),
+          findsOneWidget,
+          reason: tester.getRect(chip).toString(),
+        );
+      }
       await tap(find.widgetWithText(ChoiceChip, 'No Tail'));
       final layer = find.byWidgetPredicate(
         (w) => w is CustomPaint && w.painter is LaserPainter,
