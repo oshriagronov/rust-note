@@ -2876,6 +2876,7 @@ void main() {
       await traceRect(reselection);
       await _waitFor(tester, selection);
       await doubleTap(rotatedFrame.center);
+      expect(find.byKey(const ValueKey('shape-control-0')), findsNothing);
       await _tap(tester, find.text('Cut'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [2]);

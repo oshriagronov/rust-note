@@ -699,13 +699,18 @@ class WritingCanvasState extends State<WritingCanvas>
       return false;
     }
     final inside = _drag != null;
-    final touched = inside && down.kind == PointerDeviceKind.touch
+    // A group tap belongs to the whole selection, including the first
+    // half of the double tap that opens Copy, Cut and Delete.
+    final touched =
+        inside && _selection.length == 1 && down.kind == PointerDeviceKind.touch
         ? _tapTarget(_controller.pageNumber - 1, view, down.localPosition)
         : null;
     setState(() {
       if (!inside) {
         _resetSelection();
-      } else if (touched != null && touched.media == null) {
+      } else if (touched != null &&
+          _selection.contains(touched.id) &&
+          touched.media == null) {
         _selectElements([touched.id!], showControls: true);
       }
       _resetSelectionGesture();
@@ -1130,6 +1135,7 @@ class WritingCanvasState extends State<WritingCanvas>
       if (mark.id != null &&
           mark.media == null &&
           _controller.editableOutline != null &&
+          !_textTool &&
           _controller.tool != WritingTool.eraser &&
           mark.bounds.inflate(slop).contains(p) &&
           mark.touches(p, p, slop)) {
@@ -1149,7 +1155,11 @@ class WritingCanvasState extends State<WritingCanvas>
     final mark = index == null
         ? null
         : _tapTarget(index, document.pageAt(index), event.localPosition);
-    final hit = mark == null ? null : (pageIndex: index!, mark: mark);
+    // Preserve the lasso's outside-tap dismissal, even over other ink.
+    final hit =
+        mark == null || (canDismiss && _usingLasso && mark.media == null)
+        ? null
+        : (pageIndex: index!, mark: mark);
     final pastePageIndex = _usingLasso && _controller.hasSelectionClipboard
         ? index
         : null;

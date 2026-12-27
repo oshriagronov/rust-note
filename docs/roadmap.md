@@ -166,11 +166,13 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-254 shape controls
 
-Tap a stroke with a finger to show blue control points and drag one to reshape it. The lasso selects strokes with the regular selection frame. Its corners scale ink positions while preserving line widths in the live preview, notebook and PDF. Drag inside the frame to move it, use a frame corner for proportional scaling or drag the rotation handle. Each completed shape drag records one history step.
+Tap a stroke with a finger to show its blue control points. Drag a point to reshape the stroke. A lasso selection keeps its regular frame. Drag inside the frame to move it, use a corner to resize it or drag the rotation handle to turn it. Resizing preserves line width and pressure variation throughout the preview, saved notebook and PDF. Each drag adds one undo step.
 
 Rust formatting, Clippy, Flutter formatting and analysis, and both full host suites passed. Host tests exercise control points on line endpoints, rectangles and squares, triangles, ellipses and circles, stars, hearts, arrows and custom strokes. The Rust reshape regression checks invalid edits, undo and redo, rotation, dashed and dotted patterns, reopening, PDF output and backup restoration.
 
 The isolated Android 15 tablet emulator and iPad Air 11-inch simulator passed the integration suite. RN-254 drags a corrected rectangle corner on a page and an endpoint of a custom stroke on a zoomed infinite canvas. Both cases check the live preview, stationary opposite edge, undo, redo and reopening. Existing lasso tests passed for moving a short line and for transferring, resizing and rotating selections. The iPad restored the Android fixture and the Android profile build restored the iPad fixture. The Rust regression restored reshaped solid and patterned ink and compared exported PDF bytes.
+
+The follow-up integration checks on both tablets leave control points hidden after stylus selection and a stylus tap. A finger tap on the selected outline or directly on unselected ink reveals them. Double-tapping a group preserves all selected elements for Cut. Host checks cover fixed-width previews, eraser hit testing, old transform journals, copy and paste, undo, redo, reopening and PDF line widths.
 
 ### RN-235 shape correction
 
