@@ -128,6 +128,10 @@ class WritingCanvasState extends State<WritingCanvas>
           _setHold(call.arguments == true ? _StylusHold.squeeze : null);
         case 'toggleEraser':
           if (_ink == null && _hold == null) _runStylusAction();
+        case 'penButtonTap':
+          // A Redmi button tap can arrive mid-stroke. Finish that stroke
+          // before switching, and start the new tool on the next contact.
+          if (_hold == null) _runStylusAction();
       }
     });
   }
