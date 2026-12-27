@@ -443,11 +443,10 @@ void main() {
       await tester.pumpAndSettle();
       if (!canvas) {
         await _tap(tester, find.byTooltip('Add page'));
-        await _waitFor(tester, find.text('2 of 2'));
-        await _tap(tester, find.byTooltip('Pages'));
-        await _waitFor(tester, find.bySemanticsLabel('Open page 1'));
-        await _tap(tester, find.bySemanticsLabel('Open page 1'));
         await _waitFor(tester, find.text('1 of 2'));
+        await _tap(tester, find.byTooltip('Pages'));
+        await _tap(tester, find.bySemanticsLabel('Open page 2'));
+        await _waitFor(tester, find.text('2 of 2'));
       }
       await _tap(tester, find.byTooltip('Share'));
       await _tap(tester, find.text('Cancel'));
