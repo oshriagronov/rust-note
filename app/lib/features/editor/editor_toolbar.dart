@@ -36,6 +36,18 @@ ButtonStyle? _stableIconStyle(
 class EditorToolbar extends StatelessWidget {
   static const sideInset = _slot + _gap;
 
+  static bool _compact(double width, bool showLibrary, EditorActions? actions) {
+    final start = showLibrary ? sideInset : 0.0;
+    final end = actions == null ? 0.0 : actions.width + _gap;
+    return width - _writingWidth < start + end;
+  }
+
+  static double collapsedHeight(
+    double width,
+    bool showLibrary,
+    EditorActions? actions,
+  ) => _compact(width, showLibrary, actions) ? _slot + _gap + _slot : _slot;
+
   const EditorToolbar({
     this.topActions,
     required this.controller,
@@ -163,7 +175,7 @@ class EditorToolbar extends StatelessWidget {
         final start = showLibrary ? sideInset : 0.0;
         final end = topActions == null ? 0.0 : topActions!.width + _gap;
         final spare = bounds.maxWidth - _writingWidth;
-        final compact = spare < start + end;
+        final compact = _compact(bounds.maxWidth, showLibrary, topActions);
         // Keep the tools centered until an end palette needs the space.
         final inset = compact ? 0.0 : (spare / 2).clamp(start, spare - end);
         return Column(

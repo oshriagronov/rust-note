@@ -30,6 +30,9 @@ import 'package:rust_note/features/text_size.dart';
 import 'package:rust_note/rendering/artwork_images.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
+// The default 800 × 600 editor shows one row above the first sheet.
+const _pageOrigin = Offset(0, 68);
+
 const _blankPage = PageSnapshot(
   infiniteCanvas: false,
   paper: PagePaper.blank,
@@ -346,12 +349,16 @@ void main() {
       testWidgets('compact toolbars adapt to rotation (top: $top, RTL: $rtl)', (
         tester,
       ) async {
+        final saved = <StrokeInput>[];
         final controller = EditorController(
           page: _blankPage,
           editorDefaults: defaultEditor.copyWith(toolbarAtTop: top),
           commitText: (_, _, _, _) => fail('unexpected text'),
           commitImage: (_, _) => fail('unexpected image'),
-          commitStroke: (_) => fail('unexpected stroke'),
+          commitStroke: (stroke) async {
+            saved.add(stroke);
+            return _update(stroke, saved.length);
+          },
           reopenPage: () async => _blankPage,
           loadPagePreview: (_) => fail('unexpected preview'),
           exportPdf: (_) => fail('unexpected export'),
@@ -385,6 +392,19 @@ void main() {
           final actions = tester.getRect(
             find.ancestor(of: pages, matching: find.byType(EditorPalette)),
           );
+          // Write four screen pixels into the sheet without moving it.
+          final before = saved.length;
+          final start = Offset(width / 2, writing.bottom + 14);
+          await tester.dragFrom(
+            start,
+            const Offset(32, 0),
+            kind: PointerDeviceKind.stylus,
+          );
+          await tester.pumpAndSettle();
+          expect(saved, hasLength(before + 1));
+          final size = tester.getSize(find.byKey(writingSurfaceKey));
+          final scale = math.max(size.width / 768, size.height / 1024);
+          expect(saved.last.samples.first.y * scale, closeTo(4, .01));
           expect(writing.size, const Size(432, 48));
           expect(actions.size, top ? const Size(288, 48) : const Size(48, 288));
           final visible = width == 360
@@ -1037,7 +1057,8 @@ void main() {
           await tester.pump();
         }
 
-        expect(loads, count == 3 ? [2, 3] : [129, 127, 130, 126]);
+        // The preceding sheet is visible in the gap above a reopened page.
+        expect(loads, count == 3 ? [2, 3] : [127, 129, 130, 126]);
         List<ui.Image> images() => tester
             .widgetList<RawImage>(raster)
             .map((widget) => widget.image!)
@@ -2857,7 +2878,8 @@ void main() {
         final image = surface.toImageSync();
         final bytes = await tester.runAsync(() => image.toByteData());
         image.dispose();
-        int pixel(int x) => bytes!.getUint32((300 * 800 + x) * 4);
+        int pixel(int x) =>
+            bytes!.getUint32(((300 + _pageOrigin.dy.toInt()) * 800 + x) * 4);
         expect(pixel(360), 0x112233ff);
         return pixel(400);
       }
@@ -3231,7 +3253,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: EditorScreen(controller: controller)),
     );
-    final origin = tester.getCenter(find.byKey(writingSurfaceKey));
+    final origin =
+        tester.getCenter(find.byKey(writingSurfaceKey)) + _pageOrigin;
 
     await tester.dragFrom(origin, const Offset(20, 0));
     expect(commits, isEmpty);
@@ -3328,7 +3351,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: EditorScreen(controller: controller)),
       );
-      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      final center =
+          tester.getCenter(find.byKey(writingSurfaceKey)) + _pageOrigin;
       final handle = find.byKey(const ValueKey('shape-control-0'));
       for (final tool in [WritingTool.pen, WritingTool.lasso]) {
         controller.selectTool(tool);
@@ -3433,7 +3457,7 @@ void main() {
       MaterialApp(home: EditorScreen(controller: controller)),
     );
     final canvas = find.byKey(writingSurfaceKey);
-    final center = tester.getCenter(canvas);
+    final center = tester.getCenter(canvas) + _pageOrigin;
     final outside = center + const Offset(140, 65);
     await tester.tap(find.byTooltip('Highlighter'));
     await tester.pumpAndSettle();

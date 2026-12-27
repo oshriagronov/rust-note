@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 class DocumentLayout {
-  DocumentLayout(this.pages, {this.infiniteCanvas = false}) {
+  DocumentLayout(this.pages, {this.infiniteCanvas = false, this.topInset = 0}) {
     var bottom = 0.0;
     var widest = 0.0;
     for (final page in pages) {
@@ -18,6 +18,16 @@ class DocumentLayout {
   final List<Size> pages;
   final List<double> tops = [];
   late final Size size;
+
+  // Measured in screen pixels, independent of document zoom.
+  final double topInset;
+
+  Rect writingArea(Size viewport) => Rect.fromLTWH(
+    0,
+    topInset,
+    viewport.width,
+    math.max(1, viewport.height - topInset),
+  );
 
   double fullScale(Size viewport, int index) => infiniteCanvas
       ? 1.0
@@ -46,14 +56,17 @@ class DocumentView {
   }) {
     if (layout.infiniteCanvas) {
       final center = content?.center ?? layout.size.center(Offset.zero);
-      final scale = math.min(1.0, _fitScale(viewport, content));
+      final scale = math.min(
+        1.0,
+        _fitScale(layout.writingArea(viewport).size, content),
+      );
       return DocumentView(
         layout,
         viewport,
         scale,
         Offset.zero,
         content: content,
-      )._constrain(scale, viewport.center(Offset.zero) - center * scale);
+      )._constrain(scale, layout.writingArea(viewport).center - center * scale);
     }
     final scale = layout.fullScale(viewport, index);
     return DocumentView(
@@ -76,7 +89,8 @@ class DocumentView {
     return math.min(viewport.width / area.width, viewport.height / area.height);
   }
 
-  double get _canvasMinimum => math.min(.5, _fitScale(viewport, content));
+  double get _canvasMinimum =>
+      math.min(.5, _fitScale(layout.writingArea(viewport).size, content));
 
   DocumentView withContent(Rect? bounds) {
     if (bounds == content) return this;
@@ -125,7 +139,7 @@ class DocumentView {
   }
 
   int get primary {
-    final center = Offset(viewport.width / 2, viewport.height / 2);
+    final center = layout.writingArea(viewport).center;
     var best = 0;
     var distance = double.infinity;
     final candidates = visible.toList();
@@ -141,20 +155,26 @@ class DocumentView {
     return best;
   }
 
-  DocumentView resizeCanvas(Size size) {
-    final center = pageAt(0).toPage(viewport.center(Offset.zero));
-    final zoom = math.max(scale, math.min(.5, _fitScale(size, content)));
+  DocumentView resizeCanvas(Size size, {DocumentLayout? updated}) {
+    final center = pageAt(0).toPage(layout.writingArea(viewport).center);
+    final nextLayout = updated ?? layout;
+    final zoom = math.max(
+      scale,
+      math.min(.5, _fitScale(nextLayout.writingArea(size).size, content)),
+    );
     return DocumentView(
-      layout,
+      nextLayout,
       size,
       zoom,
       Offset.zero,
       content: content,
-    )._constrain(zoom, size.center(Offset.zero) - center * zoom);
+    )._constrain(zoom, nextLayout.writingArea(size).center - center * zoom);
   }
 
-  DocumentView jumpTo(int index) =>
-      _constrain(scale, Offset(offset.dx, -layout.tops[index] * scale));
+  DocumentView jumpTo(int index) => _constrain(
+    scale,
+    Offset(offset.dx, layout.topInset - layout.tops[index] * scale),
+  );
 
   DocumentView withLayout(DocumentLayout updated) =>
       DocumentView(updated, viewport, scale, offset)._constrain(scale, offset);
@@ -181,6 +201,9 @@ class DocumentView {
   DocumentView _constrain(double zoom, Offset proposed) {
     double constrain(double origin, double extent) =>
         extent >= 0 ? extent / 2 : origin.clamp(extent, 0.0);
+    final area = layout.writingArea(viewport);
+    final origin = area.topLeft;
+    proposed -= origin;
     if (layout.infiniteCanvas) {
       // Let the user extend the drawing while keeping the nearest edge of
       // its bounds at least a tenth of a screen inside the viewport.
@@ -197,14 +220,16 @@ class DocumentView {
       }
 
       proposed = Offset(
-        limit(proposed.dx, bounds.left, bounds.right, viewport.width),
-        limit(proposed.dy, bounds.top, bounds.bottom, viewport.height),
+        limit(proposed.dx, bounds.left, bounds.right, area.width),
+        limit(proposed.dy, bounds.top, bounds.bottom, area.height),
       );
     }
-    final next = Offset(
-      constrain(proposed.dx, viewport.width - layout.size.width * zoom),
-      constrain(proposed.dy, viewport.height - layout.size.height * zoom),
-    );
+    final next =
+        origin +
+        Offset(
+          constrain(proposed.dx, area.width - layout.size.width * zoom),
+          constrain(proposed.dy, area.height - layout.size.height * zoom),
+        );
     if (next == offset && zoom == scale) return this;
     return DocumentView(layout, viewport, zoom, next, content: content);
   }

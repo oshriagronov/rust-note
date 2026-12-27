@@ -448,7 +448,16 @@ class _EditorScreenState extends State<EditorScreen> {
                   final railOnLeft = controller.leftHanded;
                   final reserveRail =
                       !atTop && (railOnLeft != he || bounds.maxWidth < 600);
-                  const railInset = 10 + EditorToolbar.sideInset;
+                  const margin = 10.0;
+                  const railInset = margin + EditorToolbar.sideInset;
+                  final left = reserveRail && railOnLeft ? railInset : margin;
+                  final right = reserveRail && !railOnLeft ? railInset : margin;
+                  final topActions = atTop ? actions : null;
+                  final toolbarHeight = EditorToolbar.collapsedHeight(
+                    bounds.maxWidth - left - right,
+                    widget.showLibrary,
+                    topActions,
+                  );
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -460,6 +469,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             key: _surface,
                             child: WritingCanvas(
                               key: _canvas,
+                              topInset: margin + toolbarHeight + margin,
                               controller: controller,
                               label: label,
                               onContact: _closePresets,
@@ -493,13 +503,13 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                       if (!_focus)
                         Positioned(
-                          top: 10,
-                          left: reserveRail && railOnLeft ? railInset : 10,
-                          right: reserveRail && !railOnLeft ? railInset : 10,
+                          top: margin,
+                          left: left,
+                          right: right,
                           child: AbsorbPointer(
                             absorbing: _inserting,
                             child: EditorToolbar(
-                              topActions: atTop ? actions : null,
+                              topActions: topActions,
                               sample: _sample,
                               controller: controller,
                               label: label,
