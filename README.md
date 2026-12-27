@@ -53,6 +53,10 @@ Create notebooks with multiple pages or an infinite canvas, organize them in fol
 
 Rust Note works offline and requires no account. To move or back up an editable notebook, choose **Note** in the Share menu to create a `.rustnote` file, then use **Restore backup** in Rust Note to open it.
 
+### What information does Rust Note store or share?
+
+The [Privacy Policy](PRIVACY.md) explains local storage, deletion, backups and optional update checks. The [Terms of Use](TERMS.md) cover your content and rights under the MIT License.
+
 ### What's being worked on?
 
 See the [roadmap by work group](docs/roadmap.md) for current priorities, planned work, and verification results.
