@@ -1208,6 +1208,77 @@ void main() {
     }
   });
 
+  testWidgets(
+    'Redmi taps finish ink and restore the previous tool and preset',
+    (tester) async {
+      final saved = <StrokeInput>[];
+      final erased = <List<EraserPoint>>[];
+      final controller =
+          EditorController(
+              page: _blankPage,
+              reopenPage: () async => _blankPage,
+              commitStroke: (stroke) async {
+                saved.add(stroke);
+                return _update(stroke, saved.length);
+              },
+              erase: (points, width, partial) async {
+                erased.add(points);
+                return EditorUpdate(
+                  pageId: 1,
+                  removed: Uint32List(0),
+                  restored: [],
+                  paper: PagePaper.blank,
+                  canUndo: false,
+                  canRedo: false,
+                  durable: true,
+                );
+              },
+            )
+            ..selectTool(WritingTool.pencil)
+            ..selectWidth(7)
+            ..selectColor(0x345678);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      Future<void> click() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'org.rustnote/stylus',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('penButtonTap'),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      const kind = PointerDeviceKind.stylus;
+      final pen = await tester.startGesture(center, kind: kind);
+      await pen.moveBy(const Offset(30, 0));
+      await click();
+      expect(controller.tool, WritingTool.eraser);
+      expect(saved, hasLength(1));
+      await pen.moveBy(const Offset(40, 0));
+      await pen.up();
+      expect(erased, isEmpty);
+      final sweep = await tester.startGesture(center, kind: kind);
+      await sweep.moveBy(const Offset(20, 0));
+      await sweep.up();
+      await tester.pumpAndSettle();
+      expect(erased, hasLength(1));
+      expect(controller.tool, WritingTool.eraser);
+      await click();
+      expect(controller.tool, WritingTool.pencil);
+      expect(controller.color, 0x345678);
+      expect(controller.width, 7);
+      await click();
+      expect(controller.tool, WritingTool.eraser);
+      await click();
+      expect(controller.tool, WritingTool.pencil);
+    },
+  );
+
   testWidgets('stylus holds end at release and preserve the selected preset', (
     tester,
   ) async {
@@ -1270,6 +1341,8 @@ void main() {
     expect(controller.tool, WritingTool.pencil);
     await send('barrel', true);
     expect(controller.tool, WritingTool.eraser);
+    await send('penButtonTap');
+    expect(controller.selectedTool, WritingTool.pencil);
     final held = await tester.startGesture(
       center,
       kind: PointerDeviceKind.stylus,

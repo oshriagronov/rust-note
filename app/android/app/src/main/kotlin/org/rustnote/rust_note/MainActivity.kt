@@ -24,7 +24,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.DocumentsContract
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -104,6 +106,42 @@ class MainActivity : FlutterActivity() {
     }
 
     private var stylus: MethodChannel? = null
+    private var redmiButtonDevice: Int? = null
+
+    // Redmi Pad 2 Pro reports a lower pen button tap as Page Down with
+    // no stylus button mask. Match the measured device and scan code so
+    // keyboards, the upper pen button and Samsung barrel events stay independent.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_PAGE_DOWN || event.scanCode != 109) {
+            return super.dispatchKeyEvent(event)
+        }
+        val device = event.device
+        if (device == null || device.vendorId != 34 || device.productId != 20099) {
+            return super.dispatchKeyEvent(event)
+        }
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                redmiButtonDevice = if (event.repeatCount == 0) event.deviceId else null
+            }
+            KeyEvent.ACTION_UP -> {
+                val matched = redmiButtonDevice == event.deviceId
+                redmiButtonDevice = null
+                val duration = event.eventTime - event.downTime
+                if (matched && !event.isCanceled && duration >= 0 &&
+                    duration < ViewConfiguration.getLongPressTimeout()
+                ) {
+                    stylus?.invokeMethod("penButtonTap", null)
+                }
+            }
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) redmiButtonDevice = null
+        super.onWindowFocusChanged(hasFocus)
+    }
 
     // Flutter forwards hover moves and contact masks, but skips hover entry,
     // exit and standalone button events. Some pens set only the button mask.
