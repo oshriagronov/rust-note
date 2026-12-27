@@ -13,6 +13,10 @@ import 'template_dialog.dart';
 part 'preset_popover.dart';
 part 'tool_icons.dart';
 
+const _slot = 48.0;
+const _gap = 6.0;
+const _writingWidth = 9 * _slot;
+
 typedef EditorLabel = String Function(String english, String hebrew);
 
 // Keep the normal tint during short input and edit locks. The buttons still
@@ -30,6 +34,8 @@ ButtonStyle? _stableIconStyle(
 }
 
 class EditorToolbar extends StatelessWidget {
+  static const sideInset = _slot + _gap;
+
   const EditorToolbar({
     this.topActions,
     required this.controller,
@@ -67,7 +73,7 @@ class EditorToolbar extends StatelessWidget {
             ),
           )
         : const SizedBox.shrink();
-    final tools = EditorPalette(
+    final palette = EditorPalette(
       footer: AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
@@ -122,7 +128,7 @@ class EditorToolbar extends StatelessWidget {
                       (tool == WritingTool.lasso && !controller.canLasso)
                   ? null
                   : () => onToolTap(tool),
-              padding: const EdgeInsets.all(4),
+              padding: const EdgeInsets.all(6),
               icon: _ToolIcon(
                 tool,
                 controller.tool == tool
@@ -151,40 +157,47 @@ class EditorToolbar extends StatelessWidget {
         ],
       ),
     );
+    final tools = SizedBox(width: _writingWidth, child: palette);
     return LayoutBuilder(
       builder: (context, bounds) {
-        // Center the tools with room for the larger of the two end palettes.
-        final endSpace = topActions != null
-            ? (controller.infiniteCanvas ? 206 : 302)
-            : (showLibrary ? 60 : 0);
-        final compact = bounds.maxWidth < 484 + 2 * endSpace;
+        final start = showLibrary ? sideInset : 0.0;
+        final end = topActions == null ? 0.0 : topActions!.width + _gap;
+        final spare = bounds.maxWidth - _writingWidth;
+        final compact = spare < start + end;
+        // Keep the tools centered until an end palette needs the space.
+        final inset = compact ? 0.0 : (spare / 2).clamp(start, spare - end);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: double.infinity,
-              child: Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  if (compact) const SizedBox(height: 52) else tools,
-                  PositionedDirectional(start: 0, top: 0, child: back),
-                  if (topActions != null)
-                    PositionedDirectional(
-                      end: 0,
-                      top: 0,
-                      start: compact ? (showLibrary ? 60 : 0) : null,
-                      child: SingleChildScrollView(
-                        primary: false,
-                        scrollDirection: Axis.horizontal,
-                        reverse: true,
-                        child: topActions,
-                      ),
+            Stack(
+              children: [
+                if (compact)
+                  const SizedBox(width: double.infinity, height: _slot)
+                else
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: inset,
+                      end: spare - inset,
                     ),
-                ],
-              ),
+                    child: tools,
+                  ),
+                PositionedDirectional(start: 0, top: 0, child: back),
+                if (topActions != null)
+                  PositionedDirectional(
+                    end: 0,
+                    top: 0,
+                    start: compact ? start : null,
+                    child: SingleChildScrollView(
+                      primary: false,
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      child: topActions,
+                    ),
+                  ),
+              ],
             ),
             if (compact) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: _gap),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: tools,
@@ -221,6 +234,17 @@ class EditorActions extends StatelessWidget {
   final bool exporting;
   final bool inserting;
   final ValueChanged<Rect> onExport;
+
+  // Paper, undo and redo are always present.
+  double get width {
+    var count = 3;
+    if (!controller.infiniteCanvas) {
+      if (controller.loadPagePreview != null) count++;
+      if (controller.addPage != null) count++;
+    }
+    if (controller.exportPdf != null) count++;
+    return count * _slot;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -358,21 +382,36 @@ class EditorPalette extends StatelessWidget {
         borderRadius: BorderRadius.circular(17),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: footer == null
-            ? child
-            : SizedBox(
-                width: 464,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [child, footer!],
-                ),
-              ),
-      ),
+      child: footer == null
+          ? child
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [child, footer!],
+            ),
     );
   }
+}
+
+// Allow long localized options to scroll at larger text scales.
+class _OptionsRow extends StatelessWidget {
+  const _OptionsRow({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: _slot,
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: _writingWidth),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: children,
+        ),
+      ),
+    ),
+  );
 }
 
 class _LassoOptions extends StatelessWidget {
@@ -384,43 +423,39 @@ class _LassoOptions extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ink = theme.colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (final box in [true, false])
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Semantics(
-                selected: controller.boxSelection == box,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: ink,
-                    backgroundColor: theme.colorScheme.surfaceContainerHigh,
-                    minimumSize: const Size(82, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: const StadiumBorder(),
-                    side: BorderSide(
-                      width: 1.6,
-                      color: controller.boxSelection == box
-                          ? theme.colorScheme.primary
-                          : Colors.transparent,
-                    ),
+    return _OptionsRow(
+      children: [
+        for (final box in [true, false])
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Semantics(
+              selected: controller.boxSelection == box,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: ink,
+                  backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                  minimumSize: const Size(82, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: const StadiumBorder(),
+                  side: BorderSide(
+                    width: 1.6,
+                    color: controller.boxSelection == box
+                        ? theme.colorScheme.primary
+                        : Colors.transparent,
                   ),
-                  icon: CustomPaint(
-                    size: const Size(24, 16),
-                    painter: _LassoShape(box, ink),
-                  ),
-                  label: Text(
-                    box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
-                  ),
-                  onPressed: () => controller.selectBox(box),
                 ),
+                icon: CustomPaint(
+                  size: const Size(24, 16),
+                  painter: _LassoShape(box, ink),
+                ),
+                label: Text(
+                  box ? label('Box', 'מלבן') : label('Free', 'חופשי'),
+                ),
+                onPressed: () => controller.selectBox(box),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -525,149 +560,138 @@ class _Presets extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final discFill = dark ? const Color(0xff303030) : const Color(0xffdedede);
     final discInk = dark ? const Color(0xffdedede) : const Color(0xff505050);
-    return SizedBox(
-      height: 54,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (!eraser) ...[
-            _SwatchStrip(
-              selected: swatches.indexOf(controller.color),
-              children: [
-                for (final rgb in swatches)
-                  Builder(
-                    key: ValueKey(rgb),
-                    builder: (ctx) =>
-                        _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
-                  ),
-              ],
+    return _OptionsRow(
+      children: [
+        if (!eraser) ...[
+          _SwatchStrip(
+            visible: laser ? 2 : 3,
+            selected: swatches.indexOf(controller.color),
+            children: [
+              for (final rgb in swatches)
+                Builder(
+                  key: ValueKey(rgb),
+                  builder: (ctx) =>
+                      _swatch(ctx, rgb, labels[rgb] ?? _hex(rgb), labels),
+                ),
+            ],
+          ),
+          Builder(
+            builder: (ctx) => IconButton(
+              tooltip: label('More colors', 'צבעים נוספים'),
+              icon: _disc(
+                context,
+                Icon(Icons.add, size: 20, color: discInk),
+                false,
+                fill: discFill,
+              ),
+              onPressed: swatches.length >= 64
+                  ? null
+                  : () => _pickColor(ctx, labels, original: null),
             ),
-            Builder(
-              builder: (ctx) => IconButton(
-                tooltip: label('More colors', 'צבעים נוספים'),
+          ),
+          const _PresetDivider(),
+        ],
+        for (final (index, width) in widths.indexed)
+          Builder(
+            builder: (ctx) {
+              final selected = controller.widthSlot == index;
+              void adjust() => _editWidth(ctx, index, names[index]);
+              return IconButton(
+                tooltip: names[index],
+                isSelected: selected,
+                onPressed: selected
+                    ? adjust
+                    : () => controller.selectSlot(index),
+                onLongPress: adjust,
                 icon: _disc(
                   context,
-                  Icon(Icons.add, size: 20, color: discInk),
-                  false,
+                  Icon(
+                    Icons.circle,
+                    color: discInk,
+                    size: (width * (eraser || highlighter ? 0.9 : 3.5))
+                        .clamp(4, 22)
+                        .toDouble(),
+                  ),
+                  selected,
                   fill: discFill,
                 ),
-                onPressed: swatches.length >= 64
-                    ? null
-                    : () => _pickColor(ctx, labels, original: null),
-              ),
-            ),
-            const _PresetDivider(),
-          ],
-          for (final (index, width) in widths.indexed)
-            Builder(
-              builder: (ctx) {
-                final selected = controller.widthSlot == index;
-                void adjust() => _editWidth(ctx, index, names[index]);
-                return IconButton(
-                  tooltip: names[index],
-                  isSelected: selected,
-                  onPressed: selected
-                      ? adjust
-                      : () => controller.selectSlot(index),
-                  onLongPress: adjust,
-                  icon: _disc(
-                    context,
-                    Icon(
-                      Icons.circle,
-                      color: discInk,
-                      size: (width * (eraser || highlighter ? 0.9 : 3.5))
-                          .clamp(4, 22)
-                          .toDouble(),
-                    ),
-                    selected,
-                    fill: discFill,
-                  ),
-                );
-              },
-            ),
-          const _PresetDivider(),
-          if (laser)
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final tail in [true, false])
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: ChoiceChip(
-                          showCheckmark: false,
-                          shape: const StadiumBorder(),
-                          padding: EdgeInsets.zero,
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                          ),
-                          label: Text(
-                            tail
-                                ? label('Tail', 'שובל')
-                                : label('No Tail', 'ללא שובל'),
-                          ),
-                          selected: controller.laserTail == tail,
-                          selectedColor: colors.surfaceContainerHigh,
-                          backgroundColor: colors.surfaceContainerHigh,
-                          side: BorderSide(
-                            color: controller.laserTail == tail
-                                ? colors.primary
-                                : Colors.transparent,
-                            width: 1.5,
-                          ),
-                          onSelected: (_) => controller.selectLaserTail(tail),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            )
-          else if (eraser)
-            for (final (partial, title, icon) in [
-              (
-                false,
-                label('Whole stroke', 'קו שלם'),
-                Icons.layers_clear_outlined,
-              ),
-              (
-                true,
-                label('Partial erase', 'מחיקה חלקית'),
-                Icons.content_cut_rounded,
-              ),
-            ])
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Tooltip(
-                  message: title,
+              );
+            },
+          ),
+        const _PresetDivider(),
+        if (laser)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final tail in [true, false])
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: ChoiceChip(
-                    selected: controller.partialEraser == partial,
-                    selectedColor: colors.surfaceContainerHigh,
-                    backgroundColor: colors.surfaceContainerHigh,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
+                    padding: EdgeInsets.zero,
+                    labelStyle: Theme.of(context).textTheme.labelMedium,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    label: Text(
+                      tail
+                          ? label('Tail', 'שובל')
+                          : label('No Tail', 'ללא שובל'),
+                    ),
+                    selected: controller.laserTail == tail,
+                    selectedColor: colors.surfaceContainerHigh,
+                    backgroundColor: colors.surfaceContainerHigh,
                     side: BorderSide(
-                      color: controller.partialEraser == partial
+                      color: controller.laserTail == tail
                           ? colors.primary
                           : Colors.transparent,
                       width: 1.5,
                     ),
-                    avatar: Icon(icon, size: 18),
-                    label: Text(
-                      partial
-                          ? label('Partial', 'חלקי')
-                          : label('Whole', 'שלם'),
-                    ),
-                    onSelected: (_) =>
-                        controller.selectEraserMode(partial: partial),
+                    onSelected: (_) => controller.selectLaserTail(tail),
                   ),
                 ),
-              )
-          else
-            _LinePicker(controller: controller, label: label),
-        ],
-      ),
+            ],
+          )
+        else if (eraser)
+          for (final (partial, title, icon) in [
+            (
+              false,
+              label('Whole stroke', 'קו שלם'),
+              Icons.layers_clear_outlined,
+            ),
+            (
+              true,
+              label('Partial erase', 'מחיקה חלקית'),
+              Icons.content_cut_rounded,
+            ),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Tooltip(
+                message: title,
+                child: ChoiceChip(
+                  selected: controller.partialEraser == partial,
+                  selectedColor: colors.surfaceContainerHigh,
+                  backgroundColor: colors.surfaceContainerHigh,
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  side: BorderSide(
+                    color: controller.partialEraser == partial
+                        ? colors.primary
+                        : Colors.transparent,
+                    width: 1.5,
+                  ),
+                  avatar: Icon(icon, size: 18),
+                  label: Text(
+                    partial ? label('Partial', 'חלקי') : label('Whole', 'שלם'),
+                  ),
+                  onSelected: (_) =>
+                      controller.selectEraserMode(partial: partial),
+                ),
+              ),
+            )
+        else
+          _LinePicker(controller: controller, label: label),
+      ],
     );
   }
 
@@ -847,7 +871,12 @@ class _Presets extends StatelessWidget {
 }
 
 class _SwatchStrip extends StatefulWidget {
-  const _SwatchStrip({required this.selected, required this.children});
+  const _SwatchStrip({
+    required this.visible,
+    required this.selected,
+    required this.children,
+  });
+  final int visible;
   final int selected;
   final List<Widget> children;
 
@@ -856,26 +885,31 @@ class _SwatchStrip extends StatefulWidget {
 }
 
 class _SwatchStripState extends State<_SwatchStrip> {
-  static const _slot = 48.0;
-  static const _visible = 3;
   late final _scroll = ScrollController(
     keepScrollOffset: false,
     initialScrollOffset:
-        (widget.selected - _visible + 1).clamp(0, widget.children.length) *
+        (widget.selected - widget.visible + 1).clamp(
+          0,
+          widget.children.length,
+        ) *
         _slot,
   );
 
   @override
   void didUpdateWidget(_SwatchStrip old) {
     super.didUpdateWidget(old);
-    if (old.selected == widget.selected &&
+    if (old.visible == widget.visible &&
+        old.selected == widget.selected &&
         old.children.length == widget.children.length) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients || widget.selected < 0) return;
       final left = widget.selected * _slot;
-      final target = _scroll.offset.clamp(left - (_visible - 1) * _slot, left);
+      final target = _scroll.offset.clamp(
+        left - (widget.visible - 1) * _slot,
+        left,
+      );
       if (target == _scroll.offset) return;
       if (MediaQuery.disableAnimationsOf(context)) {
         _scroll.jumpTo(target);
@@ -897,7 +931,7 @@ class _SwatchStripState extends State<_SwatchStrip> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: _visible * _slot,
+    width: widget.visible * _slot,
     child: SingleChildScrollView(
       controller: _scroll,
       scrollDirection: Axis.horizontal,
@@ -917,8 +951,8 @@ class _PresetDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: 1,
-    height: 54,
-    margin: const EdgeInsets.symmetric(horizontal: 6),
+    height: _slot,
+    margin: const EdgeInsets.symmetric(horizontal: 3),
     color: Theme.of(context).colorScheme.outlineVariant,
   );
 }
@@ -1048,6 +1082,7 @@ class _LinePicker extends StatelessWidget {
         onPressed: open,
         style: TextButton.styleFrom(
           backgroundColor: colors.surfaceContainerHigh,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           shape: const StadiumBorder(),
         ),
         child: Row(
@@ -1230,7 +1265,7 @@ class _PhotoButtonState extends State<_PhotoButton> {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    padding: const EdgeInsets.all(4),
+    padding: const EdgeInsets.all(6),
     style: widget.style,
     tooltip: widget.label('Add photo', 'הוספת תמונה'),
     onPressed: widget.onSelected == null ? null : _show,

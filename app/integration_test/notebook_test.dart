@@ -25,7 +25,7 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/document_view.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/editor_toolbar.dart'
-    show EditorToolbar;
+    show EditorPalette, EditorToolbar;
 import 'package:rust_note/features/editor/laser.dart';
 import 'package:rust_note/features/editor/page_browser.dart' show PageTile;
 import 'package:rust_note/features/editor/selection_overlay.dart'
@@ -425,6 +425,17 @@ void main() {
         await tester.pumpAndSettle();
         final paper = find.byTooltip(rtl ? 'תבנית נייר' : 'Paper template');
         final share = find.byTooltip(rtl ? 'שיתוף' : 'Share');
+        final pen = find.byTooltip(rtl ? 'עט' : 'Pen');
+        Rect palette(Finder control) => tester.getRect(
+          find.ancestor(of: control, matching: find.byType(EditorPalette)),
+        );
+        final writing = palette(pen);
+        final actions = palette(paper);
+        expect(writing.size, const Size(432, 48));
+        expect(actions.size, Size(canvas ? 192 : 288, 48));
+        expect(writing.top, actions.top);
+        expect(writing.overlaps(actions), isFalse);
+        expect(pen.hitTestable(), findsOneWidget);
         final start = tester.getCenter(paper);
         final end = tester.getCenter(share);
         expect(start.dy, end.dy);
