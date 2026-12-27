@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-240 Xiaomi stylus eraser shortcut.
+
 **Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
 ## Verification policy
@@ -15,7 +17,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-234 | Ready | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, underline and other relevant formatting. Support editing existing text in place. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold and underline, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
-| RN-240 | Ready | Support the Xiaomi stylus button as an eraser shortcut using the existing Samsung S Pen interaction. Builds on RN-204. | On a physical Xiaomi tablet and stylus, verify that the applicable button activates the eraser and that the shortcut follows the existing Samsung behavior for returning to the writing tool. Confirm the shortcut still works on a physical Samsung tablet with S Pen. Record both tablet and stylus models and the Android versions. |
+| RN-240 | In progress | Support the Xiaomi stylus button as an eraser shortcut using the existing Samsung S Pen interaction. Builds on RN-204. | On a physical Xiaomi tablet and stylus, verify that the applicable button activates the eraser and that the shortcut follows the existing Samsung behavior for returning to the writing tool. Confirm the shortcut still works on a physical Samsung tablet with S Pen. Record both tablet and stylus models and the Android versions. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 | RN-252 | Ready | Erase existing handwritten content by scribbling over it with the pen, fountain pen or pencil, without switching to the eraser. Build on the existing eraser and history behavior. | On the Android tablet emulator and iPad simulator, scribble over existing handwriting with each of the pen, fountain pen and pencil and verify the intended content is erased without leaving the gesture as ink. Check ordinary writing and deliberate scribbles that do not target content, zoom and both notebook modes. Verify undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
 | RN-253 | Ready | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
@@ -56,6 +58,12 @@ Automated checks and builds, device packaging, signing, installation, and releas
 No active tasks.
 
 ## Active task details
+
+### RN-240 stylus button verification
+
+For two-button Xiaomi pens, identify the lower button while preserving the upper button's existing behavior. Compare hover and contact events on physical hardware before mapping the lower button to the existing stylus action. Verify that releasing the button restores the previous tool and its presets. Check that the S Pen shortcut still works.
+
+A standalone Android diagnostic was built and its signature and package verified locally. Physical button readings, app integration and both tablet checks are pending.
 
 ### RN-242 notebook audio
 
