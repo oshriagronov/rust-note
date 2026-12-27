@@ -1496,7 +1496,7 @@ void main() {
     await _waitFor(tester, _canvas);
     expect(tester.getSize(_canvas), const Size(1200, 800));
     final controller = tester.widget<EditorScreen>(_editor).controller;
-    final anchor = tester.getCenter(_canvas);
+    final anchor = tester.getCenter(_canvas) + const Offset(0, 68);
     final firstTool = tester.getCenter(find.byTooltip('Pen'));
     final lastTool = tester.getCenter(find.byTooltip('Add photo'));
     expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
@@ -4770,16 +4770,20 @@ void main() {
       expect(controller.editError, isNull);
       final galleryPhoto = controller.committed.value.last;
       expect(galleryPhoto.media?.png, isNotEmpty);
-      expect(galleryPhoto.bounds.center, const Offset(384, 512));
+      final canvasCenter = _writingCenter(tester);
+      final scale = tester.getSize(_canvas).height / 1024;
+      final pageCenter = Offset(
+        384,
+        (tester.getSize(_canvas).height - 68) / (2 * scale),
+      );
+      expect((galleryPhoto.bounds.center - pageCenter).distance, lessThan(.05));
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       await _tap(tester, find.byTooltip('Redo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
 
-      final canvasCenter = _writingCenter(tester);
-      final scale = tester.getSize(_canvas).height / 1024;
       Offset onCanvas(Offset point) =>
-          canvasCenter + (point - const Offset(384, 512)) * scale;
+          canvasCenter + (point - pageCenter) * scale;
       Future<void> dragSelection(Offset from, Offset delta) async {
         await tester.dragFrom(from, delta);
         await _waitUntil(tester, () => controller.canReopen);
@@ -4913,7 +4917,8 @@ void main() {
       final cameraPhoto = controller.committed.value.last;
       expect(cameraPhoto.media?.png, isNotEmpty);
       expect(cameraPhoto.bounds.center.dx, closeTo(384, .01));
-      expect(cameraPhoto.bounds.center.dy, closeTo(234.24, .01));
+      final visibleHeight = (tester.getSize(_canvas).height - 68) * 768 / 1200;
+      expect(cameraPhoto.bounds.center.dy, closeTo(visibleHeight / 2, .01));
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
