@@ -2,8 +2,6 @@
 
 ## Current focus
 
-**In progress** · RN-240 Xiaomi stylus eraser shortcut.
-
 **Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
 ## Verification policy
@@ -17,7 +15,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-234 | Ready | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, underline and other relevant formatting. Support editing existing text in place. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold and underline, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
-| RN-240 | In progress | Support the Xiaomi stylus button as an eraser shortcut using the existing Samsung S Pen interaction. Builds on RN-204. | On a physical Xiaomi tablet and stylus, verify that the applicable button activates the eraser and that the shortcut follows the existing Samsung behavior for returning to the writing tool. Confirm the shortcut still works on a physical Samsung tablet with S Pen. Record both tablet and stylus models and the Android versions. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 | RN-252 | Ready | Erase existing handwritten content by scribbling over it with the pen, fountain pen or pencil, without switching to the eraser. Build on the existing eraser and history behavior. | On the Android tablet emulator and iPad simulator, scribble over existing handwriting with each of the pen, fountain pen and pencil and verify the intended content is erased without leaving the gesture as ink. Check ordinary writing and deliberate scribbles that do not target content, zoom and both notebook modes. Verify undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
 | RN-253 | Ready | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
@@ -59,14 +56,6 @@ No active tasks.
 
 ## Active task details
 
-### RN-240 stylus button verification
-
-For two-button Xiaomi pens, identify the lower button while preserving the upper button's existing behavior. Compare hover and contact events on physical hardware before mapping the lower button to the existing stylus action. Verify that releasing the button restores the previous tool and its presets. Check that the S Pen shortcut still works.
-
-On a Redmi Pad 2 Pro (25099RP13G, Android 16, HyperOS 3), the NVTCapacitivePen diagnostic showed no barrel mask. Short lower-button taps produced Page Down (93/109) during hover and contact, from vendor 34 and product 20099. The upper button sent Page Up (92/104). Holding the lower button can open Quick Notes. Test a short tap to toggle the eraser and another to restore the previous tool. Physical verification in Rust Note on both tablets is pending.
-
-Local Flutter editor tests, formatting and analysis passed. A local Kotlin harness replayed the measured 102 ms and 149 ms taps and rejected unrelated keyboards, upper-button events, repeats, cancelled presses, focus loss and a two-second hold. These simulated inputs do not verify physical button delivery in Rust Note.
-
 ### RN-242 notebook audio
 
 - Place a recording control in the editor toolbar. Show the active recording state and provide stop and pause controls while leaving the writing tools usable.
@@ -99,6 +88,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 | RN-237 | Done | Customize three highlighter buttons from 1% to 100%, initially 30%, 45% (default) and 60%. Remember the choice independently of color and width. | On the Android tablet emulator and iPad simulator, draw strokes of the same color and width at each opacity level. Verify a second tap edits only the selected button, equal values remain selectable, the custom levels survive restart, new strokes use the selected level, previous strokes retain their opacity, and each stroke looks consistent after reopening and in PDF export. [Verification](#rn-237-highlighter-opacity) |
 | RN-238 | Done | Render finished highlighter strokes behind pen handwriting so highlighting preserves the ink color. | On the Android tablet emulator and iPad simulator, highlight existing handwriting and write over an existing highlight. In both cases, verify that the highlight is visible and the pen ink retains its color once the stroke is committed, after reopening, and in PDF export. [Verification](#rn-238-highlighter-layering) |
 | RN-239 | Done | Use Small, Medium, Large and Extra Large in typing settings and the text dialog. Reuse these choices in the on-page formatter planned in RN-234. | On the Android tablet emulator and iPad simulator, verify that both controls show the same four names in English and Hebrew, with no numeric size labels. Apply each size and check the saved default after restarting. Reopen notebooks with existing text and verify that it retains its original size. [Verification](#rn-239-named-text-sizes) |
+| RN-240 | Done | Support the Xiaomi stylus button as an eraser shortcut using the existing Samsung S Pen interaction. Builds on RN-204. | On a physical Xiaomi tablet and stylus, verify that the applicable button activates the eraser and that the shortcut follows the existing Samsung behavior for returning to the writing tool. Confirm the shortcut still works on a physical Samsung tablet with S Pen. Record both tablet and stylus models and the Android versions. [Verification](#rn-240-stylus-button-verification) |
 | RN-246 | Done | Make every choice in Settings → Note editor → Gestures work in the editor, including undo/redo touch gestures, focus mode, stylus shortcuts and finger drawing. Builds on RN-204 and RN-216. | Verify each setting and its disabled choice on the Android tablet emulator and iPad simulator, including gesture cancellation, drawing and navigation, saving and reopening preferences, and portrait, landscape and Hebrew RTL. Exercise supported stylus input through simulated platform events and record any physical-device limitations. Add focused regressions. [Verification](#rn-246-editor-gestures) |
 | RN-101 | Done | One-page writing and persistence slice. Immediate preview, pressure capture, pen and highlighter, Rust commit, autosave and reopen. | Android tablet emulator passed draw/save/reopen and cold restart. iPad simulator and unsigned device builds packaged Rust. Rust and Flutter checks passed. |
 | RN-105 | Done | Add a compact editor toolbar with quick pen controls, persistent editing commands and history, whole-stroke erasing, undo and redo, and blank, lined, and grid paper. Depends on RN-104. | Switch tools and presets while writing. Verify stroke style, ordering, and templates after relaunch. Check tool access in both tablet orientations and with either handedness setting. [Verification](#rn-105-verification) |
@@ -174,6 +164,18 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-240 stylus button verification
+
+For two-button Xiaomi pens, identify the lower button while preserving the upper button's existing behavior. Compare hover and contact events on physical hardware before mapping the lower button to the existing stylus action. Verify that releasing the button restores the previous tool and its presets. Check that the S Pen shortcut still works.
+
+On a Redmi Pad 2 Pro (25099RP13G, Android 16, HyperOS 3), the NVTCapacitivePen diagnostic showed no barrel mask. Short lower-button taps produced Page Down (93/109) during hover and contact, from vendor 34 and product 20099. The upper button sent Page Up (92/104). Holding the lower button can open Quick Notes. Use a short tap to toggle the eraser and another to restore the previous tool. The Samsung S Pen retains hold-to-erase and release-to-restore.
+
+Local Flutter editor tests, formatting and analysis passed. A local Kotlin harness replayed the measured 102 ms and 149 ms taps and rejected unrelated keyboards, upper-button events, repeats, cancelled presses, focus loss and a two-second hold. These simulated inputs do not verify physical button delivery in Rust Note.
+
+The contributor confirmed the [RN-240 preview](https://github.com/oshriagronov/rust-note/commit/5065ef0) worked on both physical tablets. Hardware tested included a Redmi Pad 2 Pro with a Redmi stylus (Android 16, HyperOS 3) and a Samsung Galaxy Tab S10 Lite with the standard S Pen (Android 16).
+
+At [64618de](https://github.com/oshriagronov/rust-note/commit/64618de01e33ef5e3d4c7dd39e233dce4dea3462), the full local Flutter suite and [Linux Rust formatting, Clippy and workspace tests](https://github.com/oshriagronov/rust-note/actions/runs/52116787503/job/161152143970) passed. The contributor authorized GitHub Actions for these tablet checks. The [isolated Android 15 tablet emulator suite](https://github.com/oshriagronov/rust-note/actions/runs/52116787503/job/161152144339) and [iPad simulator suite](https://github.com/oshriagronov/rust-note/actions/runs/52116787503/job/161152144330) both passed.
 
 ### RN-254 shape controls
 
