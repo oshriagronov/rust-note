@@ -2340,6 +2340,17 @@ void main() {
       }
       await lasso.up();
       final handle = find.byKey(const ValueKey('shape-control-0'));
+      void expectPointsOnly() {
+        expect(handle, findsOneWidget);
+        expect(find.byType(LassoOverlay), findsNothing);
+        expect(find.byKey(lassoSelectionKey), findsNothing);
+        for (final h in SelectionHandle.values) {
+          expect(find.byKey(ValueKey(h)), findsNothing);
+        }
+        expect(find.text('Copy'), findsNothing);
+        expect(find.text('Delete'), findsNothing);
+      }
+
       await _waitFor(tester, find.byKey(lassoSelectionKey));
       await tester.pumpAndSettle();
       expect(handle, findsNothing);
@@ -2348,12 +2359,15 @@ void main() {
       expect(handle, findsNothing);
       await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.touch);
       await _waitFor(tester, handle);
-      // A direct finger tap must also work without a prior lasso selection.
+      expectPointsOnly();
+      // Start again without a lasso, this time with the pen active.
       await tester.tapAt(box.bottomRight + const Offset(40, 20));
       await tester.pumpAndSettle();
       expect(handle, findsNothing);
+      await _tap(tester, find.byTooltip('Pen'));
       await tester.tapAt(rect.topCenter);
       await _waitFor(tester, handle);
+      expectPointsOnly();
       final start = tester.getCenter(handle);
       final drag = await tester.startGesture(
         start,
@@ -2363,12 +2377,15 @@ void main() {
       await tester.pump();
       expect(controller.committed.value.single, same(before));
       expect(tester.getCenter(handle).dx, closeTo(start.dx - 28, 1));
+      expectPointsOnly();
       await drag.up();
       await _waitUntil(
         tester,
         () =>
             controller.canReopen && controller.committed.value.single != before,
       );
+      await _waitFor(tester, handle);
+      expectPointsOnly();
       final edited = controller.committed.value.single.bounds;
       expect(edited.left, lessThan(before.bounds.left));
       expect(edited.right, closeTo(before.bounds.right, .1));
