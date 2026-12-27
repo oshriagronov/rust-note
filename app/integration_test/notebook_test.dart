@@ -387,6 +387,75 @@ void main() {
   registerPaletteTests();
   registerTextSizeTests();
 
+  testWidgets('RN-256 saves the top toolbar for pages and canvases', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.padding = const FakeViewPadding();
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Toolbar pages');
+    await library.createCanvas(title: 'Toolbar canvas');
+    library.dispose();
+    final app = _app(scratch);
+    await _launch(tester, app);
+    await _tap(tester, find.text('Settings'));
+    await _tap(tester, find.text('Side'));
+    await _tap(tester, find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
+    await _tap(tester, find.byType(BackButton));
+    await _restart(tester, app);
+
+    for (final canvas in [false, true]) {
+      await _tap(
+        tester,
+        find.text(canvas ? 'Toolbar canvas' : 'Toolbar pages'),
+      );
+      await _waitFor(tester, _canvas);
+      for (final rtl in [false, true]) {
+        binding.platformDispatcher.localesTestValue = [
+          Locale(rtl ? 'he' : 'en'),
+        ];
+        tester.view.physicalSize = rtl
+            ? const Size(800, 1200)
+            : const Size(1200, 800);
+        await tester.pumpAndSettle();
+        final paper = find.byTooltip(rtl ? 'תבנית נייר' : 'Paper template');
+        final share = find.byTooltip(rtl ? 'שיתוף' : 'Share');
+        final start = tester.getCenter(paper);
+        final end = tester.getCenter(share);
+        expect(start.dy, end.dy);
+        expect(start.dx > end.dx, rtl);
+        expect(share.hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip(rtl ? 'עמודים' : 'Pages'),
+          canvas ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byTooltip(rtl ? 'הוספת עמוד' : 'Add page'),
+          canvas ? findsNothing : findsOneWidget,
+        );
+      }
+      binding.platformDispatcher.localesTestValue = const [Locale('en')];
+      await tester.pumpAndSettle();
+      if (!canvas) {
+        await _tap(tester, find.byTooltip('Add page'));
+        await _waitFor(tester, find.text('2 of 2'));
+        await _tap(tester, find.byTooltip('Pages'));
+        await _waitFor(tester, find.bySemanticsLabel('Open page 1'));
+        await _tap(tester, find.bySemanticsLabel('Open page 1'));
+        await _waitFor(tester, find.text('1 of 2'));
+      }
+      await _tap(tester, find.byTooltip('Share'));
+      await _tap(tester, find.text('Cancel'));
+      await _returnToLibrary(tester);
+    }
+    await _unmount(tester);
+  });
+
   for (final (mode, action, draw, rtl) in [
     (0, 0, false, false),
     (1, 1, true, false),

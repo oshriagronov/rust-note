@@ -31,6 +31,7 @@ ButtonStyle? _stableIconStyle(
 
 class EditorToolbar extends StatelessWidget {
   const EditorToolbar({
+    this.topActions,
     required this.controller,
     required this.label,
     required this.showLibrary,
@@ -43,6 +44,7 @@ class EditorToolbar extends StatelessWidget {
 
   final EditorController controller;
   final EditorLabel label;
+  final EditorActions? topActions;
   final Future<int?> Function(Offset) sample;
   final bool showLibrary;
   final bool showPresets;
@@ -151,8 +153,11 @@ class EditorToolbar extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        // Reserve space on both sides of the centered ten-tool palette.
-        final compact = bounds.maxWidth < (showLibrary ? 604 : 484);
+        // Center the tools with room for the larger of the two end palettes.
+        final endSpace = topActions != null
+            ? (controller.infiniteCanvas ? 206 : 302)
+            : (showLibrary ? 60 : 0);
+        final compact = bounds.maxWidth < 484 + 2 * endSpace;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -163,6 +168,18 @@ class EditorToolbar extends StatelessWidget {
                 children: [
                   if (compact) const SizedBox(height: 52) else tools,
                   PositionedDirectional(start: 0, top: 0, child: back),
+                  if (topActions != null)
+                    PositionedDirectional(
+                      end: 0,
+                      top: 0,
+                      start: compact ? (showLibrary ? 60 : 0) : null,
+                      child: SingleChildScrollView(
+                        primary: false,
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: topActions,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -212,7 +229,10 @@ class EditorActions extends StatelessWidget {
         : _stableIconStyle(context, controller);
     final pageStyle = controller.pageReady ? stable : null;
     return EditorPalette(
-      child: Column(
+      child: Flex(
+        direction: (controller.editorDefaults?.toolbarAtTop ?? false)
+            ? Axis.horizontal
+            : Axis.vertical,
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(

@@ -316,6 +316,7 @@ class EditorDefaults {
   final bool smartHighlighter;
   final bool canvasHaptics;
   final bool contentMatchesTheme;
+  final bool toolbarAtTop;
   final bool keepDeviceAwake;
   final bool hideStatusBar;
   final bool hideNavigationBar;
@@ -343,6 +344,7 @@ class EditorDefaults {
     required this.smartHighlighter,
     required this.canvasHaptics,
     required this.contentMatchesTheme,
+    required this.toolbarAtTop,
     required this.keepDeviceAwake,
     required this.hideStatusBar,
     required this.hideNavigationBar,
@@ -372,6 +374,7 @@ class EditorDefaults {
       smartHighlighter.hashCode ^
       canvasHaptics.hashCode ^
       contentMatchesTheme.hashCode ^
+      toolbarAtTop.hashCode ^
       keepDeviceAwake.hashCode ^
       hideStatusBar.hashCode ^
       hideNavigationBar.hashCode ^
@@ -403,6 +406,7 @@ class EditorDefaults {
           smartHighlighter == other.smartHighlighter &&
           canvasHaptics == other.canvasHaptics &&
           contentMatchesTheme == other.contentMatchesTheme &&
+          toolbarAtTop == other.toolbarAtTop &&
           keepDeviceAwake == other.keepDeviceAwake &&
           hideStatusBar == other.hideStatusBar &&
           hideNavigationBar == other.hideNavigationBar &&

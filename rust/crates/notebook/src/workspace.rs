@@ -92,6 +92,8 @@ pub struct EditorDefaults {
     pub canvas_haptics: bool,
     #[serde(default)]
     pub content_matches_theme: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub toolbar_at_top: bool,
     #[serde(default)]
     pub keep_device_awake: bool,
     #[serde(default)]

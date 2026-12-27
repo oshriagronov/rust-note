@@ -435,10 +435,21 @@ class _EditorScreenState extends State<EditorScreen> {
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {
+                  final atTop =
+                      controller.editorDefaults?.toolbarAtTop ?? false;
+                  final actions = EditorActions(
+                    controller: controller,
+                    label: label,
+                    onOpenPages: () => _openPages(label),
+                    exporting: _exporting,
+                    inserting: _inserting,
+                    onExport: (rect) => _export(rect, label),
+                  );
                   final railOnLeft = controller.leftHanded;
-                  final narrow = bounds.maxWidth < 600;
+                  final narrow = !atTop && bounds.maxWidth < 600;
                   final railSharesLeadingSide = railOnLeft != he;
-                  final symmetricInset = !narrow && railSharesLeadingSide;
+                  final symmetricInset =
+                      !atTop && !narrow && railSharesLeadingSide;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -493,6 +504,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           child: AbsorbPointer(
                             absorbing: _inserting,
                             child: EditorToolbar(
+                              topActions: atTop ? actions : null,
                               sample: _sample,
                               controller: controller,
                               label: label,
@@ -505,7 +517,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             ),
                           ),
                         ),
-                      if (!_focus)
+                      if (!_focus && !atTop)
                         Positioned(
                           top: 10,
                           bottom: 10,
@@ -513,14 +525,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           right: railOnLeft ? null : 10,
                           child: SingleChildScrollView(
                             primary: false,
-                            child: EditorActions(
-                              controller: controller,
-                              label: label,
-                              onOpenPages: () => _openPages(label),
-                              exporting: _exporting,
-                              inserting: _inserting,
-                              onExport: (rect) => _export(rect, label),
-                            ),
+                            child: actions,
                           ),
                         ),
                       if (_focus)
