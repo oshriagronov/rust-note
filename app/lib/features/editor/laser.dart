@@ -96,30 +96,38 @@ class LaserPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (final mark in trail._released) {
-      final opacity = 1 - const Interval(.6, 1).transform(trail._fade.value);
+    void drawTrail(_LaserMark mark, double opacity) {
+      final width = mark.width / view.scale;
       canvas.drawPath(
         mark.path!,
         line
-          ..strokeWidth = mark.width / view.scale
+          ..strokeWidth = width * 2.5
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, width)
+          ..color = mark.color.withValues(alpha: .55 * opacity),
+      );
+      canvas.drawPath(
+        mark.path!,
+        line
+          ..maskFilter = null
+          ..strokeWidth = width
           ..color = mark.color.withValues(alpha: opacity),
       );
+    }
+
+    final opacity = 1 - const Interval(.6, 1).transform(trail._fade.value);
+    for (final mark in trail._released) {
+      drawTrail(mark, opacity);
     }
     if (trail._tip case final tip?) {
       final mark = trail._active!;
       final radius = mark.width * 2 / view.scale;
-      if (mark.path case final path?) {
-        canvas.drawPath(
-          path,
-          line
-            ..strokeWidth = mark.width / view.scale
-            ..color = mark.color,
-        );
-      }
+      if (mark.path != null) drawTrail(mark, 1);
       canvas.drawCircle(
         tip,
-        radius * 2,
-        Paint()..color = mark.color.withValues(alpha: .24),
+        radius * 1.6,
+        Paint()
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * .65)
+          ..color = mark.color.withValues(alpha: .65),
       );
       canvas.drawCircle(tip, radius, Paint()..color = mark.color);
     }

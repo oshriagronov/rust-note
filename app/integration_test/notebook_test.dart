@@ -798,7 +798,12 @@ void main() {
         const Offset(65, 30),
         kind: PointerDeviceKind.stylus,
       );
-      expect(laserLayer, paints..path());
+      expect(
+        laserLayer,
+        paints
+          ..path(hasMaskFilter: true)
+          ..path(hasMaskFilter: false),
+      );
       await tester.dragFrom(
         tester.getCenter(_canvas),
         const Offset(-65, 30),
@@ -807,8 +812,10 @@ void main() {
       expect(
         laserLayer,
         paints
-          ..path()
-          ..path(),
+          ..path(hasMaskFilter: true)
+          ..path(hasMaskFilter: false)
+          ..path(hasMaskFilter: true)
+          ..path(hasMaskFilter: false),
       );
       await tester.pumpAndSettle();
       expect(laserLayer, isNot(paints..path()));
