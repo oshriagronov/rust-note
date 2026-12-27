@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/shape_correction.dart';
+import 'package:rust_note/features/editor/shape_controls.dart';
 
 ShapeFit? recognize(
   List<Offset> path, {
@@ -46,7 +48,115 @@ ShapeInput? fit(
   return result == null ? null : (result as GeometryFit).shape;
 }
 
+ShapeControls controls(List<Offset> vertices, {bool corrected = false}) {
+  final samples = <RenderPoint>[];
+  for (final (i, p) in vertices.indexed) {
+    final sample = RenderPoint(
+      x: p.dx,
+      y: p.dy,
+      radius: 2,
+      breakBefore: i == 0,
+    );
+    samples.add(sample);
+    if (corrected && i > 0 && i < vertices.length - 1) {
+      samples.addAll([sample, sample]);
+    }
+  }
+  return ShapeControls(EditableOutline(points: samples));
+}
+
 void main() {
+  test('intermediate samples on a short straight stroke leave its middle free to move', () {
+    final shape = controls([
+      const Offset(10, 10),
+      const Offset(30, 16),
+      const Offset(55, 25),
+    ]);
+    expect(shape.locations, [const Offset(10, 10), const Offset(55, 25)]);
+    final edited = shape.drag(1, const Offset(15, 5), const Size(120, 120));
+    expect(edited.first, shape.points.first);
+    expect(edited[1].dx, greaterThan(30));
+    expect(edited.last, const Offset(70, 30));
+  });
+  const page = Size(700, 700);
+  for (final corrected in [false, true]) {
+    test(
+      'line, triangle, square, rotated rectangle, circle and oval controls (anchored $corrected)',
+      () {
+        const a = Offset(100, 100),
+            b = Offset(200, 100),
+            c = Offset(200, 200),
+            d = Offset(100, 200);
+        const delta = Offset(-20, -10);
+        for (final path in [
+          [a, b],
+          [a, b, c, a],
+          [a, b, c, d, a],
+          [
+            a,
+            const Offset(180, 140),
+            const Offset(160, 180),
+            const Offset(80, 140),
+            a,
+          ],
+        ]) {
+          final shape = controls(path, corrected: corrected);
+          final edited = shape.drag(0, delta, page);
+          final corners = [for (final i in shape.indices) edited[i]];
+          expect(corners.first, a + delta);
+          expect(
+            corners[2.clamp(0, path.length - 1)],
+            path[2.clamp(0, path.length - 1)],
+          );
+          if (path.length > 2) expect(corners.last, corners.first);
+          if (path.length == 5) {
+            final x = corners[1] - corners.first,
+                y = corners[3] - corners.first;
+            expect(x.dx * y.dx + x.dy * y.dy, closeTo(0, .0001));
+            expect(
+              (corners.first + x + y - corners[2]).distance,
+              lessThan(.0001),
+            );
+          }
+        }
+        for (final ry in [30, 50]) {
+          final shape = controls([
+            for (var i = 0; i <= 32; i++)
+              Offset(
+                200 + 50 * math.cos(i * math.pi / 16),
+                200 + ry * math.sin(i * math.pi / 16),
+              ),
+          ], corrected: corrected);
+          expect(shape.locations, hasLength(4));
+          final result = shape.drag(0, const Offset(20, 15), page);
+          expect(result.first, const Offset(270, 200));
+          expect(result[shape.indices[16]], const Offset(150, 200));
+          expect(result[shape.indices[8]].dy, 200 + ry);
+          expect(controls(result).locations, hasLength(4));
+        }
+      },
+    );
+  }
+  test(
+    'custom strokes bend locally and reject collapsed or out-of-page edits',
+    () {
+      final shape = controls([
+        for (var i = 0; i <= 40; i++)
+          Offset(100 + i * 5, 100 + math.sin(i * math.pi / 20) * 50),
+      ]);
+      final result = shape.drag(1, const Offset(30, 10), page);
+      expect(result.first, shape.points.first);
+      expect(result.last, shape.points.last);
+      expect(
+        result[shape.handles[1]],
+        shape.locations[1] + const Offset(30, 10),
+      );
+      expect(shape.drag(0, const Offset(-300, 0), page), same(shape.points));
+      final line = controls([const Offset(20, 20), const Offset(40, 20)]);
+      expect(line.drag(1, const Offset(-20, 0), page), same(line.points));
+    },
+  );
+
   const heart = [
     Offset(0, -26),
     Offset(15, -42),
@@ -97,6 +207,33 @@ void main() {
     ('star', star, 11),
     ('crossing star', crossing, 6),
   ]) {
+    test('$name deforms locally and keeps connected vertices', () {
+      final fit = recognize([
+        for (final p in path) p + const Offset(200, 200),
+      ]) as OutlineFit;
+      final shape = controls(fit.points, corrected: true);
+      expect(
+        shape.locations.length,
+        name == 'arrow'
+            ? 4
+            : name == 'heart'
+            ? greaterThan(3)
+            : count - 1,
+      );
+      const delta = Offset(12, 15);
+      final edited = shape.drag(1, delta, page);
+      expect(
+        edited[shape.indices[shape.handles[1]]],
+        shape.locations[1] + delta,
+      );
+      expect(edited.first, shape.points.first);
+      if (name == 'arrow') {
+        expect(edited[shape.indices[3]], edited[shape.indices[1]]);
+        expect(edited.last, shape.points.last);
+      } else {
+        expect((edited.first - edited.last).distance, lessThan(.00001));
+      }
+    });
     test(
       'rough $name preserves orientation and handles either drawing direction',
       () {

@@ -2261,6 +2261,159 @@ void main() {
     );
   }
 
+  for (final canvas in [false, true]) {
+    testWidgets('RN-254 drags vertices and custom controls (canvas $canvas)', (
+      tester,
+    ) async {
+      final scratch = await _scratch();
+      final app = _app(scratch);
+      final library = await openLibraryIn(scratch.path);
+      const title = 'Control points';
+      if (canvas) {
+        await library.createCanvas(title: title);
+      } else {
+        await library.create(title: title);
+      }
+      library.dispose();
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      final center = tester.getCenter(_canvas);
+      if (canvas) {
+        final left = await tester.startGesture(center - const Offset(100, 0));
+        final right = await tester.startGesture(center + const Offset(100, 0));
+        await left.moveBy(const Offset(-70, 0));
+        await right.moveBy(const Offset(70, 0));
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+      }
+      final rect = Rect.fromCenter(center: center, width: 140, height: 90);
+      final pen = await tester.startGesture(
+        rect.topLeft,
+        kind: PointerDeviceKind.stylus,
+      );
+      for (final p
+          in canvas
+              ? [
+                  rect.topCenter,
+                  rect.topRight,
+                  rect.centerRight,
+                  rect.bottomLeft,
+                ]
+              : [
+                  rect.topRight,
+                  rect.bottomRight,
+                  rect.bottomLeft,
+                  rect.topLeft,
+                ]) {
+        await pen.moveTo(p);
+      }
+      if (!canvas) {
+        await _waitUntil(
+          tester,
+          () =>
+              controller.preview.value.single.paint.style ==
+              PaintingStyle.stroke,
+        );
+      }
+      await pen.up();
+      await _waitUntil(
+        tester,
+        () => controller.committed.value.length == 1 && controller.canReopen,
+      );
+      final before = controller.committed.value.single;
+      await _tap(tester, find.byTooltip('Lasso'));
+      final box = rect.inflate(24);
+      final lasso = await tester.startGesture(
+        box.topLeft,
+        kind: PointerDeviceKind.stylus,
+      );
+      for (final p in [
+        box.topRight,
+        box.bottomRight,
+        box.bottomLeft,
+        box.topLeft,
+      ]) {
+        await lasso.moveTo(p);
+      }
+      await lasso.up();
+      final handle = find.byKey(const ValueKey('shape-control-0'));
+      void expectPointsOnly() {
+        expect(handle, findsOneWidget);
+        expect(find.byType(LassoOverlay), findsNothing);
+        expect(find.byKey(lassoSelectionKey), findsNothing);
+        for (final h in SelectionHandle.values) {
+          expect(find.byKey(ValueKey(h)), findsNothing);
+        }
+        expect(find.text('Copy'), findsNothing);
+        expect(find.text('Delete'), findsNothing);
+      }
+
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.stylus);
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.touch);
+      await _waitFor(tester, handle);
+      expectPointsOnly();
+      // Start again without a lasso, this time with the pen active.
+      await tester.tapAt(box.bottomRight + const Offset(40, 20));
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await _tap(tester, find.byTooltip('Pen'));
+      await tester.tapAt(rect.topCenter);
+      await _waitFor(tester, handle);
+      expectPointsOnly();
+      final start = tester.getCenter(handle);
+      final drag = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.stylus,
+      );
+      await drag.moveBy(const Offset(-28, -18));
+      await tester.pump();
+      expect(controller.committed.value.single, same(before));
+      expect(tester.getCenter(handle).dx, closeTo(start.dx - 28, 1));
+      expectPointsOnly();
+      await drag.up();
+      await _waitUntil(
+        tester,
+        () =>
+            controller.canReopen && controller.committed.value.single != before,
+      );
+      await _waitFor(tester, handle);
+      expectPointsOnly();
+      final edited = controller.committed.value.single.bounds;
+      expect(edited.left, lessThan(before.bounds.left));
+      expect(edited.right, closeTo(before.bounds.right, .1));
+      await controller.editHistory(PageEdit.undo);
+      expect(controller.committed.value.single.bounds, before.bounds);
+      await controller.editHistory(PageEdit.redo);
+      expect(controller.committed.value.single.bounds, edited);
+      // Direct controller calls can finish before PopScope rebuilds.
+      await tester.pumpAndSettle();
+      await _returnToLibrary(tester);
+      await _restart(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      expect(
+        tester
+            .widget<EditorScreen>(_editor)
+            .controller
+            .committed
+            .value
+            .single
+            .bounds,
+        edited,
+      );
+      await _returnToLibrary(tester);
+      await _unmount(tester);
+    });
+  }
+
   testWidgets('lasso moves selected ink and persists the edit', (tester) async {
     final scratch = await _scratch();
     final app = _app(scratch);
@@ -2740,6 +2893,7 @@ void main() {
       await traceRect(reselection);
       await _waitFor(tester, selection);
       await doubleTap(rotatedFrame.center);
+      expect(find.byKey(const ValueKey('shape-control-0')), findsNothing);
       await _tap(tester, find.text('Cut'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [2]);

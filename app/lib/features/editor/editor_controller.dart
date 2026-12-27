@@ -41,6 +41,8 @@ class EditorController extends ChangeNotifier {
     this.erase,
     this.hitTestLasso,
     this.transformSelection,
+    this.editableOutline,
+    this.reshape,
     this.transferSelection,
     this.deleteSelection,
     this.copySelection,
@@ -105,6 +107,8 @@ class EditorController extends ChangeNotifier {
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
   transformSelection;
+  final Future<EditableOutline?> Function(int)? editableOutline;
+  final Future<EditorUpdate> Function(int, List<EraserPoint>)? reshape;
   final Future<EditorUpdate> Function(List<int>, int, EraserPoint)?
   transferSelection;
   final Future<EditorUpdate> Function(List<int>)? deleteSelection;
@@ -852,6 +856,16 @@ class EditorController extends ChangeNotifier {
       editError = error;
       if (!_disposed) notifyListeners();
       return const [];
+    }
+  }
+
+  Future<void> reshapeInk(int id, List<Offset> points) async {
+    final apply = reshape;
+    if (apply != null) {
+      await _applyEdit(
+        () =>
+            apply(id, [for (final p in points) EraserPoint(x: p.dx, y: p.dy)]),
+      );
     }
   }
 
