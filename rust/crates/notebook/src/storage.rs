@@ -550,6 +550,38 @@ impl Store {
         )
     }
 
+    pub fn editable_outline(
+        &self,
+        page_id: u32,
+        id: u32,
+    ) -> Result<Option<(Vec<crate::ink::InkPoint>, crate::ink::LineStyle)>, StoreError> {
+        let index = self.index(page_id)?;
+        let stroke = self.notebook.page_strokes[index]
+            .get(id.wrapping_sub(1) as usize)
+            .ok_or(StoreError::InvalidEdit)?;
+        Ok(self.histories[index].editable_outline(stroke))
+    }
+
+    pub fn reshape(
+        &mut self,
+        page_id: u32,
+        id: u32,
+        points: Vec<[f64; 2]>,
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        let sequence = self.next_history_sequence()?;
+        self.histories[index].reshape(
+            EditWrite {
+                directory: &self.directory,
+                sequence,
+            },
+            &self.notebook.manifest.pages[index],
+            &self.notebook.page_strokes[index],
+            id,
+            points,
+        )
+    }
+
     pub fn transform_selection(
         &mut self,
         page_id: u32,

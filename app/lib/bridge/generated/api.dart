@@ -149,6 +149,11 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required PageEdit command,
   });
 
+  Future<EditableOutline?> editableOutline({
+    required int pageId,
+    required int id,
+  });
+
   Future<EditorUpdate> erase({
     required int pageId,
     required List<EraserPoint> points,
@@ -201,6 +206,12 @@ abstract class NotebookSession implements RustOpaqueInterface {
   Future<PageSnapshot> reopen();
 
   Future<PageSnapshot> reopenPage({required int pageId});
+
+  Future<EditorUpdate> reshape({
+    required int pageId,
+    required int id,
+    required List<EraserPoint> points,
+  });
 
   Future<Uint32List> selectInk({
     required int pageId,
@@ -266,6 +277,24 @@ class DocumentPageInput {
           runtimeType == other.runtimeType &&
           path == other.path &&
           points == other.points;
+}
+
+class EditableOutline {
+  final List<RenderPoint> points;
+  final StrokeLine? pattern;
+
+  const EditableOutline({required this.points, this.pattern});
+
+  @override
+  int get hashCode => points.hashCode ^ pattern.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditableOutline &&
+          runtimeType == other.runtimeType &&
+          points == other.points &&
+          pattern == other.pattern;
 }
 
 class EditorDefaults {

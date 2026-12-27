@@ -11,7 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     document::{MAX_PAGE_DIMENSION, Page},
     erase::{self, Point},
-    ink::{InkPaths, MAX_RENDER_POINTS, MAX_STROKE_SAMPLES, Stroke, StrokeGeometry},
+    ink::{
+        InkPaths, InkPoint, LineStyle, MAX_RENDER_POINTS, MAX_STROKE_SAMPLES, Stroke,
+        StrokeGeometry,
+    },
     storage::{StoreError, publish, read_limited},
 };
 
@@ -104,6 +107,21 @@ impl Transform {
     }
 }
 
+// Before RN-254 a selection transform scaled both positions and radii.
+// Keep that recorded width through new resizes, undo and clipboard transfers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Placement {
+    transform: Transform,
+    ink_scale: f64,
+}
+
+impl Placement {
+    const IDENTITY: Self = Self {
+        transform: Transform::IDENTITY,
+        ink_scale: 1.,
+    };
+}
+
 type SharedPaths = Arc<InkPaths>;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -111,7 +129,11 @@ type SharedPaths = Arc<InkPaths>;
 pub(crate) struct PasteGeometry {
     transform: Transform,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    ink_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     trimmed: Option<SharedPaths>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    centerline: Option<Arc<Vec<InkPoint>>>,
 }
 
 impl PasteGeometry {
@@ -123,6 +145,11 @@ impl PasteGeometry {
         self.trimmed
             .iter()
             .flat_map(|paths| paths.iter().flatten().map(|p| [p.x, p.y]))
+            .chain(
+                self.centerline
+                    .iter()
+                    .flat_map(|line| line.iter().map(|p| [p.x, p.y])),
+            )
             .chain(shape.into_iter().flatten().map(|p| [p.x, p.y]))
             .chain(samples.into_iter().flatten().map(|p| [p.x, p.y]))
             .chain(media.into_iter().flatten())
@@ -132,12 +159,21 @@ impl PasteGeometry {
     pub(crate) fn translated(&self, delta: Point) -> Self {
         Self {
             transform: self.transform.then(Transform::translation(delta)),
+            ink_scale: self.ink_scale,
             trimmed: self.trimmed.clone(),
+            centerline: self.centerline.clone(),
         }
     }
 
     pub(crate) fn valid(&self, stroke: &Stroke, page: &Page) -> bool {
         self.transform.valid()
+            && self
+                .ink_scale
+                .is_none_or(|scale| (1. / 64.0..=64.).contains(&scale))
+            && self
+                .centerline
+                .as_ref()
+                .is_none_or(|line| self.trimmed.is_some() && valid_line(line, self.transform, page))
             && self.trimmed.as_ref().is_none_or(|paths| {
                 stroke.media.is_none()
                     && !paths.is_empty()
@@ -152,6 +188,8 @@ impl PasteGeometry {
 struct TrimmedStroke {
     id: u32,
     paths: InkPaths,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    centerline: Option<Arc<Vec<InkPoint>>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -170,8 +208,8 @@ enum Action {
     Draw(u32),
     Paste(Vec<u32>),
     Erase(Vec<u32>),
-    Trim(Vec<(u32, Option<SharedPaths>, SharedPaths)>),
-    Transform(Vec<(u32, Transform, Transform)>),
+    Trim(Vec<(u32, PasteGeometry, PasteGeometry)>),
+    Transform(Vec<(u32, Placement, Placement)>),
     Paper {
         before: Paper,
         after: Paper,
@@ -190,6 +228,7 @@ enum Command {
     Trim(Vec<TrimmedStroke>),
     Move { ids: Vec<u32>, delta: Point },
     Transform { ids: Vec<u32>, transform: Transform },
+    Resize { ids: Vec<u32>, transform: Transform },
     Paper(Paper),
     Template { revision: u64, paper: Paper },
     PageTemplate { revision: u64, paper: Paper },
@@ -203,7 +242,9 @@ impl Command {
             Self::Move { ids, delta } if valid_offset(*delta, page) => {
                 Some((ids, Transform::translation(*delta)))
             }
-            Self::Transform { ids, transform } => Some((ids, *transform)),
+            Self::Transform { ids, transform } | Self::Resize { ids, transform } => {
+                Some((ids, *transform))
+            }
             _ => None,
         }
     }
@@ -251,8 +292,9 @@ pub(crate) struct History {
     pub(crate) last_sequence: u64,
     pub(crate) last_edit: u64,
     hidden: BTreeSet<u32>,
-    transforms: BTreeMap<u32, Transform>,
+    transforms: BTreeMap<u32, Placement>,
     trimmed: BTreeMap<u32, SharedPaths>,
+    centerlines: BTreeMap<u32, Arc<Vec<InkPoint>>>,
     paper: Paper,
     pub(crate) local: Option<(u64, Paper)>,
     pub(crate) template: Option<(u64, Paper)>,
@@ -317,12 +359,7 @@ impl History {
             if let Some((ids, _)) = entry.command.transformation(page)
                 && ids.iter().any(|&id| {
                     let stroke = &strokes[id as usize - 1];
-                    !fits_page(
-                        stroke,
-                        history.trimmed.get(&id).map(AsRef::as_ref),
-                        history.transform(id),
-                        page,
-                    )
+                    !history.fits_page(stroke, history.transform(id), page)
                 })
             {
                 return Err(StoreError::Incomplete);
@@ -415,11 +452,18 @@ impl History {
     pub(crate) fn paste(&mut self, first: u32, geometry: &[PasteGeometry], sequence: u64) {
         let ids = first..first + geometry.len() as u32;
         for (id, item) in ids.clone().zip(geometry) {
-            if item.transform != Transform::IDENTITY {
-                self.transforms.insert(id, item.transform);
+            let placement = Placement {
+                transform: item.transform,
+                ink_scale: item.ink_scale.unwrap_or_else(|| item.transform.scale()),
+            };
+            if placement != Placement::IDENTITY {
+                self.transforms.insert(id, placement);
             }
             if let Some(paths) = &item.trimmed {
                 self.trimmed.insert(id, paths.clone());
+                if let Some(line) = &item.centerline {
+                    self.centerlines.insert(id, line.clone());
+                }
             }
         }
         self.undo.push((sequence, Action::Paste(ids.collect())));
@@ -431,7 +475,9 @@ impl History {
     pub(crate) fn copy_geometry(&self, id: u32) -> PasteGeometry {
         PasteGeometry {
             transform: self.transform(id),
+            ink_scale: Some(self.placement(id).ink_scale),
             trimmed: self.trimmed.get(&id).cloned(),
+            centerline: self.centerlines.get(&id).cloned(),
         }
     }
 
@@ -444,10 +490,14 @@ impl History {
     }
 
     pub(crate) fn transform(&self, id: u32) -> Transform {
+        self.placement(id).transform
+    }
+
+    fn placement(&self, id: u32) -> Placement {
         self.transforms
             .get(&id)
             .copied()
-            .unwrap_or(Transform::IDENTITY)
+            .unwrap_or(Placement::IDENTITY)
     }
 
     fn paths(&self, stroke: &Stroke) -> SharedPaths {
@@ -460,8 +510,8 @@ impl History {
     pub(crate) fn render(&self, page: &Page, stroke: &Stroke) -> StrokeGeometry {
         let transform = self.transform(stroke.id);
         let mut paths = Arc::unwrap_or_clone(self.paths(stroke));
-        if transform != Transform::IDENTITY {
-            let scale = transform.scale();
+        let scale = self.placement(stroke.id).ink_scale;
+        if transform != Transform::IDENTITY || scale != 1.0 {
             for point in paths.iter_mut().flatten() {
                 [point.x, point.y] = transform.point([point.x, point.y]);
                 point.radius *= scale;
@@ -542,7 +592,7 @@ impl History {
                 }
                 continue;
             }
-            let scale = transform.scale();
+            let scale = self.placement(stroke.id).ink_scale;
             if self.paths(stroke).iter().any(|geometry| {
                 let a = geometry[0];
                 inside_polygon(transform.point([a.x, a.y]), &edges)
@@ -577,6 +627,96 @@ impl History {
         self.commit_transform(write, page, strokes, Command::Move { ids, delta })
     }
 
+    fn local_outline(&self, stroke: &Stroke) -> Option<(Vec<InkPoint>, LineStyle)> {
+        if stroke.media.is_some() || !self.visible(stroke.id) {
+            return None;
+        }
+        let (line, style) = if let Some(line) = self.centerlines.get(&stroke.id) {
+            (line.as_ref().clone(), stroke.style.line_style)
+        } else if let Some(paths) = self.trimmed.get(&stroke.id) {
+            // Never reconnect gaps left by the partial eraser.
+            if paths.len() != 1 {
+                return None;
+            }
+            (paths[0].clone(), LineStyle::Fixed)
+        } else {
+            let mut line = stroke.geometry();
+            // Hold correction repeats each interior vertex three times.
+            // The outer samples get smoothed, but the middle one is exact.
+            if stroke.shape.is_none()
+                && line.len() >= 5
+                && (line.len() - 2).is_multiple_of(3)
+                && stroke.samples[1..line.len() - 1]
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .all(|triple| triple[0] == triple[1] && triple[1] == triple[2])
+            {
+                let end = line.len() - 1;
+                for corner in line[1..end].as_chunks_mut::<3>().0 {
+                    corner[0] = corner[1];
+                    corner[2] = corner[1];
+                }
+            }
+            (line, stroke.style.line_style)
+        };
+        Some((line, style))
+    }
+
+    pub(crate) fn editable_outline(&self, stroke: &Stroke) -> Option<(Vec<InkPoint>, LineStyle)> {
+        let (mut line, style) = self.local_outline(stroke)?;
+        let transform = self.transform(stroke.id);
+        for point in &mut line {
+            [point.x, point.y] = transform.point([point.x, point.y]);
+            point.radius *= self.placement(stroke.id).ink_scale;
+        }
+        Some((line, style))
+    }
+
+    pub(crate) fn reshape(
+        &mut self,
+        write: EditWrite<'_>,
+        page: &Page,
+        strokes: &[Stroke],
+        id: u32,
+        points: Vec<Point>,
+    ) -> Result<EditChange, StoreError> {
+        if !self.valid_ids(&[id], strokes.len() as u32) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let stroke = &strokes[id as usize - 1];
+        let (mut line, style) = self.local_outline(stroke).ok_or(StoreError::InvalidEdit)?;
+        let transform = self.transform(id);
+        if points.len() != line.len() || points.len() < 2 {
+            return Err(StoreError::InvalidEdit);
+        }
+        for (point, position) in line.iter_mut().zip(points) {
+            [point.x, point.y] = transform.inverse_point(position);
+        }
+        if !valid_line(&line, transform, page) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let (paths, centerline) = match style {
+            LineStyle::Dashed | LineStyle::Dotted => {
+                (stroke.pattern(line.clone()), Some(Arc::new(line)))
+            }
+            _ => (vec![line], None),
+        };
+        if !valid_paths(&paths, transform, page) {
+            return Err(StoreError::InvalidEdit);
+        }
+        self.commit(
+            write,
+            page,
+            strokes.len() as u32,
+            Command::Trim(vec![TrimmedStroke {
+                id,
+                paths,
+                centerline,
+            }]),
+        )
+    }
+
     pub(crate) fn transform_selection(
         &mut self,
         write: EditWrite<'_>,
@@ -585,7 +725,20 @@ impl History {
         ids: Vec<u32>,
         transform: Transform,
     ) -> Result<EditChange, StoreError> {
-        self.commit_transform(write, page, strokes, Command::Transform { ids, transform })
+        self.commit_transform(write, page, strokes, Command::Resize { ids, transform })
+    }
+
+    fn fits_page(&self, stroke: &Stroke, transform: Transform, page: &Page) -> bool {
+        // A patterned stroke can end inside a gap beyond the last visible dash.
+        fits_page(
+            stroke,
+            self.trimmed.get(&stroke.id).map(AsRef::as_ref),
+            transform,
+            page,
+        ) && self
+            .centerlines
+            .get(&stroke.id)
+            .is_none_or(|line| valid_line(line, transform, page))
     }
 
     fn commit_transform(
@@ -603,13 +756,7 @@ impl History {
             || !transform.valid()
             || ids.iter().any(|&id| {
                 let composed = self.transform(id).then(transform);
-                !composed.valid()
-                    || !fits_page(
-                        &strokes[id as usize - 1],
-                        self.trimmed.get(&id).map(AsRef::as_ref),
-                        composed,
-                        page,
-                    )
+                !composed.valid() || !self.fits_page(&strokes[id as usize - 1], composed, page)
             })
         {
             return Err(StoreError::InvalidEdit);
@@ -734,10 +881,12 @@ impl History {
                     &self.paths(stroke),
                     &local_sweep,
                     radius / transform.scale(),
+                    self.placement(stroke.id).ink_scale / transform.scale(),
                 )? {
                     let trim = TrimmedStroke {
                         id: stroke.id,
                         paths,
+                        centerline: None,
                     };
                     if !valid_paths(&trim.paths, transform, page) {
                         return Err(StoreError::Size);
@@ -764,6 +913,7 @@ impl History {
                         &self.paths(stroke),
                         &local_sweep,
                         radius / transform.scale(),
+                        self.placement(stroke.id).ink_scale / transform.scale(),
                     )
                 })
                 .map(|stroke| stroke.id)
@@ -876,9 +1026,13 @@ impl History {
             Command::Trim(strokes) => {
                 let ids: Vec<_> = strokes.iter().map(|stroke| stroke.id).collect();
                 if !self.valid_ids(&ids, count)
-                    || strokes
-                        .iter()
-                        .any(|stroke| !valid_paths(&stroke.paths, self.transform(stroke.id), page))
+                    || strokes.iter().any(|stroke| {
+                        !valid_paths(&stroke.paths, self.transform(stroke.id), page)
+                            || stroke.centerline.as_ref().is_some_and(|line| {
+                                stroke.paths.is_empty()
+                                    || !valid_line(line, self.transform(stroke.id), page)
+                            })
+                    })
                 {
                     return Err(StoreError::Incomplete);
                 }
@@ -887,15 +1041,20 @@ impl History {
                     .map(|stroke| {
                         (
                             stroke.id,
-                            self.trimmed.get(&stroke.id).cloned(),
-                            Arc::new(stroke.paths.clone()),
+                            self.copy_geometry(stroke.id),
+                            PasteGeometry {
+                                transform: self.transform(stroke.id),
+                                ink_scale: Some(self.placement(stroke.id).ink_scale),
+                                trimmed: Some(Arc::new(stroke.paths.clone())),
+                                centerline: stroke.centerline.clone(),
+                            },
                         )
                     })
                     .collect();
                 self.redo.clear();
                 (Action::Trim(edits), true, &mut self.undo)
             }
-            Command::Move { .. } | Command::Transform { .. } => {
+            Command::Move { .. } | Command::Transform { .. } | Command::Resize { .. } => {
                 let (ids, transform) =
                     command.transformation(page).ok_or(StoreError::Incomplete)?;
                 if !self.valid_ids(ids, count)
@@ -907,11 +1066,27 @@ impl History {
                 let transforms: Vec<_> = ids
                     .iter()
                     .map(|&id| {
-                        let before = self.transform(id);
-                        (id, before, before.then(transform))
+                        let before = self.placement(id);
+                        let composed = before.transform.then(transform);
+                        let ink_scale = if matches!(command, Command::Transform { .. }) {
+                            composed.scale()
+                        } else {
+                            before.ink_scale
+                        };
+                        (
+                            id,
+                            before,
+                            Placement {
+                                transform: composed,
+                                ink_scale,
+                            },
+                        )
                     })
                     .collect();
-                if transforms.iter().any(|&(_, _, after)| !after.valid()) {
+                if transforms
+                    .iter()
+                    .any(|&(_, _, after)| !after.transform.valid())
+                {
                     return Err(StoreError::Incomplete);
                 }
                 self.redo.clear();
@@ -956,11 +1131,13 @@ impl History {
             Action::Erase(ids) => (ids.as_slice(), !forward),
             Action::Trim(edits) => {
                 for (id, before, after) in edits {
-                    let paths = if forward {
-                        Some(after)
+                    let geometry = if forward { after } else { before };
+                    let paths = geometry.trimmed.as_ref();
+                    if let Some(line) = &geometry.centerline {
+                        self.centerlines.insert(*id, line.clone());
                     } else {
-                        before.as_ref()
-                    };
+                        self.centerlines.remove(id);
+                    }
                     if let Some(paths) = paths {
                         self.trimmed.insert(*id, paths.clone());
                     } else {
@@ -976,7 +1153,7 @@ impl History {
             Action::Transform(transforms) => {
                 for &(id, before, after) in transforms {
                     let transform = if forward { after } else { before };
-                    if transform == Transform::IDENTITY {
+                    if transform == Placement::IDENTITY {
                         self.transforms.remove(&id);
                     } else {
                         self.transforms.insert(id, transform);
@@ -1047,15 +1224,31 @@ fn fits_page(stroke: &Stroke, paths: Option<&InkPaths>, transform: Transform, pa
     }
 }
 
+fn valid_line(line: &[InkPoint], transform: Transform, page: &Page) -> bool {
+    (2..=MAX_RENDER_POINTS).contains(&line.len())
+        && line
+            .windows(2)
+            .any(|pair| pair[0].x != pair[1].x || pair[0].y != pair[1].y)
+        && line.iter().all(|p| valid_point(p, transform, page))
+}
+
 fn valid_paths(paths: &InkPaths, transform: Transform, page: &Page) -> bool {
     paths.iter().map(Vec::len).sum::<usize>() <= MAX_RENDER_POINTS
         && !paths.iter().any(Vec::is_empty)
-        && paths.iter().flatten().all(|p| {
-            (0.0..=MAX_PAGE_DIMENSION).contains(&p.x)
-                && (0.0..=MAX_PAGE_DIMENSION).contains(&p.y)
-                && in_transformed_page(transform.point([p.x, p.y]), page)
-                && (0.0 < p.radius && p.radius <= 64.0)
-        })
+        && paths
+            .iter()
+            .flatten()
+            .all(|p| valid_point(p, transform, page))
+}
+
+fn valid_point(p: &InkPoint, transform: Transform, page: &Page) -> bool {
+    // After moving or rotating, an on-page handle can cross the original
+    // local origin. Bound local magnitudes and check the actual page below.
+    let limit = MAX_PAGE_DIMENSION * 64.;
+    (-limit..=limit).contains(&p.x)
+        && (-limit..=limit).contains(&p.y)
+        && in_transformed_page(transform.point([p.x, p.y]), page)
+        && (0.0 < p.radius && p.radius <= 64.0)
 }
 
 fn in_transformed_page([x, y]: Point, page: &Page) -> bool {
@@ -1092,13 +1285,13 @@ fn inside_polygon([x, y]: Point, edges: &[(Point, Point)]) -> bool {
     })
 }
 
-fn hits(paths: &InkPaths, eraser: &[(Point, Point)], radius: f64) -> bool {
+fn hits(paths: &InkPaths, eraser: &[(Point, Point)], radius: f64, ink_scale: f64) -> bool {
     paths.iter().any(|geometry| {
         geometry
             .iter()
             .zip(geometry.iter().skip(1).chain(geometry.last()))
             .any(|(a, b)| {
-                let radius = radius + a.radius.max(b.radius);
+                let radius = radius + ink_scale * a.radius.max(b.radius);
                 eraser
                     .iter()
                     .any(|&(c, d)| touches([a.x, a.y], [b.x, b.y], c, d, radius))

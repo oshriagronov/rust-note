@@ -262,7 +262,10 @@ impl Stroke {
     }
 
     pub(crate) fn paths(&self) -> InkPaths {
-        let points = self.geometry();
+        self.pattern(self.geometry())
+    }
+
+    pub(crate) fn pattern(&self, points: Vec<InkPoint>) -> InkPaths {
         let (marked, gap) = match self.style.line_style {
             LineStyle::Dashed => (self.style.width * 2.5, self.style.width * 1.8),
             LineStyle::Dotted => (0.0, self.style.width * 2.2),

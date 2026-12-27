@@ -7,6 +7,20 @@ import 'package:rust_note/features/editor/stroke_capture.dart';
 import 'package:rust_note/rendering/ink_path.dart';
 
 void main() {
+  test('lasso resize preview keeps radii and gaps in ink', () {
+    final ink = InkPath(rgb: 0, opacity: 1, id: 7)
+      ..add(const Offset(12, 20), 2)
+      ..add(const Offset(25, 20), 2)
+      ..startSegment()
+      ..add(const Offset(42, 20), 2);
+    final preview = ink.resized(
+      const SelectionTransform(a: 3, b: 0, tx: 4, ty: 10),
+    );
+    expect(preview.bounds, const ui.Rect.fromLTRB(38, 68, 132, 72));
+    expect(preview.path.contains(const Offset(100, 70)), isFalse);
+    expect(ink.bounds, const ui.Rect.fromLTRB(10, 18, 44, 22));
+  });
+
   for (final tool in [WritingTool.fountain, WritingTool.pencil]) {
     for (final line in StrokeLine.values) {
       test('${tool.name} captures ${line.name} with custom ink', () {

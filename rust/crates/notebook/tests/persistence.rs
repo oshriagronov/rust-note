@@ -385,6 +385,57 @@ fn lasso_translates_ink_without_rewriting_samples() {
 }
 
 #[test]
+fn lasso_resize_preserves_width_in_old_history_erasure_and_paste() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::create(temp.path(), &Manifest::default()).unwrap();
+    store
+        .commit_shape(
+            1,
+            Style {
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            Shape::Line,
+            [[10., 30.], [30., 30.]],
+        )
+        .unwrap();
+    let radius = store.render_stroke(1, 1).unwrap().paths[0][0].radius;
+    let scale = Transform {
+        a: 2.,
+        b: 0.,
+        tx: 0.,
+        ty: 0.,
+    };
+    store.transform_selection(1, vec![1], scale).unwrap();
+    // Replay this entry as a pre-RN-254 transform, which doubled the width.
+    let path = temp.path().join("page-0000000001-edits.json");
+    let journal = fs::read_to_string(&path).unwrap();
+    fs::write(&path, journal.replacen("resize", "transform", 1)).unwrap();
+    store.reopen().unwrap();
+    let width = |store: &Store, id| store.render_stroke(1, id).unwrap().paths[0][0].radius;
+    assert_eq!(width(&store, 1), radius * 2.);
+    store.transform_selection(1, vec![1], scale).unwrap();
+    assert_eq!(width(&store, 1), radius * 2.);
+    let sweep = vec![[80., 125.]];
+    for partial in [false, true] {
+        let result = store
+            .erase_with(1, sweep.clone(), Eraser { width: 2., partial })
+            .unwrap();
+        assert!(result.removed.is_empty() && result.restored.is_empty());
+    }
+    let clipboard = store.copy_selection(1, &[1]).unwrap();
+    store.paste_selection(1, &clipboard, [200., 200.]).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(width(&store, 2), radius * 2.);
+    assert_eq!(width(&store, 1), radius * 2.);
+    store.step_history(1, false).unwrap();
+    store.step_history(1, false).unwrap();
+    assert_eq!(width(&store, 1), radius * 2.);
+    store.step_history(1, true).unwrap();
+    assert_eq!(width(&store, 1), radius * 2.);
+}
+
+#[test]
 fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     let scratch = tempfile::tempdir().unwrap();
     let directory = scratch.path();
@@ -470,7 +521,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     let transformed = store.render_stroke(1, 2).unwrap().paths;
     assert_eq!(transformed[0][0].x, 120.0);
     assert_eq!(transformed[0][0].y, 110.0);
-    assert_eq!(transformed[0][0].radius, original[0][0].radius * 2.0);
+    assert_eq!(transformed[0][0].radius, original[0][0].radius);
     assert_eq!(
         store
             .select_ink(1, &[[117., 123.], [122., 123.], [122., 151.], [117., 151.]])
@@ -504,7 +555,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
 
     let pdf = notebook::pdf::export(&store, Some(1)).unwrap();
-    assert!(pdf_page_streams(&pdf)[0].contains("6.400000 w\n120.000000 110.000000 m"));
+    assert!(pdf_page_streams(&pdf)[0].contains("3.200000 w\n120.000000 110.000000 m"));
     assert_eq!(store.delete_selection(1, selected).unwrap().removed, [1, 2]);
     store.reopen().unwrap();
     assert_eq!(

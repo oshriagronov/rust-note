@@ -84,6 +84,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
+  EditableOutline dco_decode_box_autoadd_editable_outline(dynamic raw);
+
+  @protected
   EditorDefaults dco_decode_box_autoadd_editor_defaults(dynamic raw);
 
   @protected
@@ -133,6 +136,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DocumentPageInput dco_decode_document_page_input(dynamic raw);
+
+  @protected
+  EditableOutline dco_decode_editable_outline(dynamic raw);
 
   @protected
   EditorDefaults dco_decode_editor_defaults(dynamic raw);
@@ -246,6 +252,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  EditableOutline? dco_decode_opt_box_autoadd_editable_outline(dynamic raw);
 
   @protected
   EditorDefaults? dco_decode_opt_box_autoadd_editor_defaults(dynamic raw);
@@ -432,6 +441,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  EditableOutline sse_decode_box_autoadd_editable_outline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EditorDefaults sse_decode_box_autoadd_editor_defaults(
     SseDeserializer deserializer,
   );
@@ -497,6 +511,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DocumentPageInput sse_decode_document_page_input(
     SseDeserializer deserializer,
   );
+
+  @protected
+  EditableOutline sse_decode_editable_outline(SseDeserializer deserializer);
 
   @protected
   EditorDefaults sse_decode_editor_defaults(SseDeserializer deserializer);
@@ -626,6 +643,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  EditableOutline? sse_decode_opt_box_autoadd_editable_outline(
+    SseDeserializer deserializer,
+  );
 
   @protected
   EditorDefaults? sse_decode_opt_box_autoadd_editor_defaults(
@@ -846,6 +868,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_editable_outline(
+    EditableOutline self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_editor_defaults(
     EditorDefaults self,
     SseSerializer serializer,
@@ -935,6 +963,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_document_page_input(
     DocumentPageInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_editable_outline(
+    EditableOutline self,
     SseSerializer serializer,
   );
 
@@ -1111,6 +1145,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_editable_outline(
+    EditableOutline? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_editor_defaults(

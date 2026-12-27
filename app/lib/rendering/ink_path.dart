@@ -206,6 +206,28 @@ class InkPath {
   Float32List? _samples;
   int _used = 0;
 
+  // Rebuild the preview from centers so changing the selection size keeps
+  // pressure, cap radii and the breaks between pattern segments intact.
+  InkPath resized(SelectionTransform transform) {
+    final points = _samples;
+    if (points == null) return this;
+    final color = paint.color;
+    final preview = InkPath(
+      brush: brush,
+      rgb: color.toARGB32() & 0xffffff,
+      opacity: color.a,
+    );
+    for (var i = 0; i < _used; i += 3) {
+      final radius = points[i + 2];
+      if (radius < 0) preview.startSegment();
+      preview.add(
+        transform.apply(Offset(points[i], points[i + 1])),
+        radius.abs(),
+      );
+    }
+    return preview;
+  }
+
   bool touches(Offset a, Offset b, double radius) {
     final points = _samples;
     if (points == null) return false;

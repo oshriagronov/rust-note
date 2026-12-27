@@ -3095,6 +3095,69 @@ void main() {
     expect(controller.line, StrokeLine.dashed);
   });
 
+  testWidgets(
+    'finger taps edit points without starting a lasso or moving the stroke',
+    (tester) async {
+      const points = [
+        RenderPoint(x: 304, y: 288, radius: 2, breakBefore: true),
+        RenderPoint(x: 464, y: 288, radius: 2, breakBefore: false),
+      ];
+      final controller = EditorController(
+        page: const PageSnapshot(
+          infiniteCanvas: false,
+          paper: PagePaper.blank,
+          canUndo: false,
+          canRedo: false,
+          notebookId: 'test-notebook',
+          title: 'Test notebook',
+          pageId: 1,
+          width: 768,
+          height: 1024,
+          maxStrokeSamples: 16384,
+          strokes: [
+            RenderedStroke(
+              brush: InkBrush.pen,
+              id: 1,
+              rgb: 0,
+              opacity: 1,
+              points: points,
+            ),
+          ],
+        ),
+        fingerDrawing: true,
+        commitStroke: (_) => fail('tap created a dot'),
+        reopenPage: () async => _blankPage,
+        hitTestLasso: (_) => fail('finger traced a lasso'),
+        transformSelection: (_, _) => fail('finger moved a selection'),
+        editableOutline: (id) async => const EditableOutline(points: points),
+        reshape: (_, _) => fail('unexpected point edit'),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      final handle = find.byKey(const ValueKey('shape-control-0'));
+      for (final tool in [WritingTool.pen, WritingTool.lasso]) {
+        controller.selectTool(tool);
+        await tester.pumpAndSettle();
+        for (var tap = 0; tap < 2; tap++) {
+          await tester.tapAt(center, kind: PointerDeviceKind.touch);
+          await tester.pumpAndSettle();
+          expect(handle, findsOneWidget);
+          expect(find.byType(LassoOverlay), findsNothing);
+          expect(find.byKey(lassoSelectionKey), findsNothing);
+          expect(find.text('Copy'), findsNothing);
+          expect(controller.tool, tool);
+        }
+        await tester.tapAt(center + const Offset(0, 70));
+        await tester.pumpAndSettle();
+        expect(handle, findsNothing);
+        expect(find.byKey(lassoSelectionKey), findsNothing);
+      }
+    },
+  );
+
   testWidgets('finger taps select the topmost media without drawing a dot', (
     tester,
   ) async {

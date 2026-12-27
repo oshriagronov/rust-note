@@ -676,3 +676,94 @@ fn transfers_mixed_annotations_between_different_pdf_pages_as_one_edit() {
     restored.step_history(source, true).unwrap();
     assert_eq!(pdf::export(&restored, None).unwrap(), exported);
 }
+
+#[test]
+fn reshape_persists_through_history_transform_pdf_and_backup() {
+    use notebook::ink::Shape;
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("RN-254").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    store
+        .commit_shape(
+            1,
+            PEN,
+            Shape::Triangle,
+            [[50., 100.], [100., 40.], [150., 100.]],
+        )
+        .unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    let triangle = vec![[50., 100.], [110., 25.], [150., 100.], [50., 100.]];
+    assert!(store.reshape(1, 1, vec![[0., 0.]; 4]).is_err());
+    assert!(store.reshape(1, 1, vec![[f64::NAN, 0.]; 4]).is_err());
+    assert!(store.reshape(1, 1, vec![[100., 50.]; 2]).is_err());
+    store.reshape(1, 1, triangle.clone()).unwrap();
+    let edited = pdf::export(&store, None).unwrap();
+    assert_ne!(original, edited);
+    store.step_history(1, false).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store.step_history(1, true).unwrap();
+    let transform = Transform {
+        a: 0.,
+        b: 1.5,
+        tx: 300.,
+        ty: 10.,
+    };
+    store.transform_selection(1, vec![1], transform).unwrap();
+    let outline = |store: &notebook::storage::Store, id| {
+        store
+            .editable_outline(1, id)
+            .unwrap()
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|p| [p.x, p.y])
+            .collect::<Vec<_>>()
+    };
+    let mut rotated = outline(&store, 1);
+    // Pull the tip beyond the original local origin after rotation.
+    rotated[1] = [330., 170.];
+    store.reshape(1, 1, rotated.clone()).unwrap();
+    assert_eq!(outline(&store, 1), rotated);
+    for style in [LineStyle::Dashed, LineStyle::Dotted] {
+        let id = store
+            .commit(
+                Style {
+                    line_style: style,
+                    ..PEN
+                },
+                vec![100., 200.]
+                    .into_iter()
+                    .map(|x| Sample {
+                        x,
+                        y: 200.,
+                        pressure: 1.,
+                        time_ms: 0,
+                        tilt: None,
+                        orientation: None,
+                    })
+                    .collect(),
+            )
+            .unwrap()
+            .id;
+        let mut line = outline(&store, id);
+        line[1] = [400., 250.];
+        store.reshape(1, id, line.clone()).unwrap();
+        assert!(store.render_stroke(1, id).unwrap().paths.len() > 5);
+        assert_eq!(outline(&store, id), line);
+    }
+    let pdf = pdf::export(&store, None).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(outline(&store, 1), rotated);
+    assert_eq!(pdf::export(&store, None).unwrap(), pdf);
+    let path = support.path().join("edited.rustnote");
+    store.write_archive(&path).unwrap();
+    let restored = library.restore_backup(&path).unwrap().entry;
+    let mut copy = library.open_notebook(&restored.id).unwrap();
+    assert_eq!(pdf::export(&copy, None).unwrap(), pdf);
+    assert_eq!(outline(&copy, 3)[1], [400., 250.]);
+    copy.step_history(1, false).unwrap();
+    assert_eq!(outline(&copy, 3)[1], [200., 200.]);
+    copy.step_history(1, true).unwrap();
+    assert_eq!(outline(&copy, 3)[1], [400., 250.]);
+}

@@ -81,6 +81,56 @@ class SelectionFrame {
   }
 }
 
+/// Shape edits have their own hit targets and never create a lasso frame.
+class ShapeControlOverlay extends StatelessWidget {
+  const ShapeControlOverlay(
+    this.positions, {
+    required this.invertedCanvas,
+    super.key,
+  });
+  final List<Offset> positions;
+  final bool invertedCanvas;
+
+  static int? hit(List<Offset> positions, Offset position) {
+    int? nearest;
+    var distance = 15.0;
+    for (final (i, p) in positions.indexed) {
+      final gap = (p - position).distance;
+      if (gap < distance) {
+        distance = gap;
+        nearest = i;
+      }
+    }
+    return nearest;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark =
+        (Theme.of(context).brightness == Brightness.dark) != invertedCanvas;
+    final surface = dark ? Colors.black : Colors.white;
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final (i, center) in positions.indexed)
+            Positioned.fromRect(
+              rect: Rect.fromCircle(center: center, radius: 7),
+              child: DecoratedBox(
+                key: ValueKey('shape-control-$i'),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xff2874e8),
+                  border: Border.all(color: surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class LassoOverlay extends StatelessWidget {
   const LassoOverlay({
     required this.trace,
