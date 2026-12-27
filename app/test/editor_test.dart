@@ -3025,13 +3025,25 @@ void main() {
     expect(
       layer,
       paints
-        ..circle(color: red.withValues(alpha: .24))
-        ..circle(color: red),
+        ..circle(color: red.withValues(alpha: .65), hasMaskFilter: true)
+        ..circle(color: red, hasMaskFilter: false),
     );
     await pen.moveBy(const Offset(80, 20));
+    await tester.pump();
+    expect(
+      layer,
+      paints
+        ..path(color: red.withValues(alpha: .55), hasMaskFilter: true)
+        ..path(color: red, hasMaskFilter: false),
+    );
     await pen.up();
     await tester.pump();
-    expect(layer, paints..path(color: red));
+    expect(
+      layer,
+      paints
+        ..path(color: red.withValues(alpha: .55), hasMaskFilter: true)
+        ..path(color: red, hasMaskFilter: false),
+    );
     expect(layer, isNot(paints..circle()));
     await tester.pump(const Duration(milliseconds: 750));
     final secondMark = await tester.startGesture(
@@ -3044,17 +3056,22 @@ void main() {
     expect(
       layer,
       paints
-        ..path(color: red)
-        ..path(color: red),
+        ..path(color: red.withValues(alpha: .55), hasMaskFilter: true)
+        ..path(color: red, hasMaskFilter: false)
+        ..path(color: red.withValues(alpha: .55), hasMaskFilter: true)
+        ..path(color: red, hasMaskFilter: false),
     );
     await tester.pump(const Duration(milliseconds: 1500));
     expect(
       layer,
       paints
-        ..path()
-        ..path(),
+        ..path(hasMaskFilter: true)
+        ..path(hasMaskFilter: false)
+        ..path(hasMaskFilter: true)
+        ..path(hasMaskFilter: false),
     );
     expect(layer, isNot(paints..path(color: red)));
+    expect(layer, isNot(paints..path(color: red.withValues(alpha: .55))));
     await tester.pump(const Duration(milliseconds: 520));
     await tester.pump();
     expect(layer, isNot(paints..path()));
