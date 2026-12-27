@@ -2340,6 +2340,19 @@ void main() {
       }
       await lasso.up();
       final handle = find.byKey(const ValueKey('shape-control-0'));
+      await _waitFor(tester, find.byKey(lassoSelectionKey));
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.stylus);
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.touch);
+      await _waitFor(tester, handle);
+      // A direct finger tap must also work without a prior lasso selection.
+      await tester.tapAt(box.bottomRight + const Offset(40, 20));
+      await tester.pumpAndSettle();
+      expect(handle, findsNothing);
+      await tester.tapAt(rect.topCenter);
       await _waitFor(tester, handle);
       final start = tester.getCenter(handle);
       final drag = await tester.startGesture(

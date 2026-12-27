@@ -166,7 +166,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-254 shape controls
 
-Select one stroke with the lasso and drag a blue point to reshape it. Drag inside the frame to move it, use a frame corner for proportional scaling or drag the rotation handle. Each completed shape drag records one history step.
+Tap a stroke with a finger to show blue control points and drag one to reshape it. The lasso selects strokes with the regular selection frame. Its corners scale ink positions while preserving line widths in the live preview, notebook and PDF. Drag inside the frame to move it, use a frame corner for proportional scaling or drag the rotation handle. Each completed shape drag records one history step.
 
 Rust formatting, Clippy, Flutter formatting and analysis, and both full host suites passed. Host tests exercise control points on line endpoints, rectangles and squares, triangles, ellipses and circles, stars, hearts, arrows and custom strokes. The Rust reshape regression checks invalid edits, undo and redo, rotation, dashed and dotted patterns, reopening, PDF output and backup restoration.
 

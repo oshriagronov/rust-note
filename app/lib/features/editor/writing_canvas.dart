@@ -49,7 +49,7 @@ typedef _SelectionTap = ({
   DocumentView document,
   WritingTool tool,
   int? pastePageIndex,
-  ({int pageIndex, InkPath mark})? media,
+  ({int pageIndex, InkPath mark})? hit,
 });
 
 class WritingCanvas extends StatefulWidget {
@@ -684,7 +684,11 @@ class WritingCanvasState extends State<WritingCanvas>
     _lassoMoved |= (event.localPosition - down.localPosition).distance > slop;
   }
 
-  bool _handleLassoTap(PointerDownEvent down, PointerUpEvent up) {
+  bool _handleLassoTap(
+    PointerDownEvent down,
+    PointerUpEvent up,
+    PaperViewport view,
+  ) {
     _trackLassoMovement(down, up);
     if (_lassoMoved ||
         _control != null ||
@@ -695,8 +699,15 @@ class WritingCanvasState extends State<WritingCanvas>
       return false;
     }
     final inside = _drag != null;
+    final touched = inside && down.kind == PointerDeviceKind.touch
+        ? _tapTarget(_controller.pageNumber - 1, view, down.localPosition)
+        : null;
     setState(() {
-      if (!inside) _resetSelection();
+      if (!inside) {
+        _resetSelection();
+      } else if (touched != null && touched.media == null) {
+        _selectElements([touched.id!], showControls: true);
+      }
       _resetSelectionGesture();
       _recordLassoTap(up, inside: inside);
     });
@@ -776,7 +787,7 @@ class WritingCanvasState extends State<WritingCanvas>
           await _controller.transformLasso(_selectedIds, transform);
         }
         if (mounted && _selectionToolActive) {
-          _selectElements(_selection);
+          _selectElements(_selection, showControls: _controls != null);
         }
       } else if (_drag == null) {
         final selected = await _controller.selectLasso(outline);
@@ -811,13 +822,16 @@ class WritingCanvasState extends State<WritingCanvas>
     _lassoMoved = false;
   }
 
-  void _selectElements(Iterable<int> ids) {
+  void _selectElements(Iterable<int> ids, {bool showControls = false}) {
     _selection = ids.toSet();
     _selectionSource = _controller.committed.value;
     _selectionTool = _controller.tool;
     _controls = null;
     final load = _controller.editableOutline;
-    if (_selection.length == 1 && load != null && _controller.reshape != null) {
+    if (showControls &&
+        _selection.length == 1 &&
+        load != null &&
+        _controller.reshape != null) {
       unawaited(_loadControls(load, _selection));
     }
   }
@@ -1106,6 +1120,25 @@ class WritingCanvasState extends State<WritingCanvas>
     }
   }
 
+  InkPath? _tapTarget(int index, PaperViewport view, Offset local) {
+    final p = view.toPage(local);
+    final slop = 9 / view.scale;
+    // Use painted ink, including the actual line radius and fragment gaps.
+    // A hollow center stays available for moving or navigating.
+    for (final mark in _pageMarks(index).reversed) {
+      if (mark.hitsEditableMedia(p)) return mark;
+      if (mark.id != null &&
+          mark.media == null &&
+          _controller.editableOutline != null &&
+          _controller.tool != WritingTool.eraser &&
+          mark.bounds.inflate(slop).contains(p) &&
+          mark.touches(p, p, slop)) {
+        return mark;
+      }
+    }
+    return null;
+  }
+
   void _trackSelectionTap(
     PointerDownEvent event,
     DocumentView document,
@@ -1113,25 +1146,20 @@ class WritingCanvasState extends State<WritingCanvas>
     required bool canDismiss,
   }) {
     if (!_controller.canReopen || !_controller.canLasso || _selecting) return;
-    ({int pageIndex, InkPath mark})? media;
-    if (index != null) {
-      final position = document.pageAt(index).toPage(event.localPosition);
-      // Marks paint in journal order, so the last matching media is on top.
-      final mark = _pageMarks(index).reversed
-          .where((mark) => mark.hitsEditableMedia(position))
-          .firstOrNull;
-      if (mark != null) media = (pageIndex: index, mark: mark);
-    }
+    final mark = index == null
+        ? null
+        : _tapTarget(index, document.pageAt(index), event.localPosition);
+    final hit = mark == null ? null : (pageIndex: index!, mark: mark);
     final pastePageIndex = _usingLasso && _controller.hasSelectionClipboard
         ? index
         : null;
-    if (media == null && !canDismiss && pastePageIndex == null) return;
+    if (hit == null && !canDismiss && pastePageIndex == null) return;
     _selectionTap = (
       down: event,
       document: document,
       tool: _controller.tool,
       pastePageIndex: pastePageIndex,
-      media: media,
+      hit: hit,
     );
   }
 
@@ -1352,7 +1380,7 @@ class WritingCanvasState extends State<WritingCanvas>
       switch (_inkTool) {
         case _ when _drag != null:
         case WritingTool.lasso:
-          if (!_handleLassoTap(down, event)) {
+          if (!_handleLassoTap(down, event, view)) {
             if (_canCarrySelection && _lassoMoved) {
               _carrySelection(event.localPosition, view);
             } else {
@@ -1391,12 +1419,12 @@ class WritingCanvasState extends State<WritingCanvas>
         (event.localPosition - tap.down.localPosition).distance > kTouchSlop) {
       return false;
     }
-    final media = tap.media;
-    if (media != null && !_pageMarks(media.pageIndex).contains(media.mark)) {
+    final hit = tap.hit;
+    if (hit != null && !_pageMarks(hit.pageIndex).contains(hit.mark)) {
       return false;
     }
     if (_ink?.pointer == tap.down.pointer) _cancelInk();
-    if (media == null) {
+    if (hit == null) {
       final index = tap.pastePageIndex;
       final pasteTap =
           index != null &&
@@ -1414,12 +1442,12 @@ class WritingCanvasState extends State<WritingCanvas>
       return true;
     }
     if (!_controller.canReopen ||
-        !_controller.activatePage(_controller.pageIdAt(media.pageIndex))) {
+        !_controller.activatePage(_controller.pageIdAt(hit.pageIndex))) {
       return false;
     }
     setState(() {
       _lastLassoTap = null;
-      _selectElements([media.mark.id!]);
+      _selectElements([hit.mark.id!], showControls: hit.mark.media == null);
       if (event.timeStamp - tap.down.timeStamp <= kDoubleTapTimeout) {
         _recordLassoTap(event, inside: true);
       }
@@ -2048,8 +2076,14 @@ class _InkPainter extends CustomPainter {
         canvas.restore();
       } else if (transform != identityTransform && moving.contains(stroke.id)) {
         canvas.save();
-        transform.applyTo(canvas);
-        stroke.draw(canvas, images);
+        if (stroke.media == null &&
+            (transform.a * transform.a + transform.b * transform.b - 1).abs() >
+                1e-8) {
+          stroke.resized(transform).draw(canvas, images);
+        } else {
+          transform.applyTo(canvas);
+          stroke.draw(canvas, images);
+        }
         canvas.restore();
       } else if (!clipToPage || visible.overlaps(stroke.bounds)) {
         stroke.draw(canvas, images);

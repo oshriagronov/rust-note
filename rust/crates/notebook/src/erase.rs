@@ -16,6 +16,7 @@ pub(crate) fn remaining(
     paths: &[Vec<InkPoint>],
     sweep: &[(Point, Point)],
     radius: f64,
+    ink_scale: f64,
 ) -> Result<Option<InkPaths>, StoreError> {
     let mut changed = false;
     let mut result = Vec::new();
@@ -26,7 +27,7 @@ pub(crate) fn remaining(
         for (a, b) in path.iter().zip(path.iter().skip(1).chain(path.last())) {
             cuts.clear();
             cuts.extend(sweep.iter().filter_map(|&(c, d)| {
-                capsule_interval(*a, *b, c, d, radius + a.radius.max(b.radius))
+                capsule_interval(*a, *b, c, d, radius + ink_scale * a.radius.max(b.radius))
             }));
             cuts.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
             let mut cursor: f64 = 0.0;
