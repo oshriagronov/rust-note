@@ -549,6 +549,13 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         ),
       ]),
       _group(label('Note view', 'תצוגת המחברת'), [
+        _option(
+          label('Notebook toolbar', 'סרגל המחברת'),
+          d.toolbarAtTop,
+          {false: label('Side', 'בצד'), true: label('Top', 'למעלה')},
+          (value) =>
+              _preferences.withChanges(editor: d.copyWith(toolbarAtTop: value)),
+        ),
         _appearanceSwitch(
           'Content matches theme',
           'תוכן בהתאם לערכת הנושא',

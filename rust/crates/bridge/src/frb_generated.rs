@@ -3533,6 +3533,7 @@ impl SseDecode for crate::api::EditorDefaults {
         let mut var_smartHighlighter = <bool>::sse_decode(deserializer);
         let mut var_canvasHaptics = <bool>::sse_decode(deserializer);
         let mut var_contentMatchesTheme = <bool>::sse_decode(deserializer);
+        let mut var_toolbarAtTop = <bool>::sse_decode(deserializer);
         let mut var_keepDeviceAwake = <bool>::sse_decode(deserializer);
         let mut var_hideStatusBar = <bool>::sse_decode(deserializer);
         let mut var_hideNavigationBar = <bool>::sse_decode(deserializer);
@@ -3559,6 +3560,7 @@ impl SseDecode for crate::api::EditorDefaults {
             smart_highlighter: var_smartHighlighter,
             canvas_haptics: var_canvasHaptics,
             content_matches_theme: var_contentMatchesTheme,
+            toolbar_at_top: var_toolbarAtTop,
             keep_device_awake: var_keepDeviceAwake,
             hide_status_bar: var_hideStatusBar,
             hide_navigation_bar: var_hideNavigationBar,
@@ -4932,6 +4934,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
             self.smart_highlighter.into_into_dart().into_dart(),
             self.canvas_haptics.into_into_dart().into_dart(),
             self.content_matches_theme.into_into_dart().into_dart(),
+            self.toolbar_at_top.into_into_dart().into_dart(),
             self.keep_device_awake.into_into_dart().into_dart(),
             self.hide_status_bar.into_into_dart().into_dart(),
             self.hide_navigation_bar.into_into_dart().into_dart(),
@@ -5745,6 +5748,7 @@ impl SseEncode for crate::api::EditorDefaults {
         <bool>::sse_encode(self.smart_highlighter, serializer);
         <bool>::sse_encode(self.canvas_haptics, serializer);
         <bool>::sse_encode(self.content_matches_theme, serializer);
+        <bool>::sse_encode(self.toolbar_at_top, serializer);
         <bool>::sse_encode(self.keep_device_awake, serializer);
         <bool>::sse_encode(self.hide_status_bar, serializer);
         <bool>::sse_encode(self.hide_navigation_bar, serializer);
