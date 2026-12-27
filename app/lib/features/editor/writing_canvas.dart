@@ -57,6 +57,7 @@ class WritingCanvas extends StatefulWidget {
     required this.controller,
     required this.label,
     required this.accessibilityLabel,
+    required this.topInset,
     required this.onContact,
     this.onFocus,
     this.onOptions,
@@ -69,6 +70,7 @@ class WritingCanvas extends StatefulWidget {
   final EditorController controller;
   final EditorLabel label;
   final String accessibilityLabel;
+  final double topInset;
   final VoidCallback onContact;
   final VoidCallback? onFocus, onOptions;
 
@@ -319,7 +321,10 @@ class WritingCanvasState extends State<WritingCanvas>
     final document = _document;
     if (document == null || _ink != null || _selecting) return null;
     final index = document.primary;
-    final visible = document.pageAt(index).visiblePage;
+    final view = document.pageAt(index);
+    final area = document.layout.writingArea(document.viewport);
+    final visible = (view.toPage(area.topLeft) & (area.size / view.scale))
+        .intersect(Offset.zero & view.page);
     if (visible.isEmpty) return null;
     return (pageId: _controller.pageIdAt(index), center: visible.center);
   }
@@ -1624,7 +1629,9 @@ class WritingCanvasState extends State<WritingCanvas>
         if (_controller.infiniteCanvas && _ink == null && previous != null) {
           previous = previous.withContent(_canvasContent);
         }
-        final revised = _layoutRevision != _controller.layoutRevision;
+        final revised =
+            _layoutRevision != _controller.layoutRevision ||
+            previous?.layout.topInset != widget.topInset;
         _layoutRevision = _controller.layoutRevision;
         final changedPages =
             revised || previous?.layout.pages.length != _controller.pageCount;
@@ -1632,6 +1639,7 @@ class WritingCanvasState extends State<WritingCanvas>
             ? DocumentLayout(
                 List.generate(_controller.pageCount, _controller.pageSizeAt),
                 infiniteCanvas: _controller.infiniteCanvas,
+                topInset: widget.topInset,
               )
             : previous!.layout;
         final reset = revised || previous?.viewport != viewport;
@@ -1645,7 +1653,7 @@ class WritingCanvasState extends State<WritingCanvas>
         }
         final document = _document = reset
             ? layout.infiniteCanvas && previous != null
-                  ? previous.resizeCanvas(viewport)
+                  ? previous.resizeCanvas(viewport, updated: layout)
                   : DocumentView.open(
                       layout,
                       viewport,
@@ -1695,7 +1703,8 @@ class WritingCanvasState extends State<WritingCanvas>
         }
         return Semantics(
           label: widget.accessibilityLabel,
-          onScrollUp: document.offset.dy < 0
+          onScrollUp:
+              document.offset.dy < (layout.infiniteCanvas ? 0 : layout.topInset)
               ? () => _scroll(document, Offset(0, viewport.height * .8))
               : null,
           onScrollDown:

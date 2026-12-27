@@ -56,6 +56,49 @@ void main() {
     }
   });
 
+  test('page openings and scroll limits use a screen-sized toolbar gap', () {
+    final book = DocumentLayout(
+      List.filled(3, const Size(768, 1024)),
+      topInset: 68,
+    );
+    final first = DocumentView.open(book, landscape, 0);
+    expect(first.pageAt(0).screenRect.top, 68);
+    final next = first.jumpTo(1);
+    expect(next.pageAt(1).screenRect.top, 68);
+    expect(next.primary, 1);
+    final anchor = const Offset(600, 100);
+    final zoomed = next.zoomAndPan(anchor, anchor, 2, 1);
+    expect(zoomed.pageAt(1).toPage(anchor), next.pageAt(1).toPage(anchor));
+    final back = zoomed.zoomAndPan(Offset.zero, const Offset(0, 100000), 1, 1);
+    expect(back.pageAt(0).screenRect.top, 68);
+    final end = back.zoomAndPan(Offset.zero, const Offset(0, -100000), 1, 0);
+    expect(end.pageAt(2).screenRect.bottom, landscape.height);
+  });
+
+  test('canvas opens and rotates around the area below the toolbar', () {
+    final canvas = DocumentLayout(
+      layout.pages,
+      infiniteCanvas: true,
+      topInset: 68,
+    );
+    final blank = DocumentView.open(canvas, landscape, 0);
+    expect(
+      blank.pageAt(0).toScreen(const Offset(16384, 16384)),
+      const Offset(600, 434),
+    );
+    const marks = Rect.fromLTRB(100, 200, 500, 2000);
+    final reopened = DocumentView.open(canvas, landscape, 0, content: marks);
+    expect(reopened.pageAt(0).toScreen(marks.topLeft).dy, greaterThan(68));
+    expect(reopened.pageAt(0).toScreen(marks.bottomRight).dy, lessThan(800));
+    final wrapped = DocumentLayout(
+      layout.pages,
+      infiniteCanvas: true,
+      topInset: 122,
+    );
+    final rotated = reopened.resizeCanvas(portrait, updated: wrapped);
+    expect(rotated.pageAt(0).toScreen(marks.center).dy, closeTo(661, .001));
+  });
+
   test('canvas zoom follows the pinch and rotation preserves the focus', () {
     final view = DocumentView.open(layout, landscape, 0);
     expect(

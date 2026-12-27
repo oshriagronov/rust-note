@@ -436,6 +436,31 @@ void main() {
         expect(writing.top, actions.top);
         expect(writing.overlaps(actions), isFalse);
         expect(pen.hitTestable(), findsOneWidget);
+        if (!rtl) {
+          final editor = tester.widget<EditorScreen>(_editor).controller;
+          final surface = tester.getRect(_canvas);
+          final top = writing.bottom + 10;
+          final point = Offset(surface.center.dx, top + 4);
+          await tester.dragFrom(
+            point,
+            const Offset(60, 0),
+            kind: PointerDeviceKind.stylus,
+          );
+          await _waitUntil(tester, () => editor.committed.value.isNotEmpty);
+          await _waitUntil(tester, () => editor.canReopen);
+          final ink = editor.committed.value.single.bounds;
+          if (canvas) {
+            expect(
+              ink.center.dy,
+              closeTo(16384 + point.dy - (top + surface.bottom) / 2, .1),
+            );
+          } else {
+            expect(
+              ink.center.dy,
+              closeTo(4 * editor.pageSizeAt(0).width / surface.width, .1),
+            );
+          }
+        }
         final start = tester.getCenter(paper);
         final end = tester.getCenter(share);
         expect(start.dy, end.dy);
@@ -1344,7 +1369,7 @@ void main() {
     final controller = tester.widget<EditorScreen>(_editor).controller;
     expect(controller.page.title, canvasTitle);
     expect(controller.infiniteCanvas, isTrue);
-    final center = tester.getCenter(_canvas);
+    final center = _writingCenter(tester);
     Future<void> draw() async {
       final count = controller.committed.value.length;
       await tester.dragFrom(
@@ -1415,13 +1440,13 @@ void main() {
     expect(page.strokes, hasLength(6));
     var area = bounds.first;
     for (final (i, stroke) in page.strokes.indexed) {
-      // At 2×, a 1200 × 800 screen leaves 240 × 160 units of
-      // room from each ink edge to the furthest reachable center.
+      // At 2×, 40% of the unobstructed 1200 × 732 area in page units
+      // separates each ink edge from the furthest reachable center.
       final start = switch (i) {
         0 || 1 => const Offset(16384, 16384),
-        2 => area.topLeft - const Offset(240, 160),
+        2 => area.topLeft - const Offset(240, 146.4),
         3 => Offset(area.right + 240, bounds[2].center.dy),
-        4 => Offset(bounds[3].center.dx - 15, area.bottom + 160),
+        4 => Offset(bounds[3].center.dx - 15, area.bottom + 146.4),
         _ => Offset(area.left - 240, bounds[4].center.dy),
       };
       expect(stroke.points.first.x, closeTo(start.dx, .02));
@@ -1471,7 +1496,7 @@ void main() {
     await _waitFor(tester, _canvas);
     expect(tester.getSize(_canvas), const Size(1200, 800));
     final controller = tester.widget<EditorScreen>(_editor).controller;
-    final anchor = tester.getCenter(_canvas);
+    final anchor = tester.getCenter(_canvas) + const Offset(0, 68);
     final firstTool = tester.getCenter(find.byTooltip('Pen'));
     final lastTool = tester.getCenter(find.byTooltip('Add photo'));
     expect((firstTool.dx + lastTool.dx) / 2, closeTo(anchor.dx, 1));
@@ -2649,10 +2674,12 @@ void main() {
     expect(sourceBounds, hasLength(4));
     final group = sourceBounds.reduce((a, b) => a.expandToInclude(b));
     final viewport = tester.getRect(_canvas);
-    final layout = DocumentLayout([
-      controller.pageSizeAt(0),
-      controller.pageSizeAt(1),
-    ]);
+    final layout = DocumentLayout(
+      [controller.pageSizeAt(0), controller.pageSizeAt(1)],
+      topInset: tester
+          .widget<WritingCanvas>(find.byType(WritingCanvas))
+          .topInset,
+    );
     final sourceView = DocumentView.open(layout, viewport.size, 0).pageAt(0);
     final outline = Rect.fromPoints(
       viewport.topLeft + sourceView.toScreen(group.topLeft),
@@ -4743,16 +4770,20 @@ void main() {
       expect(controller.editError, isNull);
       final galleryPhoto = controller.committed.value.last;
       expect(galleryPhoto.media?.png, isNotEmpty);
-      expect(galleryPhoto.bounds.center, const Offset(384, 512));
+      final canvasCenter = _writingCenter(tester);
+      final scale = tester.getSize(_canvas).height / 1024;
+      final pageCenter = Offset(
+        384,
+        (tester.getSize(_canvas).height - 68) / (2 * scale),
+      );
+      expect((galleryPhoto.bounds.center - pageCenter).distance, lessThan(.05));
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 101);
       await _tap(tester, find.byTooltip('Redo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
 
-      final canvasCenter = tester.getCenter(_canvas);
-      final scale = tester.getSize(_canvas).height / 1024;
       Offset onCanvas(Offset point) =>
-          canvasCenter + (point - const Offset(384, 512)) * scale;
+          canvasCenter + (point - pageCenter) * scale;
       Future<void> dragSelection(Offset from, Offset delta) async {
         await tester.dragFrom(from, delta);
         await _waitUntil(tester, () => controller.canReopen);
@@ -4885,7 +4916,9 @@ void main() {
       expect(controller.editError, isNull);
       final cameraPhoto = controller.committed.value.last;
       expect(cameraPhoto.media?.png, isNotEmpty);
-      expect(cameraPhoto.bounds.center, const Offset(384, 256));
+      expect(cameraPhoto.bounds.center.dx, closeTo(384, .01));
+      final visibleHeight = (tester.getSize(_canvas).height - 68) * 768 / 1200;
+      expect(cameraPhoto.bounds.center.dy, closeTo(visibleHeight / 2, .01));
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
@@ -5761,6 +5794,13 @@ Future<void> _returnToLibrary(
       .backButtonTooltip;
   await _tap(tester, find.byTooltip(back));
   await _waitFor(tester, _enabledNewNotebook(newNotebook));
+}
+
+Offset _writingCenter(WidgetTester tester) {
+  final inset = tester
+      .widget<WritingCanvas>(find.byType(WritingCanvas))
+      .topInset;
+  return tester.getCenter(_canvas) + Offset(0, inset / 2);
 }
 
 Future<void> _scrollPages(WidgetTester tester, int direction) async {
