@@ -1,68 +1,85 @@
-# Rust Note
+<p align="center">
+  <img src="./app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="80" height="80" alt="Rust Note logo">
+</p>
 
-<img src="app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Rust Note logo" width="96">
+<h1 align="center">Rust Note</h1>
 
-Rust Note is a free, open-source handwriting notebook for Android tablets and iPad. Use an S Pen, Apple Pencil, or your finger to take notes, sketch on an infinite canvas, or annotate a PDF. Your notebooks are saved on your device and available offline.
+<p align="center">A free, open-source handwriting notebook for Android tablets and iPad.</p>
 
-## Guides
+<p align="center">
+  <a href="https://github.com/oshriagronov/rust-note/releases/latest"><strong>Download</strong></a> ·
+  <a href="#android">Android</a> ·
+  <a href="#ipad">iPad</a> ·
+  <a href="./docs/roadmap.md">Roadmap</a> ·
+  <a href="./CONTRIBUTING.md">Contribute</a>
+</p>
+
+<p align="center">
+  <img src="./.github/readme/editor.webp" width="100%" alt="A Rust Note page with handwritten astronomy notes and a color drawing of the solar system on grid paper">
+</p>
+
+Write with an S Pen, Apple Pencil, or your finger. Rust Note saves your notebooks on your device, so you can keep writing offline without an account.
+
+## Features
+
+- **Pages or an infinite canvas.** Take lecture notes on lined or grid paper, or sketch a mind map with room to expand in every direction.
+- **Handwriting and sketches.** Switch between pen, fountain pen, pencil, and highlighter. Hold at the end of a stroke to straighten a line or tidy up a shape.
+- **Document annotation.** Import a PDF or PowerPoint presentation (`.pptx`) and write directly on each page or slide.
+- **Mixed media.** Add photos and typed text alongside your handwriting. Use the lasso to move them together.
+- **Notebook library.** Organize notebooks in folders, mark favorites, and search by title. Switch between English and Hebrew, including right-to-left navigation in Hebrew.
+- **Sharing and backups.** Share pages as PDF, JPG, or PNG. To keep a notebook editable, choose **Share → Note** and save the `.rustnote` file. Open it on either platform with **Restore backup**.
+
+## Install
+
+Download the file for your tablet under **Assets** in the [latest release](https://github.com/oshriagronov/rust-note/releases/latest).
+
+### Android
+
+Open the signed **APK** on an ARM64 Android tablet. If prompted, allow **Install unknown apps** for the browser or file manager you used to open it. [Android installation guide](CONTRIBUTING.md#install-release-packages)
 
 ### iPad
 
-Both options work with a free Apple Account on iPadOS 15 or later.
+Install the **IPA** on iPadOS 15 or later with a free Apple Account. The signature expires every seven days. Choose how you want to renew it.
 
-- [Install with Sideloadly](docs/install-sideloadly.md) using a Mac or Windows PC. With AutoRefresh and Wi-Fi sync enabled, Sideloadly can automatically renew Rust Note while your computer is awake and on the same Wi-Fi network as your iPad.
-- [Install with SideStore](docs/install-ipad.md) to refresh Rust Note directly on your iPad using WireGuard. You can also install updates from SideStore.
-
-### Android tablet
-
-Download the signed APK from [GitHub Releases](https://github.com/oshriagronov/rust-note/releases) and follow the [Android installation steps](CONTRIBUTING.md#install-release-packages).
-
-### Development
-
-- [Set up the development tools](CONTRIBUTING.md#toolchain)
-- [Build Android and iPad test packages](CONTRIBUTING.md#test-packages-for-real-devices)
-- [Set up Xcode Personal Team signing for iPad](CONTRIBUTING.md#set-up-ipad-signing-once)
-- [Run checks and verify builds](CONTRIBUTING.md#checks-and-builds)
-- [Build and sign a release](CONTRIBUTING.md#release-packages)
+- [Sideloadly](docs/install-sideloadly.md) can renew the signature automatically over Wi-Fi when your Mac or Windows PC is awake and on the same network as your iPad. Enable AutoRefresh and Wi-Fi sync during setup.
+- [SideStore](docs/install-ipad.md) lets you refresh Rust Note and install updates directly on your iPad after initial setup. The guide covers WireGuard configuration.
 
 ## Benchmarks
 
-On a Galaxy Tab S9 running Android 17, Rust Note reached first display in **220 ms** and used **36% less resident RAM** than Notability while idle on the same PDF.
+On a Galaxy Tab S9 running Android 17, Rust Note 0.15.1 reached first display in **220 ms** and used **36% less resident RAM** than Notability while idle on the same PDF.
 
 | App | Cold start to first display | Idle RAM (PSS) | Idle CPU (% of one core) |
 | --- | ---: | ---: | ---: |
-| Rust Note 0.15.1 | 220 ms | 295.93 MiB | 0.00% observed |
+| Rust Note 0.15.1 | 220 ms | 295.93 MiB | 0.00% |
 | Notability 1.16.1 | 803 ms | 464.30 MiB | 5.87% |
-| Goodnotes 2.0.16 via Samsung Internet | 496.5 ms | Shared with browser | Shared with browser |
+| Goodnotes 2.0.16 via Samsung Internet | 496.5 ms | — | — |
 
-Cold-start figures are medians of 20 trials per app and measure when Android first displays the app activity. Idle figures are medians of three 15-second samples with page 1 of the same eight-page PDF open. PSS counts each process's share of resident memory. Goodnotes' timing measures the browser activity, and its own resource use could not be isolated from the browser.
+Goodnotes opened in Samsung Internet. Its launch time measures the browser’s first display, so we could only measure memory and CPU use for the browser as a whole.
+
+<details>
+<summary>How we measured startup, memory, and CPU</summary>
+
+We measured the time from a cold start to Android’s first display of the app and took the median of 20 trials per app.
+
+With page 1 of the same eight-page PDF open, we took three 15-second samples per app and reported the median. Proportional set size (PSS) counts each app’s share of resident memory. Rust Note’s median CPU use rounded to zero at the available precision.
 
 [Full results, raw data, and reproduction instructions](docs/benchmarks/galaxy-tab-s9-session/README.md)
 
-## Questions and answers
+</details>
 
-### Is Rust Note free?
+## Contributing
 
-Yes. Rust Note will always be free to use.
+Rust Note uses Flutter for the tablet interface and Rust for notebook editing and storage. The [development guide](CONTRIBUTING.md) covers setup, builds, and testing.
 
-### What can I do with Rust Note?
+- [Architecture](docs/architecture.md) · [Notebook format](docs/file-format.md) · [Roadmap](docs/roadmap.md)
+- [Test packages](CONTRIBUTING.md#test-packages-for-real-devices) · [iPad signing](CONTRIBUTING.md#set-up-ipad-signing-once) · [Release packages](CONTRIBUTING.md#release-packages)
 
-Create notebooks with multiple pages or an infinite canvas, organize them in folders, and add handwriting, shapes, typed text, or photos. Import PDF and PowerPoint files to annotate, or share your work as PDF, JPG, or PNG. The interface supports English and Hebrew, including right-to-left navigation.
+---
 
-### Do I need a Rust Note account?
+<p align="center">Built for students, by students. ❤️</p>
 
-Rust Note works offline and requires no account. To move or back up an editable notebook, choose **Note** in the Share menu to create a `.rustnote` file, then use **Restore backup** in Rust Note to open it.
-
-### What information does Rust Note store or share?
-
-The [Privacy Policy](PRIVACY.md) explains local storage, deletion, backups and optional update checks. The [Terms of Use](TERMS.md) cover your content and rights under the MIT License.
-
-### What's being worked on?
-
-See the [roadmap by work group](docs/roadmap.md) for current priorities, planned work, and verification results.
-
-### How can I contribute?
-
-Start with the [development guide](CONTRIBUTING.md). The [architecture](docs/architecture.md) and [notebook format](docs/file-format.md) describe how the app works. Rust Note is released under the [MIT License](LICENSE).
-
-Built for students, by students. ❤️
+<p align="center">
+  <a href="./LICENSE">MIT License</a> ·
+  <a href="./PRIVACY.md">Privacy Policy</a> ·
+  <a href="./TERMS.md">Terms of Use</a>
+</p>
