@@ -339,6 +339,51 @@ void main() {
     expect(requests, [1]);
   });
 
+  for (final rtl in [false, true]) {
+    testWidgets('top notebook toolbar adapts to rotation (RTL: $rtl)', (
+      tester,
+    ) async {
+      final controller = EditorController(
+        page: _blankPage,
+        editorDefaults: defaultEditor.copyWith(toolbarAtTop: true),
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+        loadPagePreview: (_) => fail('unexpected preview'),
+        exportPdf: (_) => fail('unexpected export'),
+        addPage: () => fail('unexpected page'),
+      );
+      addTearDown(controller.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(1194, 834));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: Locale(rtl ? 'he' : 'en'),
+          supportedLocales: const [Locale('en'), Locale('he')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: EditorScreen(controller: controller, showLibrary: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pen = find.byTooltip(rtl ? 'עט' : 'Pen');
+      final pages = find.byTooltip(rtl ? 'עמודים' : 'Pages');
+      final share = find.byTooltip(rtl ? 'שיתוף' : 'Share');
+      for (final width in [1194.0, 834.0, 360.0]) {
+        await tester.binding.setSurfaceSize(
+          Size(width, width == 1194 ? 834 : 1194),
+        );
+        await tester.pumpAndSettle();
+        final first = tester.getCenter(pages);
+        final last = tester.getCenter(share);
+        expect(first.dy, last.dy);
+        expect(first.dx > last.dx, rtl);
+        expect(first.dy <= tester.getCenter(pen).dy, isTrue);
+        expect(pages.hitTestable(), findsOneWidget);
+        expect(share.hitTestable(), findsOneWidget);
+        expect(pen.hitTestable(), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('left toolbar packs canvas actions without page controls', (
     tester,
   ) async {

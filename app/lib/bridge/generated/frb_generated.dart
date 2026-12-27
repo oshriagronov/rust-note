@@ -3091,8 +3091,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditorDefaults dco_decode_editor_defaults(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 25)
-      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    if (arr.length != 26)
+      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
     return EditorDefaults(
       title: dco_decode_String(arr[0]),
       datePosition: dco_decode_u_8(arr[1]),
@@ -3112,13 +3112,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       smartHighlighter: dco_decode_bool(arr[15]),
       canvasHaptics: dco_decode_bool(arr[16]),
       contentMatchesTheme: dco_decode_bool(arr[17]),
-      keepDeviceAwake: dco_decode_bool(arr[18]),
-      hideStatusBar: dco_decode_bool(arr[19]),
-      hideNavigationBar: dco_decode_bool(arr[20]),
-      historyGesture: dco_decode_u_8(arr[21]),
-      focusTap: dco_decode_bool(arr[22]),
-      stylusAction: dco_decode_u_8(arr[23]),
-      tapAnywhere: dco_decode_bool(arr[24]),
+      toolbarAtTop: dco_decode_bool(arr[18]),
+      keepDeviceAwake: dco_decode_bool(arr[19]),
+      hideStatusBar: dco_decode_bool(arr[20]),
+      hideNavigationBar: dco_decode_bool(arr[21]),
+      historyGesture: dco_decode_u_8(arr[22]),
+      focusTap: dco_decode_bool(arr[23]),
+      stylusAction: dco_decode_u_8(arr[24]),
+      tapAnywhere: dco_decode_bool(arr[25]),
     );
   }
 
@@ -4120,6 +4121,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_smartHighlighter = sse_decode_bool(deserializer);
     var var_canvasHaptics = sse_decode_bool(deserializer);
     var var_contentMatchesTheme = sse_decode_bool(deserializer);
+    var var_toolbarAtTop = sse_decode_bool(deserializer);
     var var_keepDeviceAwake = sse_decode_bool(deserializer);
     var var_hideStatusBar = sse_decode_bool(deserializer);
     var var_hideNavigationBar = sse_decode_bool(deserializer);
@@ -4146,6 +4148,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       smartHighlighter: var_smartHighlighter,
       canvasHaptics: var_canvasHaptics,
       contentMatchesTheme: var_contentMatchesTheme,
+      toolbarAtTop: var_toolbarAtTop,
       keepDeviceAwake: var_keepDeviceAwake,
       hideStatusBar: var_hideStatusBar,
       hideNavigationBar: var_hideNavigationBar,
@@ -5454,6 +5457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.smartHighlighter, serializer);
     sse_encode_bool(self.canvasHaptics, serializer);
     sse_encode_bool(self.contentMatchesTheme, serializer);
+    sse_encode_bool(self.toolbarAtTop, serializer);
     sse_encode_bool(self.keepDeviceAwake, serializer);
     sse_encode_bool(self.hideStatusBar, serializer);
     sse_encode_bool(self.hideNavigationBar, serializer);

@@ -742,6 +742,7 @@ fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
         smart_highlighter: true,
         canvas_haptics: true,
         content_matches_theme: false,
+        toolbar_at_top: true,
         keep_device_awake: false,
         hide_status_bar: false,
         hide_navigation_bar: false,

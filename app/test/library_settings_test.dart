@@ -125,6 +125,10 @@ void main() {
     await tap('Retry');
     expect(preview(), Brightness.dark);
     expect(find.text('Save settings'), findsNothing);
+    await tap('Side');
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
+    await tester.pumpAndSettle();
+    expect(attempts.last.editor!.toolbarAtTop, isTrue);
     for (final option in [
       'Content matches theme',
       'Keep device awake',
@@ -135,6 +139,7 @@ void main() {
       await tester.ensureVisible(row);
       await tap(option);
     }
+    expect(attempts.last.editor!.toolbarAtTop, isTrue);
     expect(attempts.last.editor!.contentMatchesTheme, isTrue);
     expect(attempts.last.editor!.keepDeviceAwake, isTrue);
     expect(attempts.last.editor!.hideStatusBar, isTrue);
@@ -162,7 +167,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Open'), findsOneWidget);
-    expect(attempts, hasLength(10));
+    expect(attempts, hasLength(11));
     expect(attempts.last.fingerDrawing, isTrue);
     expect(attempts.last.appearance, AppearanceMode.dark);
   });
