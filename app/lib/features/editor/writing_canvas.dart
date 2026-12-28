@@ -1686,9 +1686,11 @@ class WritingCanvasState extends State<WritingCanvas>
           _resetSelection();
           _lastLassoTap = null;
         }
-        final invertControls =
+        final matchContent =
             Theme.of(context).brightness == Brightness.dark &&
             (_controller.editorDefaults?.contentMatchesTheme ?? false);
+        final adaptActive =
+            matchContent && !_hasSourcePage(_controller.committed.value);
         final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
         final frame =
             selectionBounds == null ||
@@ -1749,6 +1751,7 @@ class WritingCanvasState extends State<WritingCanvas>
                           _pageLayer(
                             document,
                             visibleIndex,
+                            matchContent: matchContent,
                             active: visibleIndex == index,
                             selecting: frame != null,
                           ),
@@ -1758,6 +1761,7 @@ class WritingCanvasState extends State<WritingCanvas>
                             builder: (images) => CustomPaint(
                               painter: _InkPainter(
                                 view,
+                                adapt: adaptActive,
                                 marks: inkPaintOrder(marks),
                                 end: marks.length,
                                 images: images,
@@ -1773,6 +1777,7 @@ class WritingCanvasState extends State<WritingCanvas>
                             child: CustomPaint(
                               painter: _InkPainter(
                                 view,
+                                adapt: adaptActive,
                                 preview: _controller.preview,
                               ),
                               willChange: true,
@@ -1807,12 +1812,12 @@ class WritingCanvasState extends State<WritingCanvas>
                             document.visible.contains(index))
                           ShapeControlOverlay(
                             _controlPositions(view),
-                            invertedCanvas: invertControls,
+                            invertedCanvas: false,
                           )
                         else if ((_usingLasso && _outline.isNotEmpty) ||
                             frame != null)
                           LassoOverlay(
-                            invertedCanvas: invertControls,
+                            invertedCanvas: false,
                             trace: _outline.map(view.toScreen).toList(),
                             frame: frame,
                             rotateLabel: widget.label(
@@ -1892,11 +1897,17 @@ class WritingCanvasState extends State<WritingCanvas>
     DocumentView document,
     int index, {
     required bool active,
+    required bool matchContent,
     required bool selecting,
   }) {
     final id = _controller.pageIdAt(index);
     final cached = active ? null : _controller.artworkAt(id);
     return _PageLayer(
+      adapt:
+          matchContent &&
+          !_hasSourcePage(
+            active ? _controller.committed.value : cached?.ink ?? const [],
+          ),
       key: ValueKey(id),
       scrollInk: _scrollEnd == null ? null : _scrollInk,
       view: document.pageAt(index),
@@ -1918,9 +1929,43 @@ class WritingCanvasState extends State<WritingCanvas>
   }
 }
 
+// Invert luminance in the live canvas while retaining hue where possible.
+const _darkContent = ColorFilter.matrix([
+  .5748,
+  -1.4304,
+  -.1444,
+  0,
+  255,
+  -.4252,
+  -.4304,
+  -.1444,
+  0,
+  255,
+  -.4252,
+  -1.4304,
+  .8556,
+  0,
+  255,
+  0,
+  0,
+  0,
+  1,
+  0,
+]);
+
+Widget _contentTheme(bool dark, Widget child) =>
+    dark ? ColorFiltered(colorFilter: _darkContent, child: child) : child;
+
+// Fixed media is the imported sheet itself. A user photo can fill the page too.
+final _sourcePages = Expando<bool>();
+bool _hasSourcePage(List<InkPath> marks) =>
+    _sourcePages[marks] ??= marks.any((mark) => mark.media?.fixed == true);
+
 class _PageLayer extends StatelessWidget {
+  final bool adapt;
   final ScrollInkCache? scrollInk;
   const _PageLayer({
+    required this.adapt,
     required this.scrollInk,
     required this.view,
     required this.paper,
@@ -1952,7 +1997,10 @@ class _PageLayer extends StatelessWidget {
     fit: StackFit.expand,
     children: [
       RepaintBoundary(
-        child: CustomPaint(painter: _PaperPainter(paper, view, paperRgb)),
+        child: _contentTheme(
+          adapt,
+          CustomPaint(painter: _PaperPainter(paper, view, paperRgb)),
+        ),
       ),
       ListenableBuilder(
         listenable: activeMarks ?? _idle,
@@ -1974,10 +2022,13 @@ class _PageLayer extends StatelessWidget {
             top: view.offset.dy,
             width: size.width,
             height: size.height,
-            child: RawImage(
-              image: image,
-              fit: BoxFit.fill,
-              filterQuality: FilterQuality.low,
+            child: _contentTheme(
+              adapt,
+              RawImage(
+                image: image,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.low,
+              ),
             ),
           );
           // A handwriting-only sheet needs no media indexing on re-entry.
@@ -2011,6 +2062,7 @@ class _PageLayer extends StatelessWidget {
                   child: CustomPaint(
                     painter: _InkPainter(
                       inkView,
+                      adapt: adapt,
                       marks: ink,
                       eraser: eraser,
                       start: start,
@@ -2078,8 +2130,10 @@ class _PageLayer extends StatelessWidget {
 }
 
 class _InkPainter extends CustomPainter {
+  final bool adapt;
   _InkPainter(
     this.view, {
+    required this.adapt,
     this.marks = const [],
     this.start = 0,
     this.end = 0,
@@ -2118,10 +2172,27 @@ class _InkPainter extends CustomPainter {
       canvas.scale(view.scale);
     }
     final visible = view.visiblePage;
+    // Keep photos in their original stacking order. Filter runs of ink together
+    // so translucent marks composite before the luminance adjustment.
+    var filtering = false;
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
       if (eraser?.hidden(stroke) == true ||
           (hideMoving && moving.contains(stroke.id))) {
         continue;
+      }
+      final transforming =
+          transform != identityTransform && moving.contains(stroke.id);
+      if (clipToPage && !transforming && !visible.overlaps(stroke.bounds)) {
+        continue;
+      }
+      final filterInk = adapt && stroke.png == null;
+      if (filterInk != filtering) {
+        if (filterInk) {
+          canvas.saveLayer(null, Paint()..colorFilter = _darkContent);
+        } else {
+          canvas.restore();
+        }
+        filtering = filterInk;
       }
       if (eraser?.cut(stroke) case final mask?) {
         final bounds = visible.intersect(stroke.bounds);
@@ -2131,7 +2202,7 @@ class _InkPainter extends CustomPainter {
         stroke.draw(canvas, images);
         canvas.drawPath(mask, Paint()..blendMode = BlendMode.clear);
         canvas.restore();
-      } else if (transform != identityTransform && moving.contains(stroke.id)) {
+      } else if (transforming) {
         canvas.save();
         if (stroke.media == null &&
             (transform.a * transform.a + transform.b * transform.b - 1).abs() >
@@ -2142,10 +2213,11 @@ class _InkPainter extends CustomPainter {
           stroke.draw(canvas, images);
         }
         canvas.restore();
-      } else if (!clipToPage || visible.overlaps(stroke.bounds)) {
+      } else {
         stroke.draw(canvas, images);
       }
     }
+    if (filtering) canvas.restore();
     canvas.restore();
   }
 
@@ -2181,6 +2253,7 @@ class _InkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
+      adapt != oldDelegate.adapt ||
       !_sameMarks(oldDelegate) ||
       oldDelegate.eraser != eraser ||
       oldDelegate.preview != preview ||

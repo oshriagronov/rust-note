@@ -132,33 +132,6 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  // Invert luminance in the live canvas while retaining hue where possible.
-  static const _darkContent = ColorFilter.matrix([
-    .5748,
-    -1.4304,
-    -.1444,
-    0,
-    255,
-    -.4252,
-    -.4304,
-    -.1444,
-    0,
-    255,
-    -.4252,
-    -1.4304,
-    .8556,
-    0,
-    255,
-    0,
-    0,
-    0,
-    1,
-    0,
-  ]);
-
-  Widget _contentTheme(bool dark, Widget child) =>
-      dark ? ColorFiltered(colorFilter: _darkContent, child: child) : child;
-
   final _canvas = GlobalKey<WritingCanvasState>();
   final _surface = GlobalKey();
   Future<int?> _sample(Offset global) async {
@@ -410,8 +383,6 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final matchContent =
-        dark && (controller.editorDefaults?.contentMatchesTheme ?? false);
     final he = Localizations.localeOf(context).languageCode == 'he';
     String label(String english, String hebrew) => he ? hebrew : english;
 
@@ -463,41 +434,38 @@ class _EditorScreenState extends State<EditorScreen> {
                     children: [
                       AbsorbPointer(
                         absorbing: _exporting || _inserting,
-                        child: _contentTheme(
-                          matchContent,
-                          RepaintBoundary(
-                            key: _surface,
-                            child: WritingCanvas(
-                              key: _canvas,
-                              topInset: margin + toolbarHeight + margin,
-                              controller: controller,
-                              label: label,
-                              onContact: _closePresets,
-                              onPageScroll: _onPageScroll,
-                              onFocus: () => setState(() => _focus = !_focus),
-                              onOptions: () {
-                                if (!controller.tool.hasPresets) return;
-                                setState(() {
-                                  _showPresets = _focus || !_showPresets;
-                                  _focus = false;
-                                });
-                              },
-                              onAddPage:
-                                  controller.addPage != null &&
-                                      controller.canReopen &&
-                                      !_exporting &&
-                                      !_inserting
-                                  ? controller.createPage
-                                  : null,
-                              onInsertText: (position) =>
-                                  _enterText(position, label),
-                              accessibilityLabel: controller.infiniteCanvas
-                                  ? label('Infinite canvas', 'קנבס אינסופי')
-                                  : label(
-                                      'Writing canvas, page $pageNumber',
-                                      'אזור כתיבה, עמוד $pageNumber',
-                                    ),
-                            ),
+                        child: RepaintBoundary(
+                          key: _surface,
+                          child: WritingCanvas(
+                            key: _canvas,
+                            topInset: margin + toolbarHeight + margin,
+                            controller: controller,
+                            label: label,
+                            onContact: _closePresets,
+                            onPageScroll: _onPageScroll,
+                            onFocus: () => setState(() => _focus = !_focus),
+                            onOptions: () {
+                              if (!controller.tool.hasPresets) return;
+                              setState(() {
+                                _showPresets = _focus || !_showPresets;
+                                _focus = false;
+                              });
+                            },
+                            onAddPage:
+                                controller.addPage != null &&
+                                    controller.canReopen &&
+                                    !_exporting &&
+                                    !_inserting
+                                ? controller.createPage
+                                : null,
+                            onInsertText: (position) =>
+                                _enterText(position, label),
+                            accessibilityLabel: controller.infiniteCanvas
+                                ? label('Infinite canvas', 'קנבס אינסופי')
+                                : label(
+                                    'Writing canvas, page $pageNumber',
+                                    'אזור כתיבה, עמוד $pageNumber',
+                                  ),
                           ),
                         ),
                       ),

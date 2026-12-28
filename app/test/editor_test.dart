@@ -29,6 +29,7 @@ import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/text_size.dart';
 import 'package:rust_note/rendering/artwork_images.dart';
 import 'package:rust_note/rendering/ink_path.dart';
+import 'package:rust_note/rendering/page_image.dart';
 
 // The default 800 × 600 editor shows one row above the first sheet.
 const _pageOrigin = Offset(0, 68);
@@ -277,12 +278,99 @@ void main() {
         of: find.byKey(writingSurfaceKey),
         matching: find.byType(ColorFiltered),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(calls.single, {'awake': true, 'status': true, 'navigation': false});
     await tester.pumpWidget(const SizedBox.shrink());
     expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
   });
+
+  for (final fixed in [false, true]) {
+    testWidgets(
+      'theme preserves full-page PNG and respects fixed=$fixed for ink',
+      (tester) async {
+        final png = (await tester.runAsync(
+          () => renderPageImage(
+            size: const Size(16, 16),
+            paper: PagePaper.blank,
+            marks: [
+              InkPath(id: 1, rgb: 0x006677, opacity: 1)
+                ..add(const Offset(8, 8), 16),
+            ],
+            infiniteCanvas: false,
+            jpeg: false,
+          ),
+        ))!;
+        final controller = EditorController(
+          page: _blankPage,
+          editorDefaults: defaultEditor.copyWith(contentMatchesTheme: true),
+          commitStroke: (_) => fail('unexpected stroke'),
+          reopenPage: () async => _blankPage,
+        );
+        addTearDown(controller.dispose);
+        controller.committed.value = [
+          InkPath(
+            id: 1,
+            rgb: 0,
+            opacity: 1,
+            media: RenderedMedia(
+              x: 0,
+              y: 0,
+              width: 768,
+              height: 1024,
+              fixed: fixed,
+              png: png,
+              transform: const SelectionTransform(a: 1, b: 0, tx: 0, ty: 0),
+            ),
+          ),
+          InkPath(id: 2, rgb: 0, opacity: 1)
+            ..add(const Offset(340, 288), 8)
+            ..add(const Offset(440, 288), 8),
+        ];
+        controller.preview.value = [
+          InkPath(rgb: 0, opacity: 1)
+            ..add(const Offset(470, 288), 8)
+            ..add(const Offset(550, 288), 8),
+        ];
+        final key = GlobalKey();
+        await tester.runAsync(() async {
+          for (final dark in [true, false, true]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: dark ? ThemeData.dark() : ThemeData.light(),
+                home: RepaintBoundary(
+                  key: key,
+                  child: EditorScreen(controller: controller),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final boundary =
+                key.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            for (var attempt = 0; attempt < 30; attempt++) {
+              await tester.pump();
+              final image = boundary.toImageSync();
+              final bytes = (await image.toByteData())!;
+              image.dispose();
+              int pixel(int x) => bytes.getUint32(
+                ((300 + _pageOrigin.dy.toInt()) * 800 + x) * 4,
+              );
+              if (pixel(300) != 0x006677ff && attempt < 29) {
+                await Future<void>.delayed(const Duration(milliseconds: 10));
+                continue;
+              }
+              expect(pixel(300), 0x006677ff);
+              final ink = dark && !fixed ? 0xffffffff : 0x000000ff;
+              expect(pixel(400), ink, reason: 'saved ink');
+              expect(pixel(520), ink, reason: 'live ink');
+              break;
+            }
+          }
+        });
+      },
+    );
+  }
 
   testWidgets('crossing pages leaves the Pages warmup alone after 400 ms', (
     tester,
