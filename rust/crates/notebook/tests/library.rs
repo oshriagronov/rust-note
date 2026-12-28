@@ -229,10 +229,27 @@ fn move_folder_checks_the_depth_of_the_deepest_child() {
         .create_folder("Child".into(), Some(source.id.clone()), None, None)
         .unwrap();
     assert!(matches!(
-        library.move_folder(&source.id, parent),
+        library.move_folder(&source.id, parent.clone()),
         Err(StoreError::InvalidWorkspace)
     ));
     assert!(library.workspace().unwrap().folders.contains(&source));
+
+    // An empty folder fits exactly at level 32.
+    let child = library
+        .workspace()
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|folder| folder.parent_id.as_ref() == Some(&source.id))
+        .unwrap();
+    assert!(library.move_folder(&child.id, parent.clone()).unwrap());
+    let reopened = Library::open(support.path()).unwrap().workspace().unwrap();
+    assert!(
+        reopened
+            .folders
+            .iter()
+            .any(|folder| folder.id == child.id && folder.parent_id == parent)
+    );
 }
 
 #[test]

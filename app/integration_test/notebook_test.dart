@@ -535,7 +535,17 @@ void main() {
       await _tap(tester, find.text(title));
       await _waitFor(tester, _canvas);
       final editor = tester.widget<EditorScreen>(_editor).controller;
-      expect(editor.editorDefaults, defaults);
+      // The bridge decodes fresh typed lists, whose equality compares identity.
+      final restored = editor.editorDefaults!;
+      expect(restored.paperColors, orderedEquals(defaults.paperColors));
+      expect(restored.fontColors, orderedEquals(defaults.fontColors));
+      expect(
+        restored.copyWith(
+          paperColors: defaults.paperColors,
+          fontColors: defaults.fontColors,
+        ),
+        defaults,
+      );
       expect(editor.fingerDrawing, draw);
       final center = tester.getCenter(_canvas);
       Future<void> chord(
@@ -5426,6 +5436,19 @@ void main() {
 
       await _tap(tester, find.byTooltip('Expand folder'));
       await _tap(tester, row('Move me'));
+      await tester.longPress(row('Move me'));
+      await tester.pumpAndSettle();
+      await _tap(tester, _menuItem('Move folder'));
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text('Move me'),
+        ),
+        findsNothing,
+      );
+      await _tap(tester, find.byType(CloseButton));
+      expect(_folderTile(tester, 'Move me').selected, isTrue);
+      expect(find.text('Physics'), findsOneWidget);
       await openDelete('Move me');
       expect(find.textContaining('“School”'), findsOneWidget);
       await _tap(tester, find.text('Cancel'));
