@@ -2234,7 +2234,7 @@ void main() {
   );
 
   for (final style in [StrokeLine.dashed, StrokeLine.dotted]) {
-    testWidgets('held $style outlines freeze and save one patterned stroke', (
+    testWidgets('held $style lines adjust and other outlines stay fixed', (
       tester,
     ) async {
       final saved = <StrokeInput>[];
@@ -2312,7 +2312,15 @@ void main() {
           const PointerMoveEvent(kind: kind, position: Offset(400, 400)),
           const Offset(400, 400),
         );
-        expect(controller.preview.value.single, same(fitted));
+        if (path.length == 3) {
+          expect(controller.preview.value.single, isNot(same(fitted)));
+          controller.move(
+            const PointerMoveEvent(kind: kind, position: Offset(103, 220)),
+            const Offset(103, 220),
+          );
+        } else {
+          expect(controller.preview.value.single, same(fitted));
+        }
         controller.end(
           const PointerUpEvent(kind: kind),
           const Offset(400, 400),
@@ -2322,7 +2330,12 @@ void main() {
         expect(saved.last.line, style);
         expect(saved.last.rgb, 0x3467ab);
         expect(saved.last.width, 4);
-        expect(saved.last.samples.last.x, lessThan(300));
+        if (path.length == 3) {
+          expect(saved.last.samples.last.x, 100);
+          expect(saved.last.samples.last.y, 220);
+        } else {
+          expect(saved.last.samples.last.x, lessThan(300));
+        }
       }
     });
   }
@@ -2548,7 +2561,16 @@ void main() {
       final fixed = controller.preview.value.single;
       move(110, 50);
       await tester.pump(const Duration(seconds: 1));
-      expect(controller.preview.value.single, same(fixed));
+      expect(controller.preview.value.single, isNot(same(fixed)));
+      expect(controller.preview.value.single.path.getBounds().height, 50);
+      move(100, 13);
+      expect(controller.preview.value.single.path.getBounds().height, 13);
+      move(100, 12);
+      expect(controller.preview.value.single.path.getBounds().height, 0);
+      move(100, 95);
+      expect(controller.preview.value.single.path.getBounds().height, 97.5);
+      move(4, 110);
+      expect(controller.preview.value.single.path.getBounds().width, 0);
       controller.cancel(0);
       line();
       move(110, 50);

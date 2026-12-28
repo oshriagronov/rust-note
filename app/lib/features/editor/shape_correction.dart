@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import '../../rendering/paper.dart';
 import 'stroke_capture.dart';
 
 part 'symbol_fit.dart';
@@ -22,6 +23,50 @@ class OutlineFit extends ShapeFit {
   const OutlineFit(this.points, this.width);
   final List<Offset> points;
   final double width;
+}
+
+// Always measure from the original start so leaving a guide undoes its offset.
+(Offset, Offset) snapLine(
+  Offset start,
+  Offset tip,
+  PagePaper paper,
+  Size page,
+  double scale,
+) {
+  final delta = tip - start;
+  final angle = delta.direction * 180 / math.pi;
+  final sector = (angle / 45).round();
+  // Include exact boundaries despite floating-point roundoff in atan2.
+  if ((angle - sector * 45).abs() > (sector.isEven ? 7 : 5) + 1e-9) {
+    return (start, tip);
+  }
+  if (sector.isOdd) {
+    double room(double origin, double change, double limit) =>
+        change < 0 ? origin : limit - origin;
+    final side = math.min(
+      (delta.dx.abs() + delta.dy.abs()) / 2,
+      math.min(
+        room(start.dx, delta.dx, page.width),
+        room(start.dy, delta.dy, page.height),
+      ),
+    );
+    return (start, start + Offset(delta.dx.sign * side, delta.dy.sign * side));
+  }
+  final horizontal = sector % 4 == 0;
+  final grid = paper == PagePaper.grid || paper == PagePaper.denseGrid;
+  var axis = horizontal ? start.dy : start.dx;
+  if (grid || (horizontal && paper == PagePaper.lined)) {
+    final spacing = paperLineSpacing(paper);
+    final guide = (axis / spacing).round() * spacing;
+    final limit = horizontal ? page.height : page.width;
+    if (guide < limit &&
+        (guide - axis).abs() <= math.min(5 / scale, spacing / 4)) {
+      axis = guide;
+    }
+  }
+  return horizontal
+      ? (Offset(start.dx, axis), Offset(tip.dx, axis))
+      : (Offset(axis, start.dy), Offset(axis, tip.dy));
 }
 
 ShapeFit? recognizeShape(

@@ -93,6 +93,8 @@ class StrokeCapture {
   final bool _stylus;
   final InkPath preview;
   ShapeInput? correction;
+  ShapeInput? adjustableLine;
+  bool adjustingLine = false;
   InkPath? correctedPreview;
   InkPath get visiblePreview => correctedPreview ?? preview;
   final List<PointerSample> _samples = [];

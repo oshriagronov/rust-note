@@ -66,6 +66,79 @@ ShapeControls controls(List<Offset> vertices, {bool corrected = false}) {
 }
 
 void main() {
+  test('line tolerances include both boundaries in every direction', () {
+    const start = Offset(300, 300);
+    for (var angle = 0; angle < 360; angle += 45) {
+      final limit = angle % 90 == 0 ? 7 : 5;
+      for (final side in [-1, 1]) {
+        for (final difference in [-0.01, 0.0, 0.01]) {
+          final radians = (angle + side * (limit + difference)) * math.pi / 180;
+          final tip = start + Offset.fromDirection(radians, 120);
+          final (a, b) = snapLine(
+            start,
+            tip,
+            PagePaper.blank,
+            const Size.square(600),
+            1,
+          );
+          expect(a, start);
+          if (difference > 0) {
+            expect(b, tip);
+          } else {
+            final unit = Offset.fromDirection(angle * math.pi / 180);
+            expect(
+              ((b - a) / (b - a).distance - unit).distance,
+              lessThan(1e-9),
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('guides match paper spacing, zoom, direction and page edges', () {
+    (Offset, Offset) fit(
+      PagePaper paper, {
+      double scale = 1,
+      bool vertical = false,
+    }) => snapLine(
+      const Offset(34, 50),
+      vertical ? const Offset(32, 145) : const Offset(142, 46),
+      paper,
+      const Size(180, 160),
+      scale,
+    );
+    expect(fit(PagePaper.denseGrid), (
+      const Offset(34, 48),
+      const Offset(142, 48),
+    ));
+    expect(fit(PagePaper.grid).$1.dy, 50);
+    expect(fit(PagePaper.grid, vertical: true).$1.dx, 32);
+    expect(fit(PagePaper.lined, vertical: true).$1.dx, 34);
+    expect(fit(PagePaper.denseGrid, scale: 3).$1.dy, 50);
+    expect(fit(PagePaper.dots).$1.dy, 50);
+    expect(
+      snapLine(
+        const Offset(140, 67),
+        const Offset(10, 65),
+        PagePaper.lined,
+        const Size(160, 180),
+        1,
+      ),
+      (const Offset(140, 64), const Offset(10, 64)),
+    );
+    expect(
+      snapLine(
+        const Offset(10, 10),
+        const Offset(100, 110),
+        PagePaper.grid,
+        const Size(100, 120),
+        1,
+      ).$2,
+      const Offset(100, 100),
+    );
+  });
+
   test('intermediate samples on a short straight stroke leave its middle free to move', () {
     final shape = controls([
       const Offset(10, 10),
