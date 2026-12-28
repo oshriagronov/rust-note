@@ -1,6 +1,22 @@
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
+import '../popup_menu.dart';
+
+Future<void> showDeleteColorMenu(
+  BuildContext context,
+  String Function(String, String) label,
+  VoidCallback onDelete,
+) async {
+  final remove = await showAppMenu<bool>(
+    context: context,
+    position: PopupMenuPosition.under,
+    offset: const Offset(0, 10),
+    items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
+  );
+  if (context.mounted && remove == true) onDelete();
+}
+
 class CustomColorPicker extends StatefulWidget {
   const CustomColorPicker({
     super.key,

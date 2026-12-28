@@ -220,63 +220,72 @@ class EditorSettings extends StatelessWidget {
       value: selected,
       onChanged: changed,
     );
-    Widget palette(int selected, List<int> colors, ValueChanged<int> pick) =>
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final rgb in {...colors, selected})
-              IconButton(
-                tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
-                isSelected: rgb == selected,
-                onPressed: () => pick(rgb),
-                icon: Container(
-                  width: 30,
-                  height: 30,
+    Widget palette(
+      int selected,
+      List<int> colors,
+      ValueChanged<int> pick, {
+      Iterable<int> custom = const [],
+      ValueChanged<int>? removeCustom,
+    }) => Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final rgb in {...colors, ...custom, selected})
+          Builder(
+            builder: (anchor) => IconButton(
+              tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
+              isSelected: rgb == selected,
+              onPressed: () => pick(rgb),
+              onLongPress: removeCustom == null || colors.contains(rgb)
+                  ? null
+                  : () =>
+                        showDeleteColorMenu(anchor, l, () => removeCustom(rgb)),
+              icon: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.colorScheme.surface,
+                  border: Border.all(
+                    color: rgb == selected
+                        ? theme.colorScheme.primary
+                        : theme.dividerColor,
+                    width: rgb == selected ? 2 : 1,
+                  ),
+                ),
+                padding: const EdgeInsets.all(2),
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: theme.colorScheme.surface,
-                    border: Border.all(
-                      color: rgb == selected
-                          ? theme.colorScheme.primary
-                          : theme.dividerColor,
-                      width: rgb == selected ? 2 : 1,
-                    ),
-                  ),
-                  padding: const EdgeInsets.all(2),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xff000000 | rgb),
-                      border: Border.all(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
+                    color: Color(0xff000000 | rgb),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
                   ),
                 ),
               ),
-            IconButton(
-              tooltip: l('Custom color', 'צבע מותאם אישית'),
-              icon: const Icon(Icons.add_circle_outline),
-              onPressed: () async {
-                final rgb = await showAppDialog<int>(
-                  context: context,
-                  builder: (context) => Dialog(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: CustomColorPicker(
-                        initial: selected,
-                        label: l,
-                        onBack: () => Navigator.pop(context),
-                      ),
-                    ),
-                  ),
-                );
-                if (rgb != null && context.mounted) pick(rgb);
-              },
             ),
-          ],
-        );
+          ),
+        IconButton(
+          tooltip: l('Custom color', 'צבע מותאם אישית'),
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: () async {
+            final rgb = await showAppDialog<int>(
+              context: context,
+              builder: (context) => Dialog(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: CustomColorPicker(
+                    initial: selected,
+                    label: l,
+                    onBack: () => Navigator.pop(context),
+                  ),
+                ),
+              ),
+            );
+            if (rgb != null && context.mounted) pick(rgb);
+          },
+        ),
+      ],
+    );
     final positions = [
       l('None', 'ללא'),
       l('Prefix', 'תחילית'),
@@ -342,14 +351,13 @@ class EditorSettings extends StatelessWidget {
           0xe0e9ed,
           0xe7dfb8,
         ];
-        void pickPaperColor(int rgb) {
-          // Older workspaces stored only the selected custom background.
-          final custom = {...d.paperColors, d.paperRgb, rgb}
-            ..removeAll(paperPresets);
+        // Older workspaces stored only the selected custom background.
+        final custom = {...d.paperColors, d.paperRgb}..removeAll(paperPresets);
+        void savePaperColor(int selected, Set<int> colors) {
           onChanged(
             d.copyWith(
-              paperRgb: rgb,
-              paperColors: Uint32List.fromList(custom.toList()),
+              paperRgb: selected,
+              paperColors: Uint32List.fromList(colors.toList()),
             ),
           );
         }
@@ -392,10 +400,19 @@ class EditorSettings extends StatelessWidget {
                   l('Portrait', 'לאורך'),
                   l('Landscape', 'לרוחב'),
                 ], (v) => onChanged(d.copyWith(landscape: v == 1))),
-                palette(d.paperRgb, [
-                  ...paperPresets,
-                  ...d.paperColors,
-                ], pickPaperColor),
+                palette(
+                  d.paperRgb,
+                  paperPresets,
+                  (rgb) => savePaperColor(
+                    rgb,
+                    {...custom, rgb}..removeAll(paperPresets),
+                  ),
+                  custom: custom,
+                  removeCustom: (rgb) => savePaperColor(
+                    d.paperRgb == rgb ? defaultEditor.paperRgb : d.paperRgb,
+                    {...custom}..remove(rgb),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 30),

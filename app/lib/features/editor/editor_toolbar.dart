@@ -837,16 +837,6 @@ class _Presets extends StatelessWidget {
     }
   }
 
-  Future<void> _deleteMenu(BuildContext context, int rgb) async {
-    final remove = await showAppMenu<bool>(
-      context: context,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 10),
-      items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
-    );
-    if (context.mounted && remove == true) controller.removeColor(rgb);
-  }
-
   Widget _swatch(
     BuildContext context,
     int rgb,
@@ -858,7 +848,11 @@ class _Presets extends StatelessWidget {
     return IconButton(
       tooltip: name,
       onLongPress: controller.swatches.length > 1
-          ? () => _deleteMenu(context, rgb)
+          ? () => showDeleteColorMenu(
+              context,
+              label,
+              () => controller.removeColor(rgb),
+            )
           : null,
       isSelected: selected,
       onPressed: selected

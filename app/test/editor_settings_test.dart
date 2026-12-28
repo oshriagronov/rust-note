@@ -95,6 +95,34 @@ void main() {
         expect(find.byTooltip('#abcdef'), findsOneWidget);
         await tap('#12ab34');
         expect(defaults.paperRgb, 0x12ab34);
+
+        Future<void> hold(String color) async {
+          await tester.longPress(find.byTooltip(color));
+          await tester.pumpAndSettle();
+        }
+
+        await hold('#ffffff');
+        expect(find.text('Delete color'), findsNothing);
+        await hold('#abcdef');
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(defaults.paperColors, [0xaabbcc, 0x12ab34, 0xabcdef]);
+
+        Future<void> remove(String color) async {
+          await hold(color);
+          await tester.tap(find.text('Delete color'));
+          await tester.pumpAndSettle();
+          expect(find.byTooltip(color), findsNothing);
+        }
+
+        await remove('#abcdef');
+        expect(defaults.paperRgb, 0x12ab34);
+        await remove('#12ab34');
+        expect(defaults.paperRgb, defaultEditor.paperRgb);
+        expect(defaults.paperColors, [0xaabbcc]);
+        await remove('#aabbcc');
+        expect(defaults.paperColors, isEmpty);
+        expect(find.byTooltip('#ffffff'), findsOneWidget);
       }
     });
   }
