@@ -143,7 +143,7 @@ class _ShareSheetState extends State<ShareSheet> {
     final options = {
       ExportFileType.pdf: ('PDF', Icons.picture_as_pdf_outlined),
       if (widget.allowNote)
-        ExportFileType.backup: (label('Note', 'מחברת'), Icons.book_outlined),
+        ExportFileType.note: (label('Note', 'מחברת'), Icons.book_outlined),
       ExportFileType.jpg: ('JPG', Icons.landscape_outlined),
       ExportFileType.png: ('PNG', Icons.image_outlined),
     };
@@ -185,6 +185,13 @@ class _ShareSheetState extends State<ShareSheet> {
               ],
             ),
             const SizedBox(height: 16),
+            if (type == ExportFileType.note)
+              Text(
+                label(
+                  'Share an editable .note file with its editing history. Import it in Rust Note on Android or iPad.',
+                  'שיתוף קובץ ‎.note לעריכה עם היסטוריית העריכה. אפשר לייבא אותו ל־Rust Note באנדרואיד או באייפד.',
+                ),
+              ),
             if (!widget.canvas)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -201,7 +208,7 @@ class _ShareSheetState extends State<ShareSheet> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _choose,
               )
-            else
+            else if (type != ExportFileType.note)
               Text(
                 label(
                   'Share the full drawing as a $format file.',

@@ -9,7 +9,7 @@ import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum NotebookAction { favorite, move, rename, backup, delete }
+enum NotebookAction { favorite, move, rename, delete }
 
 class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
@@ -29,7 +29,7 @@ class NotebookGallery extends StatelessWidget {
   final NotebookView view;
   final Future<NotebookThumbnail> Function(WorkspaceBook) thumbnail;
   final ValueChanged<WorkspaceBook> onOpen;
-  final void Function(WorkspaceBook, NotebookAction, Rect) onAction;
+  final void Function(WorkspaceBook, NotebookAction) onAction;
   final bool interactive;
   final String location;
 
@@ -51,9 +51,7 @@ class NotebookGallery extends StatelessWidget {
         footerHeight: footerHeight,
         thumbnail: () => thumbnail(book),
         onOpen: interactive ? () => onOpen(book) : null,
-        onAction: interactive
-            ? (action, origin) => onAction(book, action, origin)
-            : null,
+        onAction: interactive ? (action) => onAction(book, action) : null,
       );
     }
 
@@ -117,7 +115,7 @@ class _NotebookTile extends StatelessWidget {
   final double footerHeight;
   final Future<NotebookThumbnail> Function() thumbnail;
   final VoidCallback? onOpen;
-  final void Function(NotebookAction, Rect)? onAction;
+  final ValueChanged<NotebookAction>? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -138,43 +136,33 @@ class _NotebookTile extends StatelessWidget {
         ),
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
-        Builder(
-          builder: (menuContext) => AppMenuButton<NotebookAction>(
-            enabled: onAction != null,
-            position: PopupMenuPosition.under,
-            icon: const Icon(Icons.more_horiz_rounded),
-            tooltip: label('Notebook options', 'אפשרויות מחברת'),
-            onSelected: (action) {
-              final box = menuContext.findRenderObject() as RenderBox;
-              onAction?.call(action, box.localToGlobal(Offset.zero) & box.size);
-            },
-            itemBuilder: (_) => [
-              popupAction(
-                NotebookAction.favorite,
-                book.favorite
-                    ? label('Remove from favorites', 'הסרה מהמועדפים')
-                    : label('Add to favorites', 'הוספה למועדפים'),
-              ),
-              popupAction(
-                NotebookAction.move,
-                label('Move notebook', 'העברת מחברת'),
-              ),
-              popupAction(
-                NotebookAction.rename,
-                label('Rename notebook', 'שינוי שם המחברת'),
-              ),
-              popupDivider,
-              popupAction(
-                NotebookAction.backup,
-                label('Export notebook backup', 'ייצוא גיבוי מחברת'),
-              ),
-              popupDivider,
-              popupAction(
-                NotebookAction.delete,
-                label('Delete notebook', 'מחיקת מחברת'),
-              ),
-            ],
-          ),
+        AppMenuButton<NotebookAction>(
+          enabled: onAction != null,
+          position: PopupMenuPosition.under,
+          icon: const Icon(Icons.more_horiz_rounded),
+          tooltip: label('Notebook options', 'אפשרויות מחברת'),
+          onSelected: onAction,
+          itemBuilder: (_) => [
+            popupAction(
+              NotebookAction.favorite,
+              book.favorite
+                  ? label('Remove from favorites', 'הסרה מהמועדפים')
+                  : label('Add to favorites', 'הוספה למועדפים'),
+            ),
+            popupAction(
+              NotebookAction.move,
+              label('Move notebook', 'העברת מחברת'),
+            ),
+            popupAction(
+              NotebookAction.rename,
+              label('Rename notebook', 'שינוי שם המחברת'),
+            ),
+            popupDivider,
+            popupAction(
+              NotebookAction.delete,
+              label('Delete notebook', 'מחיקת מחברת'),
+            ),
+          ],
         ),
       ],
     );

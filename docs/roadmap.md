@@ -170,6 +170,8 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-248 library backup
 
+The editor’s Share → Note action exports a single editable `.note` file. The library’s Import notebook action also accepts earlier single-notebook `.rustnote` files. The notebook menu omits export. Settings uses `.rustnote` for the whole library.
+
 Host coverage includes duplicate names, favorites, empty libraries and folders, deleted item exclusion, PDF members, picker cancellation, corruption of a later member, interrupted publication and a full 48 MiB test volume. Device acceptance uses the connected Galaxy Tab S9 in the isolated test package instead of the emulator, plus the iPad simulator.
 
 The full premerge runner with `--backup` passed on the host, physical Galaxy Tab S9 (Android 17, debug and profile) and iPad Air 11-inch M4 simulator (iPadOS 27). Both platforms opened the Settings tab and exported a PDF ZIP and a single editable backup. Android → iPad and iPad → Android restores checked Hebrew names, nested folder color and emoji, canvas ink, two-page ink and paper, undo/redo, edits after reopening and existing content. Truncated input left the original library intact. Transfers used synthetic files through the bridge. Native document picker destinations and share sheets were not exercised.

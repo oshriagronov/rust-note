@@ -10,6 +10,7 @@ enum ExportFileType {
   pdf('pdf', 'application/pdf'),
   jpg('jpg', 'image/jpeg'),
   png('png', 'image/png'),
+  note('note', 'application/octet-stream'),
   backup('rustnote', 'application/octet-stream');
 
   const ExportFileType(this.extension, this.mimeType);

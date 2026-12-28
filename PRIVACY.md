@@ -24,7 +24,7 @@ If you choose to update, Android downloads the package from GitHub and asks you 
 
 **Photos and files.** You can take a photo with the camera or select photos and documents through your device. You can manage camera and photo permissions in device settings. If you choose a cloud file, your file provider may download it for you.
 
-**Sharing and backups.** The app sends the exported file to the destination you choose. PDF, JPG and PNG exports show the selected pages. **An editable `.rustnote` backup includes editing history and can reveal erased content.** Rust Note does not encrypt these backup files. Review the contents and destination before sharing.
+**Sharing and backups.** The app sends the exported file to the destination you choose. PDF, JPG and PNG exports show the selected pages. **Editable `.note` files and `.rustnote` library backups include editing history and can reveal erased content.** Rust Note does not encrypt these files. Review the contents and destination before sharing.
 
 Your device may also back up or transfer app data according to your system settings. File providers, receiving apps and backup services handle their copies under their own privacy policies.
 

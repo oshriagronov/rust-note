@@ -13,7 +13,6 @@ import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
-import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
@@ -280,7 +279,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _notebookAction(
     WorkspaceBook book,
     NotebookAction action,
-    Rect shareOrigin,
   ) async {
     switch (action) {
       case NotebookAction.favorite:
@@ -319,8 +317,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (await confirmNotebookDeletion(context, book.title) && mounted) {
           await _change((library) => library.delete(id: book.id));
         }
-      case NotebookAction.backup:
-        await _exportBackup(book, shareOrigin);
     }
   }
 
@@ -340,32 +336,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     await _change((library) => library.deleteFolder(id: folder.id, mode: mode));
   }
 
-  Future<void> _exportBackup(WorkspaceBook book, Rect origin) async {
-    final library = _library;
-    if (library == null || _busy) return;
-    setState(() => _busy = true);
-    try {
-      await exportFile(
-        type: ExportFileType.backup,
-        saveBackup: true,
-        title: book.title,
-        origin: origin,
-        write: (file, _) =>
-            library.exportBackup(id: book.id, destination: file.path),
-      );
-    } catch (error) {
-      if (mounted) {
-        _message(
-          _label('Could not export the backup', 'לא ניתן לייצא את הגיבוי'),
-          error,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _restoreBackup() async {
+  Future<void> _importNotebook() async {
     final library = _library;
     if (library == null || _busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -391,19 +362,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _search.clear();
       _showWorkspace(workspace);
       if (restored.durable) {
-        _message(
-          _label(
-            'Backup restored as a new notebook',
-            'הגיבוי שוחזר כמחברת חדשה',
-          ),
-        );
+        _message(_label('Notebook imported', 'המחברת יובאה'));
       } else {
         _warnDurability();
       }
     } catch (error) {
       if (mounted) {
         _message(
-          _label('Could not restore the backup', 'לא ניתן לשחזר את הגיבוי'),
+          _label('Could not import the notebook', 'לא ניתן לייבא את המחברת'),
           error,
         );
       }
@@ -1068,8 +1034,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: _label('Restore backup', 'שחזור גיבוי'),
-                          onPressed: _busy ? null : _restoreBackup,
+                          tooltip: _label('Import notebook', 'ייבוא מחברת'),
+                          onPressed: _busy ? null : _importNotebook,
                           icon: const Icon(Icons.file_open_outlined),
                         ),
                         AppMenuButton<NotebookSort>(

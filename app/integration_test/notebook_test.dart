@@ -794,7 +794,7 @@ void main() {
   });
 
   testWidgets(
-    'exports a notebook backup and restores it beside a damaged original',
+    'shares an editable .note and imports it beside a damaged original',
     (tester) async {
       final scratch = await _scratch();
       final app = _app(scratch);
@@ -917,9 +917,10 @@ void main() {
         expect(editor.committed.value.last.brush, brush);
       }
       final brushPdf = await editor.exportPdf!(editor.page.id);
-      await _returnToLibrary(tester);
-      await _tap(tester, find.byTooltip('Notebook options'));
-      await _tap(tester, find.text('Export notebook backup'));
+      await _tap(tester, find.byTooltip('Share'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Note'));
+      expect(find.textContaining('editable .note'), findsOneWidget);
+      await _tap(tester, find.text('Share Note'));
       final error = find.byType(SnackBar);
       await _waitUntil(
         tester,
@@ -928,9 +929,16 @@ void main() {
       if (backup == null) {
         fail((tester.widget<SnackBar>(error).content as Text).data!);
       }
-      expect(exportMethod, Platform.isAndroid ? 'saveBackup' : 'shareFile');
-      expect(backup!.path, endsWith('.rustnote'));
+      expect(exportMethod, 'shareFile');
+      expect(backup!.path, endsWith('Field notes.note'));
       expect(await backup!.exists(), isTrue);
+      await tester.pumpAndSettle();
+      await _returnToLibrary(tester);
+      await _tap(tester, find.byTooltip('Notebook options'));
+      expect(find.text('Rename notebook'), findsOneWidget);
+      expect(find.text('Export notebook backup'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
       await _waitFor(tester, _enabledNewNotebook());
 
       final damaged = File(
@@ -944,7 +952,7 @@ void main() {
       );
       expect(find.text('Field notes'), findsNothing);
 
-      final restore = find.byTooltip('Restore backup');
+      final restore = find.byTooltip('Import notebook');
       await _tap(tester, restore);
       await _waitFor(tester, _enabledNewNotebook());
       expect(find.text('Field notes'), findsNothing);
@@ -4692,7 +4700,7 @@ void main() {
         expect(call.arguments['mimeType'], mime);
         final file = File(call.arguments['path'] as String);
         if (format == 'Note') {
-          expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+          expect(file.uri.pathSegments.last, 'PDF sample.note');
           final target = await openLibraryIn((await _scratch()).path);
           final copy = await target.restoreBackup(source: file.path);
           final restored = await target.openNotebook(id: copy.entry.id);
