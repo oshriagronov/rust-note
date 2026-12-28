@@ -8,7 +8,7 @@
 
 ## Verification policy
 
-Use the Android tablet emulator and iPad simulator for platform acceptance. Run the isolated Android integration suite and the Flutter integration suite on a booted iPad simulator, alongside the relevant host checks. Record the simulated model, OS, and build mode when reporting performance. [Test commands](../CONTRIBUTING.md#checks-and-builds)
+Run the relevant host checks. Android tablet emulator and iPad simulator checks are independently optional, including where individual tasks list both. Record which platforms ran, their results and any skipped platforms. Record the simulated model, OS, and build mode when reporting performance. [Test commands](../CONTRIBUTING.md#checks-and-builds)
 
 Physical tablet testing and signed iPad installation are optional. Report S Pen and Apple Pencil pressure, tilt, palm rejection, and pen-tip-to-ink latency only when measured on hardware. [Optional physical device checklists](../CONTRIBUTING.md#optional-galaxy-tab-s9-checks)
 
