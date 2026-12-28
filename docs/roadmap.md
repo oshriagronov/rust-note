@@ -30,6 +30,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
+| RN-267 | Ready | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, duplicating pages with a lot of content, and similar heavy use. Coordinate page duplication with RN-233. | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
 
 ## Stability & data integrity
 
