@@ -59,7 +59,9 @@ Automated checks and builds, device packaging, signing, installation, and releas
 ### RN-265 Google Play readiness
 
 - Host verification on RN-265 passed Flutter analysis, focused updater and library settings tests with and without the Play flag, both release Kotlin compiles and local unsigned Play bundle checks. Target API 36, five ARM64 ELF libraries with 16 KB or greater LOAD alignment, no installer channel or install/network permissions in the Play release. Direct release manifest retains both permissions.
-- Still pending: run the manual GitHub preview workflow, configure upload signing, verify generated APK alignment and 16 KB runtime behavior, test both Android channels via ADB and iPad simulator, and complete Play Console review and internal testing.
+- [Play setup, listing draft and release checks](google-play.md). Local actionlint passed. The signing script verified a throwaway PKCS12 signature and rejected a mismatched SHA-256 pin. The host Rust and Flutter suites passed. Settings → About now links the privacy policy.
+- Physical Galaxy Tab S9 (4 KB pages) over ADB: used a fresh QA package and local test signer. Direct build 44 showed both update controls. After opting in and creating a notebook, upgraded in place to bundletool-generated Play build 45. The notebook reopened and About omitted updates. Verified package permissions, APK alignment and unchanged production install timestamps. Removed only the QA app. This exercise used a local test certificate and preceded the privacy link addition.
+- Pending: verify final split APKs and 16 KB runtime, emulator and iPad suites, GitHub workflow execution, protected upload signing credentials, Play Console review and internal-track delivery.
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.
