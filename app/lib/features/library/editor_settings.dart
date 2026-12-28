@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
+import '../custom_color_picker.dart';
 import '../text_size.dart';
 
 typedef SettingsLabel = String Function(String, String);
@@ -252,39 +253,19 @@ class EditorSettings extends StatelessWidget {
               tooltip: l('Custom color', 'צבע מותאם אישית'),
               icon: const Icon(Icons.add_circle_outline),
               onPressed: () async {
-                final rgb = await showDialog<int>(
+                final rgb = await showAppDialog<int>(
                   context: context,
-                  builder: (context) {
-                    int? value;
-                    return AlertDialog(
-                      title: Text(l('Custom color', 'צבע מותאם אישית')),
-                      content: TextField(
-                        autofocus: true,
-                        textDirection: TextDirection.ltr,
-                        maxLength: 6,
-                        decoration: const InputDecoration(
-                          prefixText: '#',
-                          hintText: 'RRGGBB',
-                        ),
-                        onChanged: (text) =>
-                            value = RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(text)
-                            ? int.parse(text, radix: 16)
-                            : null,
+                  builder: (context) => Dialog(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: CustomColorPicker(
+                        initial: selected,
+                        label: l,
+                        onBack: () => Navigator.pop(context),
                       ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(l('Cancel', 'ביטול')),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            if (value != null) Navigator.pop(context, value);
-                          },
-                          child: Text(l('Apply', 'החלה')),
-                        ),
-                      ],
-                    );
-                  },
+                    ),
+                  ),
                 );
                 if (rgb != null && context.mounted) pick(rgb);
               },

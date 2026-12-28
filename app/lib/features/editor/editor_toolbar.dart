@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/photo_picker.dart';
+import '../custom_color_picker.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';

@@ -32,7 +32,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-250 | Ready | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. | On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
+| RN-250 | In progress | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. Apply the default template pattern and background to new infinite canvases. | Verify new canvases retain their dimensions and saved paper after reopening. On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
 
 ## Performance
 
@@ -53,6 +53,12 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
+
+### RN-250 custom colors and canvas templates
+
+Host checks passed for Rust formatting and Clippy, Flutter formatting and analysis, focused Rust canvas and creation tests, and the editor and settings widget tests. Template ran in light portrait English and Typing in dark landscape Hebrew RTL. Tests covered color controls, invalid and valid hex input, cancellation, reopening and presets. New canvases reopened at full size with the saved tint and pattern, restored from backup and returned to their initial pattern after undo.
+
+Android tablet emulator and iPad simulator acceptance is pending at the user's request.
 
 ### RN-265 Google Play readiness
 

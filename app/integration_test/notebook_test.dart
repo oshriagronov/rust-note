@@ -5582,6 +5582,11 @@ void main() {
       await _tap(tester, find.text('Note editor'));
       expect(find.text('Save settings'), findsNothing);
       await _tap(tester, find.text('Template'));
+      await _tap(tester, find.byTooltip('Custom color'));
+      await tester.enterText(find.byType(TextField).hitTestable(), '#E1F5FB');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Use color'));
       await _tap(tester, find.text('Ruled'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Note title'));
@@ -5629,6 +5634,7 @@ void main() {
       expect(defaults.bold, isTrue);
       expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');
+      expect(defaults.paperRgb, 0xe1f5fb);
       await _tap(tester, _enabledNewNotebook());
       await _tap(tester, find.text('Create Note'));
       await _waitFor(tester, _canvas);
@@ -5726,6 +5732,8 @@ void main() {
       final board = tester.widget<EditorScreen>(_editor).controller;
       expect(board.infiniteCanvas, isTrue);
       expect(board.page.title, defaults.title);
+      expect(board.paper, PagePaper.lined);
+      expect(board.page.paperRgb, defaults.paperRgb);
       await _returnToLibrary(tester, newNotebook: 'מחברת חדשה');
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
       expect(
