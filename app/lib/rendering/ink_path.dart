@@ -28,15 +28,41 @@ List<InkPath> _orderInk(List<InkPath> marks) {
   ];
 }
 
+// Reserved outside 24-bit RGB. The Rust journal and workspace use AUTO_INK.
+const autoInk = 0x01415554;
+
+// Immutable page snapshots are shared by the editor, scroll cache and exports.
+final _sourcePages = Expando<bool>();
+bool hasSourcePage(List<InkPath> marks) =>
+    _sourcePages[marks] ??= marks.any((mark) => mark.media?.fixed == true);
+
+bool useWhiteInk(int? paperRgb, List<InkPath> marks, {bool inverted = false}) {
+  if (hasSourcePage(marks)) return false;
+  final rgb = paperRgb ?? 0xfffefa;
+  var paper = Color(0xff000000 | rgb);
+  if (inverted) {
+    // Match the canvas luminance filter, including channel clipping.
+    final r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+    final shift = 255 - 2 * (.2126 * r + .7152 * g + .0722 * b);
+    int channel(int c) => (c + shift).round().clamp(0, 255);
+    paper = Color.fromARGB(255, channel(r), channel(g), channel(b));
+  }
+  // Compare white and black contrast ratios against this background.
+  final l = paper.computeLuminance() + .05;
+  return l * l < .0525;
+}
+
 class InkPath {
+  final int rgb;
   InkPath({
     this.brush = InkBrush.pen,
-    required int rgb,
+    required this.rgb,
     required double opacity,
     this.id,
     this.media,
   }) : paint = (Paint()
-         ..color = Color(0xff000000 | rgb).withValues(alpha: opacity));
+         ..color = Color(0xff000000 | (rgb == autoInk ? 0 : rgb))
+             .withValues(alpha: opacity));
 
   factory InkPath.committed(RenderedStroke stroke, {bool trackSamples = true}) {
     final ink = InkPath(
@@ -98,15 +124,34 @@ class InkPath {
         item.localBounds.contains(item.transform.inverseApply(pagePosition));
   }
 
-  void draw(Canvas canvas, Map<int, Image> images) {
+  void drawOn(Canvas canvas, Map<int, Image> images, bool whiteInk) {
+    if (!whiteInk || rgb != autoInk) {
+      draw(canvas, images);
+      return;
+    }
+    _draw(canvas, images, true);
+  }
+
+  void draw(Canvas canvas, Map<int, Image> images) =>
+      _draw(canvas, images, false);
+
+  void _draw(Canvas canvas, Map<int, Image> images, bool white) {
+    late final color = const Color(0xffffffff).withValues(alpha: paint.color.a);
+    final ink = white ? (Paint.from(paint)..color = color) : paint;
     final item = media;
     if (item == null) {
       if (_pencil case final layers?) {
         for (final layer in layers) {
-          canvas.drawPath(layer.path, layer.paint);
+          canvas.drawPath(
+            layer.path,
+            white
+                ? (Paint.from(layer.paint)
+                    ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn))
+                : layer.paint,
+          );
         }
       } else {
-        canvas.drawPath(path, paint);
+        canvas.drawPath(path, ink);
       }
       return;
     }
@@ -123,7 +168,7 @@ class InkPath {
         );
       }
     } else {
-      canvas.drawPath(path, paint);
+      canvas.drawPath(path, ink);
     }
     canvas.restore();
   }
@@ -212,11 +257,7 @@ class InkPath {
     final points = _samples;
     if (points == null) return this;
     final color = paint.color;
-    final preview = InkPath(
-      brush: brush,
-      rgb: color.toARGB32() & 0xffffff,
-      opacity: color.a,
-    );
+    final preview = InkPath(brush: brush, rgb: rgb, opacity: color.a);
     for (var i = 0; i < _used; i += 3) {
       final radius = points[i + 2];
       if (radius < 0) preview.startSegment();

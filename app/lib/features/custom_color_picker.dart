@@ -17,6 +17,14 @@ Future<void> showDeleteColorMenu(
   if (context.mounted && remove == true) onDelete();
 }
 
+const autoInkDisc = BoxDecoration(
+  shape: BoxShape.circle,
+  gradient: LinearGradient(
+    colors: [Colors.black, Colors.white],
+    stops: [.5, .5],
+  ),
+);
+
 class CustomColorPicker extends StatefulWidget {
   const CustomColorPicker({
     super.key,

@@ -195,7 +195,7 @@ class ShapeControls {
     final ink = InkPath(
       id: source.id,
       brush: source.brush,
-      rgb: color.toARGB32() & 0xffffff,
+      rgb: source.rgb,
       opacity: color.a,
     );
     if (outline.pattern case final pattern?) {

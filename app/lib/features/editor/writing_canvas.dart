@@ -1562,13 +1562,27 @@ class WritingCanvasState extends State<WritingCanvas>
   Timer? _scrollEnd;
   bool get isNavigating => _scrollEnd != null || _motion.isAnimating;
 
-  void _prepareScrollInk(DocumentView document, int primary) {
+  bool _whiteInk(int index, bool matchContent) {
+    final rgb = index == _controller.pageNumber - 1
+        ? _controller.page.paperRgb
+        : _controller.artworkAt(_controller.pageIdAt(index))?.paperRgb;
+    return useWhiteInk(rgb, _pageMarks(index), inverted: matchContent);
+  }
+
+  void _prepareScrollInk(
+    DocumentView document,
+    int primary,
+    bool matchContent,
+  ) {
+    final white = <List<InkPath>>{};
     if (document.layout.infiniteCanvas) return;
     final nearby = <List<InkPath>, Size>{};
     for (final i in document.inkWindow(primary)) {
       final marks = _pageMarks(i);
       if (marks.length >= 48) {
-        nearby[inkPaintOrder(marks)] = document.layout.pages[i];
+        final ordered = inkPaintOrder(marks);
+        nearby[ordered] = document.layout.pages[i];
+        if (_whiteInk(i, matchContent)) white.add(ordered);
       }
     }
     if (_reported != document && _reported != null) {
@@ -1577,7 +1591,7 @@ class WritingCanvasState extends State<WritingCanvas>
         setState(() => _scrollEnd = null);
       });
     }
-    _scrollInk.prepare(nearby, scrolling: _scrollEnd != null);
+    _scrollInk.prepare(nearby, whiteInk: white, scrolling: _scrollEnd != null);
   }
 
   void _reportViewport(DocumentView document, int primary) {
@@ -1676,7 +1690,11 @@ class WritingCanvasState extends State<WritingCanvas>
         final primary = reset || jumped || changedPages
             ? index
             : document.primary;
-        _prepareScrollInk(document, primary);
+        final matchContent =
+            Theme.of(context).brightness == Brightness.dark &&
+            (_controller.editorDefaults?.contentMatchesTheme ?? false);
+        final whiteInk = _whiteInk(index, matchContent);
+        _prepareScrollInk(document, primary, matchContent);
         _reportViewport(document, primary);
         if (!_selectionToolActive ||
             (_ink == null &&
@@ -1686,11 +1704,7 @@ class WritingCanvasState extends State<WritingCanvas>
           _resetSelection();
           _lastLassoTap = null;
         }
-        final matchContent =
-            Theme.of(context).brightness == Brightness.dark &&
-            (_controller.editorDefaults?.contentMatchesTheme ?? false);
-        final adaptActive =
-            matchContent && !_hasSourcePage(_controller.committed.value);
+
         final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
         final frame =
             selectionBounds == null ||
@@ -1761,7 +1775,7 @@ class WritingCanvasState extends State<WritingCanvas>
                             builder: (images) => CustomPaint(
                               painter: _InkPainter(
                                 view,
-                                adapt: adaptActive,
+                                whiteInk: whiteInk,
                                 marks: inkPaintOrder(marks),
                                 end: marks.length,
                                 images: images,
@@ -1777,7 +1791,7 @@ class WritingCanvasState extends State<WritingCanvas>
                             child: CustomPaint(
                               painter: _InkPainter(
                                 view,
-                                adapt: adaptActive,
+                                whiteInk: whiteInk,
                                 preview: _controller.preview,
                               ),
                               willChange: true,
@@ -1903,9 +1917,10 @@ class WritingCanvasState extends State<WritingCanvas>
     final id = _controller.pageIdAt(index);
     final cached = active ? null : _controller.artworkAt(id);
     return _PageLayer(
+      whiteInk: _whiteInk(index, matchContent),
       adapt:
           matchContent &&
-          !_hasSourcePage(
+          !hasSourcePage(
             active ? _controller.committed.value : cached?.ink ?? const [],
           ),
       key: ValueKey(id),
@@ -1956,16 +1971,13 @@ const _darkContent = ColorFilter.matrix([
 Widget _contentTheme(bool dark, Widget child) =>
     dark ? ColorFiltered(colorFilter: _darkContent, child: child) : child;
 
-// Fixed media is the imported sheet itself. A user photo can fill the page too.
-final _sourcePages = Expando<bool>();
-bool _hasSourcePage(List<InkPath> marks) =>
-    _sourcePages[marks] ??= marks.any((mark) => mark.media?.fixed == true);
-
 class _PageLayer extends StatelessWidget {
   final bool adapt;
+  final bool whiteInk;
   final ScrollInkCache? scrollInk;
   const _PageLayer({
     required this.adapt,
+    required this.whiteInk,
     required this.scrollInk,
     required this.view,
     required this.paper,
@@ -2022,13 +2034,10 @@ class _PageLayer extends StatelessWidget {
             top: view.offset.dy,
             width: size.width,
             height: size.height,
-            child: _contentTheme(
-              adapt,
-              RawImage(
-                image: image,
-                fit: BoxFit.fill,
-                filterQuality: FilterQuality.low,
-              ),
+            child: RawImage(
+              image: image,
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.low,
             ),
           );
           // A handwriting-only sheet needs no media indexing on re-entry.
@@ -2062,7 +2071,7 @@ class _PageLayer extends StatelessWidget {
                   child: CustomPaint(
                     painter: _InkPainter(
                       inkView,
-                      adapt: adapt,
+                      whiteInk: whiteInk,
                       marks: ink,
                       eraser: eraser,
                       start: start,
@@ -2130,10 +2139,10 @@ class _PageLayer extends StatelessWidget {
 }
 
 class _InkPainter extends CustomPainter {
-  final bool adapt;
+  final bool whiteInk;
   _InkPainter(
     this.view, {
-    required this.adapt,
+    required this.whiteInk,
     this.marks = const [],
     this.start = 0,
     this.end = 0,
@@ -2172,9 +2181,7 @@ class _InkPainter extends CustomPainter {
       canvas.scale(view.scale);
     }
     final visible = view.visiblePage;
-    // Keep photos in their original stacking order. Filter runs of ink together
-    // so translucent marks composite before the luminance adjustment.
-    var filtering = false;
+
     for (final stroke in preview?.value ?? marks.getRange(start, end)) {
       if (eraser?.hidden(stroke) == true ||
           (hideMoving && moving.contains(stroke.id))) {
@@ -2185,21 +2192,12 @@ class _InkPainter extends CustomPainter {
       if (clipToPage && !transforming && !visible.overlaps(stroke.bounds)) {
         continue;
       }
-      final filterInk = adapt && stroke.png == null;
-      if (filterInk != filtering) {
-        if (filterInk) {
-          canvas.saveLayer(null, Paint()..colorFilter = _darkContent);
-        } else {
-          canvas.restore();
-        }
-        filtering = filterInk;
-      }
       if (eraser?.cut(stroke) case final mask?) {
         final bounds = visible.intersect(stroke.bounds);
         if (bounds.isEmpty) continue;
         // Isolate the cut so overlapping media and other strokes stay intact.
         canvas.saveLayer(bounds, Paint());
-        stroke.draw(canvas, images);
+        stroke.drawOn(canvas, images, whiteInk);
         canvas.drawPath(mask, Paint()..blendMode = BlendMode.clear);
         canvas.restore();
       } else if (transforming) {
@@ -2207,17 +2205,16 @@ class _InkPainter extends CustomPainter {
         if (stroke.media == null &&
             (transform.a * transform.a + transform.b * transform.b - 1).abs() >
                 1e-8) {
-          stroke.resized(transform).draw(canvas, images);
+          stroke.resized(transform).drawOn(canvas, images, whiteInk);
         } else {
           transform.applyTo(canvas);
-          stroke.draw(canvas, images);
+          stroke.drawOn(canvas, images, whiteInk);
         }
         canvas.restore();
       } else {
-        stroke.draw(canvas, images);
+        stroke.drawOn(canvas, images, whiteInk);
       }
     }
-    if (filtering) canvas.restore();
     canvas.restore();
   }
 
@@ -2253,7 +2250,7 @@ class _InkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_InkPainter oldDelegate) =>
-      adapt != oldDelegate.adapt ||
+      whiteInk != oldDelegate.whiteInk ||
       !_sameMarks(oldDelegate) ||
       oldDelegate.eraser != eraser ||
       oldDelegate.preview != preview ||

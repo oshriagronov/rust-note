@@ -183,13 +183,13 @@ class _ColorGridState extends State<_ColorGrid> {
     final controller = widget.controller;
     if (custom) {
       return CustomColorPicker(
-        initial: controller.color,
+        initial: controller.color == autoInk ? 0 : controller.color,
         label: label,
         onBack: () => setState(() => custom = false),
       );
     }
     final recent = {
-      controller.color,
+      if (controller.color != autoInk) controller.color,
       ...controller.recentColors,
       ...controller.swatches,
     }.take(6);

@@ -190,11 +190,29 @@ class EditorController extends ChangeNotifier {
         WritingTool.laser => [2, 3, 5],
         _ => [1.6, 3.2, 6],
       };
-  List<int> get swatches =>
-      _presets[tool.name]?.colors ??
-      (tool == WritingTool.laser
-          ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
-          : [tool.rgb, 0x3364c2, 0xc04968]);
+  List<int> get swatches {
+    final saved = _presets[tool.name]?.colors;
+    if (!tool.supportsAutoInk) {
+      return saved ??
+          (tool == WritingTool.laser
+              ? [tool.rgb, 0x2089df, 0x439f49, 0xffd635]
+              : [tool.rgb, 0x3364c2, 0xc04968]);
+    }
+    // Preserve older palettes, including those reduced to one color.
+    final basic = [
+      if (tool == WritingTool.text &&
+          editorDefaults != null &&
+          editorDefaults!.fontRgb != autoInk)
+        editorDefaults!.fontRgb,
+      tool.rgb,
+      0x3364c2,
+      0xc04968,
+    ];
+    if (saved != null && saved.length >= 2) return saved;
+    return {...?saved, ...basic}.take(2).toList();
+  }
+
+  int get minimumColors => tool.supportsAutoInk ? 2 : 1;
 
   void _updatePresets({
     List<double>? sizes,
@@ -275,11 +293,13 @@ class EditorController extends ChangeNotifier {
   }
 
   void addColor(int rgb) {
+    if (rgb == autoInk) return;
     if (!swatches.contains(rgb)) _updatePresets(colors: [...swatches, rgb]);
     selectColor(rgb);
   }
 
   void replaceColor(int original, int rgb) {
+    if (original == autoInk || rgb == autoInk) return;
     final next = swatches.toList();
     final index = next.indexOf(original);
     if (index < 0 || original == rgb) return;
@@ -292,7 +312,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void removeColor(int rgb) {
-    if (swatches.length <= 1) return;
+    if (rgb == autoInk || swatches.length <= minimumColors) return;
     final next = swatches.toList()..remove(rgb);
     final selected = color;
     _updatePresets(colors: next);
@@ -322,19 +342,34 @@ class EditorController extends ChangeNotifier {
 
   void selectLine(StrokeLine value) => _changeToolSelection(tool, line: value);
 
-  int get color => _selection?.color ?? swatches.first;
+  int get color => tool == WritingTool.text
+      ? textColor
+      : _selection?.color ?? (tool.supportsAutoInk ? autoInk : swatches.first);
+  int displayColor(bool dark) {
+    if (color != autoInk) return color;
+    return useWhiteInk(
+          page.paperRgb,
+          committed.value,
+          inverted: dark && (editorDefaults?.contentMatchesTheme ?? false),
+        )
+        ? 0xffffff
+        : 0;
+  }
+
   double get width =>
       _widths[tool] ??
       (tool.hasPresets && tool != WritingTool.lasso
           ? widths[widthSlot]
           : tool.width);
-  int get penColor =>
-      _toolSelections['pen']?.color ??
-      _presets['pen']?.colors.first ??
-      WritingTool.pen.rgb;
+  int get textColor =>
+      _toolSelections['text']?.color ?? editorDefaults?.fontRgb ?? autoInk;
 
   final recentColors = <int>[];
   void selectColor(int value) {
+    if (value == autoInk) {
+      if (tool.supportsAutoInk) _changeToolSelection(tool, color: value);
+      return;
+    }
     recentColors.remove(value);
     recentColors.insert(0, value);
     if (recentColors.length > 6) recentColors.removeLast();
@@ -974,7 +1009,7 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        editorDefaults?.fontRgb ?? penColor,
+        textColor,
       ),
     );
     return editError == null;

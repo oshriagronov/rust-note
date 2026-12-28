@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
+import '../../rendering/ink_path.dart' show autoInk;
 import '../custom_color_picker.dart';
 import '../text_size.dart';
 
@@ -44,7 +45,7 @@ final defaultEditor = EditorDefaults(
   paperRgb: 0xfffefa,
   paperColors: Uint32List(0),
   fontSize: 16,
-  fontRgb: 0,
+  fontRgb: autoInk,
   fontColors: Uint32List(0),
   bold: false,
   italic: false,
@@ -251,7 +252,9 @@ class EditorSettings extends StatelessWidget {
           for (final rgb in [...presets, ...custom])
             Builder(
               builder: (anchor) => IconButton(
-                tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
+                tooltip: rgb == autoInk
+                    ? l('Auto Ink', 'דיו אוטומטי')
+                    : '#${rgb.toRadixString(16).padLeft(6, '0')}',
                 isSelected: rgb == selected,
                 onPressed: () => pick(rgb),
                 onLongPress: custom.contains(rgb)
@@ -274,7 +277,8 @@ class EditorSettings extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: Color(0xff000000 | rgb),
+                      color: rgb == autoInk ? null : Color(0xff000000 | rgb),
+                      gradient: rgb == autoInk ? autoInkDisc.gradient : null,
                       border: Border.all(
                         color: theme.colorScheme.outlineVariant,
                       ),
@@ -294,7 +298,7 @@ class EditorSettings extends StatelessWidget {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
                     child: CustomColorPicker(
-                      initial: selected,
+                      initial: selected == autoInk ? 0 : selected,
                       label: l,
                       onBack: () => Navigator.pop(context),
                     ),
@@ -527,6 +531,7 @@ class EditorSettings extends StatelessWidget {
                         child: palette(
                           selected: d.fontRgb,
                           presets: const [
+                            autoInk,
                             0,
                             0x205fb8,
                             0xba3042,

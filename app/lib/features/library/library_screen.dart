@@ -148,7 +148,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _updatePreferences(
         (current) => preferences.withChanges(
           presets: current.presets,
-          toolSelections: current.toolSelections,
+          toolSelections:
+              (current.editor ?? defaultEditor).fontRgb ==
+                  (preferences.editor ?? defaultEditor).fontRgb
+              ? current.toolSelections
+              : current.toolSelections.where((s) => s.tool != 'text').toList(),
         ),
       );
 

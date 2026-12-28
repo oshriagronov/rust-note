@@ -178,11 +178,12 @@ Future<ui.Image> _render(PageThumbnail page, Size pixels) async {
     ..scale(scale)
     ..translate(-area.left, -area.top);
   paintPaper(canvas, area, page.paper, rgb: page.paperRgb);
+  final whiteInk = useWhiteInk(page.paperRgb, marks);
   for (final mark in inkPaintOrder(marks)) {
     final media = mark.media;
     final png = mark.png;
     if (media == null || png == null) {
-      mark.draw(canvas, const {});
+      mark.drawOn(canvas, const {}, whiteInk);
       continue;
     }
     if (!area.overlaps(mark.bounds)) continue;

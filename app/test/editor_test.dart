@@ -285,6 +285,65 @@ void main() {
     expect(calls.last, {'awake': false, 'status': false, 'navigation': false});
   });
 
+  test(
+    'Auto Ink follows displayed paper contrast, including colored paper',
+    () {
+      expect(useWhiteInk(0x757575, []), isTrue);
+      expect(useWhiteInk(0x767676, []), isFalse);
+      expect(useWhiteInk(0x0000ff, []), isTrue);
+      expect(useWhiteInk(0xffff00, []), isFalse);
+      expect(useWhiteInk(0, [], inverted: true), isFalse);
+      expect(useWhiteInk(0xffffff, [], inverted: true), isTrue);
+    },
+  );
+
+  test(
+    'Auto Ink stays pinned and out of recents across tools and reopening',
+    () {
+      final saved = <String, ToolSelection>{};
+      EditorController open() => EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('ink'),
+        reopenPage: () async => _blankPage,
+        toolSelections: saved.values.toList(),
+        onToolPreferencesChanged: (s, _) {
+          saved[s.tool] = s;
+        },
+      );
+      final controller = open();
+      addTearDown(controller.dispose);
+      for (final tool in [
+        WritingTool.pen,
+        WritingTool.fountain,
+        WritingTool.pencil,
+        WritingTool.text,
+      ]) {
+        controller.selectTool(tool);
+        expect(controller.color, autoInk);
+        final palette = controller.swatches.toList();
+        expect(palette, hasLength(2));
+        controller.selectColor(0);
+        controller.selectColor(0xffffff);
+        controller.selectColor(autoInk);
+        controller.removeColor(autoInk);
+        controller.replaceColor(autoInk, 1);
+        controller.replaceColor(palette.first, autoInk);
+        expect(controller.swatches, palette);
+        expect(controller.recentColors, [0xffffff, 0]);
+      }
+      for (final tool in [WritingTool.laser, WritingTool.highlighter]) {
+        controller.selectTool(tool);
+        controller.selectColor(autoInk);
+        expect(controller.color, tool.rgb);
+      }
+      expect(saved.values.map((s) => s.color), everyElement(autoInk));
+      final again = open();
+      addTearDown(again.dispose);
+      expect(again.textColor, autoInk);
+      expect(again.recentColors, isEmpty);
+    },
+  );
+
   for (final fixed in [false, true]) {
     testWidgets(
       'theme preserves full-page PNG and respects fixed=$fixed for ink',
@@ -323,12 +382,15 @@ void main() {
               transform: const SelectionTransform(a: 1, b: 0, tx: 0, ty: 0),
             ),
           ),
-          InkPath(id: 2, rgb: 0, opacity: 1)
+          InkPath(id: 3, rgb: 0, opacity: 1)
+            ..add(const Offset(580, 288), 8)
+            ..add(const Offset(660, 288), 8),
+          InkPath(id: 2, rgb: autoInk, opacity: 1)
             ..add(const Offset(340, 288), 8)
             ..add(const Offset(440, 288), 8),
         ];
         controller.preview.value = [
-          InkPath(rgb: 0, opacity: 1)
+          InkPath(rgb: autoInk, opacity: 1)
             ..add(const Offset(470, 288), 8)
             ..add(const Offset(550, 288), 8),
         ];
@@ -364,6 +426,7 @@ void main() {
               final ink = dark && !fixed ? 0xffffffff : 0x000000ff;
               expect(pixel(400), ink, reason: 'saved ink');
               expect(pixel(520), ink, reason: 'live ink');
+              expect(pixel(620), 0x000000ff, reason: 'manual black');
               break;
             }
           }
@@ -2833,7 +2896,7 @@ void main() {
       expect(layer, isNot(paints..circle()));
       expect(layer, isNot(paints..path()));
       await tap(find.byTooltip('Pen'));
-      expect(controller.color, WritingTool.pen.rgb);
+      expect(controller.color, autoInk);
       expect(controller.width, WritingTool.pen.width);
       await tap(laser);
       expect(controller.laserTail, isFalse);
@@ -2868,7 +2931,7 @@ void main() {
       final rgb = 0x123450 + tool.index;
       controller.addColor(rgb);
       controller.addColor(rgb);
-      expect(controller.swatches, hasLength(4));
+      expect(controller.swatches, hasLength(tool.supportsAutoInk ? 3 : 4));
       for (var i = 0; i < 3; i++) {
         controller.customizeWidth(i, 2.5 + i + tool.index);
       }
@@ -3129,6 +3192,30 @@ void main() {
     await pen.removePointer();
   });
 
+  testWidgets('Text presets offer pinned Auto Ink without stroke controls', (
+    tester,
+  ) async {
+    final controller = EditorController(
+      commitText: (_, _, _, _) => fail('unexpected text insertion'),
+      page: _blankPage,
+      commitStroke: (_) => fail('ink'),
+      reopenPage: () async => _blankPage,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    for (final title in ['Text', 'Text', 'Auto Ink']) {
+      await tester.tap(find.byTooltip(title));
+      await tester.pumpAndSettle();
+    }
+    expect(controller.textColor, autoInk);
+    expect(find.byTooltip('More colors'), findsOneWidget);
+    expect(find.byTooltip('Line style'), findsNothing);
+    expect(find.byTooltip('Medium width'), findsNothing);
+    expect(controller.recentColors, isEmpty);
+  });
+
   testWidgets('color presets scroll independently of pinned tools', (
     tester,
   ) async {
@@ -3144,7 +3231,13 @@ void main() {
     await tester.tap(find.byTooltip('Pen'));
     await tester.pumpAndSettle();
     List<Rect> controls() => [
-      for (final title in ['Pen', 'More colors', 'Medium width', 'Line style'])
+      for (final title in [
+        'Pen',
+        'Auto Ink',
+        'More colors',
+        'Medium width',
+        'Line style',
+      ])
         tester.getRect(find.byTooltip(title)),
     ];
     final before = controls();
@@ -3162,11 +3255,11 @@ void main() {
     expect(last.hitTestable(), findsNothing);
     expect(controls(), before);
 
-    for (var i = 40; i < 61; i++) {
+    for (var i = 40; i < 62; i++) {
       controller.addColor(0x110000 + i);
     }
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('#11003C'));
+    await tester.tap(find.byTooltip('#11003D'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Purple ink'));
     await tester.pumpAndSettle();
@@ -3200,6 +3293,11 @@ void main() {
     await tester.tapAt(const Offset(20, 550));
     await tester.pumpAndSettle();
     final initial = controller.swatches.toList();
+    expect(controller.color, autoInk);
+    await tap('Auto Ink');
+    expect(find.byType(PageView), findsNothing);
+    expect(controller.recentColors, isEmpty);
+    await tap('Ink black');
     await tap('Ink black');
     await tester.drag(find.byType(PageView), const Offset(-400, 0));
     await tester.pumpAndSettle();

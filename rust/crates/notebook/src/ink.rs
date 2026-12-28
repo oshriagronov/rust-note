@@ -3,6 +3,9 @@ use thiserror::Error;
 
 use crate::{document::Page, edit::Transform, media::Media};
 
+// Reserved outside literal 24-bit RGB. Keep in sync with Flutter autoInk.
+pub const AUTO_INK: u32 = 0x0141_5554;
+
 pub const MAX_STROKE_SAMPLES: usize = 16_384;
 pub(crate) const MAX_RENDER_POINTS: usize = 65_536;
 const MAX_PATTERN_REPEATS: f64 = 4096.0;
@@ -120,7 +123,10 @@ impl Stroke {
         }
         let style = self.style;
         if !(0.25..=128.0).contains(&style.width)
-            || style.rgb > 0xff_ff_ff
+            || (style.rgb > 0xff_ff_ff
+                && (style.rgb != AUTO_INK
+                    || style.brush == Brush::Highlighter
+                    || matches!(self.media, Some(Media::Image { .. }))))
             || !(0.0 < style.opacity && style.opacity <= 1.0)
         {
             return Err(InkError::Style);
