@@ -90,7 +90,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       opened = null;
       _showWorkspace(workspace);
       _checkInbox();
-      unawaited(_checkAutomaticUpdate());
+      if (supportsAppUpdates) unawaited(_checkAutomaticUpdate());
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
     } finally {

@@ -52,11 +52,14 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-265 | Ready | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
+| RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
 
 ### RN-265 Google Play readiness
+
+- Host verification on RN-265 passed Flutter analysis, focused updater and library settings tests with and without the Play flag, both release Kotlin compiles and local unsigned Play bundle checks. Target API 36, five ARM64 ELF libraries with 16 KB or greater LOAD alignment, no installer channel or install/network permissions in the Play release. Direct release manifest retains both permissions.
+- Still pending: run the manual GitHub preview workflow, configure upload signing, verify generated APK alignment and 16 KB runtime behavior, test both Android channels via ADB and iPad simulator, and complete Play Console review and internal testing.
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.

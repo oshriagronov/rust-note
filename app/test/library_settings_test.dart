@@ -85,11 +85,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
-    expect(find.text('Check for new version automatically'), findsOneWidget);
-    expect(
-      find.widgetWithText(OutlinedButton, 'Check for update'),
-      findsOneWidget,
-    );
+    final updates = const bool.fromEnvironment('RN_PLAY')
+        ? findsNothing
+        : findsOneWidget;
+    expect(find.text('Check for new version automatically'), updates);
+    expect(find.widgetWithText(OutlinedButton, 'Check for update'), updates);
     expect(find.text('github.com/oshriagronov/rust-note'), findsOneWidget);
     launched = true;
     await tester.tap(find.text('GitHub repository'));

@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/foundation.dart';
 
-const _repo = 'github.com/oshriagronov/rust-note';
+bool get supportsAppUpdates =>
+    !const bool.fromEnvironment('RN_PLAY') &&
+    defaultTargetPlatform == TargetPlatform.android;
+
 const _timeout = Duration(seconds: 15);
 const _automaticKey = 'updates.automatic';
 const _lastCheckKey = 'updates.lastCheck';
@@ -36,11 +39,7 @@ List<int> _versionParts(String version) {
   return version.split('.').map(int.parse).toList();
 }
 
-AppRelease? parseAppRelease(
-  Map<String, dynamic> release,
-  String installed, {
-  required bool android,
-}) {
+AppRelease? parseAppRelease(Map<String, dynamic> release, String installed) {
   if (release['draft'] == true || release['prerelease'] == true) return null;
   final tag = release['tag_name'] as String;
   if (!tag.startsWith('v')) throw const FormatException('Invalid release tag');
@@ -53,7 +52,7 @@ AppRelease? parseAppRelease(
   }
   if (comparison <= 0) return null;
 
-  final name = 'rust-note-$tag.${android ? 'apk' : 'ipa'}';
+  final name = 'rust-note-$tag.apk';
   final asset = Uri.https(
     'github.com',
     '/oshriagronov/rust-note/releases/download/$tag/$name',
@@ -64,7 +63,7 @@ AppRelease? parseAppRelease(
         item['browser_download_url'] == asset.toString() &&
         size is int &&
         size > 0 &&
-        (!android || size <= _maxApkBytes)) {
+        size <= _maxApkBytes) {
       return AppRelease(version, asset, size);
     }
   }
@@ -72,6 +71,7 @@ AppRelease? parseAppRelease(
 }
 
 Future<AppRelease?> checkForAppUpdate({bool automatic = false}) async {
+  if (!supportsAppUpdates) return null;
   final client = HttpClient()..connectionTimeout = _timeout;
   try {
     if (automatic) {
@@ -106,27 +106,9 @@ Future<AppRelease?> checkForAppUpdate({bool automatic = false}) async {
     return parseAppRelease(
       jsonDecode(body) as Map<String, dynamic>,
       installed.version,
-      android: Platform.isAndroid,
     );
   } finally {
     client.close(force: true);
-  }
-}
-
-Future<void> openSideStoreUpdate(AppRelease release) async {
-  final uri = Uri.parse(
-    'sidestore://install?url=${Uri.encodeComponent(release.asset.toString())}',
-  );
-  try {
-    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-  } on PlatformException {
-    // Open the setup guide when SideStore cannot handle the link.
-  }
-  if (!await launchUrl(
-    Uri.parse('https://$_repo/blob/main/docs/install-ipad.md'),
-    mode: LaunchMode.externalApplication,
-  )) {
-    throw StateError('Cannot open SideStore or its setup guide');
   }
 }
 
@@ -134,6 +116,7 @@ Future<bool> installAndroidUpdate(
   AppRelease release,
   void Function(double) onProgress,
 ) async {
+  if (!supportsAppUpdates) return false;
   if (_installing) throw StateError('An Android update is already in progress');
   _installing = true;
   try {
