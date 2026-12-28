@@ -80,7 +80,8 @@ for _ in {1..360}; do
     sleep 10
 done
 [[ "$status" == completed ]] || fail "The iPad build did not finish within an hour. See $url"
-[[ "$conclusion" == success ]] || fail "The iPad build ended with: $conclusion. See $url"
+[[ "$conclusion" == success ]] || fail "The iPad build ended with: $conclusion. See $url
+If GitHub had no Mac available, retry with: gh run rerun $run"
 
 id="$(artifact_id)"
 [[ -n "$id" ]] || fail "The build finished without an IPA. See $url"
