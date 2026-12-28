@@ -80,6 +80,57 @@ void main() {
         Offset(71, 42),
       ];
       for (final (tool, path) in [
+        // A quick crossing, a loose hook and a short scrawl. None needs
+        // to sweep across the letter three times.
+        (
+          WritingTool.pen,
+          const [
+            Offset(55, 25),
+            Offset(68, 37),
+            Offset(56, 36),
+            Offset(66, 27),
+          ],
+        ),
+        (
+          WritingTool.fountain,
+          const [
+            Offset(60, 33),
+            Offset(63, 28),
+            Offset(57, 31),
+            Offset(62, 32),
+            Offset(59, 27),
+          ],
+        ),
+        (
+          WritingTool.pencil,
+          const [
+            Offset(56, 32),
+            Offset(64, 26),
+            Offset(62, 35),
+            Offset(59, 29),
+            Offset(66, 32),
+          ],
+        ),
+        // One messy partial loop with a short exit.
+        (
+          WritingTool.pen,
+          [
+            for (var i = 0; i <= 25; i++)
+              const Offset(61, 31) +
+                  Offset.fromDirection(i * .3, 5 + i % 3 * .4),
+          ],
+        ),
+        // The nib drifts away at lift after a tiny crossing.
+        (
+          WritingTool.pen,
+          const [
+            Offset(59, 29),
+            Offset(63, 33),
+            Offset(59, 32),
+            Offset(63, 29),
+            Offset(72, 25),
+          ],
+        ),
         // A cramped tangle with a long exit. No two turns line up.
         (
           WritingTool.pen,

@@ -291,14 +291,14 @@ void main() {
   }
 
   testWidgets(
-    'stylus loops over pen ink reach the eraser through the writing surface',
+    'a brief stylus scrawl through the writing surface clears ink on lift',
     (tester) async {
       final controller = EditorController(
         page: _blankPage,
         reopenPage: () async => _blankPage,
         commitStroke: (input) async => _update(input, 1),
         eraseScribble: (points) async {
-          expect(points.length, greaterThan(12));
+          expect(points.length, greaterThanOrEqualTo(4));
           return EditorUpdate(
             pageId: 1,
             removed: Uint32List.fromList([1]),
@@ -325,12 +325,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.committed.value, hasLength(1));
       final pen = await tester.startGesture(
-        center + const Offset(10, 0),
+        center + const Offset(-6, -6),
         kind: stylus,
       );
-      for (var i = 1; i <= 42; i++) {
-        await pen.moveTo(center + Offset.fromDirection(i * .43, 10 + i / 5));
-        await tester.pump(const Duration(milliseconds: 5));
+      for (final point in const [Offset(7, 6), Offset(-5, 5), Offset(5, -4)]) {
+        await pen.moveTo(center + point);
+        await tester.pump(const Duration(milliseconds: 12));
       }
       await pen.up();
       await tester.pumpAndSettle();

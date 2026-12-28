@@ -204,8 +204,7 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
-  // Measure reversals in page coordinates. The user can turn short of a
-  // previous endpoint or overshoot it without losing the earlier passes.
+  // Measure the gesture in page coordinates, independently of zoom.
   bool get isScribble {
     if (correctedPreview != null ||
         (tool != WritingTool.pen &&
@@ -214,13 +213,14 @@ class StrokeCapture {
         _samples.length < 4) {
       return false;
     }
-    var left = _samples.first.x;
+    final first = _samples.first;
+    var left = first.x;
     var right = left;
-    var top = _samples.first.y;
+    var top = first.y;
     var bottom = top;
     var travelX = 0.0;
     var travelY = 0.0;
-    var previous = _samples.first;
+    var previous = first;
     for (final point in _samples.skip(1)) {
       travelX += (point.x - previous.x).abs();
       travelY += (point.y - previous.y).abs();
@@ -229,21 +229,26 @@ class StrokeCapture {
       right = math.max(right, point.x);
       top = math.min(top, point.y);
       bottom = math.max(bottom, point.y);
-    }
-    final horizontal = right - left >= bottom - top;
-    final span = horizontal ? right - left : bottom - top;
-    if (span < 3) return false;
 
-    // Loops and tangled strokes revisit the same area in both directions.
-    // Measure total movement independently of where the turns fall. A
-    // single closed ellipse travels twice its extent along each axis.
+      // A scrawl folds into its own area. A simple oval travels twice its
+      // width and height. Look for extra movement and overlap on both axes
+      // so advancing letters stay ink. Check as we go: a long exit at lift
+      // must not dilute a small scrawl that already qualified.
+      final width = right - left;
+      final height = bottom - top;
+      if (math.max(width, height) >= 3 &&
+          travelX >= width * 1.35 &&
+          travelY >= height * 1.35 &&
+          travelX + travelY >= (width + height) * 2.1) {
+        return true;
+      }
+    }
+
     final width = right - left;
     final height = bottom - top;
-    if (travelX >= width * 2 &&
-        travelY >= height * 2 &&
-        travelX + travelY >= (width + height) * 2.65) {
-      return true;
-    }
+    final horizontal = width >= height;
+    final span = math.max(width, height);
+    if (span < 3) return false;
 
     // A tight zigzag may advance along a word while the pen repeatedly
     // crosses its height. Exclude widely spaced humps in normal writing.
