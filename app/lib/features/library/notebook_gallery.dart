@@ -47,40 +47,29 @@ class NotebookGallery extends StatelessWidget {
     Widget item(BuildContext context, int index) {
       if (index < childFolders.length) {
         final folder = childFolders[index];
-        final marker = ExcludeSemantics(
-          child: FolderBadge(folder: folder, diameter: grid ? 52 : 32),
-        );
-        final title = Text(
-          folder.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        );
         return Card(
           key: ValueKey(('folder', folder.id)),
           margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: interactive ? () => onOpenFolder(folder) : null,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: grid
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        marker,
-                        const SizedBox(height: 12),
-                        title,
-                        const Icon(Icons.folder_outlined),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        marker,
-                        const SizedBox(width: 12),
-                        Expanded(child: title),
-                        const Icon(Icons.folder_outlined),
-                      ],
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(Icons.folder_outlined, size: grid ? 192 : 88),
+                    Padding(
+                      padding: EdgeInsets.only(top: grid ? 16 : 8),
+                      child: FolderBadge(
+                        folder: folder,
+                        diameter: grid ? 60 : 30,
+                      ),
                     ),
+                  ],
+                ),
+              ),
             ),
           ),
         );

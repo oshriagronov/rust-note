@@ -130,6 +130,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Algebra'), findsOneWidget);
     expect(tile('math'), findsOneWidget);
+    expect(
+      find.descendant(of: tile('math'), matching: find.text('Math')),
+      findsNothing,
+    );
+    final icon = find.descendant(
+      of: tile('math'),
+      matching: find.byIcon(Icons.folder_outlined),
+    );
+    final badge = find.descendant(of: tile('math'), matching: find.text('M'));
+    expect(tester.getRect(icon).contains(tester.getCenter(badge)), isTrue);
+    expect(tester.getSize(icon).width, greaterThan(100));
     expect(tile('lab'), findsNothing);
     await tester.enterText(find.byType(TextField), 'MATH');
     await tester.pumpAndSettle();
