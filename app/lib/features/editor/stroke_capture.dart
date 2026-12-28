@@ -42,7 +42,10 @@ enum WritingTool {
     highlighter => InkBrush.highlighter,
     _ => InkBrush.pen,
   };
-  bool get hasPresets => this == lasso || this == laser || usesStrokeCapture;
+  bool get supportsAutoInk =>
+      this == pen || this == pencil || this == fountain || this == text;
+  bool get hasPresets =>
+      this == text || this == lasso || this == laser || usesStrokeCapture;
   bool get usesStrokeCapture =>
       this == pen ||
       this == fountain ||

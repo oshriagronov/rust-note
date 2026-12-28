@@ -245,7 +245,7 @@ impl Workspace {
                 || d.page_size > 2
                 || d.paper_rgb > 0xffffff
                 || d.paper_colors.iter().any(|&rgb| rgb > 0xffffff)
-                || d.font_rgb > 0xffffff
+                || (d.font_rgb > 0xffffff && d.font_rgb != crate::ink::AUTO_INK)
                 || d.font_colors.iter().any(|&rgb| rgb > 0xffffff)
                 || !(8..=72).contains(&d.font_size)
                 || !matches!(d.spacing, 10 | 12 | 15 | 20)
@@ -258,7 +258,7 @@ impl Workspace {
         for (i, p) in presets.iter().enumerate() {
             if !matches!(
                 p.tool.as_str(),
-                "pen" | "fountain" | "pencil" | "highlighter" | "eraser" | "laser"
+                "pen" | "fountain" | "pencil" | "highlighter" | "eraser" | "laser" | "text"
             ) || presets[..i].iter().any(|other| other.tool == p.tool)
                 || p.opacity_percents.as_ref().is_some_and(|values| {
                     p.tool != "highlighter"
@@ -282,17 +282,21 @@ impl Workspace {
             let tool = selection.tool.as_str();
             let ink = matches!(tool, "pen" | "fountain" | "pencil" | "highlighter");
             let mode = matches!(tool, "eraser" | "laser" | "lasso");
-            if !(ink || mode)
+            if !(ink || mode || tool == "text")
                 || selections[..i].iter().any(|other| other.tool == tool)
                 || selection
                     .width_slot
-                    .is_some_and(|slot| slot > 2 || tool == "lasso")
+                    .is_some_and(|slot| slot > 2 || matches!(tool, "lasso" | "text"))
                 || selection.opacity_percent.is_some_and(|opacity| {
                     tool != "highlighter" || !matches!(opacity, 30 | 45 | 60)
                 })
-                || selection
-                    .color
-                    .is_some_and(|color| color > 0xff_ffff || !(ink || tool == "laser"))
+                || selection.color.is_some_and(|color| {
+                    if color == crate::ink::AUTO_INK {
+                        !matches!(tool, "pen" | "fountain" | "pencil" | "text")
+                    } else {
+                        color > 0xff_ffff || !(ink || matches!(tool, "laser" | "text"))
+                    }
+                })
                 || selection
                     .line
                     .is_some_and(|line| !ink || line == LineStyle::Legacy)
@@ -347,5 +351,34 @@ impl Workspace {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn auto_ink_is_only_a_selection_for_adaptive_tools() {
+    let root = tempfile::tempdir().unwrap();
+    let mut workspace = Workspace::read(root.path()).unwrap();
+    for tool in [
+        "pen",
+        "fountain",
+        "pencil",
+        "text",
+        "laser",
+        "highlighter",
+        "eraser",
+        "lasso",
+    ] {
+        workspace.preferences.tool_selections = vec![
+            serde_json::from_value(serde_json::json!({
+                "tool":tool, "color": crate::ink::AUTO_INK
+            }))
+            .unwrap(),
+        ];
+        assert_eq!(
+            workspace.validate().is_ok(),
+            matches!(tool, "pen" | "fountain" | "pencil" | "text")
+        );
+        workspace.preferences.tool_selections[0].color = Some(0x01000000);
+        assert!(workspace.validate().is_err());
     }
 }

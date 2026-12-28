@@ -11,17 +11,26 @@ typedef ScrollInk = ({ui.Image image, int start, int end});
 class ScrollInkCache {
   final _pages = <List<InkPath>, ScrollInk?>{};
   final _pending = <List<InkPath>, ui.Size>{};
+  Set<List<InkPath>> _whiteInk = {};
   Timer? _timer;
   bool _waitingForIdle = false;
 
   ScrollInk? operator [](List<InkPath> marks) => _pages[marks];
 
-  void prepare(Map<List<InkPath>, ui.Size> nearby, {required bool scrolling}) {
+  void prepare(
+    Map<List<InkPath>, ui.Size> nearby, {
+    required bool scrolling,
+    Set<List<InkPath>> whiteInk = const {},
+  }) {
     _pages.removeWhere((marks, entry) {
-      if (nearby.containsKey(marks)) return false;
+      if (nearby.containsKey(marks) &&
+          whiteInk.contains(marks) == _whiteInk.contains(marks)) {
+        return false;
+      }
       entry?.image.dispose();
       return true;
     });
+    _whiteInk = whiteInk;
     // The viewport supplies nearest-first order. Reprioritize on a reversal.
     final previous = _pending.keys.firstOrNull;
     _pending.clear();
@@ -72,8 +81,9 @@ class ScrollInkCache {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder)
       ..scale(width / size.width, height / size.height);
+    final white = _whiteInk.contains(marks);
     for (var i = start; i < end; i++) {
-      marks[i].draw(canvas, const {});
+      marks[i].drawOn(canvas, const {}, white);
     }
     final picture = recorder.endRecording();
     try {
