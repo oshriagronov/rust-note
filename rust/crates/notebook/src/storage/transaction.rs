@@ -15,7 +15,7 @@ impl Target {
     fn name_and_limit(&self) -> (String, u64) {
         match *self {
             Self::Edits(page) => (edit::file_name(page), edit::MAX_BYTES),
-            Self::Paste(page, first) => (paste_name(page, first), MAX_STROKE_BYTES),
+            Self::Paste(page, first) => (paste_name(page, first), MAX_PASTE_BYTES),
         }
     }
 }

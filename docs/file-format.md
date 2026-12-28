@@ -96,7 +96,7 @@ A media rectangle and all its transformed corners must fit inside its page. Text
 
 ## Paste batches
 
-A paste record has a nonempty `paste` array. Each item contains a regular `stroke` record with its new ID and a `geometry` object containing the starting `transform` and optional `trimmed` paths. The samples and trimmed paths remain in the original coordinate space. The starting transform places their visible centerlines or media bounds on the destination page. A paste publishes the whole batch as one immutable record and adds one undoable history entry. An edit journal's `after_stroke` counts all elements and cannot split a paste batch. Earlier app builds require an update to open notebooks containing paste records.
+A paste record has a nonempty `paste` array. Each item contains a regular `stroke` record with its new ID and a `geometry` object containing the starting `transform` and optional `trimmed` paths. The samples and trimmed paths remain in the original coordinate space. The starting transform places their visible centerlines or media bounds on the destination page. A paste publishes the whole batch as one immutable record and adds one undoable history entry. An edit journal's `after_stroke` counts all elements and cannot split a paste batch. Earlier app builds require an update to open notebooks containing paste records. Builds before RN-267 also reject paste records above 4 MiB, which they could not create.
 
 ## Page edits
 
@@ -171,7 +171,7 @@ Deleting a folder and moving its contents updates its immediate notebook members
 
 A writer stages bytes beside the record, syncs the staged file, publishes it, then syncs the directory. New stroke and paste records never overwrite committed files. Adding a page atomically replaces only the manifest. Opening takes the writer lock and replays complete records. An incomplete sequence, journal gap, malformed committed JSON, unknown version, symlinked data record or unsupported size returns an error. Changes that publish but fail the final directory sync report unconfirmed durability.
 
-The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke or paste record, 256 MiB across those records, 16,384 samples per stroke, 20,000 elements and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
+The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke record, 32 MiB per paste record, 256 MiB across those records, 16,384 samples per stroke, 20,000 elements and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
 
 ## Portable backups
 
@@ -189,4 +189,4 @@ Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a fina
 
 After the header, each page contributes its stroke and paste records in increasing ID order, followed by its edit journal if declared. Each paste batch occupies one line and advances the element count by the number of items it contains. The lines use the same JSON objects as the local format. The header determines where each page ends, including blank pages. The importer derives local record names from validated page IDs and ordinal stroke IDs.
 
-The header is limited to 80 KiB, each stroke line to 4 MiB, and each edit line to 8 MiB, excluding newlines. The 256 MiB aggregate stroke-data limit and the local limits on page, stroke and sample counts also apply. The importer checks the declared counts, gzip checksum and end of input, and validates the manifest, strokes and replayed edit history before installing the new directory. A truncated or malformed backup, unexpected trailing data or failed write leaves the notebook out of the library. The app-private staging directory is ignored after an interruption. A final directory-sync failure after publication is reported as unconfirmed durability.
+The header is limited to 80 KiB, each stroke line to 4 MiB, each paste line to 32 MiB, and each edit line to 8 MiB, excluding newlines. The 256 MiB aggregate stroke-data limit and the local limits on page, stroke and sample counts also apply. The importer checks the declared counts, gzip checksum and end of input, and validates the manifest, strokes and replayed edit history before installing the new directory. A truncated or malformed backup, unexpected trailing data or failed write leaves the notebook out of the library. The app-private staging directory is ignored after an interruption. A final directory-sync failure after publication is reported as unconfirmed durability.

@@ -12,8 +12,9 @@ use crate::{
     edit::{self, History},
     library::validate_id,
     storage::{
-        MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_STROKE_BYTES, PasteRecord, PastedStroke,
-        StoreError, empty_notebook, paste_name, replay_record, stroke_name, write_manifest,
+        MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_PASTE_BYTES, MAX_STROKE_BYTES, PasteRecord,
+        PastedStroke, StoreError, empty_notebook, paste_name, record_limit, replay_record,
+        stroke_name, write_manifest,
     },
 };
 
@@ -75,8 +76,9 @@ pub(crate) fn write(
         let history = &histories[index];
         let mut next = 0;
         while let Some(stroke) = strokes.get(next) {
-            let limit = MAX_STROKE_BYTES.min(remaining_stroke_bytes);
-            if let Some(geometry) = notebook.page_pastes[index].get(&stroke.id) {
+            let pasted = notebook.page_pastes[index].get(&stroke.id);
+            let limit = record_limit(pasted.is_some()).min(remaining_stroke_bytes);
+            if let Some(geometry) = pasted {
                 let end = next + geometry.len();
                 let paste = strokes[next..end]
                     .iter()
@@ -162,9 +164,13 @@ pub(crate) fn stage(
             read_line(
                 &mut decoder,
                 &mut record,
-                MAX_STROKE_BYTES.min(remaining_stroke_bytes),
+                MAX_PASTE_BYTES.min(remaining_stroke_bytes),
             )?;
             remaining_stroke_bytes -= record.len() as u64;
+            // Only a paste batch may use the larger limit read above.
+            if record.len() as u64 > MAX_STROKE_BYTES && !record.starts_with(b"{\"paste\":") {
+                return Err(StoreError::Size);
+            }
             #[derive(Deserialize)]
             struct RecordKind {
                 paste: Option<serde::de::IgnoredAny>,

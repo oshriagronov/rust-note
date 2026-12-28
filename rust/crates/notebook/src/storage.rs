@@ -26,6 +26,8 @@ const LOCK_FILE: &str = ".writer.lock";
 pub(crate) const PENDING_PREFIX: &str = ".pending-";
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_STROKE_BYTES: u64 = 4 * 1024 * 1024;
+// One batch holds a whole selection, which can be a full page of ink.
+pub(crate) const MAX_PASTE_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Error)]
@@ -651,7 +653,7 @@ impl Store {
             .collect();
         let record = PasteRecord { paste };
         // Check the record size before a cut can remove the selection. Leave room for IDs and offsets.
-        if serde_json::to_vec(&record)?.len() as u64 + ids.len() as u64 * 64 > MAX_STROKE_BYTES {
+        if serde_json::to_vec(&record)?.len() as u64 + ids.len() as u64 * 64 > MAX_PASTE_BYTES {
             return Err(StoreError::Size);
         }
         Ok(SelectionClipboard { record, min, max })
@@ -760,7 +762,7 @@ impl Store {
         validate_paste(&self.notebook, index, &record, ImageValidation::Full)?;
         let bytes = serde_json::to_vec(&record)?;
         let journal_bytes = self.journal_bytes + bytes.len() as u64;
-        if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
+        if bytes.len() as u64 > MAX_PASTE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
             return Err(StoreError::Size);
         }
         Ok((record, bytes))
@@ -1045,6 +1047,14 @@ pub(crate) fn empty_notebook(manifest: Manifest) -> Notebook {
     }
 }
 
+pub(crate) fn record_limit(is_paste: bool) -> u64 {
+    if is_paste {
+        MAX_PASTE_BYTES
+    } else {
+        MAX_STROKE_BYTES
+    }
+}
+
 pub(crate) fn replay_record(
     notebook: &mut Notebook,
     page_index: usize,
@@ -1093,7 +1103,7 @@ fn read_records(
         }
         let bytes = read_limited(
             &directory.join(journal_name(page_id, id, is_paste)),
-            MAX_STROKE_BYTES,
+            record_limit(is_paste),
         )?;
         journal_bytes += bytes.len() as u64;
         if journal_bytes > MAX_JOURNAL_BYTES {

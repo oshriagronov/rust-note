@@ -1,15 +1,19 @@
 //! Vector PDF export of the committed notebook, using page units as PDF points.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::BTreeMap,
     io::{self, BufWriter, Write},
+    panic::resume_unwind,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
 use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
+    document::Page,
     edit::{Paper, Transform},
-    ink::{Brush, InkPoint, StrokeGeometry},
+    ink::{Brush, InkPoint, Stroke, StrokeGeometry},
     media::{self, Bounds, FACE, FONT_DATA, Media},
     storage::{Store, StoreError},
 };
@@ -70,162 +74,85 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     }
     pdf.object(info, format!("<</Title <{title}> /Creator (Rust Note)>>"));
 
+    // Font character codes are shared between pages, so lay out text in page
+    // order before painting the pages in parallel.
+    let mut font = PdfFont::default();
+    let mut jobs = Vec::with_capacity(pages.len());
+    for page in pages {
+        let (strokes, auto_rgb) = paint_order(store, page)?;
+        let mut texts = BTreeMap::new();
+        for stroke in strokes {
+            if let Some(Media::Text {
+                bounds,
+                text,
+                size,
+                format,
+            }) = &stroke.media
+            {
+                let mut content = Vec::new();
+                font.write_text(
+                    &mut content,
+                    store.stroke_transform(page.id, stroke.id)?,
+                    *bounds,
+                    text,
+                    (*size, *format),
+                    ink_rgb(stroke.style.rgb, auto_rgb),
+                )?;
+                texts.insert(stroke.id, content);
+            }
+        }
+        jobs.push((page, texts));
+    }
+    if jobs.iter().any(|(_, texts)| !texts.is_empty()) {
+        font.object = Some(pdf.reserve());
+    }
+
     let mut children = Vec::new();
     let mut grain_masks = None;
     let mut opacity_objects = BTreeMap::new();
-    let mut font = PdfFont::default();
-    for page in pages {
-        let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
-        let (width, height, scale, origin) = if manifest.infinite_canvas {
-            let crop = canvas_crop(store, page)?;
-            // Keep the longest edge within the standard PDF page limit.
-            let scale = (14400.0 / crop.width.max(crop.height)).min(1.0);
-            let width = crop.width * scale;
-            let height = crop.height * scale;
-            writeln!(content, "{scale:.10} 0 0 -{scale:.10} 0 {height:.3} cm")?;
-            write_paper(
-                &mut content,
-                crop.width,
-                crop.height,
-                store.edit_state(page.id)?.0,
-                page.background.rgb(),
-            )?;
-            writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
-            (
-                width,
-                height,
-                scale,
-                [-crop.x * scale, height + crop.y * scale],
-            )
-        } else {
-            let (width, height) = (page.width, page.height);
-            writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
-            write_paper(
-                &mut content,
-                width,
-                height,
-                store.edit_state(page.id)?.0,
-                page.background.rgb(),
-            )?;
-            (width, height, 1., [0., height])
-        };
-        let mut resources = BTreeSet::new();
+    for painted in paint_pages(store, &jobs)? {
         let mut images = Vec::new();
-        let mut has_text = false;
-        let mut patterns = BTreeMap::new();
-        // Match Flutter's inkPaintOrder without mutating the journal. Keep
-        // leading images below the highlights and all other marks in order.
-        let mut strokes: Vec<_> = store.visible_strokes(page.id)?.collect();
-        if let Some(first) = strokes.iter().position(|stroke| {
-            !matches!(stroke.media, Some(Media::Image { .. }))
-                && stroke.style.brush != Brush::Highlighter
-        }) {
-            strokes[first..].sort_by_key(|stroke| stroke.style.brush != Brush::Highlighter);
+        for (index, image) in painted.images.iter().enumerate() {
+            images.push(format!("/I{index} {} 0 R", image.write(&mut pdf)));
         }
-        let auto_rgb = if strokes.iter().any(|s| s.is_document_page(page)) {
-            0
-        } else {
-            auto_ink_rgb(page.background.rgb().unwrap_or(0xfffefa))
-        };
-        for stroke in strokes {
-            let rgb = if stroke.style.rgb == crate::ink::AUTO_INK {
-                auto_rgb
-            } else {
-                stroke.style.rgb
+        let mut states = Vec::new();
+        for (index, opacity) in painted.opacities.iter().enumerate() {
+            let id = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
+                let id = pdf.reserve();
+                pdf.object(
+                    id,
+                    format!("<</Type /ExtGState /ca {opacity:.6} /CA {opacity:.6}>>"),
+                );
+                id
+            });
+            states.push(format!("/A{index} {id} 0 R"));
+        }
+        let mut patterns = Vec::new();
+        for &rgb in &painted.pencils {
+            let masks = match grain_masks {
+                Some(masks) => masks,
+                None => *grain_masks.insert(graphite_masks(&mut pdf)?),
             };
-            match &stroke.media {
-                Some(Media::Text {
-                    bounds,
-                    text,
-                    size,
-                    format,
-                }) => {
-                    let transform = store.stroke_transform(page.id, stroke.id)?;
-                    font.write_text(
-                        &mut content,
-                        transform,
-                        *bounds,
-                        text,
-                        (*size, *format),
-                        rgb,
-                    )?;
-                    has_text = true;
-                }
-                Some(Media::Image { bounds, png, .. }) => {
-                    let transform = store.stroke_transform(page.id, stroke.id)?;
-                    let id = write_image(&mut pdf, png)?;
-                    images.push(format!("/I{id} {id} 0 R"));
-                    begin_media(&mut content, transform, *bounds)?;
-                    writeln!(
-                        content,
-                        "{:.6} 0 0 -{:.6} 0 {:.6} cm /I{id} Do Q",
-                        bounds.width, bounds.height, bounds.height
-                    )?;
-                }
-                None => {
-                    let mut stroke = store.render_stroke(page.id, stroke.id)?;
-                    stroke.style.rgb = rgb;
-                    let opacity = stroke.style.opacity;
-                    let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
-                        let id = pdf.reserve();
-                        pdf.object(
-                            id,
-                            format!("<</Type /ExtGState /ca {opacity:.6} /CA {opacity:.6}>>"),
-                        );
-                        id
-                    });
-                    resources.insert(state);
-                    let graphite = if stroke.style.brush == Brush::Pencil {
-                        let masks = match grain_masks {
-                            Some(masks) => masks,
-                            None => *grain_masks.insert(graphite_masks(&mut pdf)?),
-                        };
-                        Some(*match patterns.entry(rgb) {
-                            Entry::Occupied(tiles) => tiles.into_mut(),
-                            Entry::Vacant(entry) => entry
-                                .insert(graphite_patterns(&mut pdf, masks, rgb, scale, origin)?),
-                        })
-                    } else {
-                        None
-                    };
-                    write_ink(&mut content, &stroke, state, graphite)?;
-                }
-            }
-            if content.get_ref().get_ref().len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
-                return Err(StoreError::Size);
+            for id in graphite_patterns(&mut pdf, masks, rgb, painted.scale, painted.origin)? {
+                patterns.push(format!("/G{} {id} 0 R", patterns.len()));
             }
         }
-        let content = content
-            .into_inner()
-            .map_err(io::IntoInnerError::into_error)?
-            .finish()?;
-        if content.len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
+        if painted.content.len() + pdf.bytes.len() > MAX_EXPORT_BYTES {
             return Err(StoreError::Size);
         }
-        let stream = pdf.stream("/Filter /FlateDecode", &content);
+        let stream = pdf.stream("/Filter /FlateDecode", &painted.content);
         let id = pdf.reserve();
         children.push(format!("{id} 0 R"));
-        let states: Vec<_> = resources
-            .iter()
-            .map(|id| format!("/A{id} {id} 0 R"))
-            .collect();
-        let font_resource = if has_text {
-            let id = *font.object.get_or_insert_with(|| pdf.reserve());
-            format!("/Font <</T {id} 0 R>>")
-        } else {
-            String::new()
+        let font_resource = match font.object {
+            Some(id) if painted.has_text => format!("/Font <</T {id} 0 R>>"),
+            _ => String::new(),
         };
-        let pattern_resources = patterns
-            .values()
-            .flatten()
-            .map(|id| format!("/G{id} {id} 0 R"))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let [width, height] = painted.size;
         pdf.object(
             id,
             format!(
-                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource} /Pattern <<{pattern_resources}>>>>>>",
-                states.join(" "), images.join(" "),
+                "<</Type /Page /Parent {tree} 0 R /MediaBox [0 0 {width:.3} {height:.3}] /Contents {stream} 0 R /Resources <</ExtGState <<{}>> /XObject <<{}>> {font_resource} /Pattern <<{}>>>>>>",
+                states.join(" "), images.join(" "), patterns.join(" "),
             ),
         );
     }
@@ -241,7 +168,190 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     pdf.finish(catalog, info)
 }
 
-fn canvas_crop(store: &Store, page: &crate::document::Page) -> Result<Bounds, StoreError> {
+type PageJob<'a> = (&'a Page, BTreeMap<u32, Vec<u8>>);
+
+/// A finished page. Resource names index these lists, so painting needs no
+/// PDF object IDs and pages can be painted in any order.
+struct PaintedPage {
+    content: Vec<u8>,
+    size: [f64; 2],
+    scale: f64,
+    origin: [f64; 2],
+    opacities: Vec<f64>,
+    pencils: Vec<u32>,
+    images: Vec<PdfImage>,
+    has_text: bool,
+}
+
+// Match Flutter's inkPaintOrder without mutating the journal. Keep leading
+// images below the highlights and all other marks in order.
+fn paint_order<'a>(store: &'a Store, page: &Page) -> Result<(Vec<&'a Stroke>, u32), StoreError> {
+    let mut strokes: Vec<_> = store.visible_strokes(page.id)?.collect();
+    if let Some(first) = strokes.iter().position(|stroke| {
+        !matches!(stroke.media, Some(Media::Image { .. }))
+            && stroke.style.brush != Brush::Highlighter
+    }) {
+        strokes[first..].sort_by_key(|stroke| stroke.style.brush != Brush::Highlighter);
+    }
+    let auto_rgb = if strokes.iter().any(|s| s.is_document_page(page)) {
+        0
+    } else {
+        auto_ink_rgb(page.background.rgb().unwrap_or(0xfffefa))
+    };
+    Ok((strokes, auto_rgb))
+}
+
+fn ink_rgb(rgb: u32, auto_rgb: u32) -> u32 {
+    if rgb == crate::ink::AUTO_INK {
+        auto_rgb
+    } else {
+        rgb
+    }
+}
+
+fn index_of<T: PartialEq>(items: &mut Vec<T>, item: T) -> usize {
+    items.iter().position(|i| *i == item).unwrap_or_else(|| {
+        items.push(item);
+        items.len() - 1
+    })
+}
+
+/// Paint on a few threads and return the pages in their original order.
+fn paint_pages(store: &Store, jobs: &[PageJob]) -> Result<Vec<PaintedPage>, StoreError> {
+    // Each thread can hold a decoded page image, so bound the memory they use.
+    let threads = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4)
+        .min(jobs.len());
+    let next = AtomicUsize::new(0);
+    let total = AtomicUsize::new(0);
+    let work = || {
+        let mut painted = Vec::new();
+        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let page = paint_page(store, job).and_then(|page| {
+                let images: usize = page.images.iter().map(PdfImage::len).sum();
+                let bytes = page.content.len() + images;
+                if total.fetch_add(bytes, Ordering::Relaxed) + bytes > MAX_EXPORT_BYTES {
+                    return Err(StoreError::Size);
+                }
+                Ok(page)
+            });
+            if page.is_err() {
+                // Stop the other threads after their current page.
+                next.store(jobs.len(), Ordering::Relaxed);
+            }
+            painted.push((job.0.id, page));
+        }
+        painted
+    };
+    let painted = thread::scope(|scope| {
+        let others: Vec<_> = (1..threads).map(|_| scope.spawn(work)).collect();
+        let mut painted = work();
+        for other in others {
+            painted.extend(other.join().unwrap_or_else(|panic| resume_unwind(panic)));
+        }
+        painted
+    });
+    let mut pages = painted
+        .into_iter()
+        .map(|(id, page)| page.map(|page| (id, page)))
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    Ok(jobs
+        .iter()
+        .map(|(page, _)| pages.remove(&page.id).unwrap())
+        .collect())
+}
+
+fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, StoreError> {
+    let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
+    let (width, height, scale, origin) = if store.notebook().manifest().infinite_canvas {
+        let crop = canvas_crop(store, page)?;
+        // Keep the longest edge within the standard PDF page limit.
+        let scale = (14400.0 / crop.width.max(crop.height)).min(1.0);
+        let width = crop.width * scale;
+        let height = crop.height * scale;
+        writeln!(content, "{scale:.10} 0 0 -{scale:.10} 0 {height:.3} cm")?;
+        write_paper(
+            &mut content,
+            crop.width,
+            crop.height,
+            store.edit_state(page.id)?.0,
+            page.background.rgb(),
+        )?;
+        writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
+        (
+            width,
+            height,
+            scale,
+            [-crop.x * scale, height + crop.y * scale],
+        )
+    } else {
+        let (width, height) = (page.width, page.height);
+        writeln!(content, "1 0 0 -1 0 {height:.3} cm")?;
+        write_paper(
+            &mut content,
+            width,
+            height,
+            store.edit_state(page.id)?.0,
+            page.background.rgb(),
+        )?;
+        (width, height, 1., [0., height])
+    };
+    let mut opacities = Vec::new();
+    let mut pencils = Vec::new();
+    let mut images = Vec::new();
+    let mut image_bytes = 0;
+    let (strokes, auto_rgb) = paint_order(store, page)?;
+    for stroke in strokes {
+        match &stroke.media {
+            Some(Media::Text { .. }) => content.write_all(&texts[&stroke.id])?,
+            Some(Media::Image { bounds, png, .. }) => {
+                let transform = store.stroke_transform(page.id, stroke.id)?;
+                let image = PdfImage::encode(png)?;
+                image_bytes += image.len();
+                begin_media(&mut content, transform, *bounds)?;
+                writeln!(
+                    content,
+                    "{:.6} 0 0 -{:.6} 0 {:.6} cm /I{} Do Q",
+                    bounds.width,
+                    bounds.height,
+                    bounds.height,
+                    images.len()
+                )?;
+                images.push(image);
+            }
+            None => {
+                let mut stroke = store.render_stroke(page.id, stroke.id)?;
+                stroke.style.rgb = ink_rgb(stroke.style.rgb, auto_rgb);
+                let state = index_of(&mut opacities, stroke.style.opacity);
+                let graphite = (stroke.style.brush == Brush::Pencil).then(|| {
+                    let first = 5 * index_of(&mut pencils, stroke.style.rgb);
+                    std::array::from_fn(|layer| first + layer)
+                });
+                write_ink(&mut content, &stroke, state, graphite)?;
+            }
+        }
+        if content.get_ref().get_ref().len() + image_bytes > MAX_EXPORT_BYTES {
+            return Err(StoreError::Size);
+        }
+    }
+    let content = content
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?
+        .finish()?;
+    Ok(PaintedPage {
+        content,
+        size: [width, height],
+        scale,
+        origin,
+        opacities,
+        pencils,
+        images,
+        has_text: !texts.is_empty(),
+    })
+}
+
+fn canvas_crop(store: &Store, page: &Page) -> Result<Bounds, StoreError> {
     let (mut left, mut top, mut right, mut bottom) = (page.width, page.height, 0.0_f64, 0.0_f64);
     let mut include = |[x, y]: [f64; 2], radius: f64| {
         left = left.min(x - radius);
@@ -661,26 +771,45 @@ fn compress(bytes: &[u8]) -> io::Result<Vec<u8>> {
     encoder.finish()
 }
 
-fn write_image(pdf: &mut Pdf, png: &[u8]) -> Result<usize, StoreError> {
-    let image = media::decode_png(png)?;
-    let (width, height) = (image.width(), image.height());
-    let dictionary = format!(
-        "/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /Filter /FlateDecode"
-    );
-    let mask = if image.color().has_alpha() {
-        let alpha = image.to_rgba8().pixels().map(|p| p[3]).collect::<Vec<_>>();
-        let id = pdf.stream(
-            &format!("{dictionary} /ColorSpace /DeviceGray"),
-            &compress(&alpha)?,
-        );
-        format!("/SMask {id} 0 R")
-    } else {
-        String::new()
-    };
-    Ok(pdf.stream(
-        &format!("{dictionary} /ColorSpace /DeviceRGB {mask}"),
-        &compress(image.into_rgb8().as_raw())?,
-    ))
+struct PdfImage {
+    dictionary: String,
+    rgb: Vec<u8>,
+    alpha: Option<Vec<u8>>,
+}
+
+impl PdfImage {
+    fn encode(png: &[u8]) -> Result<Self, StoreError> {
+        let image = media::decode_png(png)?;
+        let (width, height) = (image.width(), image.height());
+        let alpha = image
+            .color()
+            .has_alpha()
+            .then(|| compress(&image.to_rgba8().pixels().map(|p| p[3]).collect::<Vec<_>>()))
+            .transpose()?;
+        Ok(Self {
+            dictionary: format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /Filter /FlateDecode"
+            ),
+            rgb: compress(image.into_rgb8().as_raw())?,
+            alpha,
+        })
+    }
+
+    fn len(&self) -> usize {
+        self.rgb.len() + self.alpha.as_ref().map_or(0, Vec::len)
+    }
+
+    fn write(&self, pdf: &mut Pdf) -> usize {
+        let dictionary = &self.dictionary;
+        let mask = self.alpha.as_ref().map_or(String::new(), |alpha| {
+            let id = pdf.stream(&format!("{dictionary} /ColorSpace /DeviceGray"), alpha);
+            format!("/SMask {id} 0 R")
+        });
+        pdf.stream(
+            &format!("{dictionary} /ColorSpace /DeviceRGB {mask}"),
+            &self.rgb,
+        )
+    }
 }
 
 #[derive(Default)]
