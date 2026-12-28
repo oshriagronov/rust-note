@@ -594,8 +594,8 @@ class EditorSettings extends StatelessWidget {
               d.scribbleToErase,
               (v) => onChanged(d.copyWith(scribbleToErase: v)),
               l(
-                'Scribble back and forth over handwriting with the pen, fountain pen or pencil to erase it.',
-                'קשקשו הלוך ושוב על כתב יד בעט, בעט נובע או בעיפרון כדי למחוק אותו.',
+                'Draw tight loops or zigzags over handwriting in one stroke with the pen, fountain pen or pencil. Lift to erase.',
+                'ציירו לולאות או זיגזגים צפופים על כתב היד במשיכה אחת בעט, בעט נובע או בעיפרון. הרימו את העט למחיקה.',
               ),
             ),
             const Divider(height: 1),

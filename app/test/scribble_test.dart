@@ -80,6 +80,54 @@ void main() {
         Offset(71, 42),
       ];
       for (final (tool, path) in [
+        // A cramped tangle with a long exit. No two turns line up.
+        (
+          WritingTool.pen,
+          const [
+            Offset(57, 36),
+            Offset(66, 25),
+            Offset(56, 28),
+            Offset(63, 39),
+            Offset(67, 24),
+            Offset(55, 32),
+            Offset(65, 34),
+            Offset(58, 23),
+            Offset(54, 35),
+            Offset(68, 28),
+            Offset(85, 32),
+          ],
+        ),
+        // Small loops advancing across the letter.
+        (
+          WritingTool.pen,
+          [
+            for (var i = 0; i <= 40; i++)
+              Offset(52 + i * .55, 31) + Offset.fromDirection(i * .47, 9),
+          ],
+        ),
+        // A short, uneven zigzag tracking a word.
+        (
+          WritingTool.pen,
+          const [
+            Offset(39, 42),
+            Offset(45, 20),
+            Offset(51, 41),
+            Offset(57, 17),
+            Offset(63, 43),
+            Offset(69, 22),
+            Offset(75, 42),
+          ],
+        ),
+        // One quick out-and-back followed by a shorter final pass.
+        (
+          WritingTool.pen,
+          const [
+            Offset(35, 28),
+            Offset(84, 31),
+            Offset(43, 33),
+            Offset(63, 35),
+          ],
+        ),
         (
           WritingTool.pen,
           const [
@@ -138,7 +186,7 @@ void main() {
         await draw(letter);
         expect(controller.committed.value, hasLength(2));
         await draw(path);
-        expect(controller.committed.value, isEmpty, reason: tool.name);
+        expect(controller.committed.value, isEmpty, reason: path.toString());
         expect((await session.loadSnapshot()).strokes, isEmpty);
         await controller.editHistory(PageEdit.undo);
         expect(controller.committed.value, hasLength(2));
@@ -149,6 +197,11 @@ void main() {
       // Ordinary zigzags crossing existing ink must survive. An erase gesture
       // drawn away from that ink must also be saved as a regular stroke.
       await draw(const [Offset(10, 35), Offset(120, 35)]);
+      // A single handwritten O crosses the earlier line twice.
+      await draw([
+        for (var i = 0; i <= 32; i++)
+          const Offset(60, 35) + Offset.fromDirection(i * .19635, 12),
+      ]);
       await draw([
         for (var i = 0; i < 9; i++) Offset(10.0 + 10 * i, i.isEven ? 20 : 60),
       ]);
@@ -158,7 +211,7 @@ void main() {
         Offset(39, 90),
         Offset(85, 95),
       ]);
-      expect((await session.loadSnapshot()).strokes, hasLength(3));
+      expect((await session.loadSnapshot()).strokes, hasLength(4));
     },
   );
 }

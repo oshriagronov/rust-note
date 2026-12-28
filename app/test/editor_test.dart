@@ -290,6 +290,56 @@ void main() {
     );
   }
 
+  testWidgets(
+    'stylus loops over pen ink reach the eraser through the writing surface',
+    (tester) async {
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (input) async => _update(input, 1),
+        eraseScribble: (points) async {
+          expect(points.length, greaterThan(12));
+          return EditorUpdate(
+            pageId: 1,
+            removed: Uint32List.fromList([1]),
+            restored: [],
+            paper: PagePaper.blank,
+            canUndo: true,
+            canRedo: false,
+            durable: true,
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      const stylus = PointerDeviceKind.stylus;
+      await tester.dragFrom(
+        center - const Offset(24, 0),
+        const Offset(48, 0),
+        kind: stylus,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.committed.value, hasLength(1));
+      final pen = await tester.startGesture(
+        center + const Offset(10, 0),
+        kind: stylus,
+      );
+      for (var i = 1; i <= 42; i++) {
+        await pen.moveTo(center + Offset.fromDirection(i * .43, 10 + i / 5));
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      await pen.up();
+      await tester.pumpAndSettle();
+      expect(controller.saveError, isNull);
+      expect(controller.committed.value, isEmpty);
+      expect(controller.preview.value, isEmpty);
+    },
+  );
+
   test('disabled scribble to erase keeps the gesture as handwriting', () async {
     var saves = 0;
     final controller = EditorController(

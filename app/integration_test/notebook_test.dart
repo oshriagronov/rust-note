@@ -2491,11 +2491,9 @@ void main() {
         expect(controller.saveError, isNull);
       }
 
-      const sweep = [
-        Offset(-60, -12),
-        Offset(60, -6),
-        Offset(-42, 0),
-        Offset(47, 8),
+      final sweep = [
+        for (var i = 0; i <= 40; i++)
+          Offset(-12 + i * .6, 0) + Offset.fromDirection(i * .47, 14),
       ];
       for (final tool in [
         WritingTool.pen,

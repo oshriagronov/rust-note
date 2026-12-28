@@ -218,7 +218,13 @@ class StrokeCapture {
     var right = left;
     var top = _samples.first.y;
     var bottom = top;
-    for (final point in _samples) {
+    var travelX = 0.0;
+    var travelY = 0.0;
+    var previous = _samples.first;
+    for (final point in _samples.skip(1)) {
+      travelX += (point.x - previous.x).abs();
+      travelY += (point.y - previous.y).abs();
+      previous = point;
       left = math.min(left, point.x);
       right = math.max(right, point.x);
       top = math.min(top, point.y);
@@ -226,7 +232,26 @@ class StrokeCapture {
     }
     final horizontal = right - left >= bottom - top;
     final span = horizontal ? right - left : bottom - top;
-    if (span < 6) return false;
+    if (span < 3) return false;
+
+    // Loops and tangled strokes revisit the same area in both directions.
+    // Measure total movement independently of where the turns fall. A
+    // single closed ellipse travels twice its extent along each axis.
+    final width = right - left;
+    final height = bottom - top;
+    if (travelX >= width * 2 &&
+        travelY >= height * 2 &&
+        travelX + travelY >= (width + height) * 2.65) {
+      return true;
+    }
+
+    // A tight zigzag may advance along a word while the pen repeatedly
+    // crosses its height. Exclude widely spaced humps in normal writing.
+    final shortSide = math.min(width, height);
+    final transverseTravel = horizontal ? travelY : travelX;
+    if (shortSide >= span * .55 && transverseTravel >= shortSide * 5) {
+      return true;
+    }
 
     double along(PointerSample point) => horizontal ? point.x : point.y;
     double across(PointerSample point) => horizontal ? point.y : point.x;
@@ -268,8 +293,9 @@ class StrokeCapture {
       }
     }
     // Ignore a short tail after one round trip, common in cursive letters.
-    if (!recordPass()) return false;
-    return passes >= 3 && travel >= span * 2.25;
+    if (!recordPass() || passes < 3) return false;
+    final drift = (across(tip) - across(_samples.first)).abs();
+    return travel >= span * 2.25 || (travel >= span * 2 && drift < span * .3);
   }
 
   StrokeInput finish() =>
