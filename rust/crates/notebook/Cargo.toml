@@ -31,3 +31,7 @@ harness = false
 [[bench]]
 name = "portable_storage"
 harness = false
+
+[[bench]]
+name = "stress"
+harness = false
