@@ -767,3 +767,56 @@ fn reshape_persists_through_history_transform_pdf_and_backup() {
     copy.step_history(1, true).unwrap();
     assert_eq!(outline(&copy, 3)[1], [400., 250.]);
 }
+
+#[test]
+fn auto_ink_survives_history_transfer_and_backup() {
+    use notebook::ink::AUTO_INK;
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Auto Ink").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let second = store.add_page().unwrap().id;
+    let point = |x, time_ms| Sample {
+        x,
+        y: 120.,
+        pressure: 1.,
+        time_ms,
+        tilt: None,
+        orientation: None,
+    };
+    store
+        .commit(
+            Style {
+                rgb: AUTO_INK,
+                ..PEN
+            },
+            vec![point(100., 0), point(150., 1)],
+        )
+        .unwrap();
+    store
+        .commit_text(1, [100., 200.], "Auto".into(), 20., AUTO_INK)
+        .unwrap();
+    let clip = store.copy_selection(1, &[1, 2]).unwrap();
+    store.paste_selection(second, &clip, [160., 200.]).unwrap();
+    store
+        .transfer_selection(1, second, vec![1, 2], [320., 300.])
+        .unwrap();
+    store.step_history(second, false).unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    store.step_history(second, true).unwrap();
+    store.reopen().unwrap();
+    let pdf = pdf::export(&store, None).unwrap();
+    drop(store);
+    let archive = support.path().join("auto.rustnote");
+    library.export_backup(&entry.id, &archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    assert_eq!(
+        copy.visible_strokes(second)
+            .unwrap()
+            .map(|s| s.style.rgb)
+            .collect::<Vec<_>>(),
+        [AUTO_INK; 4]
+    );
+    assert_eq!(pdf::export(&copy, None).unwrap(), pdf);
+}

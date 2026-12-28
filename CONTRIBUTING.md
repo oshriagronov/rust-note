@@ -46,7 +46,7 @@ Run these commands from the repository root. The runner stops at the first failu
 | `./scripts/check.sh backup <android-serial> <ipad-id>` | Run just the Android → iPad → Android profile sequence and verify both transferred restores. |
 | `./scripts/check.sh performance ink <android-serial> [ipad-id]` | Run an Android profile benchmark and optionally an iPad debug benchmark. Choose `ink`, `grid`, `document`, or `eraser`. The summary includes up to six measurement lines per device. |
 
-Use the [device checks](#required-emulator-and-simulator-checks) for interpreting measurements and manual smoke tests. Run change-specific builds, Rust benchmarks and special fixtures separately as applicable.
+Use the [device checks](#optional-emulator-and-simulator-checks) for interpreting measurements and manual smoke tests. Run change-specific builds, Rust benchmarks and special fixtures separately as applicable.
 
 ### Individual commands
 
@@ -187,9 +187,11 @@ The release workflow derives the listing’s app ID, version, build, minimum iPa
 
 ## Device verification
 
-### Required emulator and simulator checks
+<a id="required-emulator-and-simulator-checks"></a>
 
-For pre-merge app acceptance, boot an Android tablet emulator and an iPad simulator. From the repository root run the isolated Android suite, then run the iPad suite from `app/`.
+### Optional emulator and simulator checks
+
+Run the applicable host checks before merging. You may skip both simulations, run either suite independently, or use `./scripts/check.sh premerge <android-serial> <ipad-id>` for both. For individual runs, boot the selected device and run the corresponding commands below from the repository root.
 
 ```sh
 adb devices -l

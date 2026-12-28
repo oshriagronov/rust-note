@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
+import '../../rendering/ink_path.dart' show autoInk;
 import '../../platform/photo_picker.dart';
 import '../custom_color_picker.dart';
 import 'editor_controller.dart';
@@ -147,10 +148,12 @@ class EditorToolbar extends StatelessWidget {
                     ? switch (tool) {
                         WritingTool.eraser => const Color(0xff3884df),
                         WritingTool.lasso => colors.primary,
-                        WritingTool.text => Color(
-                          0xff000000 | controller.penColor,
+                        _ => Color(
+                          0xff000000 |
+                              controller.displayColor(
+                                Theme.of(context).brightness == Brightness.dark,
+                              ),
                         ),
-                        _ => Color(0xff000000 | controller.color),
                       }
                     : null,
               ),
@@ -575,8 +578,22 @@ class _Presets extends StatelessWidget {
     return _OptionsRow(
       children: [
         if (!eraser) ...[
+          if (controller.tool.supportsAutoInk)
+            IconButton(
+              tooltip: label('Auto Ink', 'דיו אוטומטי'),
+              isSelected: controller.color == autoInk,
+              onPressed: () => controller.selectColor(autoInk),
+              icon: _disc(
+                context,
+                const SizedBox.square(
+                  dimension: 24,
+                  child: DecoratedBox(decoration: autoInkDisc),
+                ),
+                controller.color == autoInk,
+              ),
+            ),
           _SwatchStrip(
-            visible: laser ? 2 : 3,
+            visible: laser || controller.tool.supportsAutoInk ? 2 : 3,
             selected: swatches.indexOf(controller.color),
             children: [
               for (final rgb in swatches)
@@ -601,108 +618,112 @@ class _Presets extends StatelessWidget {
                   : () => _pickColor(ctx, labels, original: null),
             ),
           ),
-          const _PresetDivider(),
+          if (controller.tool != WritingTool.text) const _PresetDivider(),
         ],
-        for (final (index, width) in widths.indexed)
-          Builder(
-            builder: (ctx) {
-              final selected = controller.widthSlot == index;
-              void adjust() => _editWidth(ctx, index, names[index]);
-              return IconButton(
-                tooltip: names[index],
-                isSelected: selected,
-                onPressed: selected
-                    ? adjust
-                    : () => controller.selectSlot(index),
-                onLongPress: adjust,
-                icon: _disc(
-                  context,
-                  Icon(
-                    Icons.circle,
-                    color: discInk,
-                    size: (width * (eraser || highlighter ? 0.9 : 3.5))
-                        .clamp(4, 22)
-                        .toDouble(),
-                  ),
-                  selected,
-                  fill: discFill,
-                ),
-              );
-            },
-          ),
-        const _PresetDivider(),
-        if (laser)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final tail in [true, false])
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: ChoiceChip(
-                    showCheckmark: false,
-                    shape: const StadiumBorder(),
-                    padding: EdgeInsets.zero,
-                    labelStyle: Theme.of(context).textTheme.labelMedium,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    label: Text(
-                      tail
-                          ? label('Tail', 'שובל')
-                          : label('No Tail', 'ללא שובל'),
+        if (controller.tool != WritingTool.text) ...[
+          for (final (index, width) in widths.indexed)
+            Builder(
+              builder: (ctx) {
+                final selected = controller.widthSlot == index;
+                void adjust() => _editWidth(ctx, index, names[index]);
+                return IconButton(
+                  tooltip: names[index],
+                  isSelected: selected,
+                  onPressed: selected
+                      ? adjust
+                      : () => controller.selectSlot(index),
+                  onLongPress: adjust,
+                  icon: _disc(
+                    context,
+                    Icon(
+                      Icons.circle,
+                      color: discInk,
+                      size: (width * (eraser || highlighter ? 0.9 : 3.5))
+                          .clamp(4, 22)
+                          .toDouble(),
                     ),
-                    selected: controller.laserTail == tail,
+                    selected,
+                    fill: discFill,
+                  ),
+                );
+              },
+            ),
+          const _PresetDivider(),
+          if (laser)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final tail in [true, false])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      padding: EdgeInsets.zero,
+                      labelStyle: Theme.of(context).textTheme.labelMedium,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      label: Text(
+                        tail
+                            ? label('Tail', 'שובל')
+                            : label('No Tail', 'ללא שובל'),
+                      ),
+                      selected: controller.laserTail == tail,
+                      selectedColor: colors.surfaceContainerHigh,
+                      backgroundColor: colors.surfaceContainerHigh,
+                      side: BorderSide(
+                        color: controller.laserTail == tail
+                            ? colors.primary
+                            : Colors.transparent,
+                        width: 1.5,
+                      ),
+                      onSelected: (_) => controller.selectLaserTail(tail),
+                    ),
+                  ),
+              ],
+            )
+          else if (eraser)
+            for (final (partial, title, icon) in [
+              (
+                false,
+                label('Whole stroke', 'קו שלם'),
+                Icons.layers_clear_outlined,
+              ),
+              (
+                true,
+                label('Partial erase', 'מחיקה חלקית'),
+                Icons.content_cut_rounded,
+              ),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Tooltip(
+                  message: title,
+                  child: ChoiceChip(
+                    selected: controller.partialEraser == partial,
                     selectedColor: colors.surfaceContainerHigh,
                     backgroundColor: colors.surfaceContainerHigh,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
                     side: BorderSide(
-                      color: controller.laserTail == tail
+                      color: controller.partialEraser == partial
                           ? colors.primary
                           : Colors.transparent,
                       width: 1.5,
                     ),
-                    onSelected: (_) => controller.selectLaserTail(tail),
+                    avatar: Icon(icon, size: 18),
+                    label: Text(
+                      partial
+                          ? label('Partial', 'חלקי')
+                          : label('Whole', 'שלם'),
+                    ),
+                    onSelected: (_) =>
+                        controller.selectEraserMode(partial: partial),
                   ),
                 ),
-            ],
-          )
-        else if (eraser)
-          for (final (partial, title, icon) in [
-            (
-              false,
-              label('Whole stroke', 'קו שלם'),
-              Icons.layers_clear_outlined,
-            ),
-            (
-              true,
-              label('Partial erase', 'מחיקה חלקית'),
-              Icons.content_cut_rounded,
-            ),
-          ])
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Tooltip(
-                message: title,
-                child: ChoiceChip(
-                  selected: controller.partialEraser == partial,
-                  selectedColor: colors.surfaceContainerHigh,
-                  backgroundColor: colors.surfaceContainerHigh,
-                  showCheckmark: false,
-                  shape: const StadiumBorder(),
-                  side: BorderSide(
-                    color: controller.partialEraser == partial
-                        ? colors.primary
-                        : Colors.transparent,
-                    width: 1.5,
-                  ),
-                  avatar: Icon(icon, size: 18),
-                  label: Text(
-                    partial ? label('Partial', 'חלקי') : label('Whole', 'שלם'),
-                  ),
-                  onSelected: (_) =>
-                      controller.selectEraserMode(partial: partial),
-                ),
-              ),
-            )
-        else
-          _LinePicker(controller: controller, label: label),
+              )
+          else
+            _LinePicker(controller: controller, label: label),
+        ],
       ],
     );
   }
@@ -847,7 +868,7 @@ class _Presets extends StatelessWidget {
     final fill = Color(0xff000000 | rgb);
     return IconButton(
       tooltip: name,
-      onLongPress: controller.swatches.length > 1
+      onLongPress: controller.swatches.length > controller.minimumColors
           ? () => showDeleteColorMenu(
               context,
               label,
@@ -1064,7 +1085,9 @@ class _LinePicker extends StatelessWidget {
                     percent: percent,
                     title: label('Opacity', 'אטימות'),
                     line: controller.line,
-                    color: controller.color,
+                    color: controller.displayColor(
+                      theme.brightness == Brightness.dark,
+                    ),
                     accent: accent,
                     tint: tint,
                     tile: tile,

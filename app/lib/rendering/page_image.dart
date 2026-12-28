@@ -44,6 +44,7 @@ Future<Uint8List> renderPageImage({
     ..scale(width / bounds.width, height / bounds.height)
     ..translate(-bounds.left, -bounds.top);
   paintPaper(canvas, bounds, paper, rgb: paperRgb);
+  final whiteInk = useWhiteInk(paperRgb, marks);
   for (final mark in inkPaintOrder(marks)) {
     if (mark.png case final png?) {
       final image = await decodeImageFromList(png);
@@ -53,7 +54,7 @@ Future<Uint8List> renderPageImage({
         image.dispose();
       }
     } else {
-      mark.draw(canvas, const {});
+      mark.drawOn(canvas, const {}, whiteInk);
     }
   }
   final picture = recorder.endRecording();

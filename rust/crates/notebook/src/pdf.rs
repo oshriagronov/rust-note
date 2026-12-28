@@ -17,6 +17,32 @@ use crate::{
 const MAX_EXPORT_BYTES: usize = 128 * 1024 * 1024;
 const CIRCLE_CONTROL: f64 = 0.552_284_749_830_793_6;
 
+fn auto_ink_rgb(paper: u32) -> u32 {
+    let linear = |byte: u8| {
+        let v = f64::from(byte) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [_, r, g, b] = paper.to_be_bytes();
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    if (luminance + 0.05).powi(2) < 0.0525 {
+        0xffffff
+    } else {
+        0
+    }
+}
+
+#[test]
+fn auto_ink_contrast() {
+    assert_eq!(auto_ink_rgb(0x757575), 0xffffff);
+    assert_eq!(auto_ink_rgb(0x767676), 0);
+    assert_eq!(auto_ink_rgb(0x0000ff), 0xffffff);
+    assert_eq!(auto_ink_rgb(0xffff00), 0);
+}
+
 pub fn export(store: &Store, page_id: Option<u32>) -> Result<Vec<u8>, StoreError> {
     export_pages(store, page_id.as_slice())
 }
@@ -96,7 +122,17 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
         }) {
             strokes[first..].sort_by_key(|stroke| stroke.style.brush != Brush::Highlighter);
         }
+        let auto_rgb = if strokes.iter().any(|s| s.is_document_page(page)) {
+            0
+        } else {
+            auto_ink_rgb(page.background.rgb().unwrap_or(0xfffefa))
+        };
         for stroke in strokes {
+            let rgb = if stroke.style.rgb == crate::ink::AUTO_INK {
+                auto_rgb
+            } else {
+                stroke.style.rgb
+            };
             match &stroke.media {
                 Some(Media::Text {
                     bounds,
@@ -111,7 +147,7 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                         *bounds,
                         text,
                         (*size, *format),
-                        stroke.style.rgb,
+                        rgb,
                     )?;
                     has_text = true;
                 }
@@ -127,7 +163,8 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                     )?;
                 }
                 None => {
-                    let stroke = store.render_stroke(page.id, stroke.id)?;
+                    let mut stroke = store.render_stroke(page.id, stroke.id)?;
+                    stroke.style.rgb = rgb;
                     let opacity = stroke.style.opacity;
                     let state = *opacity_objects.entry(opacity.to_bits()).or_insert_with(|| {
                         let id = pdf.reserve();
@@ -143,7 +180,6 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                             Some(masks) => masks,
                             None => *grain_masks.insert(graphite_masks(&mut pdf)?),
                         };
-                        let rgb = stroke.style.rgb;
                         Some(*match patterns.entry(rgb) {
                             Entry::Occupied(tiles) => tiles.into_mut(),
                             Entry::Vacant(entry) => entry
