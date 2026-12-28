@@ -50,9 +50,16 @@ No active tasks.
 
 Automated checks and builds, device packaging, signing, installation, and releases.
 
-No active tasks.
+| ID | Status | Work | Acceptance |
+| --- | --- | --- | --- |
+| RN-265 | Ready | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
+
+### RN-265 Google Play readiness
+
+- Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
+- Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.
 
 ### RN-242 notebook audio
 
