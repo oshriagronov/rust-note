@@ -784,6 +784,17 @@ fn canvas_requires_one_full_size_page_and_plain_notebooks_keep_their_schema() {
     ));
     manifest.pages[0].width = 32768.;
     manifest.pages[0].height = 32768.;
+    manifest.layout = Some(notebook::document::PageLayout {
+        original: 1,
+        last_id: 2,
+        history_floor: 0,
+        retained_template: Some((1, Paper::Grid)),
+    });
+    assert!(matches!(
+        Store::create(root.path(), &manifest),
+        Err(StoreError::InvalidManifest)
+    ));
+    manifest.layout = None;
     let mut second = manifest.pages[0].clone();
     second.id = 2;
     manifest.pages.push(second);

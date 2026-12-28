@@ -980,9 +980,15 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
                 .pages
                 .windows(2)
                 .any(|pair| pair[0].id >= pair[1].id),
+            // A canvas can retain its creation template, but has no page operations.
+            Some(layout) if manifest.infinite_canvas => {
+                layout.original != manifest.pages[0].id
+                    || layout.last_id != layout.original
+                    || layout.history_floor != 0
+                    || !matches!(layout.retained_template, Some((1, _)))
+            }
             Some(layout) => {
-                manifest.infinite_canvas
-                    || manifest.format_version != FORMAT_VERSION
+                manifest.format_version != FORMAT_VERSION
                     || layout.original == 0
                     || layout.original > layout.last_id
                     || manifest.pages.iter().enumerate().any(|(i, p)| {

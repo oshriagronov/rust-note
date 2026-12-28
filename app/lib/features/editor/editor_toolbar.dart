@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/photo_picker.dart';
+import '../custom_color_picker.dart';
 import 'editor_controller.dart';
 import 'stroke_capture.dart';
 import 'template_dialog.dart';
@@ -837,16 +837,6 @@ class _Presets extends StatelessWidget {
     }
   }
 
-  Future<void> _deleteMenu(BuildContext context, int rgb) async {
-    final remove = await showAppMenu<bool>(
-      context: context,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 10),
-      items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
-    );
-    if (context.mounted && remove == true) controller.removeColor(rgb);
-  }
-
   Widget _swatch(
     BuildContext context,
     int rgb,
@@ -858,7 +848,11 @@ class _Presets extends StatelessWidget {
     return IconButton(
       tooltip: name,
       onLongPress: controller.swatches.length > 1
-          ? () => _deleteMenu(context, rgb)
+          ? () => showDeleteColorMenu(
+              context,
+              label,
+              () => controller.removeColor(rgb),
+            )
           : null,
       isSelected: selected,
       onPressed: selected

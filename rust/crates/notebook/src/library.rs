@@ -659,17 +659,14 @@ impl Library {
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
         let mut manifest = Manifest::new(id.clone(), title.into());
+        let mut workspace = self.live_workspace()?;
+        let defaults = workspace.preferences.editor.as_ref();
+        let page = &mut manifest.pages[0];
         if infinite_canvas {
             manifest.infinite_canvas = true;
-            manifest.pages[0].width = crate::document::MAX_PAGE_DIMENSION;
-            manifest.pages[0].height = crate::document::MAX_PAGE_DIMENSION;
-        }
-        let mut workspace = self.live_workspace()?;
-        if let Some(d) = &workspace.preferences.editor
-            && !infinite_canvas
-        {
-            use crate::edit::Paper;
-            let page = &mut manifest.pages[0];
+            page.width = crate::document::MAX_PAGE_DIMENSION;
+            page.height = crate::document::MAX_PAGE_DIMENSION;
+        } else if let Some(d) = defaults {
             (page.width, page.height) = match d.page_size {
                 1 => (768., 994.),
                 2 => (768., 1086.),
@@ -678,6 +675,9 @@ impl Library {
             if d.landscape {
                 std::mem::swap(&mut page.width, &mut page.height);
             }
+        }
+        if let Some(d) = defaults {
+            use crate::edit::Paper;
             if d.paper_rgb != 0xfffefa {
                 page.background = crate::document::Background::Tint(d.paper_rgb);
             }

@@ -77,8 +77,12 @@ pub struct EditorDefaults {
     pub page_size: u8,
     pub landscape: bool,
     pub paper_rgb: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paper_colors: Vec<u32>,
     pub font_size: u8,
     pub font_rgb: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub font_colors: Vec<u32>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -238,7 +242,9 @@ impl Workspace {
                 || d.paper > 4
                 || d.page_size > 2
                 || d.paper_rgb > 0xffffff
+                || d.paper_colors.iter().any(|&rgb| rgb > 0xffffff)
                 || d.font_rgb > 0xffffff
+                || d.font_colors.iter().any(|&rgb| rgb > 0xffffff)
                 || !(8..=72).contains(&d.font_size)
                 || !matches!(d.spacing, 10 | 12 | 15 | 20)
                 || d.history_gesture > 3

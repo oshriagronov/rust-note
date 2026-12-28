@@ -717,7 +717,7 @@ fn recovery_never_overwrites_a_collision_or_publishes_a_broken_journal() {
 }
 
 #[test]
-fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
+fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
     use notebook::{edit::Paper, media::TextFormat, pdf, workspace::EditorDefaults};
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();
@@ -731,8 +731,10 @@ fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
         page_size: 2,
         landscape: true,
         paper_rgb: 0xfff7c9,
+        paper_colors: vec![0x12ab34, 0xe1f5fb],
         font_size: 18,
         font_rgb: 0x205fb8,
+        font_colors: vec![0x0044cc, 0x12ab34],
         bold: true,
         italic: true,
         underline: true,
@@ -753,6 +755,17 @@ fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
         tap_anywhere: true,
     });
     library.set_preferences(preferences.clone()).unwrap();
+    let mut invalid = preferences.clone();
+    invalid
+        .editor
+        .as_mut()
+        .unwrap()
+        .paper_colors
+        .push(0x1000000);
+    assert!(library.set_preferences(invalid).is_err());
+    let mut invalid = preferences.clone();
+    invalid.editor.as_mut().unwrap().font_colors.push(0x1000000);
+    assert!(library.set_preferences(invalid).is_err());
     let mut invalid = preferences.clone();
     invalid.editor.as_mut().unwrap().paper = 255;
     assert!(library.set_preferences(invalid).is_err());
@@ -789,7 +802,21 @@ fn defaults_only_affect_new_paged_notes_and_preserve_exported_text_style() {
     let canvas = library.create_with_layout("Canvas", None, true).unwrap();
     let canvas = library.open_notebook(&canvas.entry.id).unwrap();
     assert!(canvas.notebook().manifest().infinite_canvas);
-    assert_eq!(canvas.edit_state(1).unwrap().0, Paper::Blank);
+    let page = &canvas.notebook().manifest().pages[0];
+    assert_eq!((page.width, page.height), (32768., 32768.));
+    assert_eq!(page.background.rgb(), Some(0xfff7c9));
+    assert_eq!(canvas.edit_state(1).unwrap(), (Paper::Grid, false, false));
+    assert_eq!(canvas.page_papers(), [Paper::Grid]);
+    let backup = support.path().join("canvas.rustnote");
+    canvas.write_archive(&backup).unwrap();
+    let restored = library.restore_backup(backup).unwrap();
+    let mut copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Grid]);
+    assert!(copy.add_page().is_err());
+    copy.set_template(1, Paper::Dots).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Dots]);
+    copy.step_history(1, false).unwrap();
+    assert_eq!(copy.page_papers(), [Paper::Grid]);
 }
 
 #[test]

@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
+import '../custom_color_picker.dart';
 import '../text_size.dart';
 
 typedef SettingsLabel = String Function(String, String);
@@ -31,7 +34,7 @@ String paperName(int index, SettingsLabel label) => [
   label('Dense grid', 'משבצות צפופות'),
 ][index];
 
-const defaultEditor = EditorDefaults(
+final defaultEditor = EditorDefaults(
   title: 'Note',
   datePosition: 2,
   timePosition: 0,
@@ -39,8 +42,10 @@ const defaultEditor = EditorDefaults(
   pageSize: 0,
   landscape: false,
   paperRgb: 0xfffefa,
+  paperColors: Uint32List(0),
   fontSize: 16,
   fontRgb: 0,
+  fontColors: Uint32List(0),
   bold: false,
   italic: false,
   underline: false,
@@ -69,8 +74,10 @@ extension EditorChanges on EditorDefaults {
     int? pageSize,
     bool? landscape,
     int? paperRgb,
+    Uint32List? paperColors,
     int? fontSize,
     int? fontRgb,
+    Uint32List? fontColors,
     bool? bold,
     bool? italic,
     bool? underline,
@@ -97,8 +104,10 @@ extension EditorChanges on EditorDefaults {
     pageSize: pageSize ?? this.pageSize,
     landscape: landscape ?? this.landscape,
     paperRgb: paperRgb ?? this.paperRgb,
+    paperColors: paperColors ?? this.paperColors,
     fontSize: fontSize ?? this.fontSize,
     fontRgb: fontRgb ?? this.fontRgb,
+    fontColors: fontColors ?? this.fontColors,
     bold: bold ?? this.bold,
     italic: italic ?? this.italic,
     underline: underline ?? this.underline,
@@ -214,15 +223,40 @@ class EditorSettings extends StatelessWidget {
       value: selected,
       onChanged: changed,
     );
-    Widget palette(int selected, List<int> colors, ValueChanged<int> pick) =>
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final rgb in {...colors, selected})
-              IconButton(
+    Widget palette({
+      required int selected,
+      required List<int> presets,
+      required Uint32List saved,
+      required int fallback,
+      required void Function(int, Uint32List) save,
+    }) {
+      // Older workspaces stored only the selected custom color.
+      final custom = {...saved, selected}..removeAll(presets);
+      void pick(int rgb) {
+        if (!presets.contains(rgb)) custom.add(rgb);
+        save(rgb, Uint32List.fromList(custom.toList()));
+      }
+
+      void remove(int rgb) {
+        custom.remove(rgb);
+        save(
+          selected == rgb ? fallback : selected,
+          Uint32List.fromList(custom.toList()),
+        );
+      }
+
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final rgb in [...presets, ...custom])
+            Builder(
+              builder: (anchor) => IconButton(
                 tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
                 isSelected: rgb == selected,
                 onPressed: () => pick(rgb),
+                onLongPress: custom.contains(rgb)
+                    ? () => showDeleteColorMenu(anchor, l, () => remove(rgb))
+                    : null,
                 icon: Container(
                   width: 30,
                   height: 30,
@@ -248,49 +282,32 @@ class EditorSettings extends StatelessWidget {
                   ),
                 ),
               ),
-            IconButton(
-              tooltip: l('Custom color', 'צבע מותאם אישית'),
-              icon: const Icon(Icons.add_circle_outline),
-              onPressed: () async {
-                final rgb = await showDialog<int>(
-                  context: context,
-                  builder: (context) {
-                    int? value;
-                    return AlertDialog(
-                      title: Text(l('Custom color', 'צבע מותאם אישית')),
-                      content: TextField(
-                        autofocus: true,
-                        textDirection: TextDirection.ltr,
-                        maxLength: 6,
-                        decoration: const InputDecoration(
-                          prefixText: '#',
-                          hintText: 'RRGGBB',
-                        ),
-                        onChanged: (text) =>
-                            value = RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(text)
-                            ? int.parse(text, radix: 16)
-                            : null,
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(l('Cancel', 'ביטול')),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            if (value != null) Navigator.pop(context, value);
-                          },
-                          child: Text(l('Apply', 'החלה')),
-                        ),
-                      ],
-                    );
-                  },
-                );
-                if (rgb != null && context.mounted) pick(rgb);
-              },
             ),
-          ],
-        );
+          IconButton(
+            tooltip: l('Custom color', 'צבע מותאם אישית'),
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: () async {
+              final rgb = await showAppDialog<int>(
+                context: context,
+                builder: (context) => Dialog(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: CustomColorPicker(
+                      initial: selected,
+                      label: l,
+                      onBack: () => Navigator.pop(context),
+                    ),
+                  ),
+                ),
+              );
+              if (rgb != null && context.mounted) pick(rgb);
+            },
+          ),
+        ],
+      );
+    }
+
     final positions = [
       l('None', 'ללא'),
       l('Prefix', 'תחילית'),
@@ -386,14 +403,21 @@ class EditorSettings extends StatelessWidget {
                   l('Portrait', 'לאורך'),
                   l('Landscape', 'לרוחב'),
                 ], (v) => onChanged(d.copyWith(landscape: v == 1))),
-                palette(d.paperRgb, [
-                  0xffffff,
-                  0xfffefa,
-                  0xfff7c9,
-                  0x282828,
-                  0xe0e9ed,
-                  0xe7dfb8,
-                ], (rgb) => onChanged(d.copyWith(paperRgb: rgb))),
+                palette(
+                  selected: d.paperRgb,
+                  presets: const [
+                    0xffffff,
+                    0xfffefa,
+                    0xfff7c9,
+                    0x282828,
+                    0xe0e9ed,
+                    0xe7dfb8,
+                  ],
+                  saved: d.paperColors,
+                  fallback: defaultEditor.paperRgb,
+                  save: (rgb, colors) =>
+                      onChanged(d.copyWith(paperRgb: rgb, paperColors: colors)),
+                ),
               ],
             ),
             const SizedBox(height: 30),
@@ -500,13 +524,21 @@ class EditorSettings extends StatelessWidget {
                     Expanded(
                       child: Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: palette(d.fontRgb, [
-                          0,
-                          0x205fb8,
-                          0xba3042,
-                          0x1d7856,
-                          0xffffff,
-                        ], (rgb) => onChanged(d.copyWith(fontRgb: rgb))),
+                        child: palette(
+                          selected: d.fontRgb,
+                          presets: const [
+                            0,
+                            0x205fb8,
+                            0xba3042,
+                            0x1d7856,
+                            0xffffff,
+                          ],
+                          saved: d.fontColors,
+                          fallback: defaultEditor.fontRgb,
+                          save: (rgb, colors) => onChanged(
+                            d.copyWith(fontRgb: rgb, fontColors: colors),
+                          ),
+                        ),
                       ),
                     ),
                   ],
