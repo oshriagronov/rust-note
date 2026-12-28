@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1706957767;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -117567922;
 
 // Section: executor
 
@@ -2172,6 +2172,63 @@ fn wire__crate__api__NotebookSession_erase_impl(
         },
     )
 }
+fn wire__crate__api__NotebookSession_erase_scribble_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NotebookSession_erase_scribble",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_page_id = <u32>::sse_decode(&mut deserializer);
+            let api_points = <Vec<crate::api::EraserPoint>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::NotebookSession::erase_scribble(
+                            &*api_that_guard,
+                            api_page_id,
+                            api_points,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__NotebookSession_export_note_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3644,6 +3701,7 @@ impl SseDecode for crate::api::EditorDefaults {
         let mut var_spacing = <u8>::sse_decode(deserializer);
         let mut var_shapeHold = <bool>::sse_decode(deserializer);
         let mut var_straightLines = <Option<bool>>::sse_decode(deserializer);
+        let mut var_scribbleToErase = <bool>::sse_decode(deserializer);
         let mut var_smartHighlighter = <bool>::sse_decode(deserializer);
         let mut var_canvasHaptics = <bool>::sse_decode(deserializer);
         let mut var_contentMatchesTheme = <bool>::sse_decode(deserializer);
@@ -3673,6 +3731,7 @@ impl SseDecode for crate::api::EditorDefaults {
             spacing: var_spacing,
             shape_hold: var_shapeHold,
             straight_lines: var_straightLines,
+            scribble_to_erase: var_scribbleToErase,
             smart_highlighter: var_smartHighlighter,
             canvas_haptics: var_canvasHaptics,
             content_matches_theme: var_contentMatchesTheme,
@@ -4867,59 +4926,62 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         38 => wire__crate__api__NotebookSession_erase_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__NotebookSession_export_note_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__NotebookSession_has_selection_clipboard_impl(
+        39 => {
+            wire__crate__api__NotebookSession_erase_scribble_impl(port, ptr, rust_vec_len, data_len)
+        }
+        40 => wire__crate__api__NotebookSession_export_note_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__NotebookSession_export_pdf_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__NotebookSession_has_selection_clipboard_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => {
+        43 => {
             wire__crate__api__NotebookSession_import_pages_impl(port, ptr, rust_vec_len, data_len)
         }
-        43 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
-        44 => {
+        44 => wire__crate__api__NotebookSession_load_page_impl(port, ptr, rust_vec_len, data_len),
+        45 => {
             wire__crate__api__NotebookSession_load_snapshot_impl(port, ptr, rust_vec_len, data_len)
         }
-        45 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__NotebookSession_move_pages_impl(port, ptr, rust_vec_len, data_len),
-        47 => {
+        46 => wire__crate__api__NotebookSession_manage_page_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__NotebookSession_move_pages_impl(port, ptr, rust_vec_len, data_len),
+        48 => {
             wire__crate__api__NotebookSession_move_selection_impl(port, ptr, rust_vec_len, data_len)
         }
-        48 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__NotebookSession_paste_selection_impl(
+        49 => wire__crate__api__NotebookSession_page_ids_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__NotebookSession_page_sizes_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__NotebookSession_paste_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => {
+        52 => {
             wire__crate__api__NotebookSession_preview_page_impl(port, ptr, rust_vec_len, data_len)
         }
-        52 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__NotebookSession_reshape_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__NotebookSession_share_note_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__NotebookSession_share_pdf_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__NotebookSession_transfer_selection_impl(
+        53 => wire__crate__api__NotebookSession_reopen_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__NotebookSession_reopen_page_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__NotebookSession_reshape_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__NotebookSession_select_ink_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__NotebookSession_set_paper_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__NotebookSession_share_note_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__NotebookSession_share_pdf_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__NotebookSession_transfer_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__api__NotebookSession_transform_selection_impl(
+        61 => wire__crate__api__NotebookSession_transform_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__read_pdf_page_sizes_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__encode_page_jpeg_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__open_library_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__read_pdf_page_sizes_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5058,6 +5120,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
             self.spacing.into_into_dart().into_dart(),
             self.shape_hold.into_into_dart().into_dart(),
             self.straight_lines.into_into_dart().into_dart(),
+            self.scribble_to_erase.into_into_dart().into_dart(),
             self.smart_highlighter.into_into_dart().into_dart(),
             self.canvas_haptics.into_into_dart().into_dart(),
             self.content_matches_theme.into_into_dart().into_dart(),
@@ -5874,6 +5937,7 @@ impl SseEncode for crate::api::EditorDefaults {
         <u8>::sse_encode(self.spacing, serializer);
         <bool>::sse_encode(self.shape_hold, serializer);
         <Option<bool>>::sse_encode(self.straight_lines, serializer);
+        <bool>::sse_encode(self.scribble_to_erase, serializer);
         <bool>::sse_encode(self.smart_highlighter, serializer);
         <bool>::sse_encode(self.canvas_haptics, serializer);
         <bool>::sse_encode(self.content_matches_theme, serializer);

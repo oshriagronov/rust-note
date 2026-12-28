@@ -15,7 +15,9 @@ use crate::{
         FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
         MAX_STROKES, Manifest, Notebook, Page, PageLayout, unix_ms,
     },
-    edit::{self, EditChange, EditWrite, Eraser, History, Paper, PasteGeometry, Transform},
+    edit::{
+        self, EditChange, EditWrite, EraseTool, Eraser, History, Paper, PasteGeometry, Transform,
+    },
     ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
 };
 
@@ -799,6 +801,23 @@ impl Store {
         points: Vec<[f64; 2]>,
         eraser: Eraser,
     ) -> Result<EditChange, StoreError> {
+        self.erase_using(page_id, points, EraseTool::Manual(eraser))
+    }
+
+    pub fn erase_scribble(
+        &mut self,
+        page_id: u32,
+        points: Vec<[f64; 2]>,
+    ) -> Result<EditChange, StoreError> {
+        self.erase_using(page_id, points, EraseTool::Scribble)
+    }
+
+    fn erase_using(
+        &mut self,
+        page_id: u32,
+        points: Vec<[f64; 2]>,
+        tool: EraseTool,
+    ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
         let sequence = self.next_history_sequence()?;
         self.histories[index].erase(
@@ -809,7 +828,7 @@ impl Store {
             &self.notebook.manifest.pages[index],
             &self.notebook.page_strokes[index],
             points,
-            eraser,
+            tool,
         )
     }
 

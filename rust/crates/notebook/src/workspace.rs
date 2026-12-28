@@ -91,6 +91,8 @@ pub struct EditorDefaults {
     #[serde(default)]
     pub straight_lines: Option<bool>,
     #[serde(default = "enabled")]
+    pub scribble_to_erase: bool,
+    #[serde(default = "enabled")]
     pub smart_highlighter: bool,
     #[serde(default = "enabled")]
     pub canvas_haptics: bool,

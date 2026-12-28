@@ -204,6 +204,60 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
+  // Count complete sweeps across the same area, ignoring jitter at turns.
+  // Use page coordinates so zoom and pointer sampling rate do not affect it.
+  bool get isScribble {
+    if (correctedPreview != null ||
+        (tool != WritingTool.pen &&
+            tool != WritingTool.fountain &&
+            tool != WritingTool.pencil) ||
+        _samples.length < 5) {
+      return false;
+    }
+    var left = _samples.first.x;
+    var right = left;
+    var top = _samples.first.y;
+    var bottom = top;
+    for (final point in _samples) {
+      left = math.min(left, point.x);
+      right = math.max(right, point.x);
+      top = math.min(top, point.y);
+      bottom = math.max(bottom, point.y);
+    }
+    final horizontal = right - left >= bottom - top;
+    final span = horizontal ? right - left : bottom - top;
+    if (span < 12) return false;
+
+    // Require four alternating passes between the outer fifths. Reject
+    // progressing zigzags (such as a series of handwritten m's).
+    var side = 0;
+    var passes = 0;
+    double? lowTurn;
+    double? highTurn;
+    for (final point in _samples) {
+      final along = horizontal ? point.x - left : point.y - top;
+      final across = horizontal ? point.y : point.x;
+      final next = along <= span * .2
+          ? -1
+          : along >= span * .8
+          ? 1
+          : 0;
+      if (next == 0 || next == side) continue;
+      final previous = next < 0 ? lowTurn : highTurn;
+      if (previous != null && (across - previous).abs() > span * .55) {
+        return false;
+      }
+      if (next < 0) {
+        lowTurn = across;
+      } else {
+        highTurn = across;
+      }
+      if (side != 0) passes++;
+      side = next;
+    }
+    return passes >= 4;
+  }
+
   StrokeInput finish() =>
       _outline ??
       StrokeInput(

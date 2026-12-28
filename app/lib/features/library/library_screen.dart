@@ -628,6 +628,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               session.movePages(pageIds: ids, destination: destination),
           deletePages: (ids) => session.deletePages(pageIds: ids),
           loadSizes: session.pageSizes,
+          eraseScribble: (points) =>
+              session.eraseScribble(pageId: controller.page.id, points: points),
           erase: (points, width, partial) => session.erase(
             pageId: controller.page.id,
             points: points,

@@ -135,6 +135,7 @@ pub struct EditorDefaults {
     pub spacing: u8,
     pub shape_hold: bool,
     pub straight_lines: Option<bool>,
+    pub scribble_to_erase: bool,
     pub smart_highlighter: bool,
     pub canvas_haptics: bool,
     pub content_matches_theme: bool,
@@ -836,6 +837,13 @@ impl NotebookSession {
         editor_update(&store, page_id, change)
     }
 
+    pub fn erase_scribble(&self, page_id: u32, points: Vec<EraserPoint>) -> Result<EditorUpdate> {
+        let mut store = self.lock()?;
+        let points = points.into_iter().map(|p| [p.x, p.y]).collect();
+        let change = store.erase_scribble(page_id, points)?;
+        editor_update(&store, page_id, change)
+    }
+
     pub fn select_ink(&self, page_id: u32, polygon: Vec<EraserPoint>) -> Result<Vec<u32>> {
         let points: Vec<_> = polygon.into_iter().map(|p| [p.x, p.y]).collect();
         Ok(self.lock()?.select_ink(page_id, &points)?)
@@ -1155,6 +1163,7 @@ impl From<Preferences> for LocalPreferences {
                 spacing: d.spacing,
                 shape_hold: d.shape_hold,
                 straight_lines: d.straight_lines,
+                scribble_to_erase: d.scribble_to_erase,
                 smart_highlighter: d.smart_highlighter,
                 canvas_haptics: d.canvas_haptics,
                 content_matches_theme: d.content_matches_theme,
@@ -1238,6 +1247,7 @@ impl From<LocalPreferences> for Preferences {
                 spacing: d.spacing,
                 shape_hold: d.shape_hold,
                 straight_lines: d.straight_lines,
+                scribble_to_erase: d.scribble_to_erase,
                 smart_highlighter: d.smart_highlighter,
                 canvas_haptics: d.canvas_haptics,
                 content_matches_theme: d.content_matches_theme,
