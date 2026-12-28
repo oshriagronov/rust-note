@@ -27,12 +27,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | RN-241 | Ready | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. |
 | RN-251 | Ready | Preserve the appearance of mathematical symbols, graphs, photos and other slide or page assets when creating notebooks from PPTX and PDF files. Build on RN-211 and RN-223. | On the Android tablet emulator and iPad simulator, compare representative PPTX slides and PDF pages with their sources, including equations, special symbols, graphs, photos and other embedded assets. Verify page order, dimensions, proportions and legibility, including after annotation, reopening, backup and restore, and PDF export. Handle unsupported or damaged content without silently producing incomplete notebooks or losing existing data; add regression coverage. |
 
-## Design & accessibility
-
-| ID | Status | Work | Acceptance |
-| --- | --- | --- | --- |
-| RN-250 | In progress | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. Keep separate custom color presets for Template and Typing after switching colors and restarting. Long-press a custom swatch to delete it. Apply the default template pattern and background to new infinite canvases. | Verify built-in colors stay available and deleting the selected custom preset restores the default paper or text color. Verify new canvases retain their dimensions and saved paper after reopening. On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
-
 ## Performance
 
 | ID | Status | Work | Acceptance |
@@ -52,14 +46,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
-
-### RN-250 custom colors and canvas templates
-
-Host checks passed for Rust formatting and Clippy, Flutter formatting and analysis, focused Rust canvas and creation tests, and the editor and settings widget tests. Template ran in light portrait English and Typing in dark landscape Hebrew RTL. Tests covered color controls, invalid and valid hex input, cancellation, reopening and presets. New canvases reopened at full size with the saved tint and pattern, restored from backup and returned to their initial pattern after undo.
-
-The Template widget test retained a previously selected custom color and two new colors across preset changes without duplicates. A host Flutter test using the native Rust bridge reopened a temporary library and recovered both custom colors in order while white was selected. The Rust defaults test also verified that invalid RGB values are rejected. Template and Typing widget checks passed for dismissing the long-press menu, protecting built-in colors, removing an inactive swatch, restoring the default after deleting the selected swatch and removing the last custom color. A host Flutter check reopened the native library after saving two Typing colors and again after removing one. Template retained its own copy of the deleted color.
-
-Android tablet emulator and iPad simulator acceptance is pending at the user's request.
 
 ### RN-265 Google Play readiness
 
@@ -145,6 +131,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-250 | Done | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. Keep separate custom color presets for Template and Typing after switching colors and restarting. Long-press a custom swatch to delete it. Apply the default template pattern and background to new infinite canvases. | Verify built-in colors stay available and deleting the selected custom preset restores the default paper or text color. Verify new canvases retain their dimensions and saved paper after reopening. On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. [Host verification](#rn-250-custom-colors-and-canvas-templates) |
 | RN-217 | Done | Review the app's color palette across all themes. Use a subtle, minimalist visual style inspired by OpenAI and Apple, with black, white and gray tones, while keeping controls, text, icons and selected states distinguishable. | On the Android tablet emulator and iPad simulator, inspect all themes and verify readable text, visible controls and clear selected states throughout the library, settings and editor. Check color presets and custom ink against the relevant backgrounds in portrait, landscape and Hebrew RTL. [Verification](#rn-217-monochrome-palette) |
 | RN-210 | Done | Polish editor animations and motion for zooming, panning, continuous page navigation, and opening and closing tool menus. Coordinate with RN-202, RN-206, and RN-209 as those interactions are built. | On the Android tablet emulator and iPad simulator, check smooth, responsive zoom and movement across pages and the infinite canvas, and smooth tool-menu transitions. Verify ink stays aligned, gestures remain responsive, and reduced-motion settings are respected. Compare frame timings with the Phase 1 baseline on representative dense notes. [Verification](#rn-210-editor-motion) |
 | RN-212 | Done | Polish the notebook editor: let users increase or decrease each tool's three default width presets; add color presets through the existing palette `+` button and a color picker, and let users long-press a color to open a delete menu styled like the image and camera `+` menu. Remove the red eraser trail. Add a box selection option alongside freehand lasso in a tool options menu like the pen's. Make all laser pointer marks stay visible and disappear together. | On the Android tablet emulator and iPad simulator, customize and use each width preset, add and delete color presets, and verify the menus in portrait, landscape, and Hebrew RTL. Check erasing without a red trail in both eraser modes, freehand and box selection with existing selection actions, and multiple laser marks disappearing together. Verify affected editor workflows, including undo, reopening, and export where relevant, and record test evidence. [Verification](#rn-212-editor-presets-and-selection) |
@@ -189,6 +176,14 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-250 custom colors and canvas templates
+
+Host checks passed for Rust formatting and Clippy, Flutter formatting and analysis, focused Rust canvas and creation tests, and the editor and settings widget tests. Template ran in light portrait English and Typing in dark landscape Hebrew RTL. Tests covered color controls, invalid and valid hex input, cancellation, reopening and presets. New canvases reopened at full size with the saved tint and pattern, restored from backup and returned to their initial pattern after undo.
+
+The Template widget test retained a previously selected custom color and two new colors across preset changes without duplicates. A host Flutter test using the native Rust bridge reopened a temporary library and recovered both custom colors in order while white was selected. The Rust defaults test also verified that invalid RGB values are rejected. Template and Typing widget checks passed for dismissing the long-press menu, protecting built-in colors, removing an inactive swatch, restoring the default after deleting the selected swatch and removing the last custom color. A host Flutter check reopened the native library after saving two Typing colors and again after removing one. Template retained its own copy of the deleted color.
+
+After integrating RN-255 from main, Rust formatting, Clippy, Dart formatting, Flutter analysis, the full Rust workspace tests and the Flutter host suite passed. The user requested merging with Android tablet emulator and iPad simulator checks deferred. Tablet acceptance for the picker, preset persistence and new canvas templates remains pending.
 
 ### RN-255 straight-line snapping
 
