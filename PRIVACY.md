@@ -10,17 +10,21 @@ Rust Note works offline on Android tablets and iPad without an account. Your not
 | Stroke positions, timing, pressure and pen angles when available | To reproduce your handwriting and let you edit it. |
 | Editing history, including earlier versions of marks and objects | To support undo and redo across sessions. |
 | Folders, favorites, recent activity, last viewed pages and preferences | To organize your library, reopen notebooks and remember your settings. |
-| Automatic update preference and time of the last automatic check attempt | To control when the app checks for a new release. |
+| Direct Android APK only — automatic update preference and time of the last automatic check attempt | To control when the app checks for a new release. |
 
 When you cut or copy a selection, Rust Note keeps a copy in memory so you can paste it across notebooks while the app is open. The app also uses temporary files to prepare imports and exports.
 
 ## When information leaves your device
 
-**Updates.** Automatic checks are off by default. Under **Settings → About → Updates**, you can tap **Check for update** or turn on **Check for new version automatically**. When enabled, Rust Note checks after the library opens, at most once every 24 hours.
+**Updates.** Google Play and iPad builds never check GitHub for updates. Your distribution service handles updates separately.
+
+**Direct Android APK only.** Automatic checks are off by default. Under **Settings → About → Updates**, you can tap **Check for update** or turn on **Check for new version automatically**. When enabled, Rust Note checks after the library opens, at most once every 24 hours.
 
 Rust Note asks GitHub for the latest public release and compares versions on your device. The request includes no notebook content or installed version. GitHub receives your IP address and request details such as the time and requested URL. See the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
-If you choose to update, Android downloads the package from GitHub and asks you to approve installation. On iPad, Rust Note passes the download link to SideStore or opens the setup guide on GitHub.
+If you choose to update, Android downloads the package from GitHub and asks you to approve installation.
+
+**External links.** Opening the repository or privacy policy launches your browser. GitHub receives normal browser requests. Rust Note does not attach notebook content.
 
 **Photos and files.** You can take a photo with the camera or select photos and documents through your device. You can manage camera and photo permissions in device settings. If you choose a cloud file, your file provider may download it for you.
 

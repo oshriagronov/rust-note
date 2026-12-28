@@ -1,10 +1,27 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Flutter passes each --dart-define as a base64-encoded Gradle property.
+val play = providers.gradleProperty("dart-defines").orNull.orEmpty()
+    .split(",").any { String(Base64.getDecoder().decode(it)) == "RN_PLAY=true" }
+
 android {
+    sourceSets.getByName("main") {
+        val channel = if (play) "play" else "direct"
+        kotlin.srcDir("src/$channel/kotlin")
+        res.srcDir("src/$channel/res")
+    }
+    if (play) {
+        // Some plugins ship additional ABIs without a matching Flutter or Rust runtime.
+        packaging.jniLibs.excludes.addAll(listOf("**/armeabi-v7a/**", "**/x86/**", "**/x86_64/**"))
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    }
+
     namespace = "org.rustnote.rust_note"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -31,9 +48,8 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Keep Play bundles unsigned until the separate upload signing step.
+            if (!play) signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

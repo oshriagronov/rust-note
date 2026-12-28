@@ -643,10 +643,12 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   static const _repositoryUrl = 'https://github.com/oshriagronov/rust-note';
 
-  Future<void> _openRepository() async {
+  Future<void> _openProjectLink({bool privacy = false}) async {
     try {
       if (await launchUrl(
-        Uri.parse(_repositoryUrl),
+        Uri.parse(
+          privacy ? '$_repositoryUrl/blob/main/PRIVACY.md' : _repositoryUrl,
+        ),
         mode: LaunchMode.externalApplication,
       )) {
         return;
@@ -658,10 +660,15 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          label(
-            'Could not open the GitHub repository.',
-            'לא ניתן לפתוח את מאגר הקוד ב-GitHub.',
-          ),
+          privacy
+              ? label(
+                  'Could not open the privacy policy.',
+                  'לא ניתן לפתוח את מדיניות הפרטיות.',
+                )
+              : label(
+                  'Could not open the GitHub repository.',
+                  'לא ניתן לפתוח את מאגר הקוד ב-GitHub.',
+                ),
         ),
       ),
     );
@@ -724,23 +731,18 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       _updateStatus = null;
     });
     try {
-      if (Platform.isAndroid) {
-        final opened = await installAndroidUpdate(release, (progress) {
-          if (mounted &&
-              (progress == 1 || progress - _downloadProgress >= .01)) {
-            setState(() => _downloadProgress = progress);
-          }
-        });
-        if (mounted && !opened) {
-          setState(
-            () => _updateStatus = label(
-              'Allow installs from Rust Note to continue.',
-              'כדי להמשיך, אפשרו התקנה מ-Rust Note.',
-            ),
-          );
+      final opened = await installAndroidUpdate(release, (progress) {
+        if (mounted && (progress == 1 || progress - _downloadProgress >= .01)) {
+          setState(() => _downloadProgress = progress);
         }
-      } else {
-        await openSideStoreUpdate(release);
+      });
+      if (mounted && !opened) {
+        setState(
+          () => _updateStatus = label(
+            'Allow installs from Rust Note to continue.',
+            'כדי להמשיך, אפשרו התקנה מ-Rust Note.',
+          ),
+        );
       }
     } on PlatformException catch (error) {
       if (!mounted) return;
@@ -809,7 +811,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
             'גרסה ${release.version} זמינה',
           ),
         ),
-        subtitle: _openingUpdate && Platform.isAndroid
+        subtitle: _openingUpdate
             ? LinearProgressIndicator(
                 value: _downloadProgress == 1 ? null : _downloadProgress,
                 semanticsLabel: label('Preparing update', 'העדכון בהכנה'),
@@ -819,11 +821,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           onPressed: _openingUpdate || _checkingUpdate
               ? null
               : () => _openUpdate(release),
-          child: Text(
-            Platform.isAndroid
-                ? label('Download update', 'הורדת עדכון')
-                : label('Open SideStore', 'פתיחת SideStore'),
-          ),
+          child: Text(label('Download update', 'הורדת עדכון')),
         ),
       ),
   ]);
@@ -950,7 +948,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
   ];
 
   List<Widget> _about() => [
-    _updates(),
+    if (supportsAppUpdates) _updates(),
     _group('Rust Note', [
       ListTile(
         title: Text(
@@ -974,7 +972,12 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           textAlign: TextAlign.start,
         ),
         trailing: const Icon(Icons.open_in_new),
-        onTap: _openRepository,
+        onTap: () => _openProjectLink(),
+      ),
+      ListTile(
+        title: Text(label('Privacy policy', 'מדיניות פרטיות')),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () => _openProjectLink(privacy: true),
       ),
       Builder(
         builder: (context) => ListTile(

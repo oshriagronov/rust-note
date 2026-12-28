@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/platform/app_updates.dart';
 
@@ -20,22 +21,32 @@ Map<String, Object> _release() => {
 };
 
 void main() {
-  test('numerically compares versions and selects each platform package', () {
+  test('only direct Android builds can check for updates', () async {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(supportsAppUpdates, isFalse);
+    expect(await checkForAppUpdate(automatic: true), isNull);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(supportsAppUpdates, !const bool.fromEnvironment('RN_PLAY'));
+    if (const bool.fromEnvironment('RN_PLAY')) {
+      expect(await checkForAppUpdate(), isNull);
+    }
+  });
+
+  test('numerically compares versions and selects only the APK', () {
     final release = _release();
-    final android = parseAppRelease(release, '0.16.9', android: true)!;
-    final ipad = parseAppRelease(release, '0.16.9', android: false)!;
+    final android = parseAppRelease(release, '0.16.9')!;
     expect(android.version, '0.16.10');
     expect(android.asset.toString(), '$_packageBase/rust-note-$_tag.apk');
     expect(android.size, 100);
-    expect(ipad.asset.toString(), '$_packageBase/rust-note-$_tag.ipa');
   });
 
   test('skips current, older, draft and pre-release versions', () {
-    expect(parseAppRelease(_release(), '0.16.10', android: true), isNull);
-    expect(parseAppRelease(_release(), '0.17.0', android: true), isNull);
+    expect(parseAppRelease(_release(), '0.16.10'), isNull);
+    expect(parseAppRelease(_release(), '0.17.0'), isNull);
     for (final field in ['draft', 'prerelease']) {
       final release = _release()..[field] = true;
-      expect(parseAppRelease(release, '0.16.9', android: true), isNull);
+      expect(parseAppRelease(release, '0.16.9'), isNull);
     }
   });
 
@@ -48,9 +59,6 @@ void main() {
           'size': 100,
         },
       ];
-    expect(
-      () => parseAppRelease(release, '0.16.9', android: true),
-      throwsFormatException,
-    );
+    expect(() => parseAppRelease(release, '0.16.9'), throwsFormatException);
   });
 }

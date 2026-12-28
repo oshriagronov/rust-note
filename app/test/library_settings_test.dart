@@ -30,12 +30,11 @@ void main() {
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     final messenger = tester.binding.defaultBinaryMessenger;
     var launched = false;
+    const repository = 'https://github.com/oshriagronov/rust-note';
+    var expectedUrl = repository;
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'launch');
-      expect(
-        call.arguments['url'],
-        'https://github.com/oshriagronov/rust-note',
-      );
+      expect(call.arguments['url'], expectedUrl);
       expect(call.arguments['useSafariVC'], isFalse);
       return launched;
     });
@@ -85,13 +84,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
-    expect(find.text('Check for new version automatically'), findsOneWidget);
-    expect(
-      find.widgetWithText(OutlinedButton, 'Check for update'),
-      findsOneWidget,
-    );
+    final updates = const bool.fromEnvironment('RN_PLAY')
+        ? findsNothing
+        : findsOneWidget;
+    expect(find.text('Check for new version automatically'), updates);
+    expect(find.widgetWithText(OutlinedButton, 'Check for update'), updates);
     expect(find.text('github.com/oshriagronov/rust-note'), findsOneWidget);
     launched = true;
+    expectedUrl = '$repository/blob/main/PRIVACY.md';
+    await tester.tap(find.text('Privacy policy'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    expectedUrl = repository;
     await tester.tap(find.text('GitHub repository'));
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);

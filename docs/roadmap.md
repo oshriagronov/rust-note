@@ -51,11 +51,19 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-265 | Ready | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
+| RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
 
 ### RN-265 Google Play readiness
+
+- Host verification on RN-265 passed Flutter analysis, focused updater and library settings tests with and without the Play flag, both release Kotlin compiles and local unsigned Play bundle checks. Target API 36, five ARM64 ELF libraries with 16 KB or greater LOAD alignment, no installer channel or install/network permissions in the Play release. Direct release manifest retains both permissions.
+- [Play setup, listing draft and release checks](google-play.md). Local actionlint passed. The signing script verified a throwaway PKCS12 signature and rejected a mismatched SHA-256 pin. The host Rust and Flutter suites passed. Settings → About now links the privacy policy.
+- Physical Galaxy Tab S9 (4 KB pages) over ADB: used a fresh QA package and local test signer. Direct build 44 showed both update controls. After opting in and creating a notebook, upgraded in place to bundletool-generated Play build 45. The notebook reopened and About omitted updates. Verified package permissions, APK alignment and unchanged production install timestamps. Removed only the QA app. This exercise used a local test certificate and preceded the privacy link addition.
+- [Play preview workflow](https://github.com/oshriagronov/rust-note/actions/runs/52259152527) passed on ae090de. Tag-only signing correctly skipped the branch push. Locally, bundletool 1.18.3 validated the final AAB and all 249 generated splits passed zipalign with 16 KB pages. On a fresh API 36 16 KB ARM64 tablet emulator, installed the matching splits, cold-launched the library, verified About showed Privacy policy with no updater, created a note and returned to the library.
+- Full local premerge passed on the host, isolated Android tablet emulator (870 seconds) and iPad Air 11-inch M4 simulator (558 seconds), including About updater visibility for direct Android and iPad. Physical iPad installation was not tested.
+- Play Console setup saved without submission. All ten app-content declarations, the English listing and graphics, and Alpha country targeting are configured. No testers were invited and no release was uploaded.
+- Pending before Play rollout: configure the protected upload key, enroll in Play App Signing with signing continuity, and verify Play-delivered upgrades preserve sample notebooks. Recruit closed testers and complete the production-access requirements.
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.

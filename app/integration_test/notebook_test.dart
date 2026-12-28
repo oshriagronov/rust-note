@@ -5225,6 +5225,11 @@ void main() {
     await _tap(tester, find.text('Settings'));
     await _tap(tester, find.text('Light'));
     await _tap(tester, find.text('About'));
+    final updates = Platform.isAndroid && !const bool.fromEnvironment('RN_PLAY')
+        ? findsOneWidget
+        : findsNothing;
+    expect(find.text('Check for update'), updates);
+    expect(find.text('Check for new version automatically'), updates);
     expect(find.text('Open-source licenses'), findsOneWidget);
     expect(find.text('GitHub repository').hitTestable(), findsOneWidget);
     await _tap(tester, find.text('Recently deleted'));
