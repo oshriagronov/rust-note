@@ -32,6 +32,74 @@ fn sample(x: f64, y: f64, time_ms: u32) -> Sample {
 }
 
 #[test]
+fn scribble_erases_only_handwriting_in_one_reversible_backup_edit() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let original = library.create("Scribble").unwrap().entry;
+    let mut store = library.open_notebook(&original.id).unwrap();
+    let sweep = vec![[20., 20.], [90., 24.], [20., 28.], [90., 32.], [20., 36.]];
+    let empty = notebook::pdf::export(&store, None).unwrap();
+    for (x, brush) in [
+        (30., Brush::Pen),
+        (50., Brush::Fountain),
+        (70., Brush::Pencil),
+    ] {
+        store
+            .commit(
+                Style { brush, ..PEN },
+                vec![sample(x, 10., 0), sample(x, 50., 10)],
+            )
+            .unwrap();
+    }
+    assert!(
+        store
+            .erase_scribble(1, vec![[100., 100.]])
+            .unwrap()
+            .removed
+            .is_empty()
+    );
+    assert_eq!(
+        store.erase_scribble(1, sweep.clone()).unwrap().removed,
+        [1, 2, 3]
+    );
+    assert_eq!(notebook::pdf::export(&store, None).unwrap(), empty);
+    drop(store);
+
+    let path = support.path().join("scribble.rustnote");
+    library.export_backup(&original.id, &path).unwrap();
+    let copy = library.restore_backup(&path).unwrap().entry;
+    let mut store = library.open_notebook(&copy.id).unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
+    assert_eq!(store.step_history(1, false).unwrap().restored, [1, 2, 3]);
+    assert_eq!(store.step_history(1, true).unwrap().removed, [1, 2, 3]);
+
+    store
+        .commit(
+            Style {
+                brush: Brush::Highlighter,
+                width: 18.,
+                opacity: 0.45,
+                ..PEN
+            },
+            vec![sample(30., 10., 0), sample(30., 50., 1)],
+        )
+        .unwrap();
+    store
+        .commit_shape(
+            1,
+            Style {
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            Shape::Line,
+            [[50., 10.], [50., 50.]],
+        )
+        .unwrap();
+    assert!(store.erase_scribble(1, sweep).unwrap().removed.is_empty());
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+}
+
+#[test]
 fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();

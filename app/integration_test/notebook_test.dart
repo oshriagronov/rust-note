@@ -2452,6 +2452,89 @@ void main() {
   }
 
   for (final canvas in [false, true]) {
+    testWidgets('RN-252 scribble to erase (canvas $canvas)', (tester) async {
+      final scratch = await _scratch();
+      final app = _app(scratch);
+      final library = await openLibraryIn(scratch.path);
+      const title = 'Scribble test';
+      if (canvas) {
+        await library.createCanvas(title: title);
+      } else {
+        await library.create(title: title);
+      }
+      library.dispose();
+      await _launch(tester, app);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      final controller = tester.widget<EditorScreen>(_editor).controller;
+      final center = _writingCenter(tester);
+      if (canvas) {
+        final a = await tester.startGesture(center - const Offset(100, 0));
+        final b = await tester.startGesture(center + const Offset(100, 0));
+        await a.moveBy(const Offset(-70, 0));
+        await b.moveBy(const Offset(70, 0));
+        await a.up();
+        await b.up();
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> draw(List<Offset> path) async {
+        final pen = await tester.startGesture(
+          center + path.first,
+          kind: PointerDeviceKind.stylus,
+        );
+        for (final point in path.skip(1)) {
+          await pen.moveTo(center + point);
+        }
+        await pen.up();
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.saveError, isNull);
+      }
+
+      const sweep = [
+        Offset(82, -3),
+        Offset(61, -43),
+        Offset(53, -39),
+        Offset(37, 10),
+        Offset(14, -23),
+        Offset(5, -16),
+        Offset(-9, 26),
+        Offset(-35, -9),
+        Offset(-47, -7),
+        Offset(-64, 45),
+        Offset(-72, 44),
+        Offset(-85, 23),
+      ];
+      for (final tool in [
+        WritingTool.pen,
+        WritingTool.fountain,
+        WritingTool.pencil,
+      ]) {
+        controller.selectTool(tool);
+        await tester.pumpAndSettle();
+        await draw(const [Offset(0, -32), Offset(0, 32)]);
+        expect(controller.committed.value, hasLength(1));
+        await draw(sweep);
+        expect(controller.committed.value, isEmpty);
+        expect(controller.tool, tool);
+        await _tap(tester, find.byTooltip('Undo'));
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.committed.value, hasLength(1));
+        await _tap(tester, find.byTooltip('Redo'));
+        await _waitUntil(tester, () => controller.canReopen);
+        expect(controller.committed.value, isEmpty);
+      }
+      await draw(sweep);
+      expect(controller.committed.value, hasLength(1));
+      await _returnToLibrary(tester);
+      await _tap(tester, find.text(title));
+      await _waitFor(tester, _canvas);
+      expect(
+        tester.widget<EditorScreen>(_editor).controller.committed.value,
+        hasLength(1),
+      );
+    });
+
     testWidgets('RN-254 drags vertices and custom controls (canvas $canvas)', (
       tester,
     ) async {
@@ -5640,6 +5723,7 @@ void main() {
       await _tap(tester, find.text('Handwriting & drawing'));
       expect(find.text('Writing hand'), findsNothing);
       await _tap(tester, find.text('Shape detection'));
+      await _tap(tester, find.text('Scribble to erase'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Gestures'));
       await _tap(tester, find.text('2 finger double tap'));
@@ -5669,6 +5753,7 @@ void main() {
       expect(defaults.historyGesture, 1);
       expect(defaults.stylusAction, 1);
       expect(defaults.shapeHold, isFalse);
+      expect(defaults.scribbleToErase, isFalse);
       expect(defaults.bold, isTrue);
       expect(defaults.fontSize, 48);
       expect(defaults.title, 'Journal');

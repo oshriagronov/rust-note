@@ -209,6 +209,162 @@ void registerPaletteTests() {
 
 void main() {
   registerPaletteTests();
+
+  for (final tool in [
+    WritingTool.pen,
+    WritingTool.fountain,
+    WritingTool.pencil,
+  ]) {
+    test(
+      'scribble with $tool resolves after queued ink and keeps misses',
+      () async {
+        final first = Completer<StrokeUpdate>();
+        final saved = <StrokeInput>[];
+        var attempts = 0;
+        final controller = EditorController(
+          page: _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async {
+            saved.add(input);
+            return saved.length == 1
+                ? first.future
+                : _update(input, saved.length);
+          },
+          eraseScribble: (points) async {
+            attempts++;
+            return EditorUpdate(
+              pageId: 1,
+              removed: Uint32List.fromList(attempts == 1 ? [1] : []),
+              restored: [],
+              paper: PagePaper.blank,
+              canUndo: true,
+              canRedo: false,
+              durable: true,
+            );
+          },
+        )..selectTool(tool);
+        addTearDown(controller.dispose);
+        void draw(List<Offset> path) {
+          const kind = PointerDeviceKind.stylus;
+          controller.start(const PointerDownEvent(kind: kind), path.first);
+          for (final p in path.skip(1)) {
+            controller.move(PointerMoveEvent(kind: kind, position: p), p);
+          }
+          controller.end(const PointerUpEvent(kind: kind), path.last);
+        }
+
+        const sweep = [
+          Offset(20, 20),
+          Offset(90, 24),
+          Offset(20, 28),
+          Offset(90, 32),
+          Offset(20, 36),
+        ];
+        draw(const [Offset(55, 10), Offset(55, 50)]);
+        draw(sweep);
+        expect(attempts, 0);
+        first.complete(_update(saved.first, 1));
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 1);
+        expect(saved, hasLength(1));
+        expect(controller.committed.value, isEmpty);
+        expect(controller.preview.value, isEmpty);
+        expect(controller.tool, tool);
+        expect(controller.canUndo, isTrue);
+
+        draw(sweep);
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 1);
+        draw(sweep.map((p) => p + const Offset(0, 100)).toList());
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 2);
+        expect(saved, hasLength(3));
+        draw([
+          for (var i = 0; i < 9; i++) Offset(10.0 + 10 * i, i.isEven ? 20 : 60),
+        ]);
+        controller.selectTool(WritingTool.highlighter);
+        draw(sweep);
+        await Future<void>.delayed(Duration.zero);
+        expect(attempts, 2);
+        expect(saved, hasLength(5));
+      },
+    );
+  }
+
+  testWidgets(
+    'a brief stylus scrawl through the writing surface clears ink on lift',
+    (tester) async {
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (input) async => _update(input, 1),
+        eraseScribble: (points) async {
+          expect(points.length, greaterThanOrEqualTo(4));
+          return EditorUpdate(
+            pageId: 1,
+            removed: Uint32List.fromList([1]),
+            restored: [],
+            paper: PagePaper.blank,
+            canUndo: true,
+            canRedo: false,
+            durable: true,
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      final center = tester.getCenter(find.byKey(writingSurfaceKey));
+      const stylus = PointerDeviceKind.stylus;
+      await tester.dragFrom(
+        center - const Offset(24, 0),
+        const Offset(48, 0),
+        kind: stylus,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.committed.value, hasLength(1));
+      final pen = await tester.startGesture(
+        center + const Offset(-6, -6),
+        kind: stylus,
+      );
+      for (final point in const [Offset(7, 6), Offset(-5, 5), Offset(5, -4)]) {
+        await pen.moveTo(center + point);
+        await tester.pump(const Duration(milliseconds: 12));
+      }
+      await pen.up();
+      await tester.pumpAndSettle();
+      expect(controller.saveError, isNull);
+      expect(controller.committed.value, isEmpty);
+      expect(controller.preview.value, isEmpty);
+    },
+  );
+
+  test('disabled scribble to erase keeps the gesture as handwriting', () async {
+    var saves = 0;
+    final controller = EditorController(
+      page: _blankPage,
+      editorDefaults: defaultEditor.copyWith(scribbleToErase: false),
+      reopenPage: () async => _blankPage,
+      commitStroke: (input) async => _update(input, ++saves),
+      eraseScribble: (_) => fail('disabled'),
+    );
+    addTearDown(controller.dispose);
+    for (var i = 0; i < 2; i++) {
+      const kind = PointerDeviceKind.stylus;
+      controller.start(
+        const PointerDownEvent(kind: kind),
+        const Offset(20, 20),
+      );
+      for (final x in [90.0, 20.0, 90.0, 20.0]) {
+        controller.move(const PointerMoveEvent(kind: kind), Offset(x, 20));
+      }
+      controller.end(const PointerUpEvent(kind: kind), const Offset(20, 20));
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(controller.committed.value, hasLength(2));
+  });
   for (final brightness in Brightness.values) {
     test('neutral surfaces and readable controls in $brightness', () {
       final colors = appColors(brightness);

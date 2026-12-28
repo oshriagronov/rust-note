@@ -165,6 +165,11 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required bool partial,
   });
 
+  Future<EditorUpdate> eraseScribble({
+    required int pageId,
+    required List<EraserPoint> points,
+  });
+
   Future<void> exportNote({required String destination});
 
   Future<Uint8List> exportPdf({int? pageId});
@@ -319,6 +324,7 @@ class EditorDefaults {
   final int spacing;
   final bool shapeHold;
   final bool? straightLines;
+  final bool scribbleToErase;
   final bool smartHighlighter;
   final bool canvasHaptics;
   final bool contentMatchesTheme;
@@ -349,6 +355,7 @@ class EditorDefaults {
     required this.spacing,
     required this.shapeHold,
     this.straightLines,
+    required this.scribbleToErase,
     required this.smartHighlighter,
     required this.canvasHaptics,
     required this.contentMatchesTheme,
@@ -381,6 +388,7 @@ class EditorDefaults {
       spacing.hashCode ^
       shapeHold.hashCode ^
       straightLines.hashCode ^
+      scribbleToErase.hashCode ^
       smartHighlighter.hashCode ^
       canvasHaptics.hashCode ^
       contentMatchesTheme.hashCode ^
@@ -415,6 +423,7 @@ class EditorDefaults {
           spacing == other.spacing &&
           shapeHold == other.shapeHold &&
           straightLines == other.straightLines &&
+          scribbleToErase == other.scribbleToErase &&
           smartHighlighter == other.smartHighlighter &&
           canvasHaptics == other.canvasHaptics &&
           contentMatchesTheme == other.contentMatchesTheme &&
