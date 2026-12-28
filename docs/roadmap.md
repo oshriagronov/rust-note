@@ -43,6 +43,7 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
+| RN-268 | In progress | Let contributors without a Mac test a branch on iPad. Build an unsigned IPA on a GitHub Mac for each push to a branch other than `main` and download it through [scripts/build-device.sh](../scripts/build-device.sh). Builds on RN-229. | Push to a branch and verify that the workflow builds the IPA without creating a release. On Linux, verify that the script downloads the build of the pushed commit, replaces the previous IPA and deletes the copy on GitHub. Verify that documentation-only pushes and `main` do not start a build, and that uncommitted or unpushed changes are rejected. |
 
 ## Active task details
 
