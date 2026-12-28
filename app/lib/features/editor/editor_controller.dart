@@ -39,6 +39,7 @@ class EditorController extends ChangeNotifier {
     this.exportNote,
     this.sharePdf,
     this.erase,
+    this.eraseScribble,
     this.hitTestLasso,
     this.transformSelection,
     this.editableOutline,
@@ -104,6 +105,7 @@ class EditorController extends ChangeNotifier {
   final Future<bool> Function(List<int>)? deletePages;
   int layoutRevision = 0;
   final Future<EditorUpdate> Function(List<EraserPoint>, double, bool)? erase;
+  final Future<EditorUpdate> Function(List<EraserPoint>)? eraseScribble;
   final Future<List<int>> Function(List<EraserPoint>)? hitTestLasso;
   final Future<EditorUpdate> Function(List<int>, SelectionTransform)?
   transformSelection;
@@ -865,7 +867,27 @@ class EditorController extends ChangeNotifier {
             _updatePreview();
             continue;
           }
-          final result = await commitStroke(pending.finish());
+          final input = pending.finish();
+          // Resolve the target in save order, including handwriting still
+          // pending when this gesture started. A miss is ordinary ink.
+          final scribble = eraseScribble;
+          final sweep =
+              scribble != null &&
+                  (editorDefaults?.scribbleToErase ?? true) &&
+                  committed.value.isNotEmpty
+              ? pending.scribbleSweep()
+              : null;
+          if (sweep != null) {
+            final update = await scribble!(sweep);
+            if (_disposed) return;
+            if (update.removed.isNotEmpty) {
+              _applyUpdate(update);
+              _pending.removeFirst();
+              _updatePreview();
+              continue;
+            }
+          }
+          final result = await commitStroke(input);
           if (_disposed) return;
           final ink = InkPath.committed(result.stroke);
           _pending.removeFirst();

@@ -204,6 +204,174 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
+  List<EraserPoint>? scribbleSweep() {
+    if (correctedPreview != null ||
+        (tool != WritingTool.pen &&
+            tool != WritingTool.fountain &&
+            tool != WritingTool.pencil) ||
+        _samples.length < 4) {
+      return null;
+    }
+    final turns = _waveTurns();
+    if (turns.isEmpty && !_isCompactScribble()) return null;
+    final sweep = [
+      for (final point in _samples) EraserPoint(x: point.x, y: point.y),
+    ];
+    // Sweep back through the spaces between consecutive arches. Follow
+    // the local slope of the word so adjacent lines stay outside the sweep.
+    if (turns.isNotEmpty && sweep.length + 3 * turns.length <= maxSamples) {
+      for (final fraction in [.25, .5, .75]) {
+        for (var step = 0; step < turns.length - 1; step++) {
+          final i = fraction == .5 ? step : turns.length - 2 - step;
+          // Peaks and troughs alternate, including for vertical writing.
+          final point = Offset.lerp(
+            turns[i],
+            turns[i + 1],
+            i.isEven ? fraction : 1 - fraction,
+          )!;
+          sweep.add(EraserPoint(x: point.dx, y: point.dy));
+        }
+      }
+    }
+    return sweep;
+  }
+
+  // Project onto the normal to the writing direction. This catches a wave
+  // moving across a slanted word even if its x coordinate never reverses.
+  List<Offset> _waveTurns() {
+    final origin = Offset(_samples.first.x, _samples.first.y);
+    final axis = Offset(lastSample.x, lastSample.y) - origin;
+    final span = axis.distance;
+    if (span < 6 || _samples.length < 6) return const [];
+    final normal = Offset(-axis.dy, axis.dx) / span;
+    double height(Offset p) =>
+        (p - origin).dx * normal.dx + (p - origin).dy * normal.dy;
+    final turns = [origin];
+    var tip = origin;
+    var direction = 0;
+    final minimum = span * .09;
+    for (final sample in _samples.skip(1)) {
+      final point = Offset(sample.x, sample.y);
+      final delta = height(point) - height(tip);
+      if (direction == 0) {
+        if (delta.abs() < minimum) continue;
+        direction = delta > 0 ? 1 : -1;
+      }
+      if (delta * direction >= 0) {
+        tip = point;
+      } else if (delta.abs() >= minimum) {
+        turns.add(tip);
+        tip = point;
+        direction = -direction;
+      }
+    }
+    turns.add(tip);
+    if (turns.length < 6) return const [];
+    var travel = 0.0;
+    var shortest = double.infinity;
+    var longest = 0.0;
+    for (var i = 1; i < turns.length; i++) {
+      final distance = (height(turns[i]) - height(turns[i - 1])).abs();
+      travel += distance;
+      shortest = math.min(shortest, distance);
+      longest = math.max(longest, distance);
+    }
+    // Regular, evenly spaced zigzags are also common in ordinary writing.
+    if (travel < span * 1.15 || shortest > longest * .85) return const [];
+    return turns;
+  }
+
+  bool _isCompactScribble() {
+    final first = _samples.first;
+    var left = first.x;
+    var right = left;
+    var top = first.y;
+    var bottom = top;
+    var travelX = 0.0;
+    var travelY = 0.0;
+    var previous = first;
+    for (final point in _samples.skip(1)) {
+      travelX += (point.x - previous.x).abs();
+      travelY += (point.y - previous.y).abs();
+      previous = point;
+      left = math.min(left, point.x);
+      right = math.max(right, point.x);
+      top = math.min(top, point.y);
+      bottom = math.max(bottom, point.y);
+
+      // A scrawl folds into its own area. A simple oval travels twice its
+      // width and height. Look for extra movement and overlap on both axes
+      // so advancing letters stay ink. Check as we go: a long exit at lift
+      // must not dilute a small scrawl that already qualified.
+      final width = right - left;
+      final height = bottom - top;
+      if (math.max(width, height) >= 3 &&
+          travelX >= width * 1.35 &&
+          travelY >= height * 1.35 &&
+          travelX + travelY >= (width + height) * 2.1) {
+        return true;
+      }
+    }
+
+    final width = right - left;
+    final height = bottom - top;
+    final horizontal = width >= height;
+    final span = math.max(width, height);
+    if (span < 3) return false;
+
+    // A tight zigzag may advance along a word while the pen repeatedly
+    // crosses its height. Exclude widely spaced humps in normal writing.
+    final shortSide = math.min(width, height);
+    final transverseTravel = horizontal ? travelY : travelX;
+    if (shortSide >= span * .55 && transverseTravel >= shortSide * 5) {
+      return true;
+    }
+
+    double along(PointerSample point) => horizontal ? point.x : point.y;
+    double across(PointerSample point) => horizontal ? point.y : point.x;
+
+    // Track the actual turning points, ignoring small changes of direction
+    // near each end. Three overlapping passes need two clear reversals.
+    final minimum = span * .35;
+    var start = _samples.first;
+    var tip = start;
+    PointerSample? previousStart;
+    var direction = 0;
+    var passes = 0;
+    var travel = 0.0;
+    bool recordPass() {
+      // Compare actual turns on the same side. A row of letters progresses
+      // across the page, while a scribble keeps coming back over the ink.
+      if (previousStart case final previous?) {
+        if ((across(tip) - across(previous)).abs() > span * .65) return false;
+      }
+      passes++;
+      travel += (along(tip) - along(start)).abs();
+      previousStart = start;
+      start = tip;
+      return true;
+    }
+
+    for (final point in _samples.skip(1)) {
+      final delta = along(point) - along(tip);
+      if (direction == 0) {
+        if (delta.abs() < minimum) continue;
+        direction = delta > 0 ? 1 : -1;
+      }
+      if (delta * direction >= 0) {
+        tip = point;
+      } else if (delta.abs() >= minimum) {
+        if (!recordPass()) return false;
+        tip = point;
+        direction = -direction;
+      }
+    }
+    // Ignore a short tail after one round trip, common in cursive letters.
+    if (!recordPass() || passes < 3) return false;
+    final drift = (across(tip) - across(_samples.first)).abs();
+    return travel >= span * 2.25 || (travel >= span * 2 && drift < span * .3);
+  }
+
   StrokeInput finish() =>
       _outline ??
       StrokeInput(

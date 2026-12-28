@@ -12,7 +12,7 @@ use crate::{
     document::{MAX_PAGE_DIMENSION, Page},
     erase::{self, Point},
     ink::{
-        InkPaths, InkPoint, LineStyle, MAX_RENDER_POINTS, MAX_STROKE_SAMPLES, Stroke,
+        Brush, InkPaths, InkPoint, LineStyle, MAX_RENDER_POINTS, MAX_STROKE_SAMPLES, Stroke,
         StrokeGeometry,
     },
     storage::{StoreError, publish, read_limited},
@@ -32,6 +32,11 @@ pub(crate) struct EditWrite<'a> {
 pub struct Eraser {
     pub width: f64,
     pub partial: bool,
+}
+
+pub(crate) enum EraseTool {
+    Manual(Eraser),
+    Scribble,
 }
 
 /// A uniform scale and rotation followed by a page-space translation.
@@ -856,8 +861,16 @@ impl History {
         page: &Page,
         strokes: &[Stroke],
         points: Vec<Point>,
-        eraser: Eraser,
+        tool: EraseTool,
     ) -> Result<EditChange, StoreError> {
+        let eraser = match tool {
+            EraseTool::Manual(eraser) => eraser,
+            // Keep the hit tolerance independent of the selected eraser preset.
+            EraseTool::Scribble => Eraser {
+                width: 2.0,
+                partial: false,
+            },
+        };
         if points.is_empty()
             || points.len() > MAX_STROKE_SAMPLES
             || points.iter().any(|&point| !in_page(point, page))
@@ -869,7 +882,13 @@ impl History {
         let radius = eraser.width / 2.0;
         let erasable = strokes
             .iter()
-            .filter(|stroke| stroke.media.is_none() && self.visible(stroke.id));
+            .filter(|stroke| stroke.media.is_none() && self.visible(stroke.id))
+            .filter(|stroke| match tool {
+                EraseTool::Manual(_) => true,
+                EraseTool::Scribble => {
+                    stroke.shape.is_none() && stroke.style.brush != Brush::Highlighter
+                }
+            });
         let command = if eraser.partial {
             let mut trims = Vec::new();
             // Bound geometry accumulated before the journal's serialized size check.

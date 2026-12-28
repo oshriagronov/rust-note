@@ -741,6 +741,7 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         spacing: 15,
         shape_hold: false,
         straight_lines: None,
+        scribble_to_erase: false,
         smart_highlighter: true,
         canvas_haptics: true,
         content_matches_theme: false,
@@ -754,6 +755,13 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         stylus_action: 0,
         tap_anywhere: true,
     });
+    let mut legacy = serde_json::to_value(preferences.editor.as_ref().unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("scribble_to_erase");
+    assert!(
+        serde_json::from_value::<EditorDefaults>(legacy)
+            .unwrap()
+            .scribble_to_erase
+    );
     library.set_preferences(preferences.clone()).unwrap();
     let mut invalid = preferences.clone();
     invalid
