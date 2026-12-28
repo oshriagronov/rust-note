@@ -75,6 +75,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<bool> markOpened({required String id});
 
+  Future<bool> moveFolder({required String id, String? parentId});
+
   Future<bool> moveNotebook({required String id, String? folderId});
 
   Future<NotebookSession> openDefault();

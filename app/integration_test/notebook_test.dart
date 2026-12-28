@@ -5685,6 +5685,26 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
 
+      await tester.longPress(find.widgetWithText(ListTile, 'Science'));
+      await tester.pumpAndSettle();
+      await _tap(tester, _menuItem('Move folder'));
+      await _tap(tester, find.text('Top level'));
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(find.byTooltip('Collapse folder'), findsNothing);
+      expect(_folderTile(tester, 'Science').selected, isTrue);
+      expect(find.text('Physics'), findsOneWidget);
+      await tester.longPress(find.widgetWithText(ListTile, 'Science'));
+      await tester.pumpAndSettle();
+      await _tap(tester, _menuItem('Move folder'));
+      await _tap(
+        tester,
+        find.descendant(of: picker, matching: find.text('School')),
+      );
+      await _waitFor(tester, _enabledNewNotebook());
+      expect(find.byTooltip('Collapse folder'), findsOneWidget);
+      expect(_folderTile(tester, 'Science').selected, isTrue);
+      expect(find.text('Physics'), findsOneWidget);
+
       await _tap(tester, find.text('Settings'));
       await _tap(tester, find.text('Dark'));
       await _selectSetting(tester, 'Library view', 'List');

@@ -5,7 +5,7 @@ import '../../popup_menu.dart';
 import 'folder_badge.dart';
 import 'library_settings.dart';
 
-enum _FolderAction { newFolder, edit, rename, delete }
+enum _FolderAction { newFolder, edit, rename, move, delete }
 
 enum LibraryFilter { all, recent, favorites }
 
@@ -29,6 +29,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.onExpansionChanged,
     required this.onEditFolder,
     required this.onRenameFolder,
+    required this.onMoveFolder,
     required this.onDeleteFolder,
     required this.onNewFolder,
     required this.onSettings,
@@ -46,6 +47,7 @@ class LibrarySidebar extends StatelessWidget {
   final ValueChanged<Set<String>> onExpansionChanged;
   final ValueChanged<LibraryFolder> onEditFolder;
   final ValueChanged<LibraryFolder> onRenameFolder;
+  final ValueChanged<LibraryFolder> onMoveFolder;
   final ValueChanged<LibraryFolder> onDeleteFolder;
   final ValueChanged<String?> onNewFolder;
   final VoidCallback onSettings;
@@ -95,6 +97,7 @@ class LibrarySidebar extends StatelessWidget {
           popupDivider,
           popupAction(_FolderAction.edit, label('Edit', 'עריכה')),
           popupAction(_FolderAction.rename, label('Rename', 'שינוי שם')),
+          popupAction(_FolderAction.move, label('Move folder', 'העברת תיקייה')),
           popupDivider,
           popupAction(_FolderAction.delete, label('Delete', 'מחיקה')),
         ],
@@ -107,6 +110,8 @@ class LibrarySidebar extends StatelessWidget {
           onEditFolder(folder);
         case _FolderAction.rename:
           onRenameFolder(folder);
+        case _FolderAction.move:
+          onMoveFolder(folder);
         case _FolderAction.delete:
           onDeleteFolder(folder);
         case null:

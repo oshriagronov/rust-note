@@ -178,16 +178,55 @@ void main() {
       expect(result?.color, isNull);
     });
     testWidgets(
+      'folder moves exclude the subtree and allow top level, RTL $rtl',
+      (tester) async {
+        ({String? folder})? result;
+        await launch(
+          tester,
+          (context) => () async {
+            result = await moveDestinationDialog(
+              context,
+              [
+                school,
+                lab,
+                const LibraryFolder(id: 'c', name: 'Child', parentId: 'b'),
+              ],
+              current: school.id,
+              movingFolderId: lab.id,
+              createFolder: () async => [
+                school,
+                lab,
+                const LibraryFolder(id: 'd', name: 'New'),
+              ],
+            );
+          },
+        );
+        expect(find.text('Lab'), findsNothing);
+        expect(find.byIcon(Icons.chevron_right), findsNothing);
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        await tester.tap(
+          find.text(rtl ? 'יצירת תיקייה חדשה' : 'Create a new folder'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('New'), findsOneWidget);
+        expect(find.byIcon(Icons.chevron_right), findsNothing);
+        await tester.tap(find.text(rtl ? 'רמה ראשית' : 'Top level'));
+        await tester.pumpAndSettle();
+        expect(result, (folder: null));
+      },
+    );
+
+    testWidgets(
       'move picker reveals current folder and refreshes after creation, RTL $rtl',
       (tester) async {
         ({String? folder})? result;
         await launch(
           tester,
           (context) => () async {
-            result = await moveNotebookDialog(
+            result = await moveDestinationDialog(
               context,
-              book,
               [school, lab],
+              current: book.folderId,
               createFolder: () async => [
                 school,
                 lab,
