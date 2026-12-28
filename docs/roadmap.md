@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**In progress** · RN-264 original image and PDF colors.
+**In progress** · RN-264 original image and PDF colors and Auto Ink.
 
 **Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
 
@@ -20,7 +20,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 | RN-252 | Ready | Erase existing handwritten content by scribbling over it with the pen, fountain pen or pencil, without switching to the eraser. Build on the existing eraser and history behavior. | On the Android tablet emulator and iPad simulator, scribble over existing handwriting with each of the pen, fountain pen and pencil and verify the intended content is erased without leaving the gesture as ink. Check ordinary writing and deliberate scribbles that do not target content, zoom and both notebook modes. Verify undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
 | RN-253 | Ready | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
-| RN-264 | In progress | Prevent paper color changes from inverting or recoloring inserted images and imported PDF content. Keep annotations in their original ink colors on imported PDF pages. Continue adapting handwriting on regular notebook paper. | On the Android tablet emulator and iPad simulator, compare photos, screenshots and PDF diagrams with their originals after repeated switches between white, black and colored paper. Include images inserted on dark paper. Verify original colors after reopening, in page thumbnails and in exported PDFs. Check live and saved ink on both page types with Content matches theme enabled and disabled. All 90 focused editor, page image, thumbnail and selection tests passed in a Windows Flutter copy without the native Rust hook. Pixel tests compared full-page photos and fixed artwork through dark, light and dark theme changes. Flutter analysis passed. Android and iPad acceptance pending. |
+| RN-264 | In progress | Prevent paper color changes from inverting or recoloring inserted images and imported PDF content. Keep PDF annotations in their original colors. Add [Auto Ink](#rn-264-auto-ink) for adaptive black or white ink on regular paper while preserving manual colors. | On the Android tablet emulator and iPad simulator, compare photos, screenshots and PDF diagrams with their originals after repeated switches between white, black and colored paper. Include images inserted on dark paper. Verify original colors after reopening, in page thumbnails and in exported PDFs. Check live and saved ink on both page types with Content matches theme enabled and disabled. Verify the Auto Ink behavior below. For the initial image and PDF fix only, all 90 focused editor, page image, thumbnail and selection tests passed in a Windows Flutter copy without the native Rust hook. Pixel tests compared full-page photos and fixed artwork through dark, light and dark theme changes. Flutter analysis passed. Android and iPad acceptance pending. |
 
 ## Library & notebook management
 
@@ -48,6 +48,15 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
+
+### RN-264 Auto Ink
+
+- Show exactly three color presets for the pen, fountain pen, pencil and text. Reserve the first slot for **Auto Ink**, selected by default for new users. Show a permanent half-black, half-white circle with a localized label. It cannot be edited, replaced or removed. Keep the other two slots editable. Leave the highlighter and laser palettes unchanged.
+- Never add Auto Ink or its resolved black or white to recent colors. Verify that selecting it, writing, switching tools, changing paper and reopening the app leave the recent color list unchanged. Manually chosen black and white remain ordinary colors.
+- On regular pages, choose black or white for the higher contrast against the displayed paper color. Test light, dark and colored paper in both themes with **Content matches theme** on and off. Live strokes, saved handwriting, corrected lines, shapes and text using Auto Ink must adapt when the background changes. Explicit colors must stay fixed.
+- Preserve imported PDF artwork and annotation colors across theme changes. Default Auto Ink to black on imported PDF pages. Inserting a photo on regular paper must not change that page's ink behavior.
+- Store Auto Ink separately from literal colors. Open existing notebooks without converting black or white strokes to Auto Ink. Verify Undo, Redo, copy, paste, moves between pages, reopening and backup restoration retain the mode. Check thumbnails and exported PDFs for readable ink against the rendered paper.
+- Auto Ink implementation and verification are pending. Repeat these checks on the Android tablet emulator and iPad simulator.
 
 ### RN-265 Google Play readiness
 
