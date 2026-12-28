@@ -50,6 +50,7 @@ Automated checks and builds, device packaging, signing, installation, and releas
 ### RN-252 scribble to erase
 
 - Host editor and settings tests passed for all three writing tools, queued strokes, ordinary writing, misses and disabling the gesture. Rust tests passed for preference migration, whole-stroke deletion, undo and redo after backup restore, and PDF output.
+- A native host regression reproduced uneven sweeps being saved as ink. The revised recognizer passed short, uneven, diagonal and vertical sweeps across multiple strokes with undo, redo and a fresh page snapshot.
 - Android tablet and iPad acceptance is pending. The integration suite includes stylus sweeps on a page and a zoomed canvas, history, reopening and switch persistence.
 
 ### RN-265 Google Play readiness

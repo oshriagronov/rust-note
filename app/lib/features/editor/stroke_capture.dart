@@ -204,14 +204,14 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
-  // Count complete sweeps across the same area, ignoring jitter at turns.
-  // Use page coordinates so zoom and pointer sampling rate do not affect it.
+  // Measure reversals in page coordinates. The user can turn short of a
+  // previous endpoint or overshoot it without losing the earlier passes.
   bool get isScribble {
     if (correctedPreview != null ||
         (tool != WritingTool.pen &&
             tool != WritingTool.fountain &&
             tool != WritingTool.pencil) ||
-        _samples.length < 5) {
+        _samples.length < 4) {
       return false;
     }
     var left = _samples.first.x;
@@ -226,36 +226,50 @@ class StrokeCapture {
     }
     final horizontal = right - left >= bottom - top;
     final span = horizontal ? right - left : bottom - top;
-    if (span < 12) return false;
+    if (span < 6) return false;
 
-    // Require four alternating passes between the outer fifths. Reject
-    // progressing zigzags (such as a series of handwritten m's).
-    var side = 0;
+    double along(PointerSample point) => horizontal ? point.x : point.y;
+    double across(PointerSample point) => horizontal ? point.y : point.x;
+
+    // Track the actual turning points, ignoring small changes of direction
+    // near each end. Three overlapping passes need two clear reversals.
+    final minimum = span * .35;
+    var start = _samples.first;
+    var tip = start;
+    PointerSample? previousStart;
+    var direction = 0;
     var passes = 0;
-    double? lowTurn;
-    double? highTurn;
-    for (final point in _samples) {
-      final along = horizontal ? point.x - left : point.y - top;
-      final across = horizontal ? point.y : point.x;
-      final next = along <= span * .2
-          ? -1
-          : along >= span * .8
-          ? 1
-          : 0;
-      if (next == 0 || next == side) continue;
-      final previous = next < 0 ? lowTurn : highTurn;
-      if (previous != null && (across - previous).abs() > span * .55) {
-        return false;
+    var travel = 0.0;
+    bool recordPass() {
+      // Compare actual turns on the same side. A row of letters progresses
+      // across the page, while a scribble keeps coming back over the ink.
+      if (previousStart case final previous?) {
+        if ((across(tip) - across(previous)).abs() > span * .65) return false;
       }
-      if (next < 0) {
-        lowTurn = across;
-      } else {
-        highTurn = across;
-      }
-      if (side != 0) passes++;
-      side = next;
+      passes++;
+      travel += (along(tip) - along(start)).abs();
+      previousStart = start;
+      start = tip;
+      return true;
     }
-    return passes >= 4;
+
+    for (final point in _samples.skip(1)) {
+      final delta = along(point) - along(tip);
+      if (direction == 0) {
+        if (delta.abs() < minimum) continue;
+        direction = delta > 0 ? 1 : -1;
+      }
+      if (delta * direction >= 0) {
+        tip = point;
+      } else if (delta.abs() >= minimum) {
+        if (!recordPass()) return false;
+        tip = point;
+        direction = -direction;
+      }
+    }
+    // Ignore a short tail after one round trip, common in cursive letters.
+    if (!recordPass()) return false;
+    return passes >= 3 && travel >= span * 2.25;
   }
 
   StrokeInput finish() =>

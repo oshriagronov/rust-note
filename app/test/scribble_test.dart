@@ -1,0 +1,164 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/bridge/generated/api.dart';
+import 'package:rust_note/bridge/generated/frb_generated.dart';
+import 'package:rust_note/features/editor/editor_controller.dart';
+import 'package:rust_note/features/editor/stroke_capture.dart' show WritingTool;
+
+void main() {
+  test(
+    'uneven scribbles remove handwriting through the native session',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('scribble-');
+      addTearDown(() => directory.delete(recursive: true));
+      // Flutter's host hook builds the bridge into the test bundle.
+      final name = switch (Platform.operatingSystem) {
+        'macos' => 'librust_lib_rust_note.dylib',
+        'windows' => 'rust_lib_rust_note.dll',
+        _ => 'librust_lib_rust_note.so',
+      };
+      final binary = File(
+        'build/native_assets/${Platform.operatingSystem}/$name',
+      );
+      await RustLib.init(
+        externalLibrary: ExternalLibrary.open(binary.absolute.path),
+      );
+      addTearDown(RustLib.dispose);
+      final library = await openLibrary(applicationSupport: directory.path);
+      addTearDown(library.dispose);
+      final book = await library.create(title: 'Handwriting');
+      final session = await library.openNotebook(id: book.entry.id);
+      addTearDown(session.dispose);
+      final controller = EditorController(
+        page: await session.loadSnapshot(),
+        reopenPage: session.reopen,
+        commitStroke: (input) =>
+            session.commitPageStroke(pageId: 1, input: input),
+        eraseScribble: (points) =>
+            session.eraseScribble(pageId: 1, points: points),
+        stepHistory: (command) =>
+            session.editHistory(pageId: 1, command: command),
+      );
+      addTearDown(controller.dispose);
+
+      Future<void> draw(List<Offset> path) async {
+        const kind = PointerDeviceKind.stylus;
+        expect(
+          controller.start(const PointerDownEvent(kind: kind), path.first),
+          isTrue,
+        );
+        for (final p in path.skip(1)) {
+          controller.move(PointerMoveEvent(kind: kind, position: p), p);
+        }
+        controller.end(const PointerUpEvent(kind: kind), path.last);
+        if (controller.saving) {
+          final saved = Completer<void>();
+          void onSaved() {
+            if (!controller.saving) saved.complete();
+          }
+
+          controller.addListener(onSaved);
+          try {
+            await saved.future.timeout(const Duration(seconds: 5));
+          } finally {
+            controller.removeListener(onSaved);
+          }
+        }
+        expect(controller.saveError, isNull);
+      }
+
+      const letter = [
+        Offset(58, 45),
+        Offset(58, 16),
+        Offset(59, 36),
+        Offset(67, 26),
+        Offset(71, 42),
+      ];
+      for (final (tool, path) in [
+        (
+          WritingTool.pen,
+          const [
+            Offset(30, 25),
+            Offset(64, 26),
+            Offset(95, 29),
+            Offset(78, 30),
+            Offset(39, 33),
+            Offset(60, 35),
+            Offset(88, 38),
+          ],
+        ),
+        (
+          WritingTool.pen,
+          const [
+            Offset(55, 34),
+            Offset(64, 33),
+            Offset(56, 31),
+            Offset(62, 30),
+          ],
+        ),
+        (
+          WritingTool.fountain,
+          const [
+            Offset(45, 26),
+            Offset(90, 25),
+            Offset(35, 30),
+            Offset(81, 35),
+            Offset(47, 38),
+            Offset(94, 41),
+          ],
+        ),
+        (
+          WritingTool.fountain,
+          const [
+            Offset(54, 20),
+            Offset(57, 42),
+            Offset(60, 26),
+            Offset(62, 43),
+          ],
+        ),
+        (
+          WritingTool.pencil,
+          const [
+            Offset(44, 37),
+            Offset(75, 22),
+            Offset(42, 40),
+            Offset(85, 24),
+            Offset(46, 41),
+            Offset(79, 28),
+          ],
+        ),
+      ]) {
+        controller.selectTool(tool);
+        await draw(const [Offset(61, 18), Offset(61, 43)]);
+        await draw(letter);
+        expect(controller.committed.value, hasLength(2));
+        await draw(path);
+        expect(controller.committed.value, isEmpty, reason: tool.name);
+        expect((await session.loadSnapshot()).strokes, isEmpty);
+        await controller.editHistory(PageEdit.undo);
+        expect(controller.committed.value, hasLength(2));
+        await controller.editHistory(PageEdit.redo);
+        expect(controller.committed.value, isEmpty);
+      }
+
+      // Ordinary zigzags crossing existing ink must survive. An erase gesture
+      // drawn away from that ink must also be saved as a regular stroke.
+      await draw(const [Offset(10, 35), Offset(120, 35)]);
+      await draw([
+        for (var i = 0; i < 9; i++) Offset(10.0 + 10 * i, i.isEven ? 20 : 60),
+      ]);
+      await draw(const [
+        Offset(30, 85),
+        Offset(90, 87),
+        Offset(39, 90),
+        Offset(85, 95),
+      ]);
+      expect((await session.loadSnapshot()).strokes, hasLength(3));
+    },
+  );
+}

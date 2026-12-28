@@ -2494,9 +2494,8 @@ void main() {
       const sweep = [
         Offset(-60, -12),
         Offset(60, -6),
-        Offset(-60, 0),
-        Offset(60, 6),
-        Offset(-60, 12),
+        Offset(-42, 0),
+        Offset(47, 8),
       ];
       for (final tool in [
         WritingTool.pen,
