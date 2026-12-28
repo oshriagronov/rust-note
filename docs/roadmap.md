@@ -27,7 +27,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-241 | Ready | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. |
-| RN-248 | In progress | Add Backup and restore below About in Settings. Preserve nested and empty folders, names, membership and editable content in one portable file. Let users export all notebooks as PDFs or as a `.rustnote` backup, and restore notebooks from a backup file. Build on RN-107 and RN-203; make the distinction between PDF export and an editable backup clear. | On the Android tablet emulator and iPad simulator, export a library with multiple paged and canvas notebooks in both formats and verify every notebook and its content is included. Restore the backup across platforms and verify editable content, page order and existing notebooks are preserved. Check empty libraries, cancellation, invalid or incomplete backups, interrupted operations, and insufficient space without losing existing data; add regression coverage. |
 | RN-251 | Ready | Preserve the appearance of mathematical symbols, graphs, photos and other slide or page assets when creating notebooks from PPTX and PDF files. Build on RN-211 and RN-223. | On the Android tablet emulator and iPad simulator, compare representative PPTX slides and PDF pages with their sources, including equations, special symbols, graphs, photos and other embedded assets. Verify page order, dimensions, proportions and legibility, including after annotation, reopening, backup and restore, and PDF export. Handle unsupported or damaged content without silently producing incomplete notebooks or losing existing data; add regression coverage. |
 | RN-261 | Ready | Show a folder's immediate child folders in the library content area when viewing that parent folder, alongside its notebooks. Let users open a child folder from that view. Build on RN-225 folder navigation. | On the Android tablet emulator and iPad simulator, open a parent containing notebooks and nested folders and verify its immediate child folders and notebooks appear. Open a child and return to its parent; check deeper nesting, empty folders, folder creation, rename and deletion, and reopening the app. Verify sidebar navigation, search and sorting remain usable in portrait, landscape and Hebrew RTL; add regression coverage. |
 
@@ -54,10 +53,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 No active tasks.
 
 ## Active task details
-
-### RN-248 library backup
-
-Host coverage includes duplicate names, favorites, empty libraries and folders, deleted item exclusion, PDF members, picker cancellation, corruption of a later member, interrupted publication and a full 48 MiB test volume. Device acceptance uses the connected Galaxy Tab S9 in the isolated test package instead of the emulator, plus the iPad simulator.
 
 ### RN-242 notebook audio
 
@@ -115,6 +110,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-248 | Done | Add Backup and restore below About in Settings. Preserve nested and empty folders, names, membership and editable content in one portable file. Let users export all notebooks as PDFs or as a `.rustnote` backup, and restore notebooks from a backup file. Build on RN-107 and RN-203; make the distinction between PDF export and an editable backup clear. | On the Android tablet emulator and iPad simulator, export a library with multiple paged and canvas notebooks in both formats and verify every notebook and its content is included. Restore the backup across platforms and verify editable content, page order and existing notebooks are preserved. Check empty libraries, cancellation, invalid or incomplete backups, interrupted operations, and insufficient space without losing existing data; add regression coverage. |
 | RN-215 | Done | Delete notebooks and folders from the library. Add Delete to the notebook and folder menus with a confirmation that names what will be removed. Deleting a folder asks whether to move its notebooks and subfolders to the parent folder, or to Unfiled at the top level, or to delete them with it. Notebook deletion already exists in Rust storage and the bridge from RN-103; folder deletion needs a Rust command and a typed bridge call. | On the Android tablet emulator and iPad simulator, delete a notebook, an empty folder, and a nested folder with each content option. Verify the confirmation and cancel, updated folder counts, search, Recent and Favorites, and that deleted items stay gone after restart while other notebooks reopen unchanged. Check that a failed or interrupted delete keeps the last good library, and test portrait, landscape and Hebrew RTL. [Verification](#rn-215-library-deletion) |
 | RN-225 | Done | Show each folder's immediate subfolders one level beneath it, indented from the parent. Show counts for notes only and omit zero counts beside labels. Show each folder's label in its chosen color with its text to the right of the label. Replace the folder's three-dot button with an expand control on the right; open the existing folder menu by long-pressing the folder. Coordinate with RN-215 for folder menu actions. | On the Android tablet emulator and iPad simulator, expand and collapse folders with empty and populated immediate subfolders and verify indentation, one-level presentation, note-only counts and hidden zero counts. Check chosen label colors and text placement, long-press access to existing folder actions, and selection and navigation without a three-dot button. Verify updates after creating, moving and deleting items, reopening, portrait, landscape and Hebrew RTL. [Verification](#rn-225-folder-navigation) |
 | RN-226 | Done | Use the same Rust Note task on Android for launcher starts and PDFs opened from another app. Preserve the existing import and annotation workflow. | Cold and warm opens, repeated delivery, launcher and Recents navigation, Back, and annotation persistence passed on the Android tablet emulator. Native Open In, app switching, and Back passed on the iPad simulator. [Verification](#rn-226-external-pdf-opening) |
@@ -171,6 +167,12 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-248 library backup
+
+Host coverage includes duplicate names, favorites, empty libraries and folders, deleted item exclusion, PDF members, picker cancellation, corruption of a later member, interrupted publication and a full 48 MiB test volume. Device acceptance uses the connected Galaxy Tab S9 in the isolated test package instead of the emulator, plus the iPad simulator.
+
+The full premerge runner with `--backup` passed on the host, physical Galaxy Tab S9 (Android 17, debug and profile) and iPad Air 11-inch M4 simulator (iPadOS 27). Both platforms opened the Settings tab and exported a PDF ZIP and a single editable backup. Android → iPad and iPad → Android restores checked Hebrew names, nested folder color and emoji, canvas ink, two-page ink and paper, undo/redo, edits after reopening and existing content. Truncated input left the original library intact. Transfers used synthetic files through the bridge. Native document picker destinations and share sheets were not exercised.
 
 ### RN-258 opening clearance
 
