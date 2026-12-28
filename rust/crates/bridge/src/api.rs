@@ -461,6 +461,10 @@ impl NotebookLibrary {
         Ok(self.library.edit_folder(&id, &name, color, emoji)?)
     }
 
+    pub fn move_folder(&self, id: String, parent_id: Option<String>) -> Result<bool> {
+        Ok(self.library.move_folder(&id, parent_id)?)
+    }
+
     pub fn delete_folder(&self, id: String, mode: FolderDeletionMode) -> Result<bool> {
         use notebook::library::FolderContents;
         let contents = match mode {

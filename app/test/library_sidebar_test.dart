@@ -39,6 +39,7 @@ void main() {
                     onExpansionChanged: (ids) => update(() => expanded = ids),
                     onFolder: (folder) => action = 'select ${folder.id}',
                     onNewFolder: (id) => action = 'new $id',
+                    onMoveFolder: (folder) => action = 'move ${folder.id}',
                     onRenameFolder: (folder) => action = 'rename ${folder.id}',
                     onEditFolder: (folder) => action = 'edit ${folder.id}',
                     onDeleteFolder: (folder) => action = 'delete ${folder.id}',
@@ -94,6 +95,7 @@ void main() {
           (rtl ? 'הוספת תיקייה' : 'Insert folder', 'new a'),
           (rtl ? 'עריכה' : 'Edit', 'edit a'),
           (rtl ? 'שינוי שם' : 'Rename', 'rename a'),
+          (rtl ? 'העברת תיקייה' : 'Move folder', 'move a'),
           (rtl ? 'מחיקה' : 'Delete', 'delete a'),
         ]) {
           final previous = action;
@@ -102,14 +104,15 @@ void main() {
           expect(action, previous);
           expect(find.byType(PopupMenuDivider), findsNWidgets(2));
           final labels = rtl
-              ? ['הוספת תיקייה', 'עריכה', 'שינוי שם', 'מחיקה']
-              : ['Insert folder', 'Edit', 'Rename', 'Delete'];
+              ? ['הוספת תיקייה', 'עריכה', 'שינוי שם', 'העברת תיקייה', 'מחיקה']
+              : ['Insert folder', 'Edit', 'Rename', 'Move folder', 'Delete'];
           final positions = labels
               .map((title) => tester.getCenter(find.text(title)).dy)
               .toList();
           expect(positions[1] - positions[0], 68);
           expect(positions[2] - positions[1], 52);
-          expect(positions[3] - positions[2], 68);
+          expect(positions[3] - positions[2], 52);
+          expect(positions[4] - positions[3], 68);
           final surface = find.ancestor(
             of: find.text(name),
             matching: find.byWidgetPredicate(

@@ -114,6 +114,145 @@ fn stable_ids_support_create_open_rename_and_delete() {
 }
 
 #[test]
+fn move_folder_preserves_subtree_and_rejects_invalid_parents_atomically() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let create = |name: &str, parent_id| {
+        library
+            .create_folder(name.into(), parent_id, None, None)
+            .unwrap();
+        library
+            .workspace()
+            .unwrap()
+            .folders
+            .into_iter()
+            .find(|f| f.name == name)
+            .unwrap()
+    };
+    let source = create("Source", None);
+    let child = create("Child", Some(source.id.clone()));
+    let target = create("Target", None);
+    library
+        .edit_folder(&source.id, "Source", None, Some("⭐".into()))
+        .unwrap();
+    let source = library
+        .workspace()
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|f| f.id == source.id)
+        .unwrap();
+    let direct = library
+        .create_in_folder("Direct", Some(&source.id))
+        .unwrap()
+        .entry;
+    let nested = library
+        .create_in_folder("Nested", Some(&child.id))
+        .unwrap()
+        .entry;
+    library.set_favorite(&nested.id, true).unwrap();
+
+    assert!(
+        library
+            .move_folder(&source.id, Some(target.id.clone()))
+            .unwrap()
+    );
+    let reopened = Library::open(support.path()).unwrap();
+    let snapshot = reopened.workspace().unwrap();
+    assert!(snapshot.folders.contains(&child));
+    let moved = snapshot.folders.iter().find(|f| f.id == source.id).unwrap();
+    assert_eq!(moved.parent_id.as_ref(), Some(&target.id));
+    assert_eq!(moved.emoji.as_deref(), Some("⭐"));
+    for (entry, folder) in [(&direct, &source), (&nested, &child)] {
+        let book = snapshot
+            .notebooks
+            .iter()
+            .find(|book| book.entry.id == entry.id)
+            .unwrap();
+        assert_eq!(book.organization.folder_id.as_ref(), Some(&folder.id));
+        assert_eq!(book.organization.favorite, entry.id == nested.id);
+    }
+
+    let path = support.path().join("notebooks-v1/.workspace.json");
+    let prior = fs::read(&path).unwrap();
+    for parent in [&source.id, &child.id] {
+        assert!(matches!(
+            reopened.move_folder(&source.id, Some(parent.clone())),
+            Err(StoreError::InvalidWorkspace)
+        ));
+    }
+    assert!(matches!(
+        reopened.move_folder(&source.id, Some("missing".into())),
+        Err(StoreError::FolderNotFound)
+    ));
+    assert!(matches!(
+        reopened.move_folder("missing", None),
+        Err(StoreError::FolderNotFound)
+    ));
+    assert_eq!(fs::read(path).unwrap(), prior);
+    assert!(reopened.move_folder(&source.id, None).unwrap());
+    assert!(reopened.workspace().unwrap().folders.contains(&source));
+}
+
+#[test]
+fn move_folder_checks_the_depth_of_the_deepest_child() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let mut parent = None;
+    for level in 1..=31 {
+        let name = level.to_string();
+        library
+            .create_folder(name.clone(), parent, None, None)
+            .unwrap();
+        parent = Some(
+            library
+                .workspace()
+                .unwrap()
+                .folders
+                .into_iter()
+                .find(|f| f.name == name)
+                .unwrap()
+                .id,
+        );
+    }
+    library
+        .create_folder("Source".into(), None, None, None)
+        .unwrap();
+    let source = library
+        .workspace()
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|f| f.name == "Source")
+        .unwrap();
+    library
+        .create_folder("Child".into(), Some(source.id.clone()), None, None)
+        .unwrap();
+    assert!(matches!(
+        library.move_folder(&source.id, parent.clone()),
+        Err(StoreError::InvalidWorkspace)
+    ));
+    assert!(library.workspace().unwrap().folders.contains(&source));
+
+    // An empty folder fits exactly at level 32.
+    let child = library
+        .workspace()
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|folder| folder.parent_id.as_ref() == Some(&source.id))
+        .unwrap();
+    assert!(library.move_folder(&child.id, parent.clone()).unwrap());
+    let reopened = Library::open(support.path()).unwrap().workspace().unwrap();
+    assert!(
+        reopened
+            .folders
+            .iter()
+            .any(|folder| folder.id == child.id && folder.parent_id == parent)
+    );
+}
+
+#[test]
 fn folder_deletion_moves_contents_and_recovers_deleted_notebooks_without_the_folder() {
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();

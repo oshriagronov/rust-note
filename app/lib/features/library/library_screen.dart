@@ -281,6 +281,44 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
   }
 
+  Future<({String? folder})?> _pickDestination(
+    String? current, {
+    String? movingFolderId,
+  }) => moveDestinationDialog(
+    context,
+    _workspace!.folders,
+    current: current,
+    movingFolderId: movingFolderId,
+    createFolder: () async {
+      await _editFolder();
+      return _workspace!.folders;
+    },
+  );
+
+  Future<void> _moveFolder(LibraryFolder folder) async {
+    final target = await _pickDestination(
+      folder.parentId,
+      movingFolderId: folder.id,
+    );
+    if (!mounted || target == null || target.folder == folder.parentId) return;
+    await _change((library) async {
+      final durable = await library.moveFolder(
+        id: folder.id,
+        parentId: target.folder,
+      );
+      // Reveal the new path even when the picker opened a collapsed branch.
+      if (mounted) {
+        final parents = {for (final f in _workspace!.folders) f.id: f.parentId};
+        var id = target.folder;
+        while (id != null) {
+          _expanded.add(id);
+          id = parents[id];
+        }
+      }
+      return durable;
+    });
+  }
+
   Future<void> _notebookAction(
     WorkspaceBook book,
     NotebookAction action,
@@ -292,15 +330,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               library.setFavorite(id: book.id, favorite: !book.favorite),
         );
       case NotebookAction.move:
-        final target = await moveNotebookDialog(
-          context,
-          book,
-          _workspace!.folders,
-          createFolder: () async {
-            await _editFolder();
-            return _workspace!.folders;
-          },
-        );
+        final target = await _pickDestination(book.folderId);
         if (target != null && mounted && target.folder != book.folderId) {
           await _change(
             (library) =>
@@ -972,6 +1002,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       onNewFolder: (id) => _editFolder(parentId: id),
       onEditFolder: (folder) => _editFolder(folder: folder),
       onRenameFolder: (folder) => _editFolder(folder: folder, renameOnly: true),
+      onMoveFolder: _moveFolder,
       onDeleteFolder: _deleteFolder,
       onSettings: _settings,
     );

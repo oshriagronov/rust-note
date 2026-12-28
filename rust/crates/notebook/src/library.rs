@@ -193,6 +193,19 @@ impl Library {
         })
     }
 
+    pub fn move_folder(&self, id: &str, parent_id: Option<String>) -> Result<bool, StoreError> {
+        self.update_workspace(|workspace| {
+            workspace.check_folder(parent_id.as_deref())?;
+            let folder = workspace
+                .folders
+                .get_mut(id)
+                .ok_or(StoreError::FolderNotFound)?;
+            // Workspace validation checks cycles and the depth of every descendant before publication.
+            folder.parent_id = parent_id;
+            Ok(())
+        })
+    }
+
     pub fn delete_folder(&self, id: &str, contents: FolderContents) -> Result<bool, StoreError> {
         let _lock = self.lock()?;
         let mut workspace = self.live_workspace()?;

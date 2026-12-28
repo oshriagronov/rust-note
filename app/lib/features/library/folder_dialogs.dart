@@ -398,16 +398,18 @@ class _FolderEditorState extends State<_FolderEditor> {
   }
 }
 
-Future<({String? folder})?> moveNotebookDialog(
+Future<({String? folder})?> moveDestinationDialog(
   BuildContext context,
-  WorkspaceBook book,
   List<LibraryFolder> folders, {
+  required String? current,
+  String? movingFolderId,
   required Future<List<LibraryFolder>> Function() createFolder,
 }) => showFadingPopup<({String? folder})>(
   context: context,
   dialog: true,
   builder: (_) => _DestinationPicker(
-    current: book.folderId,
+    current: current,
+    movingFolderId: movingFolderId,
     folders: folders,
     createFolder: createFolder,
   ),
@@ -416,10 +418,12 @@ Future<({String? folder})?> moveNotebookDialog(
 class _DestinationPicker extends StatefulWidget {
   const _DestinationPicker({
     required this.current,
+    required this.movingFolderId,
     required this.folders,
     required this.createFolder,
   });
   final String? current;
+  final String? movingFolderId;
   final List<LibraryFolder> folders;
   final Future<List<LibraryFolder>> Function() createFolder;
   @override
@@ -482,8 +486,11 @@ class _DestinationPickerState extends State<_DestinationPicker> {
   @override
   Widget build(BuildContext context) {
     String l(String en, String he) => libraryLabel(context, en, he);
+    final movingFolder = widget.movingFolderId;
     final children = <String?, List<LibraryFolder>>{};
     for (final f in folders) {
+      // Omitting this edge also makes all descendants unreachable from the root.
+      if (f.id == movingFolder) continue;
       (children[f.parentId] ??= []).add(f);
     }
     for (final list in children.values) {
@@ -506,7 +513,9 @@ class _DestinationPickerState extends State<_DestinationPicker> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  l('Select a folder', 'בחירת תיקייה'),
+                  movingFolder == null
+                      ? l('Select a folder', 'בחירת תיקייה')
+                      : l('Move folder', 'העברת תיקייה'),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 22,
@@ -559,7 +568,10 @@ class _DestinationPickerState extends State<_DestinationPicker> {
                               const SizedBox(width: 24),
                               Expanded(
                                 child: Text(
-                                  folder?.name ?? l('Unfiled', 'ללא תיקייה'),
+                                  folder?.name ??
+                                      (movingFolder == null
+                                          ? l('Unfiled', 'ללא תיקייה')
+                                          : l('Top level', 'רמה ראשית')),
                                   style: const TextStyle(fontSize: 16),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
