@@ -15,6 +15,8 @@ class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
     required this.notebooks,
     required this.folders,
+    required this.childFolders,
+    required this.onOpenFolder,
     required this.view,
     required this.thumbnail,
     required this.onOpen,
@@ -26,6 +28,8 @@ class NotebookGallery extends StatelessWidget {
 
   final List<WorkspaceBook> notebooks;
   final List<LibraryFolder> folders;
+  final List<LibraryFolder> childFolders;
+  final ValueChanged<LibraryFolder> onOpenFolder;
   final NotebookView view;
   final Future<NotebookThumbnail> Function(WorkspaceBook) thumbnail;
   final ValueChanged<WorkspaceBook> onOpen;
@@ -40,7 +44,7 @@ class NotebookGallery extends StatelessWidget {
     final textScaler = MediaQuery.textScalerOf(context);
     final headerHeight = math.max(52.0, textScaler.scale(22) + 16);
     final footerHeight = math.max(40.0, textScaler.scale(18) + 14);
-    Widget item(BuildContext context, int index) {
+    Widget notebookItem(BuildContext context, int index) {
       final book = notebooks[index];
       return _NotebookTile(
         key: ValueKey(book.id),
@@ -57,41 +61,66 @@ class NotebookGallery extends StatelessWidget {
 
     // Let the last notebook scroll clear of the floating create button.
     const padding = EdgeInsetsDirectional.fromSTEB(20, 8, 20, 88);
-    return grid
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 12.0;
-              final availableWidth = math.max(
-                0.0,
-                constraints.maxWidth - padding.horizontal,
-              );
-              final columns = math.max(
-                1,
-                ((availableWidth + spacing) / (250 + spacing)).ceil(),
-              );
-              final paperSize =
-                  (availableWidth - spacing * (columns - 1)) / columns;
-              return GridView.builder(
-                key: PageStorageKey((location, view)),
-                padding: padding,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisExtent: headerHeight + paperSize + footerHeight,
-                  crossAxisSpacing: spacing,
-                  mainAxisSpacing: spacing,
-                ),
-                itemCount: notebooks.length,
-                itemBuilder: item,
-              );
-            },
-          )
-        : ListView.separated(
-            key: PageStorageKey((location, view)),
+    return CustomScrollView(
+      key: PageStorageKey((location, view)),
+      slivers: [
+        if (childFolders.isNotEmpty)
+          SliverPadding(
+            padding: padding.copyWith(bottom: notebooks.isEmpty ? 88 : 16),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 60,
+                mainAxisExtent: 48,
+                mainAxisSpacing: 6,
+              ),
+              itemCount: childFolders.length,
+              itemBuilder: (context, index) {
+                final folder = childFolders[index];
+                return InkResponse(
+                  key: ValueKey(('folder', folder.id)),
+                  onTap: interactive ? () => onOpenFolder(folder) : null,
+                  child: Center(
+                    child: FolderBadge(folder: folder, diameter: 28),
+                  ),
+                );
+              },
+            ),
+          ),
+        if (notebooks.isNotEmpty)
+          SliverPadding(
             padding: padding,
-            itemCount: notebooks.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
-            itemBuilder: item,
-          );
+            sliver: grid
+                ? SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      const spacing = 12.0;
+                      final width = constraints.crossAxisExtent;
+                      final columns = math.max(
+                        1,
+                        ((width + spacing) / (250 + spacing)).ceil(),
+                      );
+                      final paperSize =
+                          (width - spacing * (columns - 1)) / columns;
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent:
+                              headerHeight + paperSize + footerHeight,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
+                        ),
+                        itemCount: notebooks.length,
+                        itemBuilder: notebookItem,
+                      );
+                    },
+                  )
+                : SliverList.separated(
+                    itemCount: notebooks.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: notebookItem,
+                  ),
+          ),
+      ],
+    );
   }
 }
 
