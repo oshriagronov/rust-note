@@ -43,7 +43,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
-| RN-268 | In progress | Let contributors without a Mac test a branch on iPad. Build an unsigned IPA on a GitHub Mac for each push to a branch other than `main` and download it through [scripts/build-device.sh](../scripts/build-device.sh). Builds on RN-229. | Push to a branch and verify that the workflow builds the IPA without creating a release. On Linux, verify that the script downloads the build of the pushed commit, replaces the previous IPA and deletes the copy on GitHub. Verify that documentation-only pushes and `main` do not start a build, and that uncommitted or unpushed changes are rejected. [Verification](#rn-268-ipad-test-builds) |
 
 ## Active task details
 
@@ -59,12 +58,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.
-
-### RN-268 iPad test builds
-
-- A push to RN-268 built the unsigned IPA on a GitHub Mac in under 7 minutes without creating a release. On Linux, `./scripts/build-device.sh ios` replaced an existing file with the 13.6 MB IPA and deleted the copy on GitHub. The package reports app ID `org.rustnote.rustNote` and the version in `app/pubspec.yaml`.
-- The script rejected uncommitted and unpushed changes. It kept the previous IPA when GitHub had no Mac available and the first build failed.
-- Installing the IPA on an iPad is untested.
 
 ### RN-242 notebook audio
 
@@ -178,6 +171,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 | RN-230 | Done | Prepare and publish Rust Note's own SideStore source, with an app listing and release IPA linked to the artifacts produced by RN-229. Automate source metadata updates for each app release and document how to add the source, install and update Rust Note. Depends on RN-229. | Validate the publicly accessible source against the SideStore source format and check its app metadata, version, minimum OS, download URL and IPA size against the release artifact. Add the source in SideStore on an iPad, install and update the app using the user's own signing identity, and verify existing notebook data remains available. Document signing, refresh and device requirements and record the device and results. A free Apple account remains sufficient for the SideStore installation path. [Verification](#rn-230-sidestore-source) |
 | RN-102 | Done | Verify test builds and collect repeatable baselines on the Android tablet emulator and iPad simulator. | Verify launch, app icon, offline relaunch, and both orientations. Record the simulated model, OS, and build mode, along with frame timings, stroke commit timing, and memory where supported. [App icon verification](#rn-102-app-icon-verification) · [Baseline](#simulated-performance-baseline) |
 | RN-247 | Done | Run routine checks through [scripts/check.sh](../scripts/check.sh) and direct AI contributors to read full logs only for failed steps. | Verify concise output, local logs, nonzero failure status, focused host checks, pre-merge sequencing, backup transfers and benchmark summaries. [Verification](#rn-247-local-check-runner) |
+| RN-268 | Done | Let contributors without a Mac test a branch on iPad. Build an unsigned IPA on a GitHub Mac for each push to a branch other than `main` and download it through [scripts/build-device.sh](../scripts/build-device.sh). Builds on RN-229. | Push to a branch and verify that the workflow builds the IPA without creating a release. On Linux, verify that the script downloads the build of the pushed commit, replaces the previous IPA and deletes the copy on GitHub. Verify that documentation-only pushes and `main` do not start a build, and that uncommitted or unpushed changes are rejected. [Verification](#rn-268-ipad-test-builds) |
 
 </details>
 
@@ -329,6 +323,15 @@ Host verification covers stable-version selection, current-version handling, pla
 On the Android 15 tablet emulator, two debug APKs used the isolated `org.rustnote.rust_note.update_test` app ID and the same debug signing key. A local fixture served GitHub-style release metadata and the full 0.16.2 APK. The APK downloaded from About matched the fixture byte-for-byte. Android asked for install-source permission and opened its system update confirmation. Canceling left 0.16.1 installed and preserved the notebook. Retrying and confirming upgraded to 0.16.2, with the installation timestamp preserved. The notebook reopened with both pen strokes visible, and its manifest and stroke files matched their pre-update checksums. The isolated Android 15 tablet emulator suite and the iPad Air 11-inch simulator suite on iPadOS 27.0 each passed all 37 integration tests. A physical iPad SideStore handoff remains pending.
 
 The project owner requested marking RN-245 done. The physical iPad SideStore handoff has not been verified in the recorded results.
+
+### RN-268 iPad test builds
+
+Each push to a branch other than `main` makes the [iPad test build](../.github/workflows/ios-test-build.yml) workflow build an unsigned IPA on a GitHub Mac. Documentation-only pushes are skipped, a newer push cancels the branch's running build, and nothing is released. On Linux, `./scripts/build-device.sh ios` waits for the build of the pushed commit, replaces `dist/device-tests/rust-note-ipados.ipa` and deletes the copy on GitHub.
+
+- A [push to RN-268](https://github.com/oshriagronov/rust-note/actions/runs/52384573474) built the IPA without creating a release. The script downloaded it in under 7 minutes, replaced an existing file with the 13.6 MB IPA and left no copy on GitHub. The package reports app ID `org.rustnote.rustNote` and the version in `app/pubspec.yaml`.
+- With the copy on GitHub gone, running the script again rebuilt the same commit and replaced the previous IPA. The successful rebuild took 6 minutes. Earlier attempts failed only because GitHub had no Mac available within 15 minutes, and the script kept the previous IPA each time.
+- The script rejected uncommitted and unpushed changes. A documentation-only push started no build.
+- Installing the IPA on an iPad is untested. The app code is unchanged, so no Android emulator or iPad simulator checks were run.
 
 ### RN-247 local check runner
 
