@@ -59,6 +59,7 @@ class _Library extends Fake implements NotebookLibrary {
     notebooks: [
       WorkspaceBook(
         id: 'one',
+        folderId: 'school',
         title: 'Algebra',
         favorite: false,
         createdMs: 1,
@@ -67,7 +68,11 @@ class _Library extends Fake implements NotebookLibrary {
         pageCount: 1,
       ),
     ],
-    folders: [],
+    folders: [
+      LibraryFolder(id: 'school', name: 'School'),
+      LibraryFolder(id: 'math', name: 'Math', parentId: 'school'),
+      LibraryFolder(id: 'lab', name: 'Lab', parentId: 'math'),
+    ],
     unreadableNotebooks: 0,
     preferences: LocalPreferences(
       appearance: AppearanceMode.light,
@@ -111,6 +116,50 @@ Future<_Library> _startOpening(
 }
 
 void main() {
+  testWidgets('browse and search immediate folder contents', (tester) async {
+    final library = _Library();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryScreen(open: () async => library, onPreferences: (_) {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder tile(String id) => find.byKey(ValueKey(('folder', id)));
+    expect(tile('school'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('folder-school')));
+    await tester.pumpAndSettle();
+    expect(find.text('Algebra'), findsOneWidget);
+    expect(tile('math'), findsOneWidget);
+    expect(
+      find.descendant(of: tile('math'), matching: find.text('Math')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: tile('math'), matching: find.byType(Card)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: tile('math'), matching: find.text('M')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getBottomLeft(tile('math')).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('one'))).dy),
+    );
+    expect(tile('lab'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'MATH');
+    await tester.pumpAndSettle();
+    expect(find.text('Algebra'), findsNothing);
+    await tester.tap(tile('math'));
+    await tester.pumpAndSettle();
+    await tester.tap(tile('lab'));
+    await tester.pumpAndSettle();
+    expect(find.text('This folder is empty'), findsOneWidget);
+    await tester.tap(find.byTooltip('Open parent folder'));
+    await tester.pumpAndSettle();
+    expect(tile('lab'), findsOneWidget);
+  });
+
   testWidgets('editor replaces loading paper on the same route', (
     tester,
   ) async {

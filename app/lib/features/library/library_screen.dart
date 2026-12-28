@@ -935,6 +935,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
       }
     }
+    void openFolder(LibraryFolder folder) {
+      _scaffold.currentState?.closeDrawer();
+      setState(() {
+        _folder = folder;
+        if (folder.parentId case final parentId?) _expanded.add(parentId);
+      });
+    }
+
     final sidebar = LibrarySidebar(
       notebookCounts: notebookCounts,
       folders: workspace.folders,
@@ -949,10 +957,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           _filter = filter;
         });
       },
-      onFolder: (folder) {
-        _scaffold.currentState?.closeDrawer();
-        setState(() => _folder = folder);
-      },
+      onFolder: openFolder,
       onExpansionChanged: (ids) => setState(() {
         _expanded
           ..clear()
@@ -965,6 +970,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
       onSettings: _settings,
     );
     final books = _visibleBooks(workspace, preferences);
+    final selectedFolder = _folder;
+    final query = _search.text.trim().toLowerCase();
+    final childFolders =
+        workspace.folders
+            .where(
+              (folder) =>
+                  selectedFolder != null &&
+                  folder.parentId == selectedFolder.id &&
+                  folder.name.toLowerCase().contains(query),
+            )
+            .toList()
+          ..sort((a, b) {
+            final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            if (byName == 0) return a.id.compareTo(b.id);
+            return preferences.sortBy == NotebookSort.name &&
+                    !preferences.ascending
+                ? -byName
+                : byName;
+          });
+    final parent = workspace.folders
+        .where((folder) => folder.id == selectedFolder?.parentId)
+        .firstOrNull;
     final location = _folder?.id ?? _filter.name;
     final heading = _folder?.name ?? _filter.label(context);
 
@@ -1068,6 +1095,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             onPressed: () =>
                                 _scaffold.currentState?.openDrawer(),
                           ),
+                        if (parent != null)
+                          IconButton(
+                            tooltip: _label(
+                              'Open parent folder',
+                              'פתיחת תיקיית האב',
+                            ),
+                            icon: const BackButtonIcon(),
+                            onPressed: _busy ? null : () => openFolder(parent),
+                          ),
                         Expanded(
                           child: Text(
                             heading,
@@ -1156,19 +1192,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                     ),
                   Expanded(
-                    child: books.isEmpty
+                    child: books.isEmpty && childFolders.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(24),
                               child: Text(
                                 _search.text.trim().isNotEmpty
                                     ? _label(
-                                        'No matching notebooks',
-                                        'לא נמצאו מחברות תואמות',
+                                        selectedFolder == null
+                                            ? 'No matching notebooks'
+                                            : 'No matching items',
+                                        selectedFolder == null
+                                            ? 'לא נמצאו מחברות תואמות'
+                                            : 'לא נמצאו פריטים תואמים',
                                       )
                                     : _label(
-                                        'No notebooks here yet',
-                                        'אין כאן מחברות עדיין',
+                                        selectedFolder == null
+                                            ? 'No notebooks here yet'
+                                            : 'This folder is empty',
+                                        selectedFolder == null
+                                            ? 'אין כאן מחברות עדיין'
+                                            : 'התיקייה ריקה',
                                       ),
                                 style: theme.textTheme.bodyLarge?.copyWith(
                                   color: colors.onSurfaceVariant,
@@ -1179,6 +1223,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           )
                         : NotebookGallery(
                             notebooks: books,
+                            childFolders: childFolders,
+                            onOpenFolder: (folder) {
+                              _search.clear();
+                              openFolder(folder);
+                            },
                             folders: workspace.folders,
                             view: preferences.view,
                             thumbnail: _thumbnail,
