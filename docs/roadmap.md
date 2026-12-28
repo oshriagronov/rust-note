@@ -43,7 +43,7 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
-| RN-268 | In progress | Let contributors without a Mac test a branch on iPad. Build an unsigned IPA on a GitHub Mac for each push to a branch other than `main` and download it through [scripts/build-device.sh](../scripts/build-device.sh). Builds on RN-229. | Push to a branch and verify that the workflow builds the IPA without creating a release. On Linux, verify that the script downloads the build of the pushed commit, replaces the previous IPA and deletes the copy on GitHub. Verify that documentation-only pushes and `main` do not start a build, and that uncommitted or unpushed changes are rejected. |
+| RN-268 | In progress | Let contributors without a Mac test a branch on iPad. Build an unsigned IPA on a GitHub Mac for each push to a branch other than `main` and download it through [scripts/build-device.sh](../scripts/build-device.sh). Builds on RN-229. | Push to a branch and verify that the workflow builds the IPA without creating a release. On Linux, verify that the script downloads the build of the pushed commit, replaces the previous IPA and deletes the copy on GitHub. Verify that documentation-only pushes and `main` do not start a build, and that uncommitted or unpushed changes are rejected. [Verification](#rn-268-ipad-test-builds) |
 
 ## Active task details
 
@@ -59,6 +59,12 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.
+
+### RN-268 iPad test builds
+
+- A push to RN-268 built the unsigned IPA on a GitHub Mac in under 7 minutes without creating a release. On Linux, `./scripts/build-device.sh ios` replaced an existing file with the 13.6 MB IPA and deleted the copy on GitHub. The package reports app ID `org.rustnote.rustNote` and the version in `app/pubspec.yaml`.
+- The script rejected uncommitted and unpushed changes. It kept the previous IPA when GitHub had no Mac available and the first build failed.
+- Installing the IPA on an iPad is untested.
 
 ### RN-242 notebook audio
 
