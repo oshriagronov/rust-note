@@ -63,7 +63,7 @@ class NotebookGallery extends StatelessWidget {
                     alignment: const Alignment(0, 0.125),
                     child: FolderBadge(
                       folder: folder,
-                      diameter: grid ? 60 : 30,
+                      diameter: grid ? 28 : 18,
                     ),
                   ),
                 ),
