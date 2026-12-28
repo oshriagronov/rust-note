@@ -1,0 +1,102 @@
+name: Google Play bundle preview
+
+on:
+  push:
+    paths:
+      - '.github/workflows/play.yml'
+      - 'scripts/*play*'
+  pull_request:
+    paths:
+      - '.github/workflows/play.yml'
+      - 'scripts/*play*'
+      - 'app/android/app/**'
+      - 'app/lib/platform/app_updates.dart'
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign a verified release tag with the Play upload key
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  RUST_VERSION: '1.99.1'
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build appbundle --release --target-platform android-arm64 --dart-define=RN_PLAY=true
+      - run: git diff --exit-code -- pubspec.lock
+      - run: python3 ../scripts/check-play-bundle.py
+      - name: Validate bundle and generated APK alignment
+        shell: bash
+        run: |
+          bundle="$PWD/build/app/outputs/bundle/release/app-release.aab"
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | sha256sum -c -
+          java -jar bundletool.jar validate --bundle="$bundle"
+          java -jar bundletool.jar build-apks --bundle="$bundle" --output=test.apks
+          unzip -q test.apks 'splits/*.apk'
+          for apk in splits/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: play-preview-unsigned
+          path: app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  sign:
+    if: inputs.sign && startsWith(github.ref, 'refs/tags/v')
+    needs: bundle
+    runs-on: ubuntu-24.04
+    environment: play-upload
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check-release-tag.sh "$GITHUB_REF_NAME"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: play-preview-unsigned
+          path: preview
+      - run: scripts/sign-play-bundle.sh preview/app-release.aab "rust-note-$GITHUB_REF_NAME.aab"
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_PASSWORD: ${{ secrets.PLAY_UPLOAD_PASSWORD }}
+          PLAY_UPLOAD_ALIAS: ${{ secrets.PLAY_UPLOAD_ALIAS }}
+          PLAY_UPLOAD_SHA256: ${{ vars.PLAY_UPLOAD_SHA256 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: play-upload-signed
+          path: rust-note-*.aab
+          if-no-files-found: error

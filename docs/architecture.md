@@ -129,9 +129,11 @@ Canvas PDF export uses one page around the committed drawing. Rust measures visi
 
 ## App updates
 
-Settings → About checks the public stable GitHub release against the installed version. Automatic checks are opt-in, run after the library opens, and make at most one attempt per day. Update preferences live in platform app settings. Notebook processing and storage remain independent of release checks.
+Only direct Android APKs expose the updater. Settings → About checks the public stable GitHub release against the installed version. Automatic checks are opt-in, run after the library opens, and make at most one attempt per day. Update preferences live in platform app settings. Notebook processing and storage remain independent of release checks.
 
-Android downloads the official APK into private cache, checks its size, then checks the package ID, build number and signing certificate before handing a read-only URI to the system installer. The user grants install-source permission if needed and confirms the update in Android. iPadOS hands the release IPA to SideStore and opens the iPad setup guide if the SideStore link cannot be opened.
+Android downloads the official APK into private cache, checks its size, then checks the package ID, build number and signing certificate before handing a read-only URI to the system installer. The user grants install-source permission if needed and confirms the update in Android. iPadOS and Google Play builds skip checks at startup and omit update controls even with saved opt-in preferences. SideStore can still refresh the IPA externally.
+
+The Flutter build flag `RN_PLAY=true` also selects the Android Play source directory in Gradle. Play excludes the native APK installer and its cache path. The Play release manifest removes network and package installation permissions. Notebook storage and the application ID remain unchanged.
 
 ## Technical risks and decisions
 
