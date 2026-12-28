@@ -170,7 +170,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-248 library backup
 
-The editor’s Share → Note action exports a single editable `.note` file. The library’s Import notebook action also accepts earlier single-notebook `.rustnote` files. The notebook menu omits export. Settings uses `.rustnote` for the whole library. The host suites, isolated Galaxy Tab S9 debug suite and iPad Air simulator suite passed after this change. Both tablet suites verified the menu removal, shared filename, cancelled import, editable import beside a damaged original, paper, ink, undo and redo using simulated picker and share destinations.
+The editor’s Share → Note action exports a single editable `.note` file. The library’s + → Import action handles PDF, PPTX and `.note` files and also accepts earlier single-notebook `.rustnote` files. The notebook menu omits export. Settings uses `.rustnote` for the whole library. The host suites, isolated Galaxy Tab S9 debug suite and iPad Air simulator suite passed after this change. Both tablet suites verified the menu removal, shared filename, cancelled import, editable import beside a damaged original, paper, ink, undo and redo using simulated picker and share destinations.
 
 Host coverage includes duplicate names, favorites, empty libraries and folders, deleted item exclusion, PDF members, picker cancellation, corruption of a later member, interrupted publication and a full 48 MiB test volume. Device acceptance uses the connected Galaxy Tab S9 in the isolated test package instead of the emulator, plus the iPad simulator.
 

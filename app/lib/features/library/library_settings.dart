@@ -858,12 +858,30 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       final file = await openFile(
         acceptedTypeGroups: const [
           XTypeGroup(
-            mimeTypes: ['*/*'],
-            uniformTypeIdentifiers: ['public.data'],
+            extensions: ['rustnote'],
+            mimeTypes: ['application/octet-stream', 'application/zip'],
+            uniformTypeIdentifiers: ['org.rustnote.notebook-backup'],
           ),
         ],
       );
       if (file == null || !mounted) return;
+      final name = file.name.toLowerCase();
+      // Some Android providers rename .rustnote files using their MIME type.
+      if (!name.endsWith('.rustnote') &&
+          !(Platform.isAndroid &&
+              (name.endsWith('.zip') || name.endsWith('.bin')))) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                'Choose a .rustnote library backup. To import a notebook, use + → Import.',
+                'יש לבחור גיבוי ספרייה מסוג ‎.rustnote. לייבוא מחברת יש לבחור ב־+ ואז בייבוא.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       final durable = await widget.library.restoreLibrary(source: file.path);
       final state = await widget.library.workspace();
       if (!mounted) return;
@@ -905,8 +923,8 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         title: Text(label('Restore library', 'שחזור הספרייה')),
         subtitle: Text(
           label(
-            'Add copies from a library backup made on Android or iPad. Existing notebooks and folders stay unchanged.',
-            'הוספת עותקים מגיבוי ספרייה שנוצר באנדרואיד או באייפד. המחברות והתיקיות הקיימות יישארו ללא שינוי.',
+            'Add copies from a .rustnote library backup made on Android or iPad. Existing notebooks and folders stay unchanged.',
+            'הוספת עותקים מגיבוי ספרייה מסוג ‎.rustnote שנוצר באנדרואיד או באייפד. המחברות והתיקיות הקיימות יישארו ללא שינוי.',
           ),
         ),
         onTap: _busy || _saving ? null : _restoreLibrary,

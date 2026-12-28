@@ -952,13 +952,13 @@ void main() {
       );
       expect(find.text('Field notes'), findsNothing);
 
-      final restore = find.byTooltip('Import notebook');
-      await _tap(tester, restore);
+      expect(find.byTooltip('Import notebook'), findsNothing);
+      await _pickImport(tester);
       await _waitFor(tester, _enabledNewNotebook());
       expect(find.text('Field notes'), findsNothing);
 
       picker.selection = backup;
-      await _tap(tester, restore);
+      await _pickImport(tester);
       await _waitFor(tester, find.text('Field notes'));
       await _tap(tester, find.text('Field notes'));
       await _waitFor(tester, _canvas);
@@ -3939,6 +3939,28 @@ void main() {
       restored.dispose();
       reopened.dispose();
       check.dispose();
+
+      final selector = FileSelectorPlatform.instance;
+      final picker = _FilePicker();
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = selector);
+      await _launch(tester, _app(scratch));
+      for (final file in [pdf, pptx]) {
+        picker.selection = file;
+        await _pickImport(tester);
+        await _waitUntil(
+          tester,
+          () => _editor.evaluate().isNotEmpty,
+          attempts: 800,
+        );
+        await tester.pumpAndSettle();
+        final imported = tester.widget<EditorScreen>(_editor).controller;
+        expect(imported.page.title, 'sample');
+        expect(imported.pageCount, 2);
+        expect(imported.committed.value, hasLength(1));
+        await _returnToLibrary(tester);
+      }
+      await _unmount(tester);
     },
   );
 
@@ -5837,6 +5859,11 @@ Finder _enabledNewNotebook([String title = 'New notebook']) => find
           widget.onPressed != null,
     )
     .hitTestable();
+
+Future<void> _pickImport(WidgetTester tester) async {
+  await _tap(tester, _enabledNewNotebook());
+  await _tap(tester, find.widgetWithText(ElevatedButton, 'Import'));
+}
 
 Future<void> _returnToLibrary(
   WidgetTester tester, {

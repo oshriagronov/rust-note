@@ -3,12 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../popup_menu.dart';
 import 'library_settings.dart';
 
-enum NotebookType { pages, canvas }
+enum CreationAction { pages, canvas, importFile }
 
 class NotebookCreationButton extends StatefulWidget {
   const NotebookCreationButton({super.key, required this.onSelected});
 
-  final ValueChanged<NotebookType>? onSelected;
+  final ValueChanged<CreationAction>? onSelected;
 
   @override
   State<NotebookCreationButton> createState() => _NotebookCreationButtonState();
@@ -18,7 +18,7 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
   final _anchor = LayerLink();
 
   Future<void> _choose(BuildContext context) async {
-    final type = await showFadingPopup<NotebookType>(
+    final type = await showFadingPopup<CreationAction>(
       context: context,
       builder: (context) => CompositedTransformFollower(
         link: _anchor,
@@ -40,13 +40,19 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
               children: [
                 _action(
                   context,
-                  NotebookType.canvas,
+                  CreationAction.importFile,
+                  Icons.file_open_outlined,
+                  libraryLabel(context, 'Import', 'ייבוא'),
+                ),
+                _action(
+                  context,
+                  CreationAction.canvas,
                   Icons.border_outer,
                   libraryLabel(context, 'Infinite canvas', 'קנבס אינסופי'),
                 ),
                 _action(
                   context,
-                  NotebookType.pages,
+                  CreationAction.pages,
                   Icons.edit_square,
                   libraryLabel(context, 'Create Note', 'יצירת מחברת'),
                 ),
@@ -61,12 +67,12 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
 
   Widget _action(
     BuildContext context,
-    NotebookType type,
+    CreationAction type,
     IconData icon,
     String label,
   ) {
     final colors = Theme.of(context).colorScheme;
-    final pages = type == NotebookType.pages;
+    final pages = type == CreationAction.pages;
     return ElevatedButton.icon(
       onPressed: () => Navigator.pop(context, type),
       style: ElevatedButton.styleFrom(

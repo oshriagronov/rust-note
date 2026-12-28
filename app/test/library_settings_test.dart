@@ -11,6 +11,7 @@ class _Library extends Fake implements NotebookLibrary {}
 
 class _CancelPicker extends FileSelectorPlatform {
   bool opened = false;
+  XFile? selection;
   @override
   Future<XFile?> openFile({
     List<XTypeGroup>? acceptedTypeGroups,
@@ -18,7 +19,7 @@ class _CancelPicker extends FileSelectorPlatform {
     String? confirmButtonText,
   }) async {
     opened = true;
-    return null;
+    return selection;
   }
 }
 
@@ -76,6 +77,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(picker.opened, isTrue);
     expect(find.byType(SnackBar), findsNothing);
+    picker.selection = XFile('Shared.note');
+    await tester.tap(find.text('Restore library'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('use + → Import'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
     expect(find.text('Check for new version automatically'), findsOneWidget);

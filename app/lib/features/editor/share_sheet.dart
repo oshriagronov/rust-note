@@ -188,8 +188,8 @@ class _ShareSheetState extends State<ShareSheet> {
             if (type == ExportFileType.note)
               Text(
                 label(
-                  'Share an editable .note file with its editing history. Import it in Rust Note on Android or iPad.',
-                  'שיתוף קובץ ‎.note לעריכה עם היסטוריית העריכה. אפשר לייבא אותו ל־Rust Note באנדרואיד או באייפד.',
+                  'Share an editable .note file with its editing history. Open it from the library with + → Import.',
+                  'שיתוף קובץ ‎.note לעריכה עם היסטוריית העריכה. בספרייה יש ללחוץ על + ואז על ייבוא.',
                 ),
               ),
             if (!widget.canvas)
