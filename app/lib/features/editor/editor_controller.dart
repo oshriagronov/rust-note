@@ -668,8 +668,24 @@ class EditorController extends ChangeNotifier {
   void move(PointerMoveEvent event, Offset pagePosition) {
     final stroke = _active;
     if (stroke == null || event.pointer != stroke.pointer) return;
-    // Once corrected, even lift-off drift must leave the fitted geometry intact.
-    if (stroke.correctedPreview != null) return;
+    if (stroke.correctedPreview != null) {
+      if (stroke.adjustableLine case final line?) {
+        if (!stroke.adjustingLine && !_moved(event)) return;
+        final tip = Offset(
+          pagePosition.dx.clamp(0.0, stroke.pageSize.width),
+          pagePosition.dy.clamp(0.0, stroke.pageSize.height),
+        );
+        if ((tip - Offset(line.start.x, line.start.y)).distance * _scale < 3) {
+          return;
+        }
+        // Ignore hold jitter until the user starts dragging, then follow fine adjustments.
+        stroke.adjustingLine = true;
+        if (_applyGeometry(stroke, _adjustLine(stroke, line, tip))) {
+          _updatePreview();
+        }
+      }
+      return;
+    }
     final added = stroke.add(event, pagePosition);
     if (stroke.tool == WritingTool.eraser) {
       if (added) _extendEraser(stroke);
@@ -682,6 +698,34 @@ class EditorController extends ChangeNotifier {
       if (added) _scheduleHold(stroke, pagePosition);
     }
     _updatePreview();
+  }
+
+  ShapeInput _adjustLine(StrokeCapture stroke, ShapeInput line, Offset tip) {
+    final (a, b) = snapLine(
+      Offset(line.start.x, line.start.y),
+      tip,
+      paper,
+      stroke.pageSize,
+      _scale,
+    );
+    return ShapeInput(
+      kind: ShapeKind.line,
+      start: EraserPoint(x: a.dx, y: a.dy),
+      end: EraserPoint(x: b.dx, y: b.dy),
+      width: line.width,
+      brush: line.brush,
+      opacity: line.opacity,
+      rgb: line.rgb,
+    );
+  }
+
+  bool _applyGeometry(StrokeCapture stroke, ShapeInput shape) {
+    if (stroke.line == StrokeLine.dotted || stroke.line == StrokeLine.dashed) {
+      return stroke.correctOutline(shapeOutline(shape), shape.width);
+    }
+    stroke.correction = shape;
+    stroke.correctedPreview = shapePreview(shape);
+    return true;
   }
 
   void _scheduleHold(StrokeCapture stroke, Offset position) {
@@ -743,16 +787,18 @@ class EditorController extends ChangeNotifier {
       switch (fit) {
         case null:
           return;
-        case GeometryFit(:final shape):
-          if (input.line == StrokeLine.dotted ||
-              input.line == StrokeLine.dashed) {
-            if (!stroke.correctOutline(shapeOutline(shape), shape.width)) {
-              return;
-            }
-          } else {
-            stroke.correction = shape;
-            stroke.correctedPreview = shapePreview(shape);
+        case GeometryFit(shape: final geometry):
+          var result = geometry;
+          // A smart highlight belongs to its PDF text band.
+          if (shape == null && geometry.kind == ShapeKind.line) {
+            stroke.adjustableLine = geometry;
+            result = _adjustLine(
+              stroke,
+              geometry,
+              Offset(geometry.end.x, geometry.end.y),
+            );
           }
+          if (!_applyGeometry(stroke, result)) return;
         case OutlineFit(:final points, :final width):
           if (!stroke.correctOutline(points, width)) return;
       }

@@ -1798,7 +1798,10 @@ void main() {
       final scratch = await _scratch();
       final library = await openLibraryIn(scratch.path);
       const title = 'Basic shapes';
-      await library.create(title: title);
+      final created = await library.create(title: title);
+      final book = await library.openNotebook(id: created.entry.id);
+      await book.setPaper(pageId: 1, paper: PagePaper.grid);
+      book.dispose();
       library.dispose();
       final app = _app(scratch);
       await _launch(tester, app);
@@ -1824,8 +1827,22 @@ void main() {
         final mark = controller.preview.value.single;
         final preview = mark.path;
         expect(mark.paint.strokeWidth, closeTo(controller.width, .001));
-        await pen.moveBy(const Offset(15, 24));
-        expect(controller.preview.value.single, same(mark));
+        if (points.length == 2 || controller.tool == WritingTool.highlighter) {
+          expect(preview.getBounds().height, 0);
+          await pen.moveBy(const Offset(15, 40));
+          expect(
+            controller.preview.value.single.path.getBounds().height,
+            greaterThan(0),
+          );
+          await pen.moveTo(center + points.last);
+          expect(
+            controller.preview.value.single.path.getBounds(),
+            preview.getBounds(),
+          );
+        } else {
+          await pen.moveBy(const Offset(15, 24));
+          expect(controller.preview.value.single, same(mark));
+        }
         expect(controller.committed.value, hasLength(count));
         await pen.up();
         await _waitUntil(tester, () => controller.canReopen);
@@ -1841,7 +1858,7 @@ void main() {
 
       // TestGesture defaults to full pressure, which masks a snap to maximum width.
       controller.selectWidth(6);
-      const start = Offset(120, 200), end = Offset(260, 200);
+      const start = Offset(120, 194), end = Offset(260, 194);
       const stylus = PointerDeviceKind.stylus;
       controller.start(
         const PointerDownEvent(
@@ -1878,6 +1895,15 @@ void main() {
         controller.committed.value.single.bounds.height,
         closeTo(drawnWidth, .001),
       );
+
+      final snapped = controller.committed.value.single.bounds;
+      expect(snapped.center.dy, closeTo(192, .001));
+      await _tap(tester, find.byTooltip('Undo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.committed.value, isEmpty);
+      await _tap(tester, find.byTooltip('Redo'));
+      await _waitUntil(tester, () => controller.canReopen);
+      expect(controller.committed.value.single.bounds, snapped);
 
       final line = await hold(const [Offset(-80, -95), Offset(80, -90)]);
       expect(line.computeMetrics().single.isClosed, isFalse);
@@ -1933,6 +1959,7 @@ void main() {
         reopened.committed.value.first.bounds.height,
         closeTo(drawnWidth, .001),
       );
+      expect(reopened.committed.value.first.bounds, snapped);
       expect(reopened.committed.value.last.bounds, savedHighlight.bounds);
       expect(
         reopened.committed.value.last.paint.color,

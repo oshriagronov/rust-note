@@ -2,6 +2,9 @@ import 'dart:ui';
 
 import '../bridge/generated/api.dart';
 
+double paperLineSpacing(PagePaper paper) =>
+    paper == PagePaper.denseGrid ? 16 : 32;
+
 void paintPaper(Canvas canvas, Rect visible, PagePaper paper, {int? rgb}) {
   canvas.drawRect(
     visible,
@@ -30,7 +33,7 @@ void paintPaper(Canvas canvas, Rect visible, PagePaper paper, {int? rgb}) {
     canvas.restore();
     return;
   }
-  final spacing = paper == PagePaper.denseGrid ? 16.0 : 32.0;
+  final spacing = paperLineSpacing(paper);
   if (paper != PagePaper.blank) {
     for (
       var y = (visible.top / spacing).ceil() * spacing;
