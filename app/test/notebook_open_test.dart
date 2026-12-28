@@ -134,10 +134,13 @@ void main() {
       find.descendant(of: tile('math'), matching: find.text('Math')),
       findsNothing,
     );
-    final icon = find.descendant(
-      of: tile('math'),
-      matching: find.byIcon(Icons.folder_outlined),
+    expect(
+      find.descendant(of: tile('math'), matching: find.byType(Card)),
+      findsNothing,
     );
+    final icon = find
+        .descendant(of: tile('math'), matching: find.byType(CustomPaint))
+        .first;
     final badge = find.descendant(of: tile('math'), matching: find.text('M'));
     expect(tester.getRect(icon).contains(tester.getCenter(badge)), isTrue);
     expect(tester.getSize(icon).width, greaterThan(100));

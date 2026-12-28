@@ -47,27 +47,25 @@ class NotebookGallery extends StatelessWidget {
     Widget item(BuildContext context, int index) {
       if (index < childFolders.length) {
         final folder = childFolders[index];
-        return Card(
+        return InkWell(
           key: ValueKey(('folder', folder.id)),
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: interactive ? () => onOpenFolder(folder) : null,
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(Icons.folder_outlined, size: grid ? 192 : 88),
-                    Padding(
-                      padding: EdgeInsets.only(top: grid ? 16 : 8),
-                      child: FolderBadge(
-                        folder: folder,
-                        diameter: grid ? 60 : 30,
-                      ),
+          onTap: interactive ? () => onOpenFolder(folder) : null,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: CustomPaint(
+                painter: _FolderOutline(
+                  Theme.of(context).colorScheme.onSurface,
+                ),
+                child: SizedBox.square(
+                  dimension: grid ? 192 : 88,
+                  child: Align(
+                    alignment: const Alignment(0, 0.125),
+                    child: FolderBadge(
+                      folder: folder,
+                      diameter: grid ? 60 : 30,
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -126,6 +124,42 @@ class NotebookGallery extends StatelessWidget {
             itemBuilder: item,
           );
   }
+}
+
+class _FolderOutline extends CustomPainter {
+  const _FolderOutline(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Use a 24-unit icon canvas so the outline scales with the folder.
+    canvas.scale(size.width / 24, size.height / 24);
+    final outline = Path()
+      ..moveTo(4, 4)
+      ..lineTo(10, 4)
+      ..lineTo(12, 6)
+      ..lineTo(20, 6)
+      ..quadraticBezierTo(22, 6, 22, 8)
+      ..lineTo(22, 18)
+      ..quadraticBezierTo(22, 20, 20, 20)
+      ..lineTo(4, 20)
+      ..quadraticBezierTo(2, 20, 2, 18)
+      ..lineTo(2, 6)
+      ..quadraticBezierTo(2, 4, 4, 4)
+      ..close();
+    canvas.drawPath(
+      outline,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FolderOutline oldDelegate) => color != oldDelegate.color;
 }
 
 class _NotebookTile extends StatelessWidget {
