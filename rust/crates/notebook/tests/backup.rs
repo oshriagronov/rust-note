@@ -413,6 +413,8 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
     drop(store);
 
     let backup = host.path().join("saved.rustnote");
+    let all = host.path().join("all.rustnote");
+    library.export_library(&all, false).unwrap();
     library.export_backup(&book.id, &backup).unwrap();
     let saved_bytes = fs::read(&backup).unwrap();
     let mut store = library.open_notebook(&book.id).unwrap();
@@ -438,6 +440,7 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
     assert_eq!(store.notebook().strokes().len(), 1);
     assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
     expect_disk_full(library.restore_backup(&backup));
+    expect_disk_full(library.restore_library(&all));
     assert_eq!(library.list().unwrap(), std::slice::from_ref(&book));
     assert_eq!(fs::read(&backup).unwrap(), saved_bytes);
     drop(store);
@@ -718,4 +721,83 @@ fn batch_page_edits_preserve_document_order_content_and_latest_template() {
     copy.step_history(5, false).unwrap();
     assert_eq!(copy.stroke_offset(5, 1).unwrap(), [0., 0.]);
     assert_eq!(copy.add_page().unwrap().id, 7);
+}
+
+#[test]
+fn library_backup_preserves_empty_folders_duplicates_and_existing_data() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let file = support.path().join("all.rustnote");
+    library.export_library(&file, false).unwrap();
+    library.restore_library(&file).unwrap();
+    assert!(library.list().unwrap().is_empty());
+    fs::remove_file(&file).unwrap();
+    library
+        .create_folder("Empty".into(), None, None, None)
+        .unwrap();
+    let first = library.create("Same").unwrap().entry;
+    library.set_favorite(&first.id, true).unwrap();
+    library.create_with_layout("Same", None, true).unwrap();
+    let deleted = library.create("Deleted").unwrap().entry;
+    library.delete(&deleted.id).unwrap();
+    library.export_library(&file, false).unwrap();
+    let pdf = support.path().join("all.zip");
+    library.export_library(&pdf, true).unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(&pdf).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    for i in 0..2 {
+        let mut item = zip.by_index(i).unwrap();
+        assert!(item.name().unwrap().ends_with("Same.pdf"));
+        let mut header = [0; 5];
+        item.read_exact(&mut header).unwrap();
+        assert_eq!(&header, b"%PDF-");
+    }
+    assert!(library.restore_library(pdf).is_err());
+    let target = tempfile::tempdir().unwrap();
+    let other = Library::open(target.path()).unwrap();
+    let keep = other.create("Keep").unwrap().entry;
+    let mut bytes = fs::read(&file).unwrap();
+    let mut archive = zip::ZipArchive::new(File::open(&file).unwrap()).unwrap();
+    let offset = archive.by_index(2).unwrap().data_start().unwrap() as usize;
+    bytes[offset] ^= 1;
+    let bad = support.path().join("broken");
+    fs::write(&bad, bytes).unwrap();
+    assert!(other.restore_library(bad).is_err());
+    assert_eq!(other.list().unwrap(), std::slice::from_ref(&keep));
+    assert!(other.workspace().unwrap().folders.is_empty());
+    other.restore_library(file).unwrap();
+    let state = other.workspace().unwrap();
+    assert_eq!(state.folders[0].name, "Empty");
+    assert_eq!(state.notebooks.len(), 3);
+    assert_eq!(
+        state
+            .notebooks
+            .iter()
+            .filter(|b| b.organization.favorite)
+            .count(),
+        1
+    );
+    assert_eq!(
+        state.notebooks.iter().filter(|b| b.infinite_canvas).count(),
+        1
+    );
+    assert!(other.list().unwrap().contains(&keep));
+}
+
+#[test]
+fn library_backup_reopens_after_interrupted_publication() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let keep = library.create("Keep").unwrap().entry;
+    let copy = library.create("Copy").unwrap().entry;
+    let staging = support.path().join("notebooks-v1/.creating-restore");
+    fs::create_dir(&staging).unwrap();
+    fs::write(
+        staging.join("publish.json"),
+        serde_json::to_vec(&[copy.id]).unwrap(),
+    )
+    .unwrap();
+    let reopened = Library::open(support.path()).unwrap();
+    assert_eq!(reopened.list().unwrap(), [keep]);
+    assert!(!staging.exists());
 }

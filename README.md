@@ -27,7 +27,7 @@ Write with an S Pen, Apple Pencil, or your finger. Rust Note saves your notebook
 - **Document annotation.** Import a PDF or PowerPoint presentation (`.pptx`) and write directly on each page or slide.
 - **Mixed media.** Add photos and typed text alongside your handwriting. Use the lasso to move them together.
 - **Notebook library.** Organize notebooks in folders, mark favorites, and search by title. Switch between English and Hebrew, including right-to-left navigation in Hebrew.
-- **Sharing and backups.** Share pages as PDF, JPG, or PNG. To keep a notebook editable, choose **Share → Note** and save the `.rustnote` file. Open it on either platform with **Restore backup**.
+- **Sharing and backups.** Share pages as PDF, JPG, or PNG. Choose **Share → Note** to send an editable `.note` file. On Android or iPad, tap **+ → Import** in the library to open a PDF, PPTX or editable `.note` file. Use **Settings → Backup and restore** to save or restore the whole library in one `.rustnote` file.
 
 ## Install
 

@@ -64,6 +64,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
 
   Future<void> exportBackup({required String id, required String destination});
 
+  Future<void> exportLibrary({required String destination, required bool pdf});
+
   Future<ImportedDocument> importDocument({
     required String title,
     required List<DocumentPageInput> paths,
@@ -90,6 +92,8 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
   Future<LibraryChange> rename({required String id, required String title});
 
   Future<LibraryChange> restoreBackup({required String source});
+
+  Future<bool> restoreLibrary({required String source});
 
   Future<bool> setFavorite({required String id, required bool favorite});
 

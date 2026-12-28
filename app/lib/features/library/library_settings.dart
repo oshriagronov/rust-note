@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
+import '../../platform/file_share.dart';
 import 'editor_settings.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
@@ -93,7 +95,7 @@ Future<bool> confirmNotebookDeletion(
       false;
 }
 
-enum _Subject { appearance, editor, about, deleted }
+enum _Subject { appearance, editor, about, backup, deleted }
 
 class LibrarySettings extends StatefulWidget {
   const LibrarySettings({
@@ -246,6 +248,10 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         label('Note editor', 'עורך המחברות'),
       ),
       _Subject.about: (Icons.info_outline_rounded, label('About', 'אודות')),
+      _Subject.backup: (
+        Icons.settings_backup_restore,
+        label('Backup and restore', 'גיבוי ושחזור'),
+      ),
       _Subject.deleted: (
         Icons.delete_outline_rounded,
         label('Recently deleted', 'נמחקו לאחרונה'),
@@ -355,6 +361,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                                   _Subject.appearance => _appearance(),
                                   _Subject.editor => _editor(),
                                   _Subject.about => _about(),
+                                  _Subject.backup => _backup(),
                                   _Subject.deleted => [_recentlyDeleted()],
                                 },
                               ],
@@ -820,6 +827,127 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         ),
       ),
   ]);
+
+  Future<void> _exportLibrary(BuildContext tile, {required bool pdf}) {
+    final box = tile.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero) & box.size;
+    return _run(() async {
+      final state = await widget.library.workspace();
+      if (!mounted) return;
+      if (state.notebooks.isEmpty &&
+          state.unreadableNotebooks == 0 &&
+          (pdf || state.folders.isEmpty)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(label('Nothing to export', 'אין מה לייצא'))),
+        );
+        return;
+      }
+      await exportFile(
+        type: pdf ? ExportFileType.zip : ExportFileType.backup,
+        title: pdf ? 'Rust Note PDFs' : 'Rust Note Backup',
+        saveBackup: true,
+        origin: origin,
+        write: (file, _) =>
+            widget.library.exportLibrary(destination: file.path, pdf: pdf),
+      );
+    }, label('Could not export the library', 'לא ניתן לייצא את הספרייה'));
+  }
+
+  Future<void> _restoreLibrary() => _run(
+    () async {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            extensions: ['rustnote'],
+            mimeTypes: ['application/octet-stream', 'application/zip'],
+            uniformTypeIdentifiers: ['org.rustnote.notebook-backup'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      final name = file.name.toLowerCase();
+      // Some Android providers rename .rustnote files using their MIME type.
+      if (!name.endsWith('.rustnote') &&
+          !(Platform.isAndroid &&
+              (name.endsWith('.zip') || name.endsWith('.bin')))) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                'Choose a .rustnote library backup. To import a notebook, use + → Import.',
+                'יש לבחור גיבוי ספרייה מסוג ‎.rustnote. לייבוא מחברת יש לבחור ב־+ ואז בייבוא.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final durable = await widget.library.restoreLibrary(source: file.path);
+      final state = await widget.library.workspace();
+      if (!mounted) return;
+      widget.onChanged(state);
+      if (!durable) {
+        widget.warnDurability();
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(label('Library restored', 'הספרייה שוחזרה'))),
+      );
+    },
+    label(
+      'Could not restore the library backup',
+      'לא ניתן לשחזר את גיבוי הספרייה',
+    ),
+  );
+
+  List<Widget> _backup() => [
+    if (_busy) const LinearProgressIndicator(),
+    _group(label('Editable backup', 'גיבוי לעריכה'), [
+      Builder(
+        builder: (tile) => ListTile(
+          leading: const Icon(Icons.save_alt),
+          title: Text(label('Back up library', 'גיבוי הספרייה')),
+          subtitle: Text(
+            label(
+              'Save all notebooks, canvases and folders in one .rustnote file. Recently deleted items are excluded.',
+              'שמירת כל המחברות, הקנבסים והתיקיות בקובץ ‎.rustnote אחד, ללא פריטים שנמחקו לאחרונה.',
+            ),
+          ),
+          onTap: _busy || _saving
+              ? null
+              : () => _exportLibrary(tile, pdf: false),
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.restore),
+        title: Text(label('Restore library', 'שחזור הספרייה')),
+        subtitle: Text(
+          label(
+            'Add copies from a .rustnote library backup made on Android or iPad. Existing notebooks and folders stay unchanged.',
+            'הוספת עותקים מגיבוי ספרייה מסוג ‎.rustnote שנוצר באנדרואיד או באייפד. המחברות והתיקיות הקיימות יישארו ללא שינוי.',
+          ),
+        ),
+        onTap: _busy || _saving ? null : _restoreLibrary,
+      ),
+    ]),
+    _group(label('PDF export', 'ייצוא PDF'), [
+      Builder(
+        builder: (tile) => ListTile(
+          leading: const Icon(Icons.picture_as_pdf_outlined),
+          title: Text(label('Export all as PDFs', 'ייצוא הכול כקובצי PDF')),
+          subtitle: Text(
+            label(
+              'Save one PDF per notebook in a ZIP file. PDFs cannot restore editable notes.',
+              'שמירת PDF לכל מחברת בקובץ ZIP אחד. אי אפשר לשחזר ממנו מחברות לעריכה.',
+            ),
+          ),
+          onTap: _busy || _saving
+              ? null
+              : () => _exportLibrary(tile, pdf: true),
+        ),
+      ),
+    ]),
+  ];
 
   List<Widget> _about() => [
     _updates(),

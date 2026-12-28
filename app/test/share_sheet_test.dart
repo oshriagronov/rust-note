@@ -43,6 +43,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChoiceChip), findsNWidgets(4));
       expect(find.text('העמוד הנוכחי'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'מחברת'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('.note'), findsOneWidget);
+      expect(ExportFileType.note.extension, 'note');
+      expect(ExportFileType.backup.extension, 'rustnote');
       await tester.tap(find.widgetWithText(ChoiceChip, 'PNG'));
       await tester.pumpAndSettle();
       expect(find.text('שיתוף הציור כולו כקובץ PNG.'), findsOneWidget);

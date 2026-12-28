@@ -504,6 +504,14 @@ impl NotebookLibrary {
         }
     }
 
+    pub fn export_library(&self, destination: String, pdf: bool) -> Result<()> {
+        Ok(self.library.export_library(destination, pdf)?)
+    }
+
+    pub fn restore_library(&self, source: String) -> Result<bool> {
+        Ok(self.library.restore_library(source)?)
+    }
+
     pub fn export_backup(&self, id: String, destination: String) -> Result<()> {
         Ok(self.library.export_backup(&id, destination)?)
     }

@@ -376,7 +376,7 @@ class _EditorScreenState extends State<EditorScreen> {
             : const [''],
         write: (file, index) async {
           if (images) return image(file, numbers[index]);
-          if (choice.type == ExportFileType.backup) {
+          if (choice.type == ExportFileType.note) {
             return controller.exportNote!(file.path, ids);
           }
           final bytes = ids.length == controller.pageCount

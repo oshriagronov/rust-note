@@ -14,7 +14,7 @@ You keep your rights to the content you create. Rust Note's contributors claim n
 
 ## Storage, backups and sharing
 
-Rust Note stores notebooks locally. Keep a separate backup of important work, especially before removing the app or changing devices. To save an editable copy, open **Share → Note**, select all pages and save the `.rustnote` file somewhere you can access later.
+Rust Note stores notebooks locally. Keep a separate backup of important work, especially before removing the app or changing devices. Save a `.rustnote` library backup from **Settings → Backup and restore** somewhere you can access later. To share one editable notebook, choose **Share → Note** and select all pages to create a `.note` file.
 
 You choose which files to share and where to send them. External services you use for storage, sharing or installation have their own terms. The [Privacy Policy](PRIVACY.md) explains what Rust Note stores, what an editable backup contains and when the app contacts GitHub.
 

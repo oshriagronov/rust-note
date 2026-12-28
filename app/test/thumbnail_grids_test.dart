@@ -166,7 +166,7 @@ void registerThumbnailGridTests() {
                   strokes: marks,
                 ),
                 onOpen: (_) {},
-                onAction: (_, _, _) {},
+                onAction: (_, _) {},
                 interactive: true,
                 location: 'All',
               );

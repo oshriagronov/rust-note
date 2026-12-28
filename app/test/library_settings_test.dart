@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,20 @@ import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_settings.dart';
 
 class _Library extends Fake implements NotebookLibrary {}
+
+class _CancelPicker extends FileSelectorPlatform {
+  bool opened = false;
+  XFile? selection;
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async {
+    opened = true;
+    return selection;
+  }
+}
 
 void main() {
   testWidgets('About opens the project repository and handles launch failure', (
@@ -49,6 +64,25 @@ void main() {
         ),
       ),
     );
+    await tester.tap(find.text('Backup and restore'));
+    await tester.pumpAndSettle();
+    expect(find.text('Back up library'), findsOneWidget);
+    expect(find.text('Restore library'), findsOneWidget);
+    expect(find.text('Export all as PDFs'), findsOneWidget);
+    final previous = FileSelectorPlatform.instance;
+    final picker = _CancelPicker();
+    FileSelectorPlatform.instance = picker;
+    addTearDown(() => FileSelectorPlatform.instance = previous);
+    await tester.tap(find.text('Restore library'));
+    await tester.pumpAndSettle();
+    expect(picker.opened, isTrue);
+    expect(find.byType(SnackBar), findsNothing);
+    picker.selection = XFile('Shared.note');
+    await tester.tap(find.text('Restore library'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('use + → Import'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
     expect(find.text('Check for new version automatically'), findsOneWidget);

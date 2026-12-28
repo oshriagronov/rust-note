@@ -404,6 +404,9 @@ void main() {
     final app = _app(scratch);
     await _launch(tester, app);
     await _tap(tester, find.text('Settings'));
+    await _tap(tester, find.text('Backup and restore'));
+    expect(find.text('Restore library'), findsOneWidget);
+    await _tap(tester, find.text('Appearance'));
     await _tap(tester, find.text('Side'));
     await _tap(tester, find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
     await _tap(tester, find.byType(BackButton));
@@ -705,7 +708,28 @@ void main() {
     final expected = await session.loadPage(pageId: 2);
     session.dispose();
     final file = File('${scratch.path}/transfer.rustnote');
-    await library.exportBackup(id: source.entry.id, destination: file.path);
+    await library.createFolder(name: 'לימודים', emoji: '⭐');
+    final root = (await library.workspace()).folders.single;
+    await library.createFolder(
+      name: 'Notes',
+      parentId: root.id,
+      color: 0x3364c2,
+    );
+    final child = (await library.workspace()).folders.singleWhere(
+      (f) => f.parentId == root.id,
+    );
+    await library.moveNotebook(id: source.entry.id, folderId: child.id);
+    final canvas = await library.createCanvas(
+      title: 'Canvas',
+      folderId: root.id,
+    );
+    final drawing = await library.openNotebook(id: canvas.entry.id);
+    await drawing.commitPageStroke(pageId: 1, input: stroke);
+    drawing.dispose();
+    final pdf = File('${scratch.path}/pdf.zip');
+    await library.exportLibrary(destination: pdf.path, pdf: true);
+    expect(latin1.decode(await pdf.readAsBytes()), contains('Canvas.pdf'));
+    await library.exportLibrary(destination: file.path, pdf: false);
     // Only this synthetic fixture is printed. A second runner can import
     // those exact bytes without sharing a filesystem or a network service.
     final encoded = base64Encode(await file.readAsBytes());
@@ -715,16 +739,36 @@ void main() {
     final incoming = File('${scratch.path}/incoming.rustnote');
     await incoming.writeAsBytes(bytes.sublist(0, bytes.length - 4));
     await expectLater(
-      library.restoreBackup(source: incoming.path),
+      library.restoreLibrary(source: incoming.path),
       throwsA(anything),
     );
-    expect((await library.list()).single.id, source.entry.id);
-
+    expect(await library.list(), hasLength(2));
+    expect((await library.workspace()).folders, hasLength(2));
     await incoming.writeAsBytes(bytes);
-    final copy = await library.restoreBackup(source: incoming.path);
-    expect(copy.entry.id, isNot(source.entry.id));
-    expect(copy.entry.title, source.entry.title);
-    final restored = await library.openNotebook(id: copy.entry.id);
+    expect(await library.restoreLibrary(source: incoming.path), isTrue);
+    final state = await library.workspace();
+    expect(state.notebooks, hasLength(4));
+    final newRoot = state.folders.singleWhere(
+      (f) => f.parentId == null && f.id != root.id,
+    );
+    expect(newRoot.name, root.name);
+    expect(newRoot.emoji, root.emoji);
+    final newChild = state.folders.singleWhere((f) => f.parentId == newRoot.id);
+    expect(newChild.color, child.color);
+    expect(newChild.name, child.name);
+    final newCanvas = state.notebooks.singleWhere(
+      (b) => b.folderId == newRoot.id,
+    );
+    expect(newCanvas.infiniteCanvas, isTrue);
+    final sketch = await library.openNotebook(id: newCanvas.id);
+    expect(
+      (await sketch.loadPage(pageId: 1)).strokes.single.brush,
+      InkBrush.fountain,
+    );
+    sketch.dispose();
+    final copy = state.notebooks.singleWhere((b) => b.folderId == newChild.id);
+    expect(copy.title, source.entry.title);
+    final restored = await library.openNotebook(id: copy.id);
     final page = await restored.loadPage(pageId: 2);
     expect(page.paper, PagePaper.grid);
     expect(page.strokes.single.brush, InkBrush.fountain);
@@ -738,7 +782,7 @@ void main() {
     await restored.commitPageStroke(pageId: 1, input: stroke);
     restored.dispose();
 
-    final reopened = await library.openNotebook(id: copy.entry.id);
+    final reopened = await library.openNotebook(id: copy.id);
     expect((await reopened.loadSnapshot()).strokes.single.id, 1);
     expect((await reopened.loadPage(pageId: 2)).paper, PagePaper.grid);
     reopened.dispose();
@@ -750,7 +794,7 @@ void main() {
   });
 
   testWidgets(
-    'exports a notebook backup and restores it beside a damaged original',
+    'shares an editable .note and imports it beside a damaged original',
     (tester) async {
       final scratch = await _scratch();
       final app = _app(scratch);
@@ -873,9 +917,10 @@ void main() {
         expect(editor.committed.value.last.brush, brush);
       }
       final brushPdf = await editor.exportPdf!(editor.page.id);
-      await _returnToLibrary(tester);
-      await _tap(tester, find.byTooltip('Notebook options'));
-      await _tap(tester, find.text('Export notebook backup'));
+      await _tap(tester, find.byTooltip('Share'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Note'));
+      expect(find.textContaining('editable .note'), findsOneWidget);
+      await _tap(tester, find.text('Share Note'));
       final error = find.byType(SnackBar);
       await _waitUntil(
         tester,
@@ -884,9 +929,16 @@ void main() {
       if (backup == null) {
         fail((tester.widget<SnackBar>(error).content as Text).data!);
       }
-      expect(exportMethod, Platform.isAndroid ? 'saveBackup' : 'shareFile');
-      expect(backup!.path, endsWith('.rustnote'));
+      expect(exportMethod, 'shareFile');
+      expect(backup!.path, endsWith('Field notes.note'));
       expect(await backup!.exists(), isTrue);
+      await tester.pumpAndSettle();
+      await _returnToLibrary(tester);
+      await _tap(tester, find.byTooltip('Notebook options'));
+      expect(find.text('Rename notebook'), findsOneWidget);
+      expect(find.text('Export notebook backup'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
       await _waitFor(tester, _enabledNewNotebook());
 
       final damaged = File(
@@ -900,13 +952,13 @@ void main() {
       );
       expect(find.text('Field notes'), findsNothing);
 
-      final restore = find.byTooltip('Restore backup');
-      await _tap(tester, restore);
+      expect(find.byTooltip('Import notebook'), findsNothing);
+      await _pickImport(tester);
       await _waitFor(tester, _enabledNewNotebook());
       expect(find.text('Field notes'), findsNothing);
 
       picker.selection = backup;
-      await _tap(tester, restore);
+      await _pickImport(tester);
       await _waitFor(tester, find.text('Field notes'));
       await _tap(tester, find.text('Field notes'));
       await _waitFor(tester, _canvas);
@@ -3887,6 +3939,28 @@ void main() {
       restored.dispose();
       reopened.dispose();
       check.dispose();
+
+      final selector = FileSelectorPlatform.instance;
+      final picker = _FilePicker();
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = selector);
+      await _launch(tester, _app(scratch));
+      for (final file in [pdf, pptx]) {
+        picker.selection = file;
+        await _pickImport(tester);
+        await _waitUntil(
+          tester,
+          () => _editor.evaluate().isNotEmpty,
+          attempts: 800,
+        );
+        await tester.pumpAndSettle();
+        final imported = tester.widget<EditorScreen>(_editor).controller;
+        expect(imported.page.title, 'sample');
+        expect(imported.pageCount, 2);
+        expect(imported.committed.value, hasLength(1));
+        await _returnToLibrary(tester);
+      }
+      await _unmount(tester);
     },
   );
 
@@ -4648,7 +4722,7 @@ void main() {
         expect(call.arguments['mimeType'], mime);
         final file = File(call.arguments['path'] as String);
         if (format == 'Note') {
-          expect(file.uri.pathSegments.last, 'PDF sample.rustnote');
+          expect(file.uri.pathSegments.last, 'PDF sample.note');
           final target = await openLibraryIn((await _scratch()).path);
           final copy = await target.restoreBackup(source: file.path);
           final restored = await target.openNotebook(id: copy.entry.id);
@@ -5785,6 +5859,11 @@ Finder _enabledNewNotebook([String title = 'New notebook']) => find
           widget.onPressed != null,
     )
     .hitTestable();
+
+Future<void> _pickImport(WidgetTester tester) async {
+  await _tap(tester, _enabledNewNotebook());
+  await _tap(tester, find.widgetWithText(ElevatedButton, 'Import'));
+}
 
 Future<void> _returnToLibrary(
   WidgetTester tester, {

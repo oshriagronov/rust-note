@@ -83,7 +83,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.rustnote.notebook-backup</string>
 			<key>UTTypeDescription</key>
-			<string>Rust Note Backup</string>
+			<string>Rust Note Library Backup</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -93,6 +93,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>rustnote</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.rustnote.editable-notebook</string>
+			<key>UTTypeDescription</key>
+			<string>Rust Note Notebook</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>note</string>
 				</array>
 			</dict>
 		</dict>

@@ -13,7 +13,6 @@ import '../../bridge/generated/api.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
-import '../../platform/file_share.dart';
 import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
 import '../editor/editor_screen.dart';
@@ -218,7 +217,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _newNotebook(NotebookType type) async {
+  Future<void> _newNotebook(CreationAction type) async {
+    if (type == CreationAction.importFile) return _importFile();
     final folder = _folder;
     final suggested = (_preferences?.editor ?? defaultEditor).noteTitle(
       context,
@@ -226,7 +226,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final title = suggested.isEmpty ? defaultEditor.title : suggested;
     String? createdId;
     await _change((library) async {
-      final change = type == NotebookType.canvas
+      final change = type == CreationAction.canvas
           ? await library.createCanvas(title: title, folderId: folder?.id)
           : folder == null
           ? await library.create(title: title)
@@ -280,7 +280,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _notebookAction(
     WorkspaceBook book,
     NotebookAction action,
-    Rect shareOrigin,
   ) async {
     switch (action) {
       case NotebookAction.favorite:
@@ -319,8 +318,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (await confirmNotebookDeletion(context, book.title) && mounted) {
           await _change((library) => library.delete(id: book.id));
         }
-      case NotebookAction.backup:
-        await _exportBackup(book, shareOrigin);
     }
   }
 
@@ -340,32 +337,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
     await _change((library) => library.deleteFolder(id: folder.id, mode: mode));
   }
 
-  Future<void> _exportBackup(WorkspaceBook book, Rect origin) async {
-    final library = _library;
-    if (library == null || _busy) return;
-    setState(() => _busy = true);
-    try {
-      await exportFile(
-        type: ExportFileType.backup,
-        saveBackup: true,
-        title: book.title,
-        origin: origin,
-        write: (file, _) =>
-            library.exportBackup(id: book.id, destination: file.path),
-      );
-    } catch (error) {
-      if (mounted) {
-        _message(
-          _label('Could not export the backup', 'לא ניתן לייצא את הגיבוי'),
-          error,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  void _showAllAfterImport() {
+    _search.clear();
+    setState(() {
+      _folder = null;
+      _filter = LibraryFilter.all;
+    });
   }
 
-  Future<void> _restoreBackup() async {
+  Future<void> _importFile() async {
     final library = _library;
     if (library == null || _busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -374,42 +354,93 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final file = await openFile(
         acceptedTypeGroups: const [
           XTypeGroup(
-            mimeTypes: ['*/*'],
-            uniformTypeIdentifiers: ['public.data'],
+            extensions: ['pdf', 'pptx', 'note'],
+            mimeTypes: [
+              'application/pdf',
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+              'application/octet-stream',
+              'application/gzip',
+            ],
+            uniformTypeIdentifiers: [
+              'com.adobe.pdf',
+              'org.openxmlformats.presentationml.presentation',
+              'org.rustnote.editable-notebook',
+              'org.rustnote.notebook-backup',
+            ],
           ),
         ],
       );
       if (file == null || !mounted) return;
+      final name = file.name.toLowerCase();
+      if (name.endsWith('.pdf') || name.endsWith('.pptx')) {
+        await _importDocument(file, file.name, fromPicker: true);
+        return;
+      }
+      // Android providers may give custom files a generic extension. Older
+      // single-notebook .rustnote files also use the gzip archive format.
+      if (!name.endsWith('.note')) {
+        final header = await file
+            .openRead(0, 2)
+            .expand((chunk) => chunk)
+            .toList();
+        if (!mounted) return;
+        if (header.length != 2 || header[0] != 0x1f || header[1] != 0x8b) {
+          _message(
+            _label(
+              'Choose a PDF, PPTX or .note file. Restore library backups in Settings.',
+              'יש לבחור קובץ PDF, PPTX או ‎.note. שחזור גיבוי ספרייה זמין בהגדרות.',
+            ),
+          );
+          return;
+        }
+      }
       final restored = await library.restoreBackup(source: file.path);
       if (!mounted) return;
       final workspace = await library.workspace();
       if (!mounted) return;
-      setState(() {
-        _folder = null;
-        _filter = LibraryFilter.all;
-      });
-      _search.clear();
+      _showAllAfterImport();
       _showWorkspace(workspace);
       if (restored.durable) {
-        _message(
-          _label(
-            'Backup restored as a new notebook',
-            'הגיבוי שוחזר כמחברת חדשה',
-          ),
-        );
+        _message(_label('Notebook imported', 'המחברת יובאה'));
       } else {
         _warnDurability();
       }
     } catch (error) {
       if (mounted) {
         _message(
-          _label('Could not restore the backup', 'לא ניתן לשחזר את הגיבוי'),
+          _label('Could not import the notebook', 'לא ניתן לייבא את המחברת'),
           error,
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _importDocument(
+    XFile file,
+    String filename, {
+    bool fromPicker = false,
+  }) async {
+    final name = filename
+        .replaceFirst(RegExp(r'\.(pdf|pptx)$', caseSensitive: false), '')
+        .trim();
+    final title = name.isEmpty
+        ? _label('Imported document', 'מסמך מיובא')
+        : String.fromCharCodes(name.runes.take(250));
+    ImportedDocument? created;
+    await renderDocument(context, file, 256, (paths) async {
+      created = await _library!.importDocument(title: title, paths: paths);
+    });
+    final imported = created;
+    if (imported == null) return;
+    if (!mounted) {
+      imported.session.dispose();
+      return;
+    }
+    if (fromPicker) _showAllAfterImport();
+    if (!imported.durable) _warnDurability();
+    unawaited(_showBook(imported.id, imported.session));
   }
 
   static const _inbox = MethodChannel('org.rustnote/inbox');
@@ -439,28 +470,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           );
           if (source == null || !mounted) continue;
           _pending = true;
-          final file = XFile(source['path']!);
-          final name = source['name']!
-              .replaceFirst(RegExp(r'\.(pdf|pptx)$', caseSensitive: false), '')
-              .trim();
-          final title = name.isEmpty
-              ? _label('Imported document', 'מסמך מיובא')
-              : String.fromCharCodes(name.runes.take(250));
-          ImportedDocument? created;
-          await renderDocument(context, file, 256, (paths) async {
-            created = await _library!.importDocument(
-              title: title,
-              paths: paths,
-            );
-          });
-          final imported = created;
-          if (imported == null) return;
-          if (!mounted) {
-            imported.session.dispose();
-            return;
-          }
-          if (!imported.durable) _warnDurability();
-          unawaited(_showBook(imported.id, imported.session));
+          await _importDocument(XFile(source['path']!), source['name']!);
         } on MissingPluginException {
           return;
         } catch (error) {
@@ -1066,11 +1076,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.headlineSmall,
                           ),
-                        ),
-                        IconButton(
-                          tooltip: _label('Restore backup', 'שחזור גיבוי'),
-                          onPressed: _busy ? null : _restoreBackup,
-                          icon: const Icon(Icons.file_open_outlined),
                         ),
                         AppMenuButton<NotebookSort>(
                           tooltip: _label('Sort by', 'מיון לפי'),
