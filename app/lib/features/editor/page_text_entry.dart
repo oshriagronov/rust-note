@@ -222,10 +222,7 @@ class _TextEntryState extends State<_TextEntry> {
                     counterText: '',
                     isDense: true,
                     contentPadding: const EdgeInsets.all(6),
-                    filled: true,
-                    fillColor: ink.computeLuminance() > .179
-                        ? const Color(0xff171717)
-                        : Colors.white,
+                    filled: false,
                     border: const OutlineInputBorder(
                       borderRadius: BorderRadius.zero,
                     ),

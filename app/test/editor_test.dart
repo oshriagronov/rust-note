@@ -273,10 +273,9 @@ void main() {
         await tester.tapAt(_pageOrigin + const Offset(300, 180));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
-        expect(
-          tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          'Old',
-        );
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(field.controller!.text, 'Old');
+        expect(field.decoration!.filled, isFalse);
       }
 
       await edit();
