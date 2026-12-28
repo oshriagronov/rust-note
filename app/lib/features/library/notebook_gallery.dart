@@ -15,6 +15,8 @@ class NotebookGallery extends StatelessWidget {
   const NotebookGallery({
     required this.notebooks,
     required this.folders,
+    required this.childFolders,
+    required this.onOpenFolder,
     required this.view,
     required this.thumbnail,
     required this.onOpen,
@@ -26,6 +28,8 @@ class NotebookGallery extends StatelessWidget {
 
   final List<WorkspaceBook> notebooks;
   final List<LibraryFolder> folders;
+  final List<LibraryFolder> childFolders;
+  final ValueChanged<LibraryFolder> onOpenFolder;
   final NotebookView view;
   final Future<NotebookThumbnail> Function(WorkspaceBook) thumbnail;
   final ValueChanged<WorkspaceBook> onOpen;
@@ -41,7 +45,47 @@ class NotebookGallery extends StatelessWidget {
     final headerHeight = math.max(52.0, textScaler.scale(22) + 16);
     final footerHeight = math.max(40.0, textScaler.scale(18) + 14);
     Widget item(BuildContext context, int index) {
-      final book = notebooks[index];
+      if (index < childFolders.length) {
+        final folder = childFolders[index];
+        final marker = ExcludeSemantics(
+          child: FolderBadge(folder: folder, diameter: grid ? 52 : 32),
+        );
+        final title = Text(
+          folder.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        );
+        return Card(
+          key: ValueKey(('folder', folder.id)),
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: interactive ? () => onOpenFolder(folder) : null,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: grid
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        marker,
+                        const SizedBox(height: 12),
+                        title,
+                        const Icon(Icons.folder_outlined),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        marker,
+                        const SizedBox(width: 12),
+                        Expanded(child: title),
+                        const Icon(Icons.folder_outlined),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      }
+      final book = notebooks[index - childFolders.length];
       return _NotebookTile(
         key: ValueKey(book.id),
         book: book,
@@ -80,7 +124,7 @@ class NotebookGallery extends StatelessWidget {
                   crossAxisSpacing: spacing,
                   mainAxisSpacing: spacing,
                 ),
-                itemCount: notebooks.length,
+                itemCount: childFolders.length + notebooks.length,
                 itemBuilder: item,
               );
             },
@@ -88,7 +132,7 @@ class NotebookGallery extends StatelessWidget {
         : ListView.separated(
             key: PageStorageKey((location, view)),
             padding: padding,
-            itemCount: notebooks.length,
+            itemCount: childFolders.length + notebooks.length,
             separatorBuilder: (_, _) => const SizedBox(height: 6),
             itemBuilder: item,
           );

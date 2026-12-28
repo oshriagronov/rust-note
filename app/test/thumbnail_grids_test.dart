@@ -157,6 +157,8 @@ void registerThumbnailGridTests() {
             : NotebookGallery(
                 notebooks: const [book],
                 folders: const [],
+                childFolders: const [],
+                onOpenFolder: (_) {},
                 view: NotebookView.grid,
                 thumbnail: (_) async => NotebookThumbnail(
                   width: 160,
