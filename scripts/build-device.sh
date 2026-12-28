@@ -5,9 +5,10 @@ usage() {
     cat <<'USAGE'
 Usage: scripts/build-device.sh [all|android|ios]
 
-  all       Build the Android APK, then the signed iPadOS IPA (default).
+  all       Build the Android APK, then the iPadOS IPA (default).
   android   Build an APK for ARM64 Android tablets. Use release signing when available.
-  ios       Build a signed release IPA for provisioned iPads.
+  ios       Build a signed release IPA for provisioned iPads. Without macOS,
+            download the unsigned IPA that GitHub built for the pushed branch.
 
 Packages are written to dist/device-tests/ in the repository.
 See CONTRIBUTING.md for signing and device setup.
@@ -30,8 +31,9 @@ case "$target" in
     *) usage >&2; exit 2 ;;
 esac
 
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ "$target" == ios && "$(uname -s)" != Darwin ]]; then
-    fail "The iPadOS build requires macOS and Xcode."
+    exec "$repo_root/scripts/download-ios-build.sh"
 fi
 
 if ! command -v flutter >/dev/null 2>&1; then
@@ -40,7 +42,6 @@ if ! command -v flutter >/dev/null 2>&1; then
     export PATH="$HOME/develop/flutter/bin:$PATH"
 fi
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="$repo_root/dist/device-tests"
 mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.build.XXXXXX")"
@@ -97,8 +98,12 @@ build_ios() {
     local app_bundle="build/ios/iphoneos/Runner.app"
     local ipa="rust-note-ipados.ipa"
 
-    if [[ "$(uname -s)" != Darwin ]] || ! xcodebuild -version >/dev/null 2>&1; then
-        fail "The iPadOS build requires macOS and Xcode."
+    if [[ "$(uname -s)" != Darwin ]]; then
+        "$repo_root/scripts/download-ios-build.sh"
+        return
+    fi
+    if ! xcodebuild -version >/dev/null 2>&1; then
+        fail "The local iPadOS build requires Xcode."
     fi
 
     flutter pub get --enforce-lockfile
