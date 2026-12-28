@@ -11,6 +11,21 @@ import 'ink_path.dart';
 import 'page_image.dart';
 import 'paper.dart';
 
+/// The open page, using the paths already on the canvas instead of transferring
+/// and rebuilding every stroke.
+class LivePagePreview extends PagePreview {
+  const LivePagePreview({
+    required super.width,
+    required super.height,
+    required super.paper,
+    super.paperRgb,
+    required this.marks,
+  }) : super(strokes: const []);
+
+  /// An immutable committed list, so it also identifies the raster.
+  final List<InkPath> marks;
+}
+
 /// Both grids paint the complete page using the editor's ink and paper paths.
 class PageThumbnail extends StatelessWidget {
   const PageThumbnail({
@@ -18,6 +33,7 @@ class PageThumbnail extends StatelessWidget {
     required this.paper,
     required this.paperRgb,
     required this.strokes,
+    this.marks,
     this.infiniteCanvas = false,
     this.rasterEdge,
     super.key,
@@ -27,6 +43,7 @@ class PageThumbnail extends StatelessWidget {
   final PagePaper paper;
   final int? paperRgb;
   final List<RenderedStroke> strokes;
+  final List<InkPath>? marks;
   final bool infiniteCanvas;
   final double? rasterEdge;
 
@@ -35,6 +52,7 @@ class PageThumbnail extends StatelessWidget {
     paper: page.paper,
     paperRgb: page.paperRgb,
     strokes: page.strokes,
+    marks: page is LivePagePreview ? page.marks : null,
     rasterEdge: edge,
   );
 
@@ -71,7 +89,7 @@ class _TileImageState extends State<_TileImage> {
   static final _tokens = Expando<Object>();
   static final _cache = <_TileKey, ui.Image>{};
   static int _bytes = 0;
-  static Future<void> _pending = Future<void>.value();
+  static Future<void>? _pending;
   ui.Image? _image;
   _TileKey? _key;
 
@@ -88,7 +106,7 @@ class _TileImageState extends State<_TileImage> {
   }
 
   static _TileKey _keyFor(PageThumbnail page, Size pixels) => (
-    _tokens[page.strokes] ??= Object(),
+    _tokens[page.marks ?? page.strokes] ??= Object(),
     pixels,
     page.size,
     page.paper,
@@ -108,7 +126,7 @@ class _TileImageState extends State<_TileImage> {
     _TileKey key,
     bool Function() needed,
   ) {
-    return _pending = _pending.then((_) async {
+    final task = (_pending ?? Future<void>.value()).then((_) async {
       if (!needed() || _cache.containsKey(key)) return;
       try {
         final image = await _render(page, pixels);
@@ -128,6 +146,14 @@ class _TileImageState extends State<_TileImage> {
         );
       }
     });
+    _pending = task;
+    // Start the next idle queue in its own zone, not the last request's.
+    unawaited(
+      task.then((_) {
+        if (identical(_pending, task)) _pending = null;
+      }),
+    );
+    return task;
   }
 
   void _load() {
@@ -162,10 +188,12 @@ class _TileImageState extends State<_TileImage> {
 }
 
 Future<ui.Image> _render(PageThumbnail page, Size pixels) async {
-  final marks = [
-    for (final stroke in page.strokes)
-      InkPath.committed(stroke, trackSamples: false),
-  ];
+  final marks =
+      page.marks ??
+      [
+        for (final stroke in page.strokes)
+          InkPath.committed(stroke, trackSamples: false),
+      ];
   final area = page.infiniteCanvas
       ? drawingBounds(page.size, marks)
       : Offset.zero & page.size;

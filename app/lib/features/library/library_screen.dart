@@ -44,7 +44,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _expanded = <String>{};
   final _thumbnails = PreviewCache<(String, double), NotebookThumbnail>(
     80,
-    (book) => book.strokes,
+    (book) => strokesWeight(book.strokes),
   );
   NotebookLibrary? _library;
   WorkspaceState? _workspace;

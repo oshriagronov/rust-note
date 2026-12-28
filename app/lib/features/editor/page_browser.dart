@@ -18,7 +18,13 @@ class PageBrowserPreviews {
   final EditorController controller;
   final _cache = PreviewCache<(int, int), PagePreview>(
     24,
-    (page) => page.strokes,
+    (page) => page is LivePagePreview
+        ? page.marks.fold(
+            0,
+            (bytes, mark) =>
+                bytes + previewWeight(mark.sampleCount, mark.media),
+          )
+        : strokesWeight(page.strokes),
   );
 
   void invalidateCurrent() =>
@@ -28,7 +34,17 @@ class PageBrowserPreviews {
 
   Future<PagePreview> load(int id) {
     final key = (id, controller.paperRevision);
-    return _cache.get(key, () => controller.loadPagePreview!(id));
+    return _cache.get(key, () async {
+      if (id != controller.page.id) return controller.loadPagePreview!(id);
+      final page = controller.page;
+      return LivePagePreview(
+        width: page.size.width,
+        height: page.size.height,
+        paper: controller.paper,
+        paperRgb: page.paperRgb,
+        marks: controller.committed.value,
+      );
+    });
   }
 
   static double edge(BuildContext context) =>

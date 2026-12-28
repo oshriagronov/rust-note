@@ -30,7 +30,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
-| RN-267 | Ready | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, duplicating pages with a lot of content, and similar heavy use. Coordinate page duplication with RN-233. | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
+| RN-267 | In progress | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, and similar heavy use. [Findings and progress](#rn-267-stress-testing) | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
 
 ## Stability & data integrity
 
@@ -58,6 +58,16 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 - Keep the public APK, IPA and external SideStore feed. Separate Play packaging and upload signing from publication. Review app identity and signing continuity before enrollment.
 - Check tablet targeting, privacy policy, Data safety, content rating, store listing and testing requirements in Play Console before submission.
+
+### RN-267 stress testing
+
+A code scan and host benchmark set the order of work. Host timings used Linux on an Intel i5-1235U with release builds and notebooks on a RAM disk, so they exclude storage sync time. Tablet measurements are pending.
+
+- **Hard limits.** Each page keeps its complete edit history in one 8 MiB file that every edit rewrites. A 2,000-stroke page rejected partial erasing after 420 sweeps, and once the file was full undo failed too. A notebook stops at 20,000 strokes or 1,000,000 points, including erased strokes. The editor rejects new strokes while 32 are waiting to save.
+- **Erasing and lasso.** Rust now skips strokes and sweep segments whose bounds cannot touch. Median partial erase over 100 sweeps with 50-point strokes fell from about 11 ms to 0.4–2.6 ms on a 1,000-stroke page and from about 45 ms to 1.8–9.8 ms at 4,000 strokes. A randomized test compares the result with the unfiltered hit test.
+- **Drawing on a dense page.** The scrolling image extends the previous one with appended handwriting instead of replaying the page. The Pages thumbnail for the open page uses the paths already on the canvas instead of transferring and rebuilding every stroke. Host tests check identical pixels, a full rebuild after other edits, and no bridge request for the open page.
+- **Release build.** Rust release builds use link-time optimization and one codegen unit. The unused `rlib` output was removed because Cargo skips link-time optimization when it is present. The Linux bridge library shrank from 5.8 to 5.3 MB. Notebook opening time did not change measurably.
+- **Next.** Replace the rewritten edit history, pack stroke geometry across the bridge, simplify fixed-width pen paths, separate the moving selection from page ink, decode imported pages in parallel, slice path building on page jumps, and cache library scans and covers.
 
 ### RN-242 notebook audio
 

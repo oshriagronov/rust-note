@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:rust_note/rendering/page_thumbnail.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/popup_menu.dart';
@@ -642,13 +643,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 70));
     expect(requests, isEmpty);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(requests, [1]);
+    // Rasterizing the open page finishes outside the fake clock.
+    for (var i = 0; i < 100 && requests.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(requests, [2]);
     for (final dy in [900.0, -900.0]) {
       await scroll(dy);
       expect(controller.pageNumber, dy > 0 ? 2 : 1);
       await tester.pump(const Duration(milliseconds: 420));
     }
-    expect(requests, [1]);
+    expect(requests, [2]);
   });
 
   for (final rtl in [false, true]) {
@@ -798,13 +806,17 @@ void main() {
     tester,
   ) async {
     final preview = Completer<PagePreview>();
-    var calls = 0;
+    final requests = <int>[];
     final controller = EditorController(
       page: _blankPage,
+      pages: const [
+        PageSize(id: 1, width: 768, height: 1024),
+        PageSize(id: 2, width: 768, height: 1024),
+      ],
       commitStroke: (input) async => _update(input, 1),
       reopenPage: () async => _blankPage,
-      loadPagePreview: (_) {
-        calls++;
+      loadPagePreview: (id) {
+        requests.add(id);
         return preview.future;
       },
     );
@@ -813,7 +825,14 @@ void main() {
       MaterialApp(home: EditorScreen(controller: controller)),
     );
     await tester.pump(const Duration(milliseconds: 450));
-    expect(calls, 1);
+    // Rasterizing the open page finishes outside the fake clock.
+    for (var i = 0; i < 100 && requests.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(requests, [2]);
     await tester.tap(find.byTooltip('Pages'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
@@ -835,11 +854,11 @@ void main() {
     }
     void expectReady() {
       expect(browser, findsOneWidget);
-      final tile = find.descendant(
-        of: browser,
-        matching: find.byType(RawImage),
+      final tiles = tester.widgetList<RawImage>(
+        find.descendant(of: browser, matching: find.byType(RawImage)),
       );
-      expect(tester.widget<RawImage>(tile).image, isNotNull);
+      expect(tiles, hasLength(2));
+      expect(tiles.map((tile) => tile.image), everyElement(isNotNull));
       expect(
         find.descendant(
           of: browser,
@@ -856,7 +875,7 @@ void main() {
     await tester.tap(find.byTooltip('Pages'));
     await tester.pumpAndSettle();
     expectReady();
-    expect(calls, 1);
+    expect(requests, [2]);
 
     await tester.tap(find.byTooltip('Close pages'));
     await tester.pumpAndSettle();
@@ -869,7 +888,25 @@ void main() {
     await tester.pump();
     expect(controller.committed.value, hasLength(1));
     await tester.pump(const Duration(milliseconds: 450));
-    expect(calls, 2);
+    // The open page draws from the canvas without another transfer.
+    expect(requests, [2]);
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pump();
+    for (var i = 0; i < 30 && browser.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pumpAndSettle();
+    expectReady();
+    final sheet = tester
+        .widgetList<PageThumbnail>(
+          find.descendant(of: browser, matching: find.byType(PageThumbnail)),
+        )
+        .first;
+    expect(sheet.marks, same(controller.committed.value));
+    expect(requests, [2]);
   });
 
   testWidgets('page range survives format switches and blocks empty exports', (
