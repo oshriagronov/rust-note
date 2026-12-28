@@ -132,6 +132,9 @@ type SharedPaths = Arc<InkPaths>;
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PasteGeometry {
+    // Only the journal entry carries this link. Copies start independent histories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replaces_text: Option<u32>,
     transform: Transform,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ink_scale: Option<f64>,
@@ -163,6 +166,7 @@ impl PasteGeometry {
 
     pub(crate) fn translated(&self, delta: Point) -> Self {
         Self {
+            replaces_text: None,
             transform: self.transform.then(Transform::translation(delta)),
             ink_scale: self.ink_scale,
             trimmed: self.trimmed.clone(),
@@ -212,6 +216,10 @@ pub enum Paper {
 enum Action {
     Draw(u32),
     Paste(Vec<u32>),
+    EditText {
+        old: u32,
+        new: u32,
+    },
     Erase(Vec<u32>),
     Trim(Vec<(u32, PasteGeometry, PasteGeometry)>),
     Transform(Vec<(u32, Placement, Placement)>),
@@ -441,6 +449,11 @@ impl History {
                 if end > last + 1 || (sequence != 0 && (first..end).any(|id| fixed.contains(&id))) {
                     return Err(StoreError::Incomplete);
                 }
+                if let Some(old) = geometry[0].replaces_text
+                    && (!self.visible(old) || sequence == 0)
+                {
+                    return Err(StoreError::InvalidEdit);
+                }
                 self.paste(first, geometry, sequence);
                 first = end;
             } else {
@@ -471,7 +484,13 @@ impl History {
                 }
             }
         }
-        self.undo.push((sequence, Action::Paste(ids.collect())));
+        let action = if let Some(old) = geometry[0].replaces_text {
+            self.hidden.insert(old);
+            Action::EditText { old, new: first }
+        } else {
+            Action::Paste(ids.collect())
+        };
+        self.undo.push((sequence, action));
         self.redo.clear();
         self.last_sequence = sequence;
         self.last_edit = sequence;
@@ -479,6 +498,7 @@ impl History {
 
     pub(crate) fn copy_geometry(&self, id: u32) -> PasteGeometry {
         PasteGeometry {
+            replaces_text: None,
             transform: self.transform(id),
             ink_scale: Some(self.placement(id).ink_scale),
             trimmed: self.trimmed.get(&id).cloned(),
@@ -1062,6 +1082,7 @@ impl History {
                             stroke.id,
                             self.copy_geometry(stroke.id),
                             PasteGeometry {
+                                replaces_text: None,
                                 transform: self.transform(stroke.id),
                                 ink_scale: Some(self.placement(stroke.id).ink_scale),
                                 trimmed: Some(Arc::new(stroke.paths.clone())),
@@ -1147,6 +1168,12 @@ impl History {
         let (ids, show) = match &action {
             Action::Draw(id) => (std::slice::from_ref(id), forward),
             Action::Paste(ids) => (ids.as_slice(), forward),
+            Action::EditText { old, new } => {
+                let (hide, show) = if forward { (old, new) } else { (new, old) };
+                self.hidden.insert(*hide);
+                change.removed.push(*hide);
+                (std::slice::from_ref(show), true)
+            }
             Action::Erase(ids) => (ids.as_slice(), !forward),
             Action::Trim(edits) => {
                 for (id, before, after) in edits {

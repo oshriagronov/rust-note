@@ -820,3 +820,66 @@ fn auto_ink_survives_history_transfer_and_backup() {
     );
     assert_eq!(pdf::export(&copy, None).unwrap(), pdf);
 }
+
+#[test]
+fn edit_text_restores_content_color_and_format_in_one_step() {
+    use notebook::{ink::AUTO_INK, media::TextFormat};
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let entry = library.create("Inline").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let id = store
+        .commit_text(1, [80., 100.], "Old".into(), 19., 0x123456)
+        .unwrap()
+        .id;
+    store.move_selection(1, vec![id], [8., 12.]).unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    let format = TextFormat {
+        alignment: 2,
+        bold: true,
+        italic: true,
+        underline: true,
+        spacing: 15,
+    };
+    assert!(
+        store
+            .edit_text(1, id, String::new(), 24., AUTO_INK, format)
+            .is_err()
+    );
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    let change = store
+        .edit_text(1, id, MIXED.into(), 24., AUTO_INK, format)
+        .unwrap();
+    assert_eq!(change.removed, [id]);
+    let new = change.restored[0];
+    assert!(
+        store
+            .edit_text(1, id, "stale".into(), 24., 0, format)
+            .is_err()
+    );
+    assert_eq!(store.stroke_offset(1, new).unwrap(), [8., 12.]);
+    let updated = pdf::export(&store, None).unwrap();
+    assert_ne!(updated, original);
+    store.reopen().unwrap();
+    let undo = store.step_history(1, false).unwrap();
+    assert_eq!(undo.removed, [new]);
+    assert_eq!(undo.restored, [id]);
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store.step_history(1, true).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), updated);
+    drop(store);
+    let archive = root.path().join("edit.rustnote");
+    library.export_backup(&entry.id, &archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let mut store = library.open_notebook(&restored.id).unwrap();
+    let marks = store.visible_strokes(1).unwrap().collect::<Vec<_>>();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].style.rgb, AUTO_INK);
+    assert!(
+        matches!(&marks[0].media,Some(Media::Text {text, size, format:f,..}) if text==MIXED && *size==24. && *f==format)
+    );
+    let clip = store.copy_selection(1, &[new]).unwrap();
+    store.paste_selection(1, &clip, [300., 400.]).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+}

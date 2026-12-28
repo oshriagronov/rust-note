@@ -56,14 +56,22 @@ impl Bounds {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextFormat {
+    /// 0 follows paragraph direction, 1 left, 2 center, 3 right.
+    #[serde(default, skip_serializing_if = "automatic_alignment")]
+    pub alignment: u8,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
     pub spacing: u8,
 }
+fn automatic_alignment(value: &u8) -> bool {
+    *value == 0
+}
+
 impl Default for TextFormat {
     fn default() -> Self {
         Self {
+            alignment: 0,
             bold: false,
             italic: false,
             underline: false,
@@ -76,7 +84,7 @@ impl TextFormat {
         *self == Self::default()
     }
     fn validate(self) -> Result<(), InkError> {
-        if matches!(self.spacing, 10 | 12 | 15 | 20) {
+        if self.alignment <= 3 && matches!(self.spacing, 10 | 12 | 15 | 20) {
             Ok(())
         } else {
             Err(InkError::MediaBounds)
@@ -152,7 +160,11 @@ impl Media {
             .min((page.width - x).max((size * 6.0).min(320.0)))
             .min(420.0);
         let measured = layout_text(&text, size, width, format);
-        let width = width.min(measured.width.ceil() + 2.0);
+        let width = if format.alignment == 0 {
+            width.min(measured.width.ceil() + 2.0)
+        } else {
+            width
+        };
         let bounds = place(page, [x, y], width, measured.height)?;
         Ok(Self::Text {
             bounds,
@@ -444,6 +456,20 @@ pub(crate) fn layout_text(text: &str, size: f64, width: f64, format: TextFormat)
             &mut widest,
         );
     }
+    if format.alignment != 0 {
+        for line in &mut lines {
+            let remaining = (width - line.width).max(0.);
+            let left = match format.alignment {
+                2 => remaining / 2.,
+                3 => remaining,
+                _ => 0.,
+            };
+            for glyph in &mut line.glyphs {
+                glyph.x += left - line.left;
+            }
+            line.left = left;
+        }
+    }
     TextLayout {
         width: widest,
         height: line_height * lines.len() as f64,
@@ -483,6 +509,36 @@ fn push_line<'a>(
         baseline,
         width: measured,
     });
+}
+
+#[test]
+fn text_alignment_preserves_legacy_direction_and_aligns_mixed_lines() {
+    let old: TextFormat =
+        serde_json::from_str(r#"{"bold":true,"italic":false,"underline":false,"spacing":10}"#)
+            .unwrap();
+    assert_eq!(old.alignment, 0);
+    assert!(!serde_json::to_string(&old).unwrap().contains("alignment"));
+    let text = "English שלום\nשלום 123";
+    let automatic = layout_text(text, 20., 400., old);
+    assert_eq!(automatic.lines[0].left, 0.);
+    assert!(automatic.lines[1].left > 0.);
+    for (alignment, fraction) in [(1, 0.), (2, 0.5), (3, 1.)] {
+        let layout = layout_text(text, 20., 400., TextFormat { alignment, ..old });
+        for (line, original) in layout.lines.iter().zip(&automatic.lines) {
+            assert_eq!(line.left, (400. - line.width) * fraction);
+            assert!(
+                (line.glyphs[0].x - line.left - original.glyphs[0].x + original.left).abs() < 1e-6
+            );
+        }
+    }
+    assert!(
+        TextFormat {
+            alignment: 4,
+            ..old
+        }
+        .validate()
+        .is_err()
+    );
 }
 
 fn shape_line(text: &str, base: Level, scale: f64) -> (Vec<Glyph<'_>>, f64) {

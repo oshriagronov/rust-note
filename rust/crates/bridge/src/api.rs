@@ -94,7 +94,10 @@ pub enum NotebookSort {
     Created,
 }
 
+#[frb]
 pub struct FontFormat {
+    #[frb(default = 0)]
+    pub alignment: u8,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -370,6 +373,8 @@ pub struct RenderedStroke {
 
 #[frb]
 pub struct RenderedMedia {
+    pub font_size: Option<f64>,
+    pub format: Option<FontFormat>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -785,9 +790,14 @@ impl NotebookSession {
         inserted(&store, page_id, result)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "typed text properties shared by insertion and editing"
+    )]
     pub fn commit_text(
         &self,
         format: Option<FontFormat>,
+        replace_id: Option<u32>,
         page_id: u32,
         position: EraserPoint,
         text: String,
@@ -797,12 +807,17 @@ impl NotebookSession {
         let mut store = self.lock()?;
         let format = format
             .map(|f| media::TextFormat {
+                alignment: f.alignment,
                 bold: f.bold,
                 italic: f.italic,
                 underline: f.underline,
                 spacing: f.spacing,
             })
             .unwrap_or_default();
+        if let Some(id) = replace_id {
+            let change = store.edit_text(page_id, id, text, size, rgb, format)?;
+            return editor_update(&store, page_id, change);
+        }
         let result = store.commit_formatted_text(
             page_id,
             [position.x, position.y],
@@ -1321,16 +1336,30 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
         opacity: stroke.style.opacity,
         media: stroke.media.map(|(media, transform)| {
             let bounds = media.bounds();
-            let (label, outline, png) = match media {
+            let (label, outline, png, font_size, format) = match media {
                 Media::Text {
                     text, size, format, ..
                 } => {
                     let outline = media::text_outline(&text, size, bounds.width, format);
-                    (Some(text), Some(outline), None)
+                    (
+                        Some(text),
+                        Some(outline),
+                        None,
+                        Some(size),
+                        Some(FontFormat {
+                            alignment: format.alignment,
+                            bold: format.bold,
+                            italic: format.italic,
+                            underline: format.underline,
+                            spacing: format.spacing,
+                        }),
+                    )
                 }
-                Media::Image { png, .. } => (None, None, Some(png)),
+                Media::Image { png, .. } => (None, None, Some(png), None, None),
             };
             RenderedMedia {
+                font_size,
+                format,
                 x: bounds.x,
                 y: bounds.y,
                 width: bounds.width,

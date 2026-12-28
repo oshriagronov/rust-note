@@ -84,7 +84,7 @@ Text and image records use the same journal file names and IDs as ink. They carr
 }
 ```
 
-The optional text `format` contains boolean `bold`, `italic`, `underline` and integer `spacing` in tenths (10, 12, 15 or 20). Missing format uses plain text at the original line height. Older strict readers need an update for formatted text and tinted page backgrounds in notebooks and backups.
+The optional text `format` contains boolean `bold`, `italic`, `underline` and integer `spacing` in tenths (10, 12, 15 or 20). The optional integer `alignment` is 0 for the paragraph direction, 1 for left, 2 for center or 3 for right. Missing alignment uses 0. Explicit alignment uses the available text box width, up to 420 page units. Missing format uses plain text at the original line height. Older strict readers need an update for formatted text and tinted page backgrounds in notebooks and backups.
 
 Text stores Unicode in logical order, including line breaks. It is limited to 1,024 Unicode scalars and 4,096 UTF-8 bytes. Font sizes range from 8 to 72 page units. Rust uses the bundled DejaVu Sans face and the paragraph's first strong character to shape and wrap a text box. It derives visual glyphs for the editor and PDF from the saved text and width.
 
@@ -93,6 +93,10 @@ Images use `"media": {"image": {"bounds": {…}, "png": "…"}}`. The payload is
 Imported PDF images cover the page from its origin. New PDF imports store the displayed page dimensions in points in both the manifest and image bounds, and set the optional image field `source_page` to `true`. Older strict readers require an update to open these records. PPTX imports and documents imported before RN-223 use a 1,024-unit long edge. Readers continue to recognize those full-page images as fixed sources without a marker. Existing page coordinates and annotations reopen as saved. Readers accept PNGs up to 1,600 pixels per edge. Earlier builds limited decoding to 800 pixels and may reject notebooks containing these larger records. The importer keeps validated renderer PNGs up to 3,000,000 bytes unchanged. It re-encodes larger images and reduces resolution only when needed to fit the record limit.
 
 A media rectangle and all its transformed corners must fit inside its page. Text and photos use the same append, undo, redo, and transform commands as ink. Both eraser modes target ink and shapes. Deleting a text or photo selection records an erase entry, and existing erase entries continue to replay. Existing v1 and v2 ink and shape records remain readable. App builds that predate the optional media field require an update to open a notebook or backup with media records.
+
+## Editing text
+
+RN-234 saves an edit in a single-item paste batch. Its geometry has a `replaces_text` field referencing the earlier visible text ID on the same page. Both records must contain text. The replacement keeps the selection transform, carries the new style and content, and has its own ID and history sequence. Undo hides the replacement and restores its predecessor. Redo reverses that swap. A copied or duplicated box omits the predecessor link. Readers predating RN-234 need an update to open notebooks and backups containing these edits or explicit alignment.
 
 ## Paste batches
 

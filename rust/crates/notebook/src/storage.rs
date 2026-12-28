@@ -291,6 +291,53 @@ impl Store {
         self.commit_media(page_id, media, rgb)
     }
 
+    /// Publish both the new text and its predecessor in one atomic journal file.
+    pub fn edit_text(
+        &mut self,
+        page_id: u32,
+        id: u32,
+        text: String,
+        size: f64,
+        rgb: u32,
+        format: crate::media::TextFormat,
+    ) -> Result<EditChange, StoreError> {
+        let index = self.index(page_id)?;
+        let history = &self.histories[index];
+        let page = &self.notebook.manifest.pages[index];
+        let strokes = &self.notebook.page_strokes[index];
+        if !history.editable_ids(page, strokes, &[id]) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let mut stroke = strokes[id as usize - 1].clone();
+        let Some(crate::media::Media::Text { bounds, .. }) = &stroke.media else {
+            return Err(StoreError::InvalidEdit);
+        };
+        let sequence = self.next_history_sequence()?;
+        let first = self.notebook.next_stroke_id(index);
+        stroke.media = Some(crate::media::Media::text(
+            page,
+            [bounds.x, bounds.y],
+            text,
+            size,
+            format,
+        )?);
+        stroke.style.rgb = rgb;
+        stroke.id = first;
+        stroke.history_sequence = sequence;
+        let mut geometry = history.copy_geometry(id);
+        geometry.replaces_text = Some(id);
+        let record = PasteRecord {
+            paste: vec![PastedStroke { stroke, geometry }],
+        };
+        let (record, bytes) = self.encode_paste(index, record)?;
+        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
+        let durable = publish(&self.directory, &name, &bytes, false)?;
+        let mut change = self.apply_paste(index, record, sequence, bytes.len());
+        change.removed.push(id);
+        change.durable = durable;
+        Ok(change)
+    }
+
     pub fn commit_image(
         &mut self,
         page_id: u32,
@@ -756,7 +803,14 @@ impl Store {
                 }
             })
             .collect();
-        let record = PasteRecord { paste };
+        self.encode_paste(index, PasteRecord { paste })
+    }
+
+    fn encode_paste(
+        &self,
+        index: usize,
+        record: PasteRecord,
+    ) -> Result<(PasteRecord, Vec<u8>), StoreError> {
         validate_paste(&self.notebook, index, &record, ImageValidation::Full)?;
         let bytes = serde_json::to_vec(&record)?;
         let journal_bytes = self.journal_bytes + bytes.len() as u64;
@@ -1203,6 +1257,20 @@ fn validate_paste(
     let first = notebook.next_stroke_id(index);
     let mut points = notebook.sample_count;
     for (offset, item) in record.paste.iter().enumerate() {
+        if let Some(old) = item.geometry.replaces_text {
+            use crate::media::Media;
+            if record.paste.len() != 1
+                || old == 0
+                || old >= first
+                || !matches!(
+                    notebook.page_strokes[index][old as usize - 1].media,
+                    Some(Media::Text { .. })
+                )
+                || !matches!(item.stroke.media, Some(Media::Text { .. }))
+            {
+                return Err(StoreError::InvalidEdit);
+            }
+        }
         if item.stroke.id != first + offset as u32
             || (offset != 0 && item.stroke.history_sequence != 0)
         {

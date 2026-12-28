@@ -120,7 +120,7 @@ void registerTextSizeTests() {
         editorDefaults: defaults,
         commitStroke: (_) => fail('Unexpected stroke'),
         reopenPage: () async => _blankPage,
-        commitText: (_, _, size, _) async {
+        commitText: (_, _, size, _, _, _) async {
           insertedSize = size;
           return EditorUpdate(
             pageId: 1,
@@ -208,6 +208,117 @@ void registerPaletteTests() {
 }
 
 void main() {
+  testWidgets(
+    'Edit text in place, cancel, then save format and Auto Ink above keyboard',
+    (tester) async {
+      int? savedId;
+      int? savedRgb;
+      FontFormat? savedStyle;
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('stroke'),
+        reopenPage: () async => _blankPage,
+        hitTestLasso: (_) async => Uint32List(0),
+        transformSelection: (_, _) => fail('unexpected transform'),
+        commitText: (_, text, size, rgb, format, id) async {
+          savedId = id;
+          savedRgb = rgb;
+          savedStyle = format;
+          expect(size, 19);
+          expect(text, 'שלום Test');
+          return EditorUpdate(
+            pageId: 1,
+            removed: Uint32List.fromList([7]),
+            restored: [],
+            paper: PagePaper.blank,
+            canUndo: true,
+            canRedo: false,
+            durable: true,
+          );
+        },
+      )..selectTool(WritingTool.text);
+      addTearDown(controller.dispose);
+      controller.committed.value = [
+        InkPath(
+          id: 7,
+          rgb: 0x3364c2,
+          opacity: 1,
+          media: const RenderedMedia(
+            x: 200,
+            y: 140,
+            width: 200,
+            height: 82,
+            label: 'Old',
+            fontSize: 19,
+            format: FontFormat(
+              bold: false,
+              italic: true,
+              underline: false,
+              spacing: 12,
+            ),
+            transform: SelectionTransform(a: 1, b: 0, tx: 0, ty: 0),
+          ),
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> edit() async {
+        await tester.tapAt(_pageOrigin + const Offset(300, 180));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'Old',
+        );
+      }
+
+      await edit();
+      await tester.enterText(find.byType(TextField), 'Discard');
+      await tap(find.byIcon(Icons.close).last);
+      expect(savedId, isNull);
+      await edit();
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 210 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(find.text('Save')).dy, lessThan(390));
+      await tester.enterText(find.byType(TextField), 'שלום Test');
+      await tester.pump();
+      await tap(find.byTooltip('Bold'));
+      await tap(find.byTooltip('Underline'));
+      await tap(find.byTooltip('Center'));
+      await tap(find.byTooltip('Text color'));
+      await tap(find.byTooltip('#A15BC5').first);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).style!.color,
+        const Color(0xffa15bc5),
+      );
+      expect(controller.textColor, autoInk);
+      await tap(find.byTooltip('Text color'));
+      await tap(find.byTooltip('Auto Ink'));
+      await tap(find.text('Save'));
+      expect(savedId, 7);
+      expect(savedRgb, autoInk);
+      expect(
+        savedStyle,
+        const FontFormat(
+          bold: true,
+          italic: true,
+          underline: true,
+          spacing: 12,
+          alignment: 2,
+        ),
+      );
+    },
+  );
   registerPaletteTests();
 
   for (final tool in [
@@ -660,7 +771,7 @@ void main() {
         final controller = EditorController(
           page: _blankPage,
           editorDefaults: defaultEditor.copyWith(toolbarAtTop: top),
-          commitText: (_, _, _, _) => fail('unexpected text'),
+          commitText: (_, _, _, _, _, _) => fail('unexpected text'),
           commitImage: (_, _) => fail('unexpected image'),
           commitStroke: (stroke) async {
             saved.add(stroke);
@@ -1090,7 +1201,7 @@ void main() {
     (tester) async {
       final controller = EditorController(
         page: _blankPage,
-        commitText: (_, _, _, _) => fail('unexpected text'),
+        commitText: (_, _, _, _, _, _) => fail('unexpected text'),
         commitImage: (_, _) => fail('unexpected image'),
         commitStroke: (_) => fail('unexpected ink'),
         reopenPage: () async => _blankPage,
@@ -3352,7 +3463,7 @@ void main() {
     tester,
   ) async {
     final controller = EditorController(
-      commitText: (_, _, _, _) => fail('unexpected text insertion'),
+      commitText: (_, _, _, _, _, _) => fail('unexpected text insertion'),
       page: _blankPage,
       commitStroke: (_) => fail('ink'),
       reopenPage: () async => _blankPage,

@@ -2,7 +2,9 @@
 
 ## Current focus
 
-**Ready** · RN-233 faster page duplication and RN-234 direct on-page text editing.
+**In progress** · RN-234 direct on-page text editing.
+
+**Ready** · RN-233 faster page duplication.
 
 ## Verification policy
 
@@ -14,7 +16,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-234 | Ready | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, underline and other relevant formatting. Support editing existing text in place. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold and underline, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
+| RN-234 | In progress | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, italic, underline and text color. Support editing existing text in place, including switching between Auto Ink and manual colors. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold, italic, underline, text color and Auto Ink, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 | RN-253 | Ready | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
 
@@ -44,6 +46,11 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
+
+### RN-234 on-page text editing
+
+- Tap with Text to create or reopen a box. Formatting applies to the whole box. Use the existing selection gestures with another tool to move or copy it. Save commits one edit and Cancel discards the draft. Editing a box leaves the default text color unchanged.
+- Development checks passed for 93 editor and settings tests in a Windows Flutter copy without the native hook. Coverage includes mixed Hebrew and English, keyboard insets, cancellation, preserving a legacy size, manual text color and Auto Ink. Rust alignment tests and workspace Clippy passed. Undo, redo, reopening, backup restoration, copying and PDF output passed in a temporary copy with directory sync and lock handling adapted for Windows. Full host acceptance and tablet review are pending.
 
 ### RN-265 Google Play readiness
 

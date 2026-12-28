@@ -118,7 +118,14 @@ class EditorController extends ChangeNotifier {
   final Future<EditorUpdate> Function(EraserPoint)? pasteSelection;
   bool hasSelectionClipboard;
   final Future<EditorUpdate> Function(ShapeInput)? commitShape;
-  final Future<EditorUpdate> Function(EraserPoint, String, double, int)?
+  final Future<EditorUpdate> Function(
+    EraserPoint,
+    String,
+    double,
+    int,
+    FontFormat?,
+    int?,
+  )?
   commitText;
   final Future<EditorUpdate> Function(EraserPoint, Uint8List)? commitImage;
   bool get canLasso => hitTestLasso != null && transformSelection != null;
@@ -1023,7 +1030,14 @@ class EditorController extends ChangeNotifier {
     return update?.restored.map((stroke) => stroke.id).toList() ?? const [];
   }
 
-  Future<bool> insertText(Offset position, String text, double size) async {
+  Future<bool> insertText(
+    Offset position,
+    String text,
+    double size, {
+    int? rgb,
+    FontFormat? format,
+    int? replaceId,
+  }) async {
     final insert = commitText;
     if (!canReopen || insert == null) return false;
     await _applyEdit(
@@ -1031,7 +1045,9 @@ class EditorController extends ChangeNotifier {
         EraserPoint(x: position.dx, y: position.dy),
         text,
         size,
-        textColor,
+        rgb ?? textColor,
+        format,
+        replaceId,
       ),
     );
     return editError == null;

@@ -927,6 +927,7 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
     store.add_page().unwrap();
     assert_eq!(store.page_papers(), [Paper::Grid, Paper::Grid]);
     let format = TextFormat {
+        alignment: 0,
         bold: true,
         italic: true,
         underline: true,
