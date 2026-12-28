@@ -309,6 +309,7 @@ class EditorDefaults {
   final int pageSize;
   final bool landscape;
   final int paperRgb;
+  final Uint32List paperColors;
   final int fontSize;
   final int fontRgb;
   final bool bold;
@@ -337,6 +338,7 @@ class EditorDefaults {
     required this.pageSize,
     required this.landscape,
     required this.paperRgb,
+    required this.paperColors,
     required this.fontSize,
     required this.fontRgb,
     required this.bold,
@@ -367,6 +369,7 @@ class EditorDefaults {
       pageSize.hashCode ^
       landscape.hashCode ^
       paperRgb.hashCode ^
+      paperColors.hashCode ^
       fontSize.hashCode ^
       fontRgb.hashCode ^
       bold.hashCode ^
@@ -399,6 +402,7 @@ class EditorDefaults {
           pageSize == other.pageSize &&
           landscape == other.landscape &&
           paperRgb == other.paperRgb &&
+          paperColors == other.paperColors &&
           fontSize == other.fontSize &&
           fontRgb == other.fontRgb &&
           bold == other.bold &&

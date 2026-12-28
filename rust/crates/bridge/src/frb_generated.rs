@@ -3634,6 +3634,7 @@ impl SseDecode for crate::api::EditorDefaults {
         let mut var_pageSize = <u8>::sse_decode(deserializer);
         let mut var_landscape = <bool>::sse_decode(deserializer);
         let mut var_paperRgb = <u32>::sse_decode(deserializer);
+        let mut var_paperColors = <Vec<u32>>::sse_decode(deserializer);
         let mut var_fontSize = <u8>::sse_decode(deserializer);
         let mut var_fontRgb = <u32>::sse_decode(deserializer);
         let mut var_bold = <bool>::sse_decode(deserializer);
@@ -3661,6 +3662,7 @@ impl SseDecode for crate::api::EditorDefaults {
             page_size: var_pageSize,
             landscape: var_landscape,
             paper_rgb: var_paperRgb,
+            paper_colors: var_paperColors,
             font_size: var_fontSize,
             font_rgb: var_fontRgb,
             bold: var_bold,
@@ -5044,6 +5046,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
             self.page_size.into_into_dart().into_dart(),
             self.landscape.into_into_dart().into_dart(),
             self.paper_rgb.into_into_dart().into_dart(),
+            self.paper_colors.into_into_dart().into_dart(),
             self.font_size.into_into_dart().into_dart(),
             self.font_rgb.into_into_dart().into_dart(),
             self.bold.into_into_dart().into_dart(),
@@ -5858,6 +5861,7 @@ impl SseEncode for crate::api::EditorDefaults {
         <u8>::sse_encode(self.page_size, serializer);
         <bool>::sse_encode(self.landscape, serializer);
         <u32>::sse_encode(self.paper_rgb, serializer);
+        <Vec<u32>>::sse_encode(self.paper_colors, serializer);
         <u8>::sse_encode(self.font_size, serializer);
         <u32>::sse_encode(self.font_rgb, serializer);
         <bool>::sse_encode(self.bold, serializer);

@@ -32,7 +32,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-250 | In progress | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. Apply the default template pattern and background to new infinite canvases. | Verify new canvases retain their dimensions and saved paper after reopening. On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
+| RN-250 | In progress | Use the notebook tools' custom color picker for custom colors elsewhere in the app, including Settings → Note editor → Template → `+`, so custom color selection has a consistent style and interaction. Keep confirmed custom template colors as presets after switching colors and restarting. Apply the default template pattern and background to new infinite canvases. | Verify new canvases retain their dimensions and saved paper after reopening. On the Android tablet emulator and iPad simulator, compare the template custom color picker with the pen picker and verify selection, applying and cancellation, persistence and existing color presets. Check light and dark themes, portrait, landscape and Hebrew RTL. |
 
 ## Performance
 
@@ -57,6 +57,8 @@ Automated checks and builds, device packaging, signing, installation, and releas
 ### RN-250 custom colors and canvas templates
 
 Host checks passed for Rust formatting and Clippy, Flutter formatting and analysis, focused Rust canvas and creation tests, and the editor and settings widget tests. Template ran in light portrait English and Typing in dark landscape Hebrew RTL. Tests covered color controls, invalid and valid hex input, cancellation, reopening and presets. New canvases reopened at full size with the saved tint and pattern, restored from backup and returned to their initial pattern after undo.
+
+The Template widget test retained a previously selected custom color and two new colors across preset changes without duplicates. A host Flutter test using the native Rust bridge reopened a temporary library and recovered both custom colors in order while white was selected. The Rust defaults test also verified that invalid RGB values are rejected.
 
 Android tablet emulator and iPad simulator acceptance is pending at the user's request.
 

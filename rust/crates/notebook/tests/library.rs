@@ -731,6 +731,7 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         page_size: 2,
         landscape: true,
         paper_rgb: 0xfff7c9,
+        paper_colors: vec![0x12ab34, 0xe1f5fb],
         font_size: 18,
         font_rgb: 0x205fb8,
         bold: true,
@@ -753,6 +754,14 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         tap_anywhere: true,
     });
     library.set_preferences(preferences.clone()).unwrap();
+    let mut invalid = preferences.clone();
+    invalid
+        .editor
+        .as_mut()
+        .unwrap()
+        .paper_colors
+        .push(0x1000000);
+    assert!(library.set_preferences(invalid).is_err());
     let mut invalid = preferences.clone();
     invalid.editor.as_mut().unwrap().paper = 255;
     assert!(library.set_preferences(invalid).is_err());

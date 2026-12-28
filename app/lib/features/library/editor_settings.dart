@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -32,7 +34,7 @@ String paperName(int index, SettingsLabel label) => [
   label('Dense grid', 'משבצות צפופות'),
 ][index];
 
-const defaultEditor = EditorDefaults(
+final defaultEditor = EditorDefaults(
   title: 'Note',
   datePosition: 2,
   timePosition: 0,
@@ -40,6 +42,7 @@ const defaultEditor = EditorDefaults(
   pageSize: 0,
   landscape: false,
   paperRgb: 0xfffefa,
+  paperColors: Uint32List(0),
   fontSize: 16,
   fontRgb: 0,
   bold: false,
@@ -70,6 +73,7 @@ extension EditorChanges on EditorDefaults {
     int? pageSize,
     bool? landscape,
     int? paperRgb,
+    Uint32List? paperColors,
     int? fontSize,
     int? fontRgb,
     bool? bold,
@@ -98,6 +102,7 @@ extension EditorChanges on EditorDefaults {
     pageSize: pageSize ?? this.pageSize,
     landscape: landscape ?? this.landscape,
     paperRgb: paperRgb ?? this.paperRgb,
+    paperColors: paperColors ?? this.paperColors,
     fontSize: fontSize ?? this.fontSize,
     fontRgb: fontRgb ?? this.fontRgb,
     bold: bold ?? this.bold,
@@ -329,6 +334,26 @@ class EditorSettings extends StatelessWidget {
           ],
         );
       case EditorSection.template:
+        const paperPresets = [
+          0xffffff,
+          0xfffefa,
+          0xfff7c9,
+          0x282828,
+          0xe0e9ed,
+          0xe7dfb8,
+        ];
+        void pickPaperColor(int rgb) {
+          // Older workspaces stored only the selected custom background.
+          final custom = {...d.paperColors, d.paperRgb, rgb}
+            ..removeAll(paperPresets);
+          onChanged(
+            d.copyWith(
+              paperRgb: rgb,
+              paperColors: Uint32List.fromList(custom.toList()),
+            ),
+          );
+        }
+
         Widget field(
           String name,
           int index,
@@ -368,13 +393,9 @@ class EditorSettings extends StatelessWidget {
                   l('Landscape', 'לרוחב'),
                 ], (v) => onChanged(d.copyWith(landscape: v == 1))),
                 palette(d.paperRgb, [
-                  0xffffff,
-                  0xfffefa,
-                  0xfff7c9,
-                  0x282828,
-                  0xe0e9ed,
-                  0xe7dfb8,
-                ], (rgb) => onChanged(d.copyWith(paperRgb: rgb))),
+                  ...paperPresets,
+                  ...d.paperColors,
+                ], pickPaperColor),
               ],
             ),
             const SizedBox(height: 30),

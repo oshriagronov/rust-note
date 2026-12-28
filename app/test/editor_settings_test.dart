@@ -11,7 +11,11 @@ void main() {
       final size = template ? const Size(800, 1200) : const Size(1200, 800);
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var defaults = defaultEditor;
+      // Simulate a workspace that only saved the current template color.
+      final initial = template
+          ? defaultEditor.copyWith(paperRgb: 0xaabbcc)
+          : defaultEditor;
+      var defaults = initial;
       await tester.pumpWidget(
         MaterialApp(
           theme: template ? ThemeData.light() : ThemeData.dark(),
@@ -42,7 +46,7 @@ void main() {
       await tap(custom);
       final field = find.byType(TextField);
       String digits() => tester.widget<TextField>(field).controller!.text;
-      expect(digits(), template ? 'FFFEFA' : '000000');
+      expect(digits(), template ? 'AABBCC' : '000000');
       await tester.tap(find.bySemanticsLabel(template ? 'Hue' : 'גוון'));
       await tester.tap(
         find.bySemanticsLabel(
@@ -50,9 +54,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(digits(), isNot(template ? 'FFFEFA' : '000000'));
+      expect(digits(), isNot(template ? 'AABBCC' : '000000'));
       await tap(template ? 'Back to colors' : 'חזרה לצבעים');
-      expect(defaults, defaultEditor);
+      expect(defaults, initial);
 
       await tap(custom);
       await tester.enterText(field, 'bad');
@@ -78,6 +82,20 @@ void main() {
       expect(field, findsNothing);
       await tap('#ffffff');
       expect(template ? defaults.paperRgb : defaults.fontRgb, 0xffffff);
+      if (template) {
+        await tap('#12ab34');
+        expect(defaults.paperRgb, 0x12ab34);
+        await tap(custom);
+        await tester.enterText(field, 'abcdef');
+        await tester.pumpAndSettle();
+        await tap('Use color');
+        await tap('#ffffff');
+        expect(defaults.paperColors, [0xaabbcc, 0x12ab34, 0xabcdef]);
+        expect(find.byTooltip('#aabbcc'), findsOneWidget);
+        expect(find.byTooltip('#abcdef'), findsOneWidget);
+        await tap('#12ab34');
+        expect(defaults.paperRgb, 0x12ab34);
+      }
     });
   }
 }
