@@ -3180,8 +3180,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditorDefaults dco_decode_editor_defaults(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return EditorDefaults(
       title: dco_decode_String(arr[0]),
       datePosition: dco_decode_u_8(arr[1]),
@@ -3193,23 +3193,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       paperColors: dco_decode_list_prim_u_32_strict(arr[7]),
       fontSize: dco_decode_u_8(arr[8]),
       fontRgb: dco_decode_u_32(arr[9]),
-      bold: dco_decode_bool(arr[10]),
-      italic: dco_decode_bool(arr[11]),
-      underline: dco_decode_bool(arr[12]),
-      spacing: dco_decode_u_8(arr[13]),
-      shapeHold: dco_decode_bool(arr[14]),
-      straightLines: dco_decode_opt_box_autoadd_bool(arr[15]),
-      smartHighlighter: dco_decode_bool(arr[16]),
-      canvasHaptics: dco_decode_bool(arr[17]),
-      contentMatchesTheme: dco_decode_bool(arr[18]),
-      toolbarAtTop: dco_decode_bool(arr[19]),
-      keepDeviceAwake: dco_decode_bool(arr[20]),
-      hideStatusBar: dco_decode_bool(arr[21]),
-      hideNavigationBar: dco_decode_bool(arr[22]),
-      historyGesture: dco_decode_u_8(arr[23]),
-      focusTap: dco_decode_bool(arr[24]),
-      stylusAction: dco_decode_u_8(arr[25]),
-      tapAnywhere: dco_decode_bool(arr[26]),
+      fontColors: dco_decode_list_prim_u_32_strict(arr[10]),
+      bold: dco_decode_bool(arr[11]),
+      italic: dco_decode_bool(arr[12]),
+      underline: dco_decode_bool(arr[13]),
+      spacing: dco_decode_u_8(arr[14]),
+      shapeHold: dco_decode_bool(arr[15]),
+      straightLines: dco_decode_opt_box_autoadd_bool(arr[16]),
+      smartHighlighter: dco_decode_bool(arr[17]),
+      canvasHaptics: dco_decode_bool(arr[18]),
+      contentMatchesTheme: dco_decode_bool(arr[19]),
+      toolbarAtTop: dco_decode_bool(arr[20]),
+      keepDeviceAwake: dco_decode_bool(arr[21]),
+      hideStatusBar: dco_decode_bool(arr[22]),
+      hideNavigationBar: dco_decode_bool(arr[23]),
+      historyGesture: dco_decode_u_8(arr[24]),
+      focusTap: dco_decode_bool(arr[25]),
+      stylusAction: dco_decode_u_8(arr[26]),
+      tapAnywhere: dco_decode_bool(arr[27]),
     );
   }
 
@@ -4203,6 +4204,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_paperColors = sse_decode_list_prim_u_32_strict(deserializer);
     var var_fontSize = sse_decode_u_8(deserializer);
     var var_fontRgb = sse_decode_u_32(deserializer);
+    var var_fontColors = sse_decode_list_prim_u_32_strict(deserializer);
     var var_bold = sse_decode_bool(deserializer);
     var var_italic = sse_decode_bool(deserializer);
     var var_underline = sse_decode_bool(deserializer);
@@ -4231,6 +4233,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       paperColors: var_paperColors,
       fontSize: var_fontSize,
       fontRgb: var_fontRgb,
+      fontColors: var_fontColors,
       bold: var_bold,
       italic: var_italic,
       underline: var_underline,
@@ -5541,6 +5544,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_32_strict(self.paperColors, serializer);
     sse_encode_u_8(self.fontSize, serializer);
     sse_encode_u_32(self.fontRgb, serializer);
+    sse_encode_list_prim_u_32_strict(self.fontColors, serializer);
     sse_encode_bool(self.bold, serializer);
     sse_encode_bool(self.italic, serializer);
     sse_encode_bool(self.underline, serializer);

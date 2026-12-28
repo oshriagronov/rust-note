@@ -312,6 +312,7 @@ class EditorDefaults {
   final Uint32List paperColors;
   final int fontSize;
   final int fontRgb;
+  final Uint32List fontColors;
   final bool bold;
   final bool italic;
   final bool underline;
@@ -341,6 +342,7 @@ class EditorDefaults {
     required this.paperColors,
     required this.fontSize,
     required this.fontRgb,
+    required this.fontColors,
     required this.bold,
     required this.italic,
     required this.underline,
@@ -372,6 +374,7 @@ class EditorDefaults {
       paperColors.hashCode ^
       fontSize.hashCode ^
       fontRgb.hashCode ^
+      fontColors.hashCode ^
       bold.hashCode ^
       italic.hashCode ^
       underline.hashCode ^
@@ -405,6 +408,7 @@ class EditorDefaults {
           paperColors == other.paperColors &&
           fontSize == other.fontSize &&
           fontRgb == other.fontRgb &&
+          fontColors == other.fontColors &&
           bold == other.bold &&
           italic == other.italic &&
           underline == other.underline &&

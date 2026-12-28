@@ -734,6 +734,7 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         paper_colors: vec![0x12ab34, 0xe1f5fb],
         font_size: 18,
         font_rgb: 0x205fb8,
+        font_colors: vec![0x0044cc, 0x12ab34],
         bold: true,
         italic: true,
         underline: true,
@@ -761,6 +762,9 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         .unwrap()
         .paper_colors
         .push(0x1000000);
+    assert!(library.set_preferences(invalid).is_err());
+    let mut invalid = preferences.clone();
+    invalid.editor.as_mut().unwrap().font_colors.push(0x1000000);
     assert!(library.set_preferences(invalid).is_err());
     let mut invalid = preferences.clone();
     invalid.editor.as_mut().unwrap().paper = 255;

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
@@ -11,11 +13,20 @@ void main() {
       final size = template ? const Size(800, 1200) : const Size(1200, 800);
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      // Simulate a workspace that only saved the current template color.
-      final initial = template
-          ? defaultEditor.copyWith(paperRgb: 0xaabbcc)
-          : defaultEditor;
+      // Only the other palette has a saved list, as on an upgrade.
+      final other = Uint32List.fromList([0xaabbcc]);
+      final initial = defaultEditor.copyWith(
+        paperRgb: 0xaabbcc,
+        fontRgb: 0xaabbcc,
+        paperColors: template ? null : other,
+        fontColors: template ? other : null,
+      );
       var defaults = initial;
+      int selected() => template ? defaults.paperRgb : defaults.fontRgb;
+      Uint32List presets() =>
+          template ? defaults.paperColors : defaults.fontColors;
+      final confirm = template ? 'Use color' : 'אישור צבע';
+      final delete = template ? 'Delete color' : 'מחיקת צבע';
       await tester.pumpWidget(
         MaterialApp(
           theme: template ? ThemeData.light() : ThemeData.dark(),
@@ -46,7 +57,7 @@ void main() {
       await tap(custom);
       final field = find.byType(TextField);
       String digits() => tester.widget<TextField>(field).controller!.text;
-      expect(digits(), template ? 'AABBCC' : '000000');
+      expect(digits(), 'AABBCC');
       await tester.tap(find.bySemanticsLabel(template ? 'Hue' : 'גוון'));
       await tester.tap(
         find.bySemanticsLabel(
@@ -54,7 +65,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(digits(), isNot(template ? 'AABBCC' : '000000'));
+      expect(digits(), isNot('AABBCC'));
       await tap(template ? 'Back to colors' : 'חזרה לצבעים');
       expect(defaults, initial);
 
@@ -69,61 +80,61 @@ void main() {
       );
       await tester.enterText(field, '#12ab34');
       await tester.pumpAndSettle();
-      await tap(template ? 'Use color' : 'אישור צבע');
-      expect(template ? defaults.paperRgb : defaults.fontRgb, 0x12ab34);
-      expect(
-        template ? defaults.fontRgb : defaults.paperRgb,
-        template ? 0 : 0xfffefa,
-      );
+      await tap(confirm);
+      expect(selected(), 0x12ab34);
+      expect(template ? defaults.fontRgb : defaults.paperRgb, 0xaabbcc);
       await tap(custom);
       expect(digits(), '12AB34');
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       expect(field, findsNothing);
       await tap('#ffffff');
-      expect(template ? defaults.paperRgb : defaults.fontRgb, 0xffffff);
-      if (template) {
-        await tap('#12ab34');
-        expect(defaults.paperRgb, 0x12ab34);
-        await tap(custom);
-        await tester.enterText(field, 'abcdef');
+      expect(selected(), 0xffffff);
+      await tap('#12ab34');
+      expect(selected(), 0x12ab34);
+      await tap(custom);
+      await tester.enterText(field, 'abcdef');
+      await tester.pumpAndSettle();
+      await tap(confirm);
+      await tap('#ffffff');
+      expect(presets(), [0xaabbcc, 0x12ab34, 0xabcdef]);
+      expect(find.byTooltip('#aabbcc'), findsOneWidget);
+      expect(find.byTooltip('#abcdef'), findsOneWidget);
+      await tap('#12ab34');
+      expect(selected(), 0x12ab34);
+
+      Future<void> hold(String color) async {
+        await tester.longPress(find.byTooltip(color));
         await tester.pumpAndSettle();
-        await tap('Use color');
-        await tap('#ffffff');
-        expect(defaults.paperColors, [0xaabbcc, 0x12ab34, 0xabcdef]);
-        expect(find.byTooltip('#aabbcc'), findsOneWidget);
-        expect(find.byTooltip('#abcdef'), findsOneWidget);
-        await tap('#12ab34');
-        expect(defaults.paperRgb, 0x12ab34);
-
-        Future<void> hold(String color) async {
-          await tester.longPress(find.byTooltip(color));
-          await tester.pumpAndSettle();
-        }
-
-        await hold('#ffffff');
-        expect(find.text('Delete color'), findsNothing);
-        await hold('#abcdef');
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pumpAndSettle();
-        expect(defaults.paperColors, [0xaabbcc, 0x12ab34, 0xabcdef]);
-
-        Future<void> remove(String color) async {
-          await hold(color);
-          await tester.tap(find.text('Delete color'));
-          await tester.pumpAndSettle();
-          expect(find.byTooltip(color), findsNothing);
-        }
-
-        await remove('#abcdef');
-        expect(defaults.paperRgb, 0x12ab34);
-        await remove('#12ab34');
-        expect(defaults.paperRgb, defaultEditor.paperRgb);
-        expect(defaults.paperColors, [0xaabbcc]);
-        await remove('#aabbcc');
-        expect(defaults.paperColors, isEmpty);
-        expect(find.byTooltip('#ffffff'), findsOneWidget);
       }
+
+      await hold('#ffffff');
+      expect(find.text(delete), findsNothing);
+      await hold('#abcdef');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(presets(), [0xaabbcc, 0x12ab34, 0xabcdef]);
+
+      Future<void> remove(String color) async {
+        await hold(color);
+        await tester.tap(find.text(delete));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip(color), findsNothing);
+      }
+
+      await remove('#abcdef');
+      expect(selected(), 0x12ab34);
+      await remove('#12ab34');
+      expect(
+        selected(),
+        template ? defaultEditor.paperRgb : defaultEditor.fontRgb,
+      );
+      expect(presets(), [0xaabbcc]);
+      await remove('#aabbcc');
+      expect(presets(), isEmpty);
+      expect(find.byTooltip('#ffffff'), findsOneWidget);
+      expect(template ? defaults.fontColors : defaults.paperColors, [0xaabbcc]);
+      expect(template ? defaults.fontRgb : defaults.paperRgb, 0xaabbcc);
     });
   }
 }

@@ -45,6 +45,7 @@ final defaultEditor = EditorDefaults(
   paperColors: Uint32List(0),
   fontSize: 16,
   fontRgb: 0,
+  fontColors: Uint32List(0),
   bold: false,
   italic: false,
   underline: false,
@@ -76,6 +77,7 @@ extension EditorChanges on EditorDefaults {
     Uint32List? paperColors,
     int? fontSize,
     int? fontRgb,
+    Uint32List? fontColors,
     bool? bold,
     bool? italic,
     bool? underline,
@@ -105,6 +107,7 @@ extension EditorChanges on EditorDefaults {
     paperColors: paperColors ?? this.paperColors,
     fontSize: fontSize ?? this.fontSize,
     fontRgb: fontRgb ?? this.fontRgb,
+    fontColors: fontColors ?? this.fontColors,
     bold: bold ?? this.bold,
     italic: italic ?? this.italic,
     underline: underline ?? this.underline,
@@ -220,72 +223,91 @@ class EditorSettings extends StatelessWidget {
       value: selected,
       onChanged: changed,
     );
-    Widget palette(
-      int selected,
-      List<int> colors,
-      ValueChanged<int> pick, {
-      Iterable<int> custom = const [],
-      ValueChanged<int>? removeCustom,
-    }) => Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final rgb in {...colors, ...custom, selected})
-          Builder(
-            builder: (anchor) => IconButton(
-              tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
-              isSelected: rgb == selected,
-              onPressed: () => pick(rgb),
-              onLongPress: removeCustom == null || colors.contains(rgb)
-                  ? null
-                  : () =>
-                        showDeleteColorMenu(anchor, l, () => removeCustom(rgb)),
-              icon: Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.surface,
-                  border: Border.all(
-                    color: rgb == selected
-                        ? theme.colorScheme.primary
-                        : theme.dividerColor,
-                    width: rgb == selected ? 2 : 1,
-                  ),
-                ),
-                padding: const EdgeInsets.all(2),
-                child: DecoratedBox(
+    Widget palette({
+      required int selected,
+      required List<int> presets,
+      required Uint32List saved,
+      required int fallback,
+      required void Function(int, Uint32List) save,
+    }) {
+      // Older workspaces stored only the selected custom color.
+      final custom = {...saved, selected}..removeAll(presets);
+      void pick(int rgb) {
+        if (!presets.contains(rgb)) custom.add(rgb);
+        save(rgb, Uint32List.fromList(custom.toList()));
+      }
+
+      void remove(int rgb) {
+        custom.remove(rgb);
+        save(
+          selected == rgb ? fallback : selected,
+          Uint32List.fromList(custom.toList()),
+        );
+      }
+
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final rgb in [...presets, ...custom])
+            Builder(
+              builder: (anchor) => IconButton(
+                tooltip: '#${rgb.toRadixString(16).padLeft(6, '0')}',
+                isSelected: rgb == selected,
+                onPressed: () => pick(rgb),
+                onLongPress: custom.contains(rgb)
+                    ? () => showDeleteColorMenu(anchor, l, () => remove(rgb))
+                    : null,
+                icon: Container(
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0xff000000 | rgb),
-                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                    color: theme.colorScheme.surface,
+                    border: Border.all(
+                      color: rgb == selected
+                          ? theme.colorScheme.primary
+                          : theme.dividerColor,
+                      width: rgb == selected ? 2 : 1,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(2),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xff000000 | rgb),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        IconButton(
-          tooltip: l('Custom color', 'צבע מותאם אישית'),
-          icon: const Icon(Icons.add_circle_outline),
-          onPressed: () async {
-            final rgb = await showAppDialog<int>(
-              context: context,
-              builder: (context) => Dialog(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: CustomColorPicker(
-                    initial: selected,
-                    label: l,
-                    onBack: () => Navigator.pop(context),
+          IconButton(
+            tooltip: l('Custom color', 'צבע מותאם אישית'),
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: () async {
+              final rgb = await showAppDialog<int>(
+                context: context,
+                builder: (context) => Dialog(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: CustomColorPicker(
+                      initial: selected,
+                      label: l,
+                      onBack: () => Navigator.pop(context),
+                    ),
                   ),
                 ),
-              ),
-            );
-            if (rgb != null && context.mounted) pick(rgb);
-          },
-        ),
-      ],
-    );
+              );
+              if (rgb != null && context.mounted) pick(rgb);
+            },
+          ),
+        ],
+      );
+    }
+
     final positions = [
       l('None', 'ללא'),
       l('Prefix', 'תחילית'),
@@ -343,25 +365,6 @@ class EditorSettings extends StatelessWidget {
           ],
         );
       case EditorSection.template:
-        const paperPresets = [
-          0xffffff,
-          0xfffefa,
-          0xfff7c9,
-          0x282828,
-          0xe0e9ed,
-          0xe7dfb8,
-        ];
-        // Older workspaces stored only the selected custom background.
-        final custom = {...d.paperColors, d.paperRgb}..removeAll(paperPresets);
-        void savePaperColor(int selected, Set<int> colors) {
-          onChanged(
-            d.copyWith(
-              paperRgb: selected,
-              paperColors: Uint32List.fromList(colors.toList()),
-            ),
-          );
-        }
-
         Widget field(
           String name,
           int index,
@@ -401,17 +404,19 @@ class EditorSettings extends StatelessWidget {
                   l('Landscape', 'לרוחב'),
                 ], (v) => onChanged(d.copyWith(landscape: v == 1))),
                 palette(
-                  d.paperRgb,
-                  paperPresets,
-                  (rgb) => savePaperColor(
-                    rgb,
-                    {...custom, rgb}..removeAll(paperPresets),
-                  ),
-                  custom: custom,
-                  removeCustom: (rgb) => savePaperColor(
-                    d.paperRgb == rgb ? defaultEditor.paperRgb : d.paperRgb,
-                    {...custom}..remove(rgb),
-                  ),
+                  selected: d.paperRgb,
+                  presets: const [
+                    0xffffff,
+                    0xfffefa,
+                    0xfff7c9,
+                    0x282828,
+                    0xe0e9ed,
+                    0xe7dfb8,
+                  ],
+                  saved: d.paperColors,
+                  fallback: defaultEditor.paperRgb,
+                  save: (rgb, colors) =>
+                      onChanged(d.copyWith(paperRgb: rgb, paperColors: colors)),
                 ),
               ],
             ),
@@ -519,13 +524,21 @@ class EditorSettings extends StatelessWidget {
                     Expanded(
                       child: Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: palette(d.fontRgb, [
-                          0,
-                          0x205fb8,
-                          0xba3042,
-                          0x1d7856,
-                          0xffffff,
-                        ], (rgb) => onChanged(d.copyWith(fontRgb: rgb))),
+                        child: palette(
+                          selected: d.fontRgb,
+                          presets: const [
+                            0,
+                            0x205fb8,
+                            0xba3042,
+                            0x1d7856,
+                            0xffffff,
+                          ],
+                          saved: d.fontColors,
+                          fallback: defaultEditor.fontRgb,
+                          save: (rgb, colors) => onChanged(
+                            d.copyWith(fontRgb: rgb, fontColors: colors),
+                          ),
+                        ),
                       ),
                     ),
                   ],
