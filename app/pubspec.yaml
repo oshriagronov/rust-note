@@ -1,7 +1,7 @@
 name: rust_note
 description: An offline handwriting notebook for Android tablets and iPad.
 publish_to: none
-version: 0.31.0+46
+version: 0.32.0+47
 
 environment:
   sdk: ^3.14.0
