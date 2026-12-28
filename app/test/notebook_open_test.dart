@@ -138,12 +138,14 @@ void main() {
       find.descendant(of: tile('math'), matching: find.byType(Card)),
       findsNothing,
     );
-    final icon = find
-        .descendant(of: tile('math'), matching: find.byType(CustomPaint))
-        .first;
-    final badge = find.descendant(of: tile('math'), matching: find.text('M'));
-    expect(tester.getRect(icon).contains(tester.getCenter(badge)), isTrue);
-    expect(tester.getSize(icon).width, greaterThan(100));
+    expect(
+      find.descendant(of: tile('math'), matching: find.text('M')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getBottomLeft(tile('math')).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('one'))).dy),
+    );
     expect(tile('lab'), findsNothing);
     await tester.enterText(find.byType(TextField), 'MATH');
     await tester.pumpAndSettle();

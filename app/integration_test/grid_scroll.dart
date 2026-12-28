@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
+import 'package:rust_note/features/library/notebook_gallery.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/rendering/page_thumbnail.dart';
 
@@ -17,14 +18,22 @@ void registerGridScrollBenchmark() {
     await _seedGrid(root);
 
     await tester.pumpWidget(RustNoteApp(open: () => openLibraryIn(root.path)));
-    final grid = find.byType(GridView);
-    await _waitFor(tester, () => grid.evaluate().length == 1);
-    await _measure(tester, grid, 'library');
+    final gallery = find.descendant(
+      of: find.byType(NotebookGallery),
+      matching: find.byType(CustomScrollView),
+    );
+    await _waitFor(tester, () => gallery.evaluate().length == 1);
+    await _measure(tester, gallery, 'library');
 
     final first = find.text('00 Annotated scan');
-    await tester.scrollUntilVisible(first, 250, scrollable: _scrollable(grid));
+    await tester.scrollUntilVisible(
+      first,
+      250,
+      scrollable: _scrollable(gallery),
+    );
     await tester.pumpAndSettle();
     await tester.tap(first);
+    final grid = find.byType(GridView);
     final pages = find.byTooltip('Pages');
     await _waitFor(tester, () => pages.hitTestable().evaluate().isNotEmpty);
     await tester.tap(pages);

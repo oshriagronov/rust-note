@@ -44,35 +44,8 @@ class NotebookGallery extends StatelessWidget {
     final textScaler = MediaQuery.textScalerOf(context);
     final headerHeight = math.max(52.0, textScaler.scale(22) + 16);
     final footerHeight = math.max(40.0, textScaler.scale(18) + 14);
-    Widget item(BuildContext context, int index) {
-      if (index < childFolders.length) {
-        final folder = childFolders[index];
-        return InkWell(
-          key: ValueKey(('folder', folder.id)),
-          onTap: interactive ? () => onOpenFolder(folder) : null,
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: CustomPaint(
-                painter: _FolderOutline(
-                  Theme.of(context).colorScheme.onSurface,
-                ),
-                child: SizedBox.square(
-                  dimension: grid ? 192 : 88,
-                  child: Align(
-                    alignment: const Alignment(0, 0.125),
-                    child: FolderBadge(
-                      folder: folder,
-                      diameter: grid ? 28 : 18,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      final book = notebooks[index - childFolders.length];
+    Widget notebookItem(BuildContext context, int index) {
+      final book = notebooks[index];
       return _NotebookTile(
         key: ValueKey(book.id),
         book: book,
@@ -88,78 +61,67 @@ class NotebookGallery extends StatelessWidget {
 
     // Let the last notebook scroll clear of the floating create button.
     const padding = EdgeInsetsDirectional.fromSTEB(20, 8, 20, 88);
-    return grid
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 12.0;
-              final availableWidth = math.max(
-                0.0,
-                constraints.maxWidth - padding.horizontal,
-              );
-              final columns = math.max(
-                1,
-                ((availableWidth + spacing) / (250 + spacing)).ceil(),
-              );
-              final paperSize =
-                  (availableWidth - spacing * (columns - 1)) / columns;
-              return GridView.builder(
-                key: PageStorageKey((location, view)),
-                padding: padding,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisExtent: headerHeight + paperSize + footerHeight,
-                  crossAxisSpacing: spacing,
-                  mainAxisSpacing: spacing,
-                ),
-                itemCount: childFolders.length + notebooks.length,
-                itemBuilder: item,
-              );
-            },
-          )
-        : ListView.separated(
-            key: PageStorageKey((location, view)),
+    return CustomScrollView(
+      key: PageStorageKey((location, view)),
+      slivers: [
+        if (childFolders.isNotEmpty)
+          SliverPadding(
+            padding: padding.copyWith(bottom: notebooks.isEmpty ? 88 : 16),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 60,
+                mainAxisExtent: 48,
+                mainAxisSpacing: 6,
+              ),
+              itemCount: childFolders.length,
+              itemBuilder: (context, index) {
+                final folder = childFolders[index];
+                return InkResponse(
+                  key: ValueKey(('folder', folder.id)),
+                  onTap: interactive ? () => onOpenFolder(folder) : null,
+                  child: Center(
+                    child: FolderBadge(folder: folder, diameter: 28),
+                  ),
+                );
+              },
+            ),
+          ),
+        if (notebooks.isNotEmpty)
+          SliverPadding(
             padding: padding,
-            itemCount: childFolders.length + notebooks.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
-            itemBuilder: item,
-          );
-  }
-}
-
-class _FolderOutline extends CustomPainter {
-  const _FolderOutline(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Use a 24-unit icon canvas so the outline scales with the folder.
-    canvas.scale(size.width / 24, size.height / 24);
-    final outline = Path()
-      ..moveTo(4, 4)
-      ..lineTo(10, 4)
-      ..lineTo(12, 6)
-      ..lineTo(20, 6)
-      ..quadraticBezierTo(22, 6, 22, 8)
-      ..lineTo(22, 18)
-      ..quadraticBezierTo(22, 20, 20, 20)
-      ..lineTo(4, 20)
-      ..quadraticBezierTo(2, 20, 2, 18)
-      ..lineTo(2, 6)
-      ..quadraticBezierTo(2, 4, 4, 4)
-      ..close();
-    canvas.drawPath(
-      outline,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..strokeJoin = StrokeJoin.round,
+            sliver: grid
+                ? SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      const spacing = 12.0;
+                      final width = constraints.crossAxisExtent;
+                      final columns = math.max(
+                        1,
+                        ((width + spacing) / (250 + spacing)).ceil(),
+                      );
+                      final paperSize =
+                          (width - spacing * (columns - 1)) / columns;
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent:
+                              headerHeight + paperSize + footerHeight,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
+                        ),
+                        itemCount: notebooks.length,
+                        itemBuilder: notebookItem,
+                      );
+                    },
+                  )
+                : SliverList.separated(
+                    itemCount: notebooks.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: notebookItem,
+                  ),
+          ),
+      ],
     );
   }
-
-  @override
-  bool shouldRepaint(_FolderOutline oldDelegate) => color != oldDelegate.color;
 }
 
 class _NotebookTile extends StatelessWidget {
