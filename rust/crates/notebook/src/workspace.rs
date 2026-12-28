@@ -229,7 +229,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn validate(&self) -> Result<(), StoreError> {
+    pub(crate) fn validate(&self) -> Result<(), StoreError> {
         if let Some(d) = &self.preferences.editor
             && (d.title.chars().count() > 160
                 || d.title.chars().any(char::is_control)

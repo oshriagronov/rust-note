@@ -400,7 +400,7 @@ class MainActivity : FlutterActivity() {
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream"
+            type = if (source.extension == "zip") "application/zip" else "application/octet-stream"
             putExtra(Intent.EXTRA_TITLE, source.name)
         }
         pendingBackup = source to result

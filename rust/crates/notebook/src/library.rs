@@ -1,3 +1,4 @@
+mod backup;
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -444,7 +445,7 @@ impl Library {
         let temporary = Builder::new()
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
-        let manifest = crate::archive::stage(source.as_ref(), temporary.path(), id)?;
+        let manifest = crate::archive::stage(source.as_ref(), temporary.path(), id, None)?;
         File::open(temporary.path())?.sync_all()?;
         fs::rename(temporary.path(), &path)?;
         Ok(NotebookChange {
@@ -571,6 +572,7 @@ impl Library {
                 self.clear_folder_deletion()?;
             }
         }
+        self.finish_restore()?;
         Ok(lock)
     }
 

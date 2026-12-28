@@ -173,6 +173,14 @@ The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other 
 
 ## Portable backups
 
+### Whole library
+
+**Settings → Backup and restore → Back up library** creates one `.rustnote` file. Use **Restore library** on Android or iPad to add editable copies. Each restore preserves nested and empty folders, names, colors, emoji, favorites, recent access, last viewed pages, notebooks and infinite canvases. Repeating the restore creates another set of copies. Recently deleted items and device preferences stay local. **Export all as PDFs** produces a separate ZIP with one numbered PDF per notebook for reading and sharing.
+
+The library file is a ZIP with stored entries. Its `library-v1.json` index follows the version 1 workspace schema and 8 MiB limit, with default preferences and exactly one organization record per active notebook. Each key identifies a `<notebook-id>.rustnote` member in the single-notebook format below. The reader checks membership, original manifest IDs and per-notebook limits. It never uses ZIP paths as filesystem destinations.
+
+### Single notebook
+
 The library's **Export notebook backup** action creates a `.rustnote` file. Choose a destination in the Android file picker or **Save to Files** from the iPad share sheet. **Restore backup** reads the file into a new editable notebook in All notebooks. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, embedded text and images, paper, and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup. A version 1 source is represented by a version 2 manifest in the backup using the creation date inferred from its original manifest, while its local files remain as they were.
 
 Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a final newline. To inspect it using standard tools, run `gzip -dc < notebook.rustnote`. The first line is an object containing `archive_version` (1), `manifest` (the version 2 manifest above), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of elements, including every element in a paste batch) and `edits` (whether an edit journal follows them).

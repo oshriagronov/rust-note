@@ -404,6 +404,9 @@ void main() {
     final app = _app(scratch);
     await _launch(tester, app);
     await _tap(tester, find.text('Settings'));
+    await _tap(tester, find.text('Backup and restore'));
+    expect(find.text('Restore library'), findsOneWidget);
+    await _tap(tester, find.text('Appearance'));
     await _tap(tester, find.text('Side'));
     await _tap(tester, find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
     await _tap(tester, find.byType(BackButton));
@@ -705,7 +708,28 @@ void main() {
     final expected = await session.loadPage(pageId: 2);
     session.dispose();
     final file = File('${scratch.path}/transfer.rustnote');
-    await library.exportBackup(id: source.entry.id, destination: file.path);
+    await library.createFolder(name: 'לימודים', emoji: '⭐');
+    final root = (await library.workspace()).folders.single;
+    await library.createFolder(
+      name: 'Notes',
+      parentId: root.id,
+      color: 0x3364c2,
+    );
+    final child = (await library.workspace()).folders.singleWhere(
+      (f) => f.parentId == root.id,
+    );
+    await library.moveNotebook(id: source.entry.id, folderId: child.id);
+    final canvas = await library.createCanvas(
+      title: 'Canvas',
+      folderId: root.id,
+    );
+    final drawing = await library.openNotebook(id: canvas.entry.id);
+    await drawing.commitPageStroke(pageId: 1, input: stroke);
+    drawing.dispose();
+    final pdf = File('${scratch.path}/pdf.zip');
+    await library.exportLibrary(destination: pdf.path, pdf: true);
+    expect(latin1.decode(await pdf.readAsBytes()), contains('Canvas.pdf'));
+    await library.exportLibrary(destination: file.path, pdf: false);
     // Only this synthetic fixture is printed. A second runner can import
     // those exact bytes without sharing a filesystem or a network service.
     final encoded = base64Encode(await file.readAsBytes());
@@ -715,16 +739,36 @@ void main() {
     final incoming = File('${scratch.path}/incoming.rustnote');
     await incoming.writeAsBytes(bytes.sublist(0, bytes.length - 4));
     await expectLater(
-      library.restoreBackup(source: incoming.path),
+      library.restoreLibrary(source: incoming.path),
       throwsA(anything),
     );
-    expect((await library.list()).single.id, source.entry.id);
-
+    expect(await library.list(), hasLength(2));
+    expect((await library.workspace()).folders, hasLength(2));
     await incoming.writeAsBytes(bytes);
-    final copy = await library.restoreBackup(source: incoming.path);
-    expect(copy.entry.id, isNot(source.entry.id));
-    expect(copy.entry.title, source.entry.title);
-    final restored = await library.openNotebook(id: copy.entry.id);
+    expect(await library.restoreLibrary(source: incoming.path), isTrue);
+    final state = await library.workspace();
+    expect(state.notebooks, hasLength(4));
+    final newRoot = state.folders.singleWhere(
+      (f) => f.parentId == null && f.id != root.id,
+    );
+    expect(newRoot.name, root.name);
+    expect(newRoot.emoji, root.emoji);
+    final newChild = state.folders.singleWhere((f) => f.parentId == newRoot.id);
+    expect(newChild.color, child.color);
+    expect(newChild.name, child.name);
+    final newCanvas = state.notebooks.singleWhere(
+      (b) => b.folderId == newRoot.id,
+    );
+    expect(newCanvas.infiniteCanvas, isTrue);
+    final sketch = await library.openNotebook(id: newCanvas.id);
+    expect(
+      (await sketch.loadPage(pageId: 1)).strokes.single.brush,
+      InkBrush.fountain,
+    );
+    sketch.dispose();
+    final copy = state.notebooks.singleWhere((b) => b.folderId == newChild.id);
+    expect(copy.title, source.entry.title);
+    final restored = await library.openNotebook(id: copy.id);
     final page = await restored.loadPage(pageId: 2);
     expect(page.paper, PagePaper.grid);
     expect(page.strokes.single.brush, InkBrush.fountain);
@@ -738,7 +782,7 @@ void main() {
     await restored.commitPageStroke(pageId: 1, input: stroke);
     restored.dispose();
 
-    final reopened = await library.openNotebook(id: copy.entry.id);
+    final reopened = await library.openNotebook(id: copy.id);
     expect((await reopened.loadSnapshot()).strokes.single.id, 1);
     expect((await reopened.loadPage(pageId: 2)).paper, PagePaper.grid);
     reopened.dispose();

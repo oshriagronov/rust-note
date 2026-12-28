@@ -24,7 +24,7 @@ const MAX_EXPANDED_BYTES: u64 = MAX_HEADER_BYTES
     + (edit::MAX_BYTES + 1) * MAX_PAGES as u64
     + MAX_STROKES as u64
     + 1;
-const MAX_FILE_BYTES: u64 = MAX_EXPANDED_BYTES + MAX_EXPANDED_BYTES / 1000 + 64 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = MAX_EXPANDED_BYTES + MAX_EXPANDED_BYTES / 1000 + 64 * 1024;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +104,7 @@ pub(crate) fn stage(
     source: &Path,
     directory: &Path,
     new_id: String,
+    expected: Option<&str>,
 ) -> Result<Manifest, StoreError> {
     let metadata = fs::symlink_metadata(source)?;
     if !metadata.is_file() {
@@ -135,6 +136,9 @@ pub(crate) fn stage(
         return Err(StoreError::UnsupportedVersion(manifest.format_version));
     }
     validate_id(&manifest.notebook_id)?;
+    if expected.is_some_and(|id| id != manifest.notebook_id) {
+        return Err(StoreError::InvalidArchive);
+    }
     if journals.len() != manifest.pages.len() {
         return Err(StoreError::InvalidArchive);
     }

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 const _shareChannel = MethodChannel('org.rustnote/file_share');
 
 enum ExportFileType {
+  zip('zip', 'application/zip'),
   pdf('pdf', 'application/pdf'),
   jpg('jpg', 'image/jpeg'),
   png('png', 'image/png'),
@@ -60,7 +61,7 @@ Future<void> exportFile({
       await write(output, index);
       files.add(output);
     }
-    if (Platform.isAndroid && saveBackup && type == ExportFileType.backup) {
+    if (Platform.isAndroid && saveBackup) {
       await _shareChannel.invokeMethod<void>('saveBackup', {
         'path': files.single.path,
       });
