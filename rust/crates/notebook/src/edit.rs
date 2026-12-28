@@ -127,6 +127,49 @@ impl Placement {
     };
 }
 
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: Point,
+    max: Point,
+}
+
+impl Bounds {
+    const EMPTY: Self = Self {
+        min: [f64::INFINITY; 2],
+        max: [f64::NEG_INFINITY; 2],
+    };
+
+    fn include(&mut self, [x, y]: Point) {
+        self.min = [self.min[0].min(x), self.min[1].min(y)];
+        self.max = [self.max[0].max(x), self.max[1].max(y)];
+    }
+
+    fn inflate(self, by: f64) -> Self {
+        Self {
+            min: self.min.map(|v| v - by),
+            max: self.max.map(|v| v + by),
+        }
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        (0..2).all(|i| self.min[i] <= other.max[i] && other.min[i] <= self.max[i])
+    }
+
+    /// Keep the segments that can reach these bounds, in their original order.
+    fn nearby(self, sweep: &[(Point, Point)]) -> Vec<(Point, Point)> {
+        sweep
+            .iter()
+            .copied()
+            .filter(|&(a, b)| {
+                let mut segment = Self::EMPTY;
+                segment.include(a);
+                segment.include(b);
+                self.overlaps(segment)
+            })
+            .collect()
+    }
+}
+
 type SharedPaths = Arc<InkPaths>;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -505,6 +548,34 @@ impl History {
             .unwrap_or(Placement::IDENTITY)
     }
 
+    /// Conservative page bounds of handwriting, including its painted width.
+    /// Hit tests use them to skip distant strokes before building geometry.
+    fn ink_bounds(&self, stroke: &Stroke) -> Bounds {
+        let mut local = Bounds::EMPTY;
+        let radius = if let Some(paths) = self.trimmed.get(&stroke.id) {
+            let mut radius = 0.0_f64;
+            for point in paths.iter().flatten() {
+                local.include([point.x, point.y]);
+                radius = radius.max(point.radius);
+            }
+            radius
+        } else {
+            for sample in &stroke.samples {
+                local.include([sample.x, sample.y]);
+            }
+            stroke.style.width / 2.0
+        };
+        // Smoothing moves a sample by at most one unit. The same margin
+        // absorbs rounding in transformed and curved geometry.
+        let Bounds { min, max } = local.inflate(1.0);
+        let placement = self.placement(stroke.id);
+        let mut page = Bounds::EMPTY;
+        for corner in [min, [max[0], min[1]], max, [min[0], max[1]]] {
+            page.include(placement.transform.point(corner));
+        }
+        page.inflate(radius * placement.ink_scale)
+    }
+
     fn paths(&self, stroke: &Stroke) -> SharedPaths {
         self.trimmed
             .get(&stroke.id)
@@ -595,6 +666,9 @@ impl History {
                 {
                     selected.push(stroke.id);
                 }
+                continue;
+            }
+            if !self.ink_bounds(stroke).overlaps(Bounds { min, max }) {
                 continue;
             }
             let scale = self.placement(stroke.id).ink_scale;
@@ -880,6 +954,10 @@ impl History {
         }
         let sweep: Vec<_> = erase::segments(&points).collect();
         let radius = eraser.width / 2.0;
+        let mut sweep_bounds = Bounds::EMPTY;
+        for &point in &points {
+            sweep_bounds.include(point);
+        }
         let erasable = strokes
             .iter()
             .filter(|stroke| stroke.media.is_none() && self.visible(stroke.id))
@@ -888,12 +966,20 @@ impl History {
                 EraseTool::Scribble => {
                     stroke.shape.is_none() && stroke.style.brush != Brush::Highlighter
                 }
+            })
+            .filter_map(|stroke| {
+                let bounds = self.ink_bounds(stroke).inflate(radius);
+                if !bounds.overlaps(sweep_bounds) {
+                    return None;
+                }
+                let sweep = bounds.nearby(&sweep);
+                (!sweep.is_empty()).then_some((stroke, sweep))
             });
         let command = if eraser.partial {
             let mut trims = Vec::new();
             // Bound geometry accumulated before the journal's serialized size check.
             let mut points_left = MAX_BYTES as usize / std::mem::size_of::<crate::ink::InkPoint>();
-            for stroke in erasable {
+            for (stroke, sweep) in erasable {
                 let transform = self.transform(stroke.id);
                 let local_sweep = transform.inverse_sweep(&sweep);
                 if let Some(paths) = erase::remaining(
@@ -925,9 +1011,9 @@ impl History {
             Command::Trim(trims)
         } else {
             let ids: Vec<_> = erasable
-                .filter(|stroke| {
+                .filter(|(stroke, sweep)| {
                     let transform = self.transform(stroke.id);
-                    let local_sweep = transform.inverse_sweep(&sweep);
+                    let local_sweep = transform.inverse_sweep(sweep);
                     hits(
                         &self.paths(stroke),
                         &local_sweep,
@@ -935,7 +1021,7 @@ impl History {
                         self.placement(stroke.id).ink_scale / transform.scale(),
                     )
                 })
-                .map(|stroke| stroke.id)
+                .map(|(stroke, _)| stroke.id)
                 .collect();
             if ids.is_empty() {
                 return Ok(EditChange {
@@ -1336,4 +1422,133 @@ fn touches(a: Point, b: Point, c: Point, d: Point, radius: f64) -> bool {
                 };
                 (p[0] - s[0] - t * dx).powi(2) + (p[1] - s[1] - t * dy).powi(2) <= radius * radius
             })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        document::Background,
+        ink::{Sample, Shape, Style},
+    };
+
+    // The broad phase may only skip ink that the exact tests would miss.
+    #[test]
+    fn ink_bounds_never_reject_an_exact_hit() {
+        let page = Page {
+            id: 1,
+            width: 768.,
+            height: 1024.,
+            background: Background::Blank,
+        };
+        let mut seed = 7_u32;
+        let mut random = |limit: f64| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(seed >> 8) / f64::from(1 << 24) * limit
+        };
+        let (mut touched, mut skipped) = (0, 0);
+        for round in 0..3000_u32 {
+            let shape = [
+                None,
+                None,
+                Some(Shape::Line),
+                Some(Shape::Ellipse),
+                Some(Shape::Rectangle),
+            ][round as usize % 5];
+            let line_style = match (shape, round % 3) {
+                (Some(_), _) => LineStyle::Fixed,
+                (_, 0) => LineStyle::Legacy,
+                (_, 1) => LineStyle::Dashed,
+                _ => LineStyle::Dotted,
+            };
+            let (x, y) = (random(700.), random(950.));
+            let stroke = Stroke {
+                id: 1,
+                history_sequence: 0,
+                style: Style {
+                    width: 0.25 + random(40.),
+                    rgb: 0,
+                    opacity: 1.,
+                    brush: Brush::Pen,
+                    line_style,
+                },
+                samples: (0..if shape.is_some() { 2 } else { 8 })
+                    .map(|time_ms| Sample {
+                        x: x + random(60.),
+                        y: y + random(60.),
+                        pressure: random(1.),
+                        time_ms,
+                        tilt: None,
+                        orientation: None,
+                    })
+                    .collect(),
+                shape,
+                media: None,
+            };
+            let mut history = History::default();
+            if round % 2 == 1 {
+                let (scale, angle) = (0.25 + random(3.), random(6.));
+                history.transforms.insert(
+                    1,
+                    Placement {
+                        transform: Transform {
+                            a: scale * angle.cos(),
+                            b: scale * angle.sin(),
+                            tx: random(200.) - 100.,
+                            ty: random(200.) - 100.,
+                        },
+                        ink_scale: 0.5 + random(2.),
+                    },
+                );
+            }
+            if round % 7 == 0 {
+                let mut paths = stroke.paths();
+                paths[0].truncate(2);
+                history.trimmed.insert(1, Arc::new(paths));
+            }
+
+            let bounds = history.ink_bounds(&stroke);
+            let mut rendered = Bounds::EMPTY;
+            for point in history.render(&page, &stroke).paths.iter().flatten() {
+                for by in [-point.radius, point.radius] {
+                    rendered.include([point.x + by, point.y + by]);
+                }
+            }
+            for i in 0..2 {
+                assert!(bounds.min[i] <= rendered.min[i], "round {round}");
+                assert!(bounds.max[i] >= rendered.max[i], "round {round}");
+            }
+
+            // Start near the ink so both outcomes are well represented.
+            let mut tip = [
+                rendered.min[0] + random(300.) - 100.,
+                rendered.min[1] + random(300.) - 100.,
+            ];
+            let points: Vec<_> = (0..12)
+                .map(|_| {
+                    tip = [tip[0] + random(60.) - 30., tip[1] + random(60.) - 30.];
+                    tip
+                })
+                .collect();
+            let sweep: Vec<_> = erase::segments(&points).collect();
+            let radius = 0.2 + random(16.);
+            let near = bounds.inflate(radius).nearby(&sweep);
+            let transform = history.transform(1);
+            let scale = transform.scale();
+            let ink_scale = history.placement(1).ink_scale / scale;
+            let paths = history.paths(&stroke);
+            let hit = |sweep: &[(Point, Point)]| {
+                let local = transform.inverse_sweep(sweep);
+                (
+                    hits(&paths, &local, radius / scale, ink_scale),
+                    erase::remaining(&paths, &local, radius / scale, ink_scale).unwrap(),
+                )
+            };
+            let exact = hit(&sweep);
+            assert_eq!(hit(&near), exact, "round {round}");
+            touched += u32::from(exact.0);
+            skipped += u32::from(near.is_empty());
+        }
+        assert!(touched > 300 && skipped > 300, "{touched} {skipped}");
+    }
 }
