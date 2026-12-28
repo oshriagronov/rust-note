@@ -53,7 +53,8 @@ Automated checks and builds, device packaging, signing, installation, and releas
 - A native host regression reproduced uneven sweeps being saved as ink. The revised recognizer passed short, uneven, diagonal and vertical sweeps across multiple strokes with undo, redo and a fresh page snapshot.
 - A tight tangle with a long exit previously left all three strokes as ink. Host tests now verify erasure for that trace, moving loops, tight zigzags and a short final pass. A stylus widget test verifies the canvas clears after lift. A single handwritten O and advancing letter humps remain ink.
 - A four-point scrawl previously stayed as ink. Host tests now verify a brief crossing, irregular curls and a small scrawl with lift drift over two existing strokes, including undo and redo. The writing surface test sends just three stylus moves before lift.
-- Android tablet and iPad acceptance is pending. The integration suite includes short stylus scrawls on a page and a zoomed canvas, history, reopening and switch persistence.
+- Host tests replay approximate pen paths from both attempts in the December 28 screen recording at two scales. They check removal of five strokes, including gaps between arches, preservation of a nearby stroke and one-step undo.
+- Android tablet and iPad acceptance is pending. The integration suite includes a right-to-left wave on a page and a zoomed canvas, history, reopening and switch persistence.
 
 ### RN-265 Google Play readiness
 

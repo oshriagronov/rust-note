@@ -245,6 +245,69 @@ void main() {
         expect(controller.committed.value, isEmpty);
       }
 
+      // Approximate the right-to-left pen paths at 1 s and 10 s in the
+      // recording. Include short marks between the waves and nearby ink.
+      const attempts = [
+        [
+          Offset(218, 78),
+          Offset(199, 35),
+          Offset(196, 102),
+          Offset(189, 108),
+          Offset(164, 55),
+          Offset(165, 105),
+          Offset(154, 111),
+          Offset(119, 67),
+          Offset(120, 114),
+          Offset(105, 127),
+          Offset(78, 91),
+          Offset(63, 122),
+          Offset(39, 105),
+          Offset(34, 130),
+        ],
+        [
+          Offset(202, 87),
+          Offset(181, 47),
+          Offset(173, 51),
+          Offset(157, 100),
+          Offset(134, 67),
+          Offset(125, 74),
+          Offset(111, 116),
+          Offset(85, 81),
+          Offset(73, 83),
+          Offset(56, 135),
+          Offset(48, 134),
+          Offset(35, 113),
+        ],
+      ];
+      for (final path in attempts) {
+        for (final scale in [.45, 1.0]) {
+          List<Offset> scaled(List<Offset> points) => [
+            for (final point in points) point * scale,
+          ];
+          await draw(scaled(const [Offset(80, 165), Offset(97, 165)]));
+          await draw(scaled(const [Offset(147, 65), Offset(153, 99)]));
+          await draw(scaled(const [Offset(165, 65), Offset(172, 98)]));
+          await draw(
+            scaled(const [Offset(188, 54), Offset(186, 78), Offset(213, 82)]),
+          );
+          await draw(scaled(const [Offset(56, 119), Offset(60, 128)]));
+          await draw(
+            scaled(const [Offset(80, 126), Offset(91, 114), Offset(103, 130)]),
+          );
+          final neighbor = controller.committed.value.first;
+          expect(controller.committed.value, hasLength(6));
+          await draw(scaled(path));
+          expect(controller.committed.value, [
+            neighbor,
+          ], reason: '$scale $path');
+          await controller.editHistory(PageEdit.undo);
+          expect(controller.committed.value, hasLength(6));
+          for (var i = 0; i < 6; i++) {
+            await controller.editHistory(PageEdit.undo);
+          }
+        }
+      }
+
       // Ordinary zigzags crossing existing ink must survive. An erase gesture
       // drawn away from that ink must also be saved as a regular stroke.
       await draw(const [Offset(10, 35), Offset(120, 35)]);

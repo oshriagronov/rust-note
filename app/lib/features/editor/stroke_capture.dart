@@ -204,15 +204,84 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
-  // Measure the gesture in page coordinates, independently of zoom.
-  bool get isScribble {
+  List<EraserPoint>? scribbleSweep() {
     if (correctedPreview != null ||
         (tool != WritingTool.pen &&
             tool != WritingTool.fountain &&
             tool != WritingTool.pencil) ||
         _samples.length < 4) {
-      return false;
+      return null;
     }
+    final turns = _waveTurns();
+    if (turns.isEmpty && !_isCompactScribble()) return null;
+    final sweep = [
+      for (final point in _samples) EraserPoint(x: point.x, y: point.y),
+    ];
+    // Sweep back through the spaces between consecutive arches. Follow
+    // the local slope of the word so adjacent lines stay outside the sweep.
+    if (turns.isNotEmpty && sweep.length + 3 * turns.length <= maxSamples) {
+      for (final fraction in [.25, .5, .75]) {
+        for (var step = 0; step < turns.length - 1; step++) {
+          final i = fraction == .5 ? step : turns.length - 2 - step;
+          // Peaks and troughs alternate, including for vertical writing.
+          final point = Offset.lerp(
+            turns[i],
+            turns[i + 1],
+            i.isEven ? fraction : 1 - fraction,
+          )!;
+          sweep.add(EraserPoint(x: point.dx, y: point.dy));
+        }
+      }
+    }
+    return sweep;
+  }
+
+  // Project onto the normal to the writing direction. This catches a wave
+  // moving across a slanted word even if its x coordinate never reverses.
+  List<Offset> _waveTurns() {
+    final origin = Offset(_samples.first.x, _samples.first.y);
+    final axis = Offset(lastSample.x, lastSample.y) - origin;
+    final span = axis.distance;
+    if (span < 6 || _samples.length < 6) return const [];
+    final normal = Offset(-axis.dy, axis.dx) / span;
+    double height(Offset p) =>
+        (p - origin).dx * normal.dx + (p - origin).dy * normal.dy;
+    final turns = [origin];
+    var tip = origin;
+    var direction = 0;
+    final minimum = span * .09;
+    for (final sample in _samples.skip(1)) {
+      final point = Offset(sample.x, sample.y);
+      final delta = height(point) - height(tip);
+      if (direction == 0) {
+        if (delta.abs() < minimum) continue;
+        direction = delta > 0 ? 1 : -1;
+      }
+      if (delta * direction >= 0) {
+        tip = point;
+      } else if (delta.abs() >= minimum) {
+        turns.add(tip);
+        tip = point;
+        direction = -direction;
+      }
+    }
+    turns.add(tip);
+    if (turns.length < 6) return const [];
+    var travel = 0.0;
+    var shortest = double.infinity;
+    var longest = 0.0;
+    for (var i = 1; i < turns.length; i++) {
+      final distance = (height(turns[i]) - height(turns[i - 1])).abs();
+      travel += distance;
+      shortest = math.min(shortest, distance);
+      longest = math.max(longest, distance);
+    }
+    // Regular, evenly spaced zigzags are also common in ordinary writing.
+    if (travel < span * 1.15 || shortest > longest * .85) return const [];
+    return turns;
+  }
+
+  bool _isCompactScribble() {
     final first = _samples.first;
     var left = first.x;
     var right = left;

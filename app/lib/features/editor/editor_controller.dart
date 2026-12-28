@@ -871,14 +871,14 @@ class EditorController extends ChangeNotifier {
           // Resolve the target in save order, including handwriting still
           // pending when this gesture started. A miss is ordinary ink.
           final scribble = eraseScribble;
-          if (scribble != null &&
-              (editorDefaults?.scribbleToErase ?? true) &&
-              committed.value.isNotEmpty &&
-              pending.isScribble) {
-            final update = await scribble([
-              for (final sample in input.samples)
-                EraserPoint(x: sample.x, y: sample.y),
-            ]);
+          final sweep =
+              scribble != null &&
+                  (editorDefaults?.scribbleToErase ?? true) &&
+                  committed.value.isNotEmpty
+              ? pending.scribbleSweep()
+              : null;
+          if (sweep != null) {
+            final update = await scribble!(sweep);
             if (_disposed) return;
             if (update.removed.isNotEmpty) {
               _applyUpdate(update);
