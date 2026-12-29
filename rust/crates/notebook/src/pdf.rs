@@ -139,6 +139,7 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                     text,
                     size,
                     format,
+                    ..
                 }) => {
                     let transform = store.stroke_transform(page.id, stroke.id)?;
                     font.write_text(

@@ -130,6 +130,7 @@ abstract class NotebookSession implements RustOpaqueInterface {
 
   Future<EditorUpdate> commitText({
     FontFormat? format,
+    int? replaceId,
     required int pageId,
     required EraserPoint position,
     required String text,
@@ -511,12 +512,16 @@ class EraserPoint {
 enum FolderDeletionMode { moveContentsUp, deleteContents }
 
 class FontFormat {
+  final TextFrame? frame;
+  final int alignment;
   final bool bold;
   final bool italic;
   final bool underline;
   final int spacing;
 
   const FontFormat({
+    this.frame,
+    this.alignment = 0,
     required this.bold,
     required this.italic,
     required this.underline,
@@ -525,13 +530,20 @@ class FontFormat {
 
   @override
   int get hashCode =>
-      bold.hashCode ^ italic.hashCode ^ underline.hashCode ^ spacing.hashCode;
+      frame.hashCode ^
+      alignment.hashCode ^
+      bold.hashCode ^
+      italic.hashCode ^
+      underline.hashCode ^
+      spacing.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is FontFormat &&
           runtimeType == other.runtimeType &&
+          frame == other.frame &&
+          alignment == other.alignment &&
           bold == other.bold &&
           italic == other.italic &&
           underline == other.underline &&
@@ -963,6 +975,8 @@ class RenderPoint {
 }
 
 class RenderedMedia {
+  final double? fontSize;
+  final FontFormat? format;
   final double x;
   final double y;
   final double width;
@@ -974,6 +988,8 @@ class RenderedMedia {
   final bool fixed;
 
   const RenderedMedia({
+    this.fontSize,
+    this.format,
     required this.x,
     required this.y,
     required this.width,
@@ -987,6 +1003,8 @@ class RenderedMedia {
 
   @override
   int get hashCode =>
+      fontSize.hashCode ^
+      format.hashCode ^
       x.hashCode ^
       y.hashCode ^
       width.hashCode ^
@@ -1002,6 +1020,8 @@ class RenderedMedia {
       identical(this, other) ||
       other is RenderedMedia &&
           runtimeType == other.runtimeType &&
+          fontSize == other.fontSize &&
+          format == other.format &&
           x == other.x &&
           y == other.y &&
           width == other.width &&
@@ -1185,6 +1205,34 @@ class StrokeUpdate {
           runtimeType == other.runtimeType &&
           stroke == other.stroke &&
           durable == other.durable;
+}
+
+class TextFrame {
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  const TextFrame({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^ y.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextFrame &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height;
 }
 
 class ToolPresets {

@@ -706,19 +706,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           commitShape: (input) =>
               session.commitShape(pageId: controller.page.id, input: input),
-          commitText: (position, text, size, rgb) => session.commitText(
-            format: FontFormat(
-              bold: defaults.bold,
-              italic: defaults.italic,
-              underline: defaults.underline,
-              spacing: defaults.spacing,
-            ),
-            pageId: controller.page.id,
-            position: position,
-            text: text,
-            size: size,
-            rgb: rgb,
-          ),
+          commitText: (position, text, size, rgb, format, replaceId) =>
+              session.commitText(
+                replaceId: replaceId,
+                format:
+                    format ??
+                    FontFormat(
+                      bold: defaults.bold,
+                      italic: defaults.italic,
+                      underline: defaults.underline,
+                      spacing: defaults.spacing,
+                    ),
+                pageId: controller.page.id,
+                position: position,
+                text: text,
+                size: size,
+                rgb: rgb,
+              ),
           commitImage: (position, bytes) => session.commitImage(
             pageId: controller.page.id,
             position: position,

@@ -165,8 +165,27 @@ const _palette = [
   0xffffff,
 ];
 
+Future<int?> pickTextColor(
+  BuildContext context,
+  EditorController controller,
+  EditorLabel label,
+  int selected,
+) => showAppDialog<int>(
+  context: context,
+  builder: (ctx) => Dialog(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: _ColorGrid(controller, label, const {}, draftColor: selected),
+      ),
+    ),
+  ),
+);
+
 class _ColorGrid extends StatefulWidget {
-  const _ColorGrid(this.controller, this.label, this.labels);
+  const _ColorGrid(this.controller, this.label, this.labels, {this.draftColor});
+  final int? draftColor;
   final EditorController controller;
   final EditorLabel label;
   final Map<int, String> labels;
@@ -181,15 +200,16 @@ class _ColorGridState extends State<_ColorGrid> {
   Widget build(BuildContext context) {
     final label = widget.label;
     final controller = widget.controller;
+    final selected = widget.draftColor ?? controller.color;
     if (custom) {
       return CustomColorPicker(
-        initial: controller.color == autoInk ? 0 : controller.color,
+        initial: selected == autoInk ? 0 : selected,
         label: label,
         onBack: () => setState(() => custom = false),
       );
     }
     final recent = {
-      if (controller.color != autoInk) controller.color,
+      if (selected != autoInk) selected,
       ...controller.recentColors,
       ...controller.swatches,
     }.take(6);
@@ -216,7 +236,7 @@ class _ColorGridState extends State<_ColorGrid> {
       icon: _disc(
         context,
         const SizedBox.shrink(),
-        controller.color == rgb,
+        selected == rgb,
         fill: Color(0xff000000 | rgb),
       ),
     );
@@ -232,11 +252,25 @@ class _ColorGridState extends State<_ColorGrid> {
                     ?.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
-            IconButton(
-              tooltip: label('Sample from page', 'דגימת צבע מהדף'),
-              icon: const Icon(Icons.colorize),
-              onPressed: () => Navigator.pop(context, -1),
-            ),
+            if (widget.draftColor != null)
+              IconButton(
+                tooltip: label('Auto Ink', 'דיו אוטומטי'),
+                onPressed: () => Navigator.pop(context, autoInk),
+                icon: _disc(
+                  context,
+                  const SizedBox.square(
+                    dimension: 24,
+                    child: DecoratedBox(decoration: autoInkDisc),
+                  ),
+                  selected == autoInk,
+                ),
+              )
+            else
+              IconButton(
+                tooltip: label('Sample from page', 'דגימת צבע מהדף'),
+                icon: const Icon(Icons.colorize),
+                onPressed: () => Navigator.pop(context, -1),
+              ),
             IconButton(
               tooltip: label('Custom color', 'צבע מותאם אישית'),
               icon: const DecoratedBox(

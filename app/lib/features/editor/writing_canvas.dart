@@ -64,6 +64,7 @@ class WritingCanvas extends StatefulWidget {
     this.onAddPage,
     this.onPageScroll,
     required this.onInsertText,
+    this.editingTextId,
     super.key,
   });
 
@@ -77,7 +78,8 @@ class WritingCanvas extends StatefulWidget {
   /// Appends a page. Null while the notebook cannot take one.
   final Future<void> Function()? onAddPage;
   final VoidCallback? onPageScroll;
-  final ValueChanged<Offset> onInsertText;
+  final int? editingTextId;
+  final void Function(Offset, PaperViewport, InkPath?) onInsertText;
 
   @override
   State<WritingCanvas> createState() => WritingCanvasState();
@@ -1446,6 +1448,8 @@ class WritingCanvasState extends State<WritingCanvas>
                     !_controller.infiniteCanvas
                 ? Offset(32, position.dy)
                 : position,
+            view,
+            null,
           );
         default:
           _controller.end(event, position);
@@ -1493,6 +1497,15 @@ class WritingCanvasState extends State<WritingCanvas>
     if (!_controller.canReopen ||
         !_controller.activatePage(_controller.pageIdAt(hit.pageIndex))) {
       return false;
+    }
+    if (_textTool && hit.mark.media?.label != null) {
+      setState(_resetSelection);
+      widget.onInsertText(
+        hit.mark.bounds.topLeft,
+        document.pageAt(hit.pageIndex),
+        hit.mark,
+      );
+      return true;
     }
     setState(() {
       _lastLassoTap = null;
@@ -1937,8 +1950,13 @@ class WritingCanvasState extends State<WritingCanvas>
           : null,
       activeMarks: active ? _controller.committed : null,
       replacement: active ? _deformedInk : null,
-      moving: active && selecting ? _selection : const {},
-      hideMoving: active && _carriedMarks != null,
+      moving: active && widget.editingTextId != null
+          ? {widget.editingTextId!}
+          : active && selecting
+          ? _selection
+          : const {},
+      hideMoving:
+          active && (widget.editingTextId != null || _carriedMarks != null),
       transform: active && selecting ? _transform : identityTransform,
     );
   }

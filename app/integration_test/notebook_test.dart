@@ -5056,8 +5056,16 @@ void main() {
 
       await _tap(tester, find.byTooltip('Text'));
       await tester.tapAt(onCanvas(beforeText.center));
+      await _waitFor(tester, find.text('Save'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        mixed,
+      );
+      await _tap(tester, find.byTooltip('Cancel'));
+      await _tap(tester, find.byTooltip('Pen'));
+      await tester.tapAt(onCanvas(beforeText.center));
       await _waitFor(tester, find.byKey(lassoSelectionKey));
-      expect(controller.tool, WritingTool.text);
+      expect(controller.tool, WritingTool.pen);
       expect(find.text('Add text'), findsNothing);
       await dragSelection(onCanvas(beforeText.center), const Offset(-24, -32));
       expect(
@@ -5075,10 +5083,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(lassoSelectionKey), findsNothing);
       expect(find.text('Add text'), findsNothing);
-      expect(controller.tool, WritingTool.text);
+      expect(controller.tool, WritingTool.pen);
+      await _tap(tester, find.byTooltip('Text'));
       await tester.tapAt(outside);
       await _waitFor(tester, find.text('Add text'));
-      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byTooltip('Cancel'));
       await _tap(tester, find.byTooltip('Pen'));
 
       final mixedBounds = controller.committed.value

@@ -1844,6 +1844,7 @@ fn wire__crate__api__NotebookSession_commit_text_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NotebookSession>,
             >>::sse_decode(&mut deserializer);
             let api_format = <Option<crate::api::FontFormat>>::sse_decode(&mut deserializer);
+            let api_replace_id = <Option<u32>>::sse_decode(&mut deserializer);
             let api_page_id = <u32>::sse_decode(&mut deserializer);
             let api_position = <crate::api::EraserPoint>::sse_decode(&mut deserializer);
             let api_text = <String>::sse_decode(&mut deserializer);
@@ -1870,6 +1871,7 @@ fn wire__crate__api__NotebookSession_commit_text_impl(
                         let output_ok = crate::api::NotebookSession::commit_text(
                             &*api_that_guard,
                             api_format,
+                            api_replace_id,
                             api_page_id,
                             api_position,
                             api_text,
@@ -3868,11 +3870,15 @@ impl SseDecode for crate::api::FolderDeletionMode {
 impl SseDecode for crate::api::FontFormat {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_frame = <Option<crate::api::TextFrame>>::sse_decode(deserializer);
+        let mut var_alignment = <u8>::sse_decode(deserializer);
         let mut var_bold = <bool>::sse_decode(deserializer);
         let mut var_italic = <bool>::sse_decode(deserializer);
         let mut var_underline = <bool>::sse_decode(deserializer);
         let mut var_spacing = <u8>::sse_decode(deserializer);
         return crate::api::FontFormat {
+            frame: var_frame,
+            alignment: var_alignment,
             bold: var_bold,
             italic: var_italic,
             underline: var_underline,
@@ -4364,6 +4370,17 @@ impl SseDecode for Option<crate::api::StrokeLine> {
     }
 }
 
+impl SseDecode for Option<crate::api::TextFrame> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::TextFrame>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4606,6 +4623,8 @@ impl SseDecode for crate::api::RenderPoint {
 impl SseDecode for crate::api::RenderedMedia {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_fontSize = <Option<f64>>::sse_decode(deserializer);
+        let mut var_format = <Option<crate::api::FontFormat>>::sse_decode(deserializer);
         let mut var_x = <f64>::sse_decode(deserializer);
         let mut var_y = <f64>::sse_decode(deserializer);
         let mut var_width = <f64>::sse_decode(deserializer);
@@ -4616,6 +4635,8 @@ impl SseDecode for crate::api::RenderedMedia {
         let mut var_png = <Option<Vec<u8>>>::sse_decode(deserializer);
         let mut var_fixed = <bool>::sse_decode(deserializer);
         return crate::api::RenderedMedia {
+            font_size: var_fontSize,
+            format: var_format,
             x: var_x,
             y: var_y,
             width: var_width,
@@ -4745,6 +4766,22 @@ impl SseDecode for crate::api::StrokeUpdate {
         return crate::api::StrokeUpdate {
             stroke: var_stroke,
             durable: var_durable,
+        };
+    }
+}
+
+impl SseDecode for crate::api::TextFrame {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_x = <f64>::sse_decode(deserializer);
+        let mut var_y = <f64>::sse_decode(deserializer);
+        let mut var_width = <f64>::sse_decode(deserializer);
+        let mut var_height = <f64>::sse_decode(deserializer);
+        return crate::api::TextFrame {
+            x: var_x,
+            y: var_y,
+            width: var_width,
+            height: var_height,
         };
     }
 }
@@ -5264,6 +5301,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::FolderDeletionMode>
 impl flutter_rust_bridge::IntoDart for crate::api::FontFormat {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.frame.into_into_dart().into_dart(),
+            self.alignment.into_into_dart().into_dart(),
             self.bold.into_into_dart().into_dart(),
             self.italic.into_into_dart().into_dart(),
             self.underline.into_into_dart().into_dart(),
@@ -5640,6 +5679,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderPoint> for crate::api::
 impl flutter_rust_bridge::IntoDart for crate::api::RenderedMedia {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.font_size.into_into_dart().into_dart(),
+            self.format.into_into_dart().into_dart(),
             self.x.into_into_dart().into_dart(),
             self.y.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
@@ -5793,6 +5834,24 @@ impl flutter_rust_bridge::IntoDart for crate::api::StrokeUpdate {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::StrokeUpdate {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::StrokeUpdate> for crate::api::StrokeUpdate {
     fn into_into_dart(self) -> crate::api::StrokeUpdate {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::TextFrame {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.x.into_into_dart().into_dart(),
+            self.y.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::TextFrame {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::TextFrame> for crate::api::TextFrame {
+    fn into_into_dart(self) -> crate::api::TextFrame {
         self
     }
 }
@@ -6066,6 +6125,8 @@ impl SseEncode for crate::api::FolderDeletionMode {
 impl SseEncode for crate::api::FontFormat {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::TextFrame>>::sse_encode(self.frame, serializer);
+        <u8>::sse_encode(self.alignment, serializer);
         <bool>::sse_encode(self.bold, serializer);
         <bool>::sse_encode(self.italic, serializer);
         <bool>::sse_encode(self.underline, serializer);
@@ -6483,6 +6544,16 @@ impl SseEncode for Option<crate::api::StrokeLine> {
     }
 }
 
+impl SseEncode for Option<crate::api::TextFrame> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::TextFrame>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6679,6 +6750,8 @@ impl SseEncode for crate::api::RenderPoint {
 impl SseEncode for crate::api::RenderedMedia {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<f64>>::sse_encode(self.font_size, serializer);
+        <Option<crate::api::FontFormat>>::sse_encode(self.format, serializer);
         <f64>::sse_encode(self.x, serializer);
         <f64>::sse_encode(self.y, serializer);
         <f64>::sse_encode(self.width, serializer);
@@ -6780,6 +6853,16 @@ impl SseEncode for crate::api::StrokeUpdate {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::RenderedStroke>::sse_encode(self.stroke, serializer);
         <bool>::sse_encode(self.durable, serializer);
+    }
+}
+
+impl SseEncode for crate::api::TextFrame {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.x, serializer);
+        <f64>::sse_encode(self.y, serializer);
+        <f64>::sse_encode(self.width, serializer);
+        <f64>::sse_encode(self.height, serializer);
     }
 }
 

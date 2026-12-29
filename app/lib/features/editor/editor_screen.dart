@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
+
+import '../../bridge/generated/api.dart' show FontFormat, TextFrame;
+import '../custom_color_picker.dart' show autoInkDisc;
+import 'document_view.dart';
 
 import 'package:flutter/services.dart';
 
@@ -23,6 +28,8 @@ import '../../rendering/page_image.dart';
 import 'share_sheet.dart';
 import 'stroke_capture.dart';
 import 'writing_canvas.dart';
+
+part 'page_text_entry.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({
@@ -158,6 +165,12 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _showPresets = false;
   bool _exporting = false;
   bool _inserting = false;
+  ({Offset position, PaperViewport view, InkPath? original})? _textDraft;
+
+  void _finishText() => setState(() {
+    _textDraft = null;
+    _inserting = false;
+  });
 
   EditorController get controller => widget.controller;
 
@@ -226,26 +239,6 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     ),
   );
-
-  Future<void> _enterText(Offset position, EditorLabel label) async {
-    if (_inserting || _exporting || !controller.canReopen) return;
-    setState(() => _inserting = true);
-    try {
-      await showAppDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _TextEntry(
-          initialSize: NoteTextSize.nearest(
-            controller.editorDefaults?.fontSize ?? NoteTextSize.small.points,
-          ),
-          label: label,
-          insert: (text, size) => controller.insertText(position, text, size),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _inserting = false);
-    }
-  }
 
   Future<void> _addPhoto(PhotoSource source, EditorLabel label) async {
     if (_inserting || _exporting || !controller.canReopen) return;
@@ -458,8 +451,22 @@ class _EditorScreenState extends State<EditorScreen> {
                                     !_inserting
                                 ? controller.createPage
                                 : null,
-                            onInsertText: (position) =>
-                                _enterText(position, label),
+                            editingTextId: _textDraft?.original?.id,
+                            onInsertText: (position, view, original) {
+                              if (_inserting ||
+                                  _exporting ||
+                                  !controller.canReopen) {
+                                return;
+                              }
+                              setState(() {
+                                _inserting = true;
+                                _textDraft = (
+                                  position: position,
+                                  view: view,
+                                  original: original,
+                                );
+                              });
+                            },
                             accessibilityLabel: controller.infiniteCanvas
                                 ? label('Infinite canvas', 'קנבס אינסופי')
                                 : label(
@@ -607,6 +614,15 @@ class _EditorScreenState extends State<EditorScreen> {
                           ],
                         ),
                       ),
+                      if (_textDraft case final draft?)
+                        _TextEntry(
+                          controller: controller,
+                          position: draft.position,
+                          view: draft.view,
+                          original: draft.original,
+                          label: label,
+                          close: _finishText,
+                        ),
                     ],
                   );
                 },
@@ -664,115 +680,6 @@ class _StorageMessage extends StatelessWidget {
               TextButton(onPressed: retry, child: Text(retryLabel)),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _TextEntry extends StatefulWidget {
-  const _TextEntry({
-    required this.label,
-    required this.insert,
-    required this.initialSize,
-  });
-  final NoteTextSize initialSize;
-
-  final EditorLabel label;
-  final Future<bool> Function(String, double) insert;
-
-  @override
-  State<_TextEntry> createState() => _TextEntryState();
-}
-
-class _TextEntryState extends State<_TextEntry> {
-  final _text = TextEditingController();
-  late NoteTextSize _size = widget.initialSize;
-  bool _busy = false;
-  bool _failed = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    setState(() {
-      _busy = true;
-      _failed = false;
-    });
-    final saved = await widget.insert(_text.text, _size.points.toDouble());
-    if (!mounted) return;
-    if (saved) {
-      Navigator.pop(context);
-    } else {
-      setState(() {
-        _busy = false;
-        _failed = true;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final label = widget.label;
-    final firstStrong = RegExp(r'[A-Za-z\u0590-\u08FF]')
-        .firstMatch(_text.text)
-        ?.group(0);
-    final direction = firstStrong == null
-        ? Directionality.of(context)
-        : firstStrong.codeUnitAt(0) >= 0x590
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-    return PopScope(
-      canPop: !_busy,
-      child: AlertDialog(
-        scrollable: true,
-        title: Text(label('Add text', 'הוספת טקסט')),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                autofocus: true,
-                controller: _text,
-                textDirection: direction,
-                minLines: 3,
-                maxLines: 6,
-                maxLength: 1024,
-                readOnly: _busy,
-                onChanged: (_) => setState(() => _failed = false),
-                decoration: InputDecoration(
-                  labelText: label('Text', 'טקסט'),
-                  errorText: _failed
-                      ? label(
-                          'Could not save the text. Check the length and try again.',
-                          'לא ניתן לשמור את הטקסט. יש לבדוק את האורך ולנסות שוב.',
-                        )
-                      : null,
-                ),
-              ),
-              TextSizeChoice(
-                value: _size,
-                onChanged: _busy
-                    ? null
-                    : (size) => setState(() => _size = size),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-          ),
-          FilledButton(
-            onPressed: !_busy && _text.text.trim().isNotEmpty ? _submit : null,
-            child: Text(label('Insert text', 'הכנסת טקסט')),
-          ),
-        ],
       ),
     );
   }
