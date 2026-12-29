@@ -90,6 +90,8 @@ pub struct EditorDefaults {
     pub shape_hold: bool,
     #[serde(default)]
     pub straight_lines: Option<bool>,
+    #[serde(default)]
+    pub square_roots: Option<bool>,
     #[serde(default = "enabled")]
     pub scribble_to_erase: bool,
     #[serde(default = "enabled")]

@@ -13,6 +13,7 @@ ShapeFit? recognize(
   bool highlighter = false,
   bool lines = true,
   bool shapes = true,
+  bool? squareRoots,
 }) {
   final fit = recognizeShape(
     StrokeInput(
@@ -29,6 +30,7 @@ ShapeFit? recognize(
     1,
     lines: lines,
     shapes: shapes,
+    squareRoots: squareRoots,
   );
   return fit;
 }
@@ -275,6 +277,11 @@ void main() {
     }
     expect((recognize(root.sublist(1)) as OutlineFit).points, hasLength(4));
     expect(recognize(root, shapes: false), isNull);
+    expect(recognize(root, squareRoots: false), isNull);
+    expect(
+      recognize(root, lines: false, shapes: false, squareRoots: true),
+      isA<OutlineFit>(),
+    );
   });
 
   test('upright radicals with a shallow entry dip level on hold', () {

@@ -87,6 +87,7 @@ extension EditorChanges on EditorDefaults {
     bool? shapeHold,
     bool? scribbleToErase,
     bool? straightLines,
+    bool? squareRoots,
     bool? smartHighlighter,
     bool? canvasHaptics,
     bool? contentMatchesTheme,
@@ -118,6 +119,7 @@ extension EditorChanges on EditorDefaults {
     shapeHold: shapeHold ?? this.shapeHold,
     scribbleToErase: scribbleToErase ?? this.scribbleToErase,
     straightLines: straightLines ?? this.straightLines,
+    squareRoots: squareRoots ?? this.squareRoots,
     smartHighlighter: smartHighlighter ?? this.smartHighlighter,
     canvasHaptics: canvasHaptics ?? this.canvasHaptics,
     contentMatchesTheme: contentMatchesTheme ?? this.contentMatchesTheme,
@@ -586,11 +588,22 @@ class EditorSettings extends StatelessWidget {
                 d.copyWith(
                   shapeHold: v,
                   straightLines: d.straightLines ?? d.shapeHold,
+                  squareRoots: d.squareRoots ?? d.shapeHold,
                 ),
               ),
               l(
                 'Hold after drawing a shape to refine its outline.',
                 'החזיקו בסוף ציור צורה כדי לדייק את קווי המתאר שלה.',
+              ),
+            ),
+            const Divider(height: 1),
+            toggle(
+              l('Square root detection', 'זיהוי שורש ריבועי'),
+              d.squareRoots ?? d.shapeHold,
+              (v) => onChanged(d.copyWith(squareRoots: v)),
+              l(
+                'Draw a square root in one stroke and hold to straighten it.',
+                'ציירו סימן שורש בתנועה אחת והחזיקו בסוף כדי ליישר אותו.',
               ),
             ),
             const Divider(height: 1),

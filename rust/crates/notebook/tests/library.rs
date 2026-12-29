@@ -880,6 +880,7 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         spacing: 15,
         shape_hold: false,
         straight_lines: None,
+        square_roots: Some(false),
         scribble_to_erase: false,
         smart_highlighter: true,
         canvas_haptics: true,
@@ -895,6 +896,9 @@ fn defaults_apply_to_new_notes_and_canvases_and_preserve_exported_text_style() {
         tap_anywhere: true,
     });
     let mut legacy = serde_json::to_value(preferences.editor.as_ref().unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("square_roots");
+    let previous: EditorDefaults = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(previous.square_roots, None);
     legacy.as_object_mut().unwrap().remove("scribble_to_erase");
     assert!(
         serde_json::from_value::<EditorDefaults>(legacy)

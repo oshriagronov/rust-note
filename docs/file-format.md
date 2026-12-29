@@ -162,7 +162,7 @@ The optional `editor.paper_colors` and `editor.font_colors` arrays store custom 
 
 The optional `toolbar_at_top` editor preference defaults to false (side toolbar). Writers omit it when false. Older strict readers require an update when it is true.
 
-The optional booleans `scribble_to_erase`, `smart_highlighter` and `canvas_haptics` default to true. A missing `straight_lines` inherits `shape_hold` to preserve the earlier combined switch. `content_matches_theme`, `keep_device_awake`, `hide_status_bar` and `hide_navigation_bar` default to false.
+The optional booleans `scribble_to_erase`, `smart_highlighter` and `canvas_haptics` default to true. Missing `straight_lines` and `square_roots` values inherit `shape_hold` to preserve earlier preferences. Changing shape detection preserves the previous effective values of both independent switches. `content_matches_theme`, `keep_device_awake`, `hide_status_bar` and `hide_navigation_bar` default to false.
 
 
 Missing workspace data defaults to grid view, last modified descending, system appearance, right-handed tools and stylus drawing.

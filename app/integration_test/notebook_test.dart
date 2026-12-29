@@ -5775,6 +5775,9 @@ void main() {
       await _tap(tester, find.text('Handwriting & drawing'));
       expect(find.text('Writing hand'), findsNothing);
       await _tap(tester, find.text('Shape detection'));
+      await _tap(tester, find.text('Square root detection'));
+      await tester.ensureVisible(find.text('Scribble to erase'));
+      await tester.pumpAndSettle();
       await _tap(tester, find.text('Scribble to erase'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.text('Gestures'));
@@ -5805,6 +5808,7 @@ void main() {
       expect(defaults.historyGesture, 1);
       expect(defaults.stylusAction, 1);
       expect(defaults.shapeHold, isFalse);
+      expect(defaults.squareRoots, isFalse);
       expect(defaults.scribbleToErase, isFalse);
       expect(defaults.bold, isTrue);
       expect(defaults.fontSize, 48);

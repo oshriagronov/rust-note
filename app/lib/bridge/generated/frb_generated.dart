@@ -3315,8 +3315,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditorDefaults dco_decode_editor_defaults(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 29)
-      throw Exception('unexpected arr length: expect 29 but see ${arr.length}');
+    if (arr.length != 30)
+      throw Exception('unexpected arr length: expect 30 but see ${arr.length}');
     return EditorDefaults(
       title: dco_decode_String(arr[0]),
       datePosition: dco_decode_u_8(arr[1]),
@@ -3335,18 +3335,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       spacing: dco_decode_u_8(arr[14]),
       shapeHold: dco_decode_bool(arr[15]),
       straightLines: dco_decode_opt_box_autoadd_bool(arr[16]),
-      scribbleToErase: dco_decode_bool(arr[17]),
-      smartHighlighter: dco_decode_bool(arr[18]),
-      canvasHaptics: dco_decode_bool(arr[19]),
-      contentMatchesTheme: dco_decode_bool(arr[20]),
-      toolbarAtTop: dco_decode_bool(arr[21]),
-      keepDeviceAwake: dco_decode_bool(arr[22]),
-      hideStatusBar: dco_decode_bool(arr[23]),
-      hideNavigationBar: dco_decode_bool(arr[24]),
-      historyGesture: dco_decode_u_8(arr[25]),
-      focusTap: dco_decode_bool(arr[26]),
-      stylusAction: dco_decode_u_8(arr[27]),
-      tapAnywhere: dco_decode_bool(arr[28]),
+      squareRoots: dco_decode_opt_box_autoadd_bool(arr[17]),
+      scribbleToErase: dco_decode_bool(arr[18]),
+      smartHighlighter: dco_decode_bool(arr[19]),
+      canvasHaptics: dco_decode_bool(arr[20]),
+      contentMatchesTheme: dco_decode_bool(arr[21]),
+      toolbarAtTop: dco_decode_bool(arr[22]),
+      keepDeviceAwake: dco_decode_bool(arr[23]),
+      hideStatusBar: dco_decode_bool(arr[24]),
+      hideNavigationBar: dco_decode_bool(arr[25]),
+      historyGesture: dco_decode_u_8(arr[26]),
+      focusTap: dco_decode_bool(arr[27]),
+      stylusAction: dco_decode_u_8(arr[28]),
+      tapAnywhere: dco_decode_bool(arr[29]),
     );
   }
 
@@ -4377,6 +4378,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_spacing = sse_decode_u_8(deserializer);
     var var_shapeHold = sse_decode_bool(deserializer);
     var var_straightLines = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_squareRoots = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_scribbleToErase = sse_decode_bool(deserializer);
     var var_smartHighlighter = sse_decode_bool(deserializer);
     var var_canvasHaptics = sse_decode_bool(deserializer);
@@ -4407,6 +4409,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       spacing: var_spacing,
       shapeHold: var_shapeHold,
       straightLines: var_straightLines,
+      squareRoots: var_squareRoots,
       scribbleToErase: var_scribbleToErase,
       smartHighlighter: var_smartHighlighter,
       canvasHaptics: var_canvasHaptics,
@@ -5759,6 +5762,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_8(self.spacing, serializer);
     sse_encode_bool(self.shapeHold, serializer);
     sse_encode_opt_box_autoadd_bool(self.straightLines, serializer);
+    sse_encode_opt_box_autoadd_bool(self.squareRoots, serializer);
     sse_encode_bool(self.scribbleToErase, serializer);
     sse_encode_bool(self.smartHighlighter, serializer);
     sse_encode_bool(self.canvasHaptics, serializer);

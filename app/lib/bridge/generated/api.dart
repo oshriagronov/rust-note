@@ -330,6 +330,7 @@ class EditorDefaults {
   final int spacing;
   final bool shapeHold;
   final bool? straightLines;
+  final bool? squareRoots;
   final bool scribbleToErase;
   final bool smartHighlighter;
   final bool canvasHaptics;
@@ -361,6 +362,7 @@ class EditorDefaults {
     required this.spacing,
     required this.shapeHold,
     this.straightLines,
+    this.squareRoots,
     required this.scribbleToErase,
     required this.smartHighlighter,
     required this.canvasHaptics,
@@ -394,6 +396,7 @@ class EditorDefaults {
       spacing.hashCode ^
       shapeHold.hashCode ^
       straightLines.hashCode ^
+      squareRoots.hashCode ^
       scribbleToErase.hashCode ^
       smartHighlighter.hashCode ^
       canvasHaptics.hashCode ^
@@ -429,6 +432,7 @@ class EditorDefaults {
           spacing == other.spacing &&
           shapeHold == other.shapeHold &&
           straightLines == other.straightLines &&
+          squareRoots == other.squareRoots &&
           scribbleToErase == other.scribbleToErase &&
           smartHighlighter == other.smartHighlighter &&
           canvasHaptics == other.canvasHaptics &&
