@@ -29,7 +29,7 @@ List<Offset>? _radical(List<Offset> points, double scale, double length) {
       continue;
     }
 
-    // Keep a short entry hook when present, but reject a second full zigzag.
+    // Allow a short entry hook during fitting but omit it from the outline.
     final hook = path.take(i).reduce((a, b) => _cross(axis, a - b) < 0 ? a : b);
     final drop = _cross(axis, low - hook);
     final lead = _dot(axis, low - hook);
@@ -64,7 +64,7 @@ List<Offset>? _radical(List<Offset> points, double scale, double length) {
       }
     }
     if (straight && length <= perimeter * 1.15) {
-      final result = [for (final index in corners) path[index]];
+      final result = [path[corners.length == 5 ? h : 0], low, top, end];
       return identical(path, points) ? result : result.reversed.toList();
     }
   }

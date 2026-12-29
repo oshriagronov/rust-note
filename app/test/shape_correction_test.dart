@@ -240,7 +240,7 @@ void main() {
     Offset(80, 3),
     Offset(118, 0),
   ];
-  test('radicals keep their hook, bar angle and drawing direction', () {
+  test('radicals omit the hook and keep bar angle and drawing direction', () {
     for (final size in [.5, 1.0, 3.0]) {
       for (final angle in [0.0, .37, -1.2, math.pi]) {
         final axis = Offset.fromDirection(angle, size);
@@ -258,7 +258,7 @@ void main() {
             final result =
                 recognize(path, style: style, lines: false) as OutlineFit;
             final expected = [
-              for (final i in [0, 1, 3, 5, 7]) map(root[i]),
+              for (final i in [1, 3, 5, 7]) map(root[i]),
             ];
             expect(
               result.points,
