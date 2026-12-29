@@ -114,6 +114,14 @@ adb install -r dist/device-tests/rust-note-android-arm64.apk
 
 The iOS command builds `dist/device-tests/rust-note-ipados.ipa` in release mode for standalone use on provisioned iPads. It packages the Xcode-signed application, checks its signature and requires an embedded profile with a test device. The default command builds Android first and reports a failure if the iPad build cannot finish. A package from an earlier run remains available when a build fails, so use the paths reported by the current run.
 
+#### iPad builds without a Mac
+
+Xcode runs only on macOS, so the [iPad test build](.github/workflows/ios-test-build.yml) workflow builds an unsigned IPA on a GitHub Mac for each push to a branch other than `main`. Pushes that change only documentation are skipped. A newer push cancels the build in progress for that branch.
+
+On Linux, install and sign in to the [GitHub CLI](https://cli.github.com/), push the branch and run `./scripts/build-device.sh ios`. It waits for the build of the pushed commit, replaces `dist/device-tests/rust-note-ipados.ipa` and deletes the copy on GitHub. Deleting requires write access to the repository. Any build left on GitHub expires after a day. Running the command again after the copy is gone rebuilds it. Older branches need the latest `main` merged in first.
+
+Sign and install the IPA with [Sideloadly](docs/install-sideloadly.md) or SideStore. It uses the same app ID as the release, so back up your library before installing it over an existing copy.
+
 ### Set up iPad signing once
 
 1. Connect and trust the iPad, enable Developer Mode, and add your Apple Account in Xcode Settings. A free Personal Team can provision an iPad you own. Apple currently limits free provisioning profiles to seven days. [Apple developer account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
@@ -139,7 +147,7 @@ flutter build appbundle --release --target-platform android-arm64 --dart-define=
 python3 ../scripts/check-play-bundle.py
 ```
 
-Changes to the Play workflow or its scripts and pull requests affecting Play packaging build an unsigned preview. The manual **Actions → Google Play bundle preview → Run workflow** produces the unsigned `play-preview-unsigned` artifact once the workflow is on the default branch. The preview job uses no signing or publishing credentials. See [Play setup and release checks](docs/google-play.md) for optional tag signing. The existing release workflow continues to distribute the direct APK, IPA and SideStore feed. Omit the Play define for direct APKs.
+Pull requests that change the Play workflow, its scripts, Android app packaging or the app updater build an unsigned preview. The manual **Actions → Google Play bundle preview → Run workflow** produces the unsigned `play-preview-unsigned` artifact once the workflow is on the default branch. The preview job uses no signing or publishing credentials. See [Play setup and release checks](docs/google-play.md) for optional tag signing. The existing release workflow continues to distribute the direct APK, IPA and SideStore feed. Omit the Play define for direct APKs.
 
 Before the first upload, confirm the package ID and choose a [Play App Signing](https://developer.android.com/studio/publish/app-signing) key strategy. To support in-place upgrades from GitHub, preserve the installed signing identity and use a higher version code. Keep a separate upload key in a protected environment. Verify the upload certificate and test Play-delivered APKs on the internal track, including [16 KB page support](https://developer.android.com/guide/practices/page-sizes), tablet availability and notebook retention. The preview checks ELF alignment and locally generated split APKs. Confirm Play delivery separately.
 

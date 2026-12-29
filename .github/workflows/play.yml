@@ -1,10 +1,6 @@
 name: Google Play bundle preview
 
 on:
-  push:
-    paths:
-      - '.github/workflows/play.yml'
-      - 'scripts/*play*'
   pull_request:
     paths:
       - '.github/workflows/play.yml'
