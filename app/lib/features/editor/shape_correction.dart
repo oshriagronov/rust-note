@@ -115,6 +115,8 @@ ShapeFit? recognizeShape(
   if (shapes) {
     final arrow = _arrow(points, scale, length, ink.line, width);
     if (arrow != null) return OutlineFit(arrow, width);
+    final radical = _radical(points, scale, length);
+    if (radical != null) return OutlineFit(radical, width);
   }
   if (span * scale >= 28 && length <= span * 1.30) {
     double error = 0;

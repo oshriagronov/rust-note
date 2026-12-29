@@ -87,6 +87,7 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                 text,
                 size,
                 format,
+                ..
             }) = &stroke.media
             {
                 let mut content = Vec::new();

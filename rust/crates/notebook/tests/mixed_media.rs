@@ -820,3 +820,155 @@ fn auto_ink_survives_history_transfer_and_backup() {
     );
     assert_eq!(pdf::export(&copy, None).unwrap(), pdf);
 }
+
+#[test]
+fn edit_text_restores_content_color_and_format_in_one_step() {
+    use notebook::{ink::AUTO_INK, media::TextFormat};
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let entry = library.create("Inline").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let id = store
+        .commit_text(1, [80., 100.], "Old".into(), 19., 0x123456)
+        .unwrap()
+        .id;
+    store.move_selection(1, vec![id], [8., 12.]).unwrap();
+    let original = pdf::export(&store, None).unwrap();
+    let format = TextFormat {
+        alignment: 2,
+        bold: true,
+        italic: true,
+        underline: true,
+        spacing: 15,
+    };
+    assert!(
+        store
+            .edit_text(1, id, String::new(), 24., AUTO_INK, format)
+            .is_err()
+    );
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    let change = store
+        .edit_text(1, id, MIXED.into(), 24., AUTO_INK, format)
+        .unwrap();
+    assert_eq!(change.removed, [id]);
+    let new = change.restored[0];
+    assert!(
+        store
+            .edit_text(1, id, "stale".into(), 24., 0, format)
+            .is_err()
+    );
+    assert_eq!(store.stroke_offset(1, new).unwrap(), [8., 12.]);
+    let updated = pdf::export(&store, None).unwrap();
+    assert_ne!(updated, original);
+    store.reopen().unwrap();
+    let undo = store.step_history(1, false).unwrap();
+    assert_eq!(undo.removed, [new]);
+    assert_eq!(undo.restored, [id]);
+    assert_eq!(pdf::export(&store, None).unwrap(), original);
+    store.step_history(1, true).unwrap();
+    assert_eq!(pdf::export(&store, None).unwrap(), updated);
+    drop(store);
+    let archive = root.path().join("edit.rustnote");
+    library.export_backup(&entry.id, &archive).unwrap();
+    let restored = library.restore_backup(&archive).unwrap().entry;
+    let mut store = library.open_notebook(&restored.id).unwrap();
+    let marks = store.visible_strokes(1).unwrap().collect::<Vec<_>>();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].style.rgb, AUTO_INK);
+    assert!(
+        matches!(&marks[0].media,Some(Media::Text {text, size, format:f,..}) if text==MIXED && *size==24. && *f==format)
+    );
+    let clip = store.copy_selection(1, &[new]).unwrap();
+    store.paste_selection(1, &clip, [300., 400.]).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+}
+
+#[test]
+fn resize_text_box_keeps_type_and_reflows_through_history_and_backup() {
+    use notebook::media::{Bounds, TextFormat, TextOptions};
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let entry = library.create("Resize text").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let wide = Bounds {
+        x: 100.,
+        y: 120.,
+        width: 530.,
+        height: 150.,
+    };
+    let format = TextFormat {
+        bold: true,
+        ..Default::default()
+    };
+    let options = |bounds| TextOptions {
+        frame: Some(bounds),
+        format,
+    };
+    let text = "Lecture notes 123 שלום Rust";
+    let id = store
+        .commit_formatted_text(1, [100., 120.], text.into(), 24., 0x3364c2, options(wide))
+        .unwrap()
+        .id;
+    let narrow = Bounds {
+        x: 120.,
+        y: 80.,
+        width: 145.,
+        height: 10.,
+    };
+    let edit = store
+        .edit_text(1, id, text.into(), 24., 0x3364c2, options(narrow))
+        .unwrap();
+    let new = edit.restored[0];
+    let check = |store: &notebook::storage::Store| {
+        let mark = store.visible_strokes(1).unwrap().next().unwrap();
+        let Some(Media::Text {
+            bounds,
+            size,
+            manual_box: true,
+            format: style,
+            ..
+        }) = &mark.media
+        else {
+            panic!("missing text box")
+        };
+        assert_eq!(*size, 24.);
+        assert_eq!(*style, format);
+        assert_eq!((bounds.x, bounds.y, bounds.width), (120., 80., 145.));
+        assert!(bounds.height > 48.);
+    };
+    store.reopen().unwrap();
+    check(&store);
+    let updated = pdf::export(&store, None).unwrap();
+    store.step_history(1, false).unwrap();
+    assert_eq!(
+        store
+            .visible_strokes(1)
+            .unwrap()
+            .next()
+            .unwrap()
+            .media
+            .as_ref()
+            .unwrap()
+            .bounds(),
+        wide
+    );
+    store.step_history(1, true).unwrap();
+    let invalid = Bounds {
+        width: f64::NAN,
+        ..narrow
+    };
+    assert!(
+        store
+            .edit_text(1, new, text.into(), 24., 0x3364c2, options(invalid))
+            .is_err()
+    );
+    check(&store);
+    drop(store);
+    let backup = root.path().join("resize.rustnote");
+    library.export_backup(&entry.id, &backup).unwrap();
+    let restored = library.restore_backup(&backup).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    check(&copy);
+    assert_eq!(pdf::export(&copy, None).unwrap(), updated);
+}

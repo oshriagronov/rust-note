@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_screen.dart';
+import 'package:rust_note/features/library/notebook_gallery.dart';
 import 'package:rust_note/features/editor/loading_page.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 
@@ -116,6 +117,87 @@ Future<_Library> _startOpening(
 }
 
 void main() {
+  for (final rtl in [false, true]) {
+    testWidgets(
+      'sidebar reflows the gallery and retains location on rotation (RTL: $rtl)',
+      (tester) async {
+        final library = _Library();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1100, 760);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: Locale(rtl ? 'he' : 'en'),
+            supportedLocales: const [Locale('en'), Locale('he')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: LibraryScreen(
+              open: () async => library,
+              onPreferences: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> tap(Finder button) async {
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+
+        final hide = find.byTooltip(rtl ? 'הסתרת סרגל הצד' : 'Hide sidebar');
+        final show = find.byTooltip(rtl ? 'הצגת סרגל הצד' : 'Show sidebar');
+        final location = find.byKey(const ValueKey('library-location'));
+        final sidebar = find.byKey(const ValueKey('folder-school'));
+        final gallery = find.byType(NotebookGallery);
+        final search = find.byType(TextField);
+        void checkSearch() {
+          expect(tester.widget<Text>(location).data, 'School');
+          expect(tester.widget<TextField>(search).controller!.text, 'Alg');
+          expect(find.text('Algebra'), findsOneWidget);
+        }
+
+        await tap(sidebar);
+        await tester.enterText(search, 'Alg');
+        await tester.pumpAndSettle();
+        final initial = tester.getRect(gallery);
+        final tile = find.byKey(const ValueKey('one'));
+        final initialTile = tester.getRect(tile);
+        expect(tester.getCenter(hide).dx < tester.getCenter(location).dx, !rtl);
+        await tap(hide);
+        expect(sidebar, findsNothing);
+        checkSearch();
+        expect(tester.getSize(gallery).width, 1100);
+        expect(tester.getRect(tile), isNot(initialTile));
+        expect(tester.getSize(search).width, greaterThan(initial.width));
+        expect(tester.getCenter(show).dx < tester.getCenter(location).dx, !rtl);
+
+        tester.view.physicalSize = const Size(760, 1100);
+        await tester.pumpAndSettle();
+        await tap(find.byTooltip(rtl ? 'ניווט בספרייה' : 'Library navigation'));
+        expect(sidebar, findsOneWidget);
+        await tap(
+          find.byTooltip(
+            rtl ? 'סגירת ניווט בספרייה' : 'Close library navigation',
+          ),
+        );
+        checkSearch();
+        tester.view.physicalSize = const Size(1100, 760);
+        await tester.pumpAndSettle();
+        await tap(show);
+        checkSearch();
+        expect(tester.getRect(gallery), initial);
+
+        final favorites = rtl ? 'מועדפות' : 'Favorites';
+        await tap(find.text(favorites));
+        await tap(hide);
+        expect(tester.widget<Text>(location).data, favorites);
+        await tap(show);
+        expect(tester.widget<Text>(location).data, favorites);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('browse and search immediate folder contents', (tester) async {
     final library = _Library();
     await tester.pumpWidget(
