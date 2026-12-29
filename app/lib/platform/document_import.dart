@@ -7,14 +7,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
-// The pinned renderer exposes the slide widget and loss report internally.
-// ignore: implementation_imports
-import 'package:flutter_office/src/pptx/read.dart';
 // ignore: implementation_imports
 import 'package:flutter_office/src/pptx/view.dart' show PptxSlideView;
 import 'package:path_provider/path_provider.dart';
 
 import '../bridge/generated/api.dart';
+import 'slide_import.dart';
 
 Future<List<DocumentPageInput>> renderPdfPages(
   File file,
@@ -109,12 +107,8 @@ Future<void> renderDocument(
     if (name.endsWith('.pdf')) {
       paths.addAll(await renderPdfPages(File(file.path), dir, remaining));
     } else if (name.endsWith('.pptx')) {
-      final report = await compute(readPptxReport, await file.readAsBytes());
-      final deck = report.presentation;
+      final deck = await compute(readSlides, await file.readAsBytes());
       check(deck.slides.length);
-      if (report.lostSlides.isNotEmpty) {
-        throw const FormatException('Missing slides');
-      }
       final size = deck.slideSize;
       final edge = math.max(size.width, size.height);
       if (size.width <= 0 || size.height <= 0 || edge > 16384) {
@@ -142,9 +136,18 @@ Future<void> renderDocument(
         await Future.wait([WidgetsBinding.instance.endOfFrame, ?encoding]);
         final current = key.currentContext!;
         final images = <Future<void>>[];
+        var failed = false;
         void visit(Element element) {
           final widget = element.widget;
-          if (widget is Image) images.add(precacheImage(widget.image, current));
+          if (widget is Image) {
+            images.add(
+              precacheImage(
+                widget.image,
+                current,
+                onError: (_, _) => failed = true,
+              ),
+            );
+          }
           element.visitChildren(visit);
         }
 
@@ -153,11 +156,12 @@ Future<void> renderDocument(
         // Text and vector shapes are already painted in the first frame.
         if (images.isNotEmpty) {
           await Future.wait(images);
+          if (failed) throw const FormatException('Unreadable slide image');
           await WidgetsBinding.instance.endOfFrame;
         }
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        encoding = stage(await boundary.toImage(pixelRatio: 1598 / edge));
+        encoding = stage(await boundary.toImage(pixelRatio: 1918 / edge));
       }
       await encoding;
     } else {
