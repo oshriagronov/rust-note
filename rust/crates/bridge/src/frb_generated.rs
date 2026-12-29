@@ -3793,6 +3793,7 @@ impl SseDecode for crate::api::EditorDefaults {
         let mut var_spacing = <u8>::sse_decode(deserializer);
         let mut var_shapeHold = <bool>::sse_decode(deserializer);
         let mut var_straightLines = <Option<bool>>::sse_decode(deserializer);
+        let mut var_squareRoots = <Option<bool>>::sse_decode(deserializer);
         let mut var_scribbleToErase = <bool>::sse_decode(deserializer);
         let mut var_smartHighlighter = <bool>::sse_decode(deserializer);
         let mut var_canvasHaptics = <bool>::sse_decode(deserializer);
@@ -3823,6 +3824,7 @@ impl SseDecode for crate::api::EditorDefaults {
             spacing: var_spacing,
             shape_hold: var_shapeHold,
             straight_lines: var_straightLines,
+            square_roots: var_squareRoots,
             scribble_to_erase: var_scribbleToErase,
             smart_highlighter: var_smartHighlighter,
             canvas_haptics: var_canvasHaptics,
@@ -5249,6 +5251,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::EditorDefaults {
             self.spacing.into_into_dart().into_dart(),
             self.shape_hold.into_into_dart().into_dart(),
             self.straight_lines.into_into_dart().into_dart(),
+            self.square_roots.into_into_dart().into_dart(),
             self.scribble_to_erase.into_into_dart().into_dart(),
             self.smart_highlighter.into_into_dart().into_dart(),
             self.canvas_haptics.into_into_dart().into_dart(),
@@ -6088,6 +6091,7 @@ impl SseEncode for crate::api::EditorDefaults {
         <u8>::sse_encode(self.spacing, serializer);
         <bool>::sse_encode(self.shape_hold, serializer);
         <Option<bool>>::sse_encode(self.straight_lines, serializer);
+        <Option<bool>>::sse_encode(self.square_roots, serializer);
         <bool>::sse_encode(self.scribble_to_erase, serializer);
         <bool>::sse_encode(self.smart_highlighter, serializer);
         <bool>::sse_encode(self.canvas_haptics, serializer);

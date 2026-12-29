@@ -188,12 +188,15 @@ void main() {
     expect(find.text('Writing hand'), findsNothing);
     expect(find.text('Shape detection'), findsOneWidget);
     await tap('Straight lines');
+    await tap('Square root detection');
     await tap('Scribble to erase');
+    await tester.ensureVisible(find.text('Smart highlighter'));
     await tap('Smart highlighter');
     await tester.ensureVisible(find.text('Canvas haptics'));
     await tap('Canvas haptics');
     expect(attempts.last.editor!.straightLines, isFalse);
     expect(attempts.last.editor!.shapeHold, isTrue);
+    expect(attempts.last.editor!.squareRoots, isFalse);
     expect(attempts.last.editor!.scribbleToErase, isFalse);
     expect(attempts.last.editor!.smartHighlighter, isFalse);
     expect(attempts.last.editor!.canvasHaptics, isFalse);
@@ -208,7 +211,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Open'), findsOneWidget);
-    expect(attempts, hasLength(12));
+    expect(attempts, hasLength(13));
     expect(attempts.last.fingerDrawing, isTrue);
     expect(attempts.last.appearance, AppearanceMode.dark);
   });

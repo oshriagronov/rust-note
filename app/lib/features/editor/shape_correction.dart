@@ -74,6 +74,7 @@ ShapeFit? recognizeShape(
   double scale, {
   bool lines = true,
   bool shapes = true,
+  bool? squareRoots,
 }) {
   // Ignore tip jitter in the fit so a stationary hold cannot inflate the
   // measured perimeter. The original samples stay intact for freehand ink.
@@ -115,6 +116,8 @@ ShapeFit? recognizeShape(
   if (shapes) {
     final arrow = _arrow(points, scale, length, ink.line, width);
     if (arrow != null) return OutlineFit(arrow, width);
+  }
+  if (squareRoots ?? shapes) {
     final radical = _radical(points, scale, length);
     if (radical != null) return OutlineFit(radical, width);
   }

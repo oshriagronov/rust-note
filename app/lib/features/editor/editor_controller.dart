@@ -781,10 +781,11 @@ class EditorController extends ChangeNotifier {
     final defaults = editorDefaults;
     final lines = defaults?.straightLines ?? defaults?.shapeHold ?? true;
     final shapes = defaults?.shapeHold ?? true;
+    final squareRoots = defaults?.squareRoots ?? shapes;
     final smart =
         stroke.tool == WritingTool.highlighter &&
         defaults?.smartHighlighter == true;
-    if (!lines && !shapes && !smart) return;
+    if (!lines && !shapes && !squareRoots && !smart) return;
     _hold?.cancel();
     _hold = Timer(const Duration(milliseconds: 500), () async {
       final input = stroke.finish();
@@ -826,7 +827,13 @@ class EditorController extends ChangeNotifier {
         return;
       }
       final fit = shape == null
-          ? recognizeShape(input, _scale, lines: lines, shapes: shapes)
+          ? recognizeShape(
+              input,
+              _scale,
+              lines: lines,
+              shapes: shapes,
+              squareRoots: squareRoots,
+            )
           : GeometryFit(shape);
       switch (fit) {
         case null:

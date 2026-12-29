@@ -5,7 +5,7 @@ double _dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
 // Find the two bends relative to the stroke chord, then measure in the
 // frame of the overbar so tilted radicals are recognized too.
 List<Offset>? _radical(List<Offset> points, double scale, double length) {
-  if (points.length < 4 || length * scale < 50) return null;
+  if (points.length < 4 || length * scale < 36) return null;
   for (final path in [points, points.reversed.toList()]) {
     final start = path.first, end = path.last;
     final chord = end - start;
@@ -18,30 +18,42 @@ List<Offset>? _radical(List<Offset> points, double scale, double length) {
         .reduce((a, b) => _cross(riseAndBar, a - b) < 0 ? a : b);
     final j = path.indexOf(top, i + 1);
     final bar = end - top;
-    if (bar.distance * scale < 16) continue;
+    if (bar.distance * scale < 12) continue;
     final axis = bar / bar.distance;
     final height = _cross(axis, low - top);
     final run = _dot(axis, top - low);
-    if (height * scale < 20 ||
-        bar.distance < height * .45 ||
-        run < height * .08 ||
+    if (height * scale < 15 ||
+        bar.distance < height * .32 ||
+        run < -height * .12 ||
         run > height * .85) {
       continue;
     }
 
     // Allow a short entry hook during fitting but omit it from the outline.
-    final hook = path.take(i).reduce((a, b) => _cross(axis, a - b) < 0 ? a : b);
+    // A shallow entry can be almost horizontal before the final dip.
+    // Trim that prefix only when a distinct downward segment remains.
+    var h = path.indexOf(
+      path.take(i).reduce((a, b) => _cross(axis, a - b) < 0 ? a : b),
+    );
+    final entry = low - path[h];
+    if (_cross(axis, entry) < height * .32 &&
+        _dot(axis, entry) > _cross(axis, entry) * 1.3) {
+      for (var n = h + 1; n < i; n++) {
+        if (_cross(entry, path[n] - path[h]) < 0) h = n;
+      }
+    }
+    final hook = path[h];
     final drop = _cross(axis, low - hook);
     final lead = _dot(axis, low - hook);
-    if (drop < height * .23 ||
+    if (drop < height * .10 ||
+        drop * scale < 3 ||
         drop > height * .85 ||
-        lead < height * .04 ||
+        lead < height * .025 ||
         lead > drop * 1.3 ||
-        (hook - start).distance > height * .36 ||
+        (hook - start).distance > height * .42 ||
         _dot(axis, hook - start) < -height * .06) {
       continue;
     }
-    final h = path.indexOf(hook);
     final corners = [
       0,
       if (hook != start && (hook - start).distance > height * .09) h,
