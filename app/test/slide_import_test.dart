@@ -15,6 +15,77 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/platform/slide_import.dart';
 
 void main() {
+  test('maps legacy bullets and preserves mathematical indices', () {
+    final root = parseXml(
+      utf8.encode(
+        '<a:p><a:pPr><a:buFont typeface="Wingdings"/><a:buChar char="q"/></a:pPr></a:p>',
+      ),
+    );
+    expect(prepareSlide(root), isTrue);
+    expect(root.find(const Local('buChar'))!.attr('char'), isNot('q'));
+    final body = TxBody.fromText('w');
+    body.paragraphs.single.runs.add(
+      TextRun('ji', props: TextRunProps(baseline: -0.25)),
+    );
+    final slide = Slide(
+      id: SlideId(256),
+      shapes: [Shape(id: ShapeId(2), text: body)],
+    );
+    final parsed = readSlides(writePptx(Presentation(slides: [slide])));
+    expect(parsed.slides.single.shapes.single.text!.text(), 'wⱼᵢ');
+  });
+
+  testWidgets('fits a non-wrapping graph label inside its source box', (
+    tester,
+  ) async {
+    final text = TxBody.fromText('Optimize last layer weights');
+    text.body.wrap = false;
+    final run = text.paragraphs.single.runs.single;
+    run.props.size = 24;
+    final slide = Slide(
+      shapes: [Shape(xfrm: const Xfrm.box(10, 20, 150, 36), text: text)],
+    );
+    fitSlideLabels(slide);
+    expect(run.props.size, inExclusiveRange(0, 24));
+    expect(run.text, 'Optimize last layer weights');
+  });
+
+  test('keeps grouped nodes, theme strokes and flipped connectors visible', () {
+    final node = Shape(
+      id: ShapeId(3),
+      geom: PresetGeom('ellipse'),
+      xfrm: const Xfrm.box(0.1, 0.1, 0.1, 0.1),
+      style: ShapeStyle.accent(SchemeSlot.accent1),
+    );
+    final group = Shape(
+      id: ShapeId(2),
+      xfrm: const Xfrm.box(10, 20, 300, 100),
+      kind: ShapeKindGroup(
+        child: const Xfrm.box(0, 0, 0.3, 0.1),
+        children: [node],
+      ),
+    );
+    final connector = Shape(
+      id: ShapeId(4),
+      kind: ShapeKindConnector(),
+      xfrm: const Xfrm(x: 20, y: 10, w: 100, h: 60, flipV: true),
+      style: ShapeStyle.line(SchemeSlot.accent1),
+    );
+    final slide = Slide(id: SlideId(256), shapes: [group, connector]);
+    final shapes = readSlides(writePptx(Presentation(slides: [slide])))
+        .slides
+        .single
+        .shapes;
+    final circle = shapes.first.children.single;
+    expect(circle.xfrm!.w, closeTo(100, 0.1));
+    expect(circle.fill, isNotNull);
+    expect(shapes.last.line!.fill, isNotNull);
+    expect(
+      (shapes.last.geom as CustomGeom).paths.single.d,
+      startsWith('M 0.0 60.0 L 100.0 0.0'),
+    );
+  });
+
   testWidgets('paints graph samples including zero and negative values', (
     tester,
   ) async {

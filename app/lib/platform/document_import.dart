@@ -109,6 +109,16 @@ Future<void> renderDocument(
     } else if (name.endsWith('.pptx')) {
       final deck = await compute(readSlides, await file.readAsBytes());
       check(deck.slides.length);
+      // Flutter cannot decode legacy Office vector pictures. Convert each
+      // shared part once, serially, keeping its original slide geometry.
+      for (final item in deck.media) {
+        final name = item.name.toLowerCase();
+        if (!name.endsWith('.wmf') && !name.endsWith('.emf')) continue;
+        final png = await renderSlideMetafile(bytes: item.data);
+        if (png == null) throw const FormatException('Invalid slide graphic');
+        item.data = png;
+        item.contentType = 'image/png';
+      }
       final size = deck.slideSize;
       final edge = math.max(size.width, size.height);
       if (size.width <= 0 || size.height <= 0 || edge > 16384) {
@@ -116,6 +126,7 @@ Future<void> renderDocument(
       }
       Future<void>? encoding;
       for (final item in deck.slides) {
+        fitSlideLabels(item);
         final key = GlobalKey();
         slide = RepaintBoundary(
           key: key,

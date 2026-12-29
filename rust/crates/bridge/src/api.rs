@@ -183,6 +183,10 @@ pub struct PageDimensions {
     pub height: f64,
 }
 
+pub fn render_slide_metafile(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    notebook::metafile::render(bytes)
+}
+
 pub fn read_pdf_page_sizes(path: String, limit: u32) -> Option<Vec<Option<PageDimensions>>> {
     notebook::pdf_import::page_sizes(std::path::Path::new(&path), limit as usize).map(|pages| {
         pages

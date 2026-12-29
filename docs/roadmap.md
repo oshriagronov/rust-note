@@ -597,7 +597,9 @@ The fast-scrolling follow-up lets multi-page notebooks zoom out to show about 1.
 
 PDF and PPTX imports use up to 1,920 pixels per edge. PowerPoint import maps symbol fonts, uses embedded equation previews and static posters, and rejects reported losses, missing previews, charts without values and failed image decodes. Equations without compatible pictures require another source such as a PDF.
 
-Rust and Flutter host suites, formatting, Clippy and analysis passed. Regression tests cover graph pixels and signed samples, mixed Symbol and Latin text, slide order, embedded and missing equation images, and a full-resolution thin line through annotation, undo, reopening, backup, restore and PDF export. Android emulator, iPad simulator and physical devices skipped. Native visual comparisons against source slides and PDFs remain unverified.
+Rust and Flutter host suites, formatting, Clippy and analysis passed. Regression tests cover graph pixels and signed samples, mixed Symbol and Latin text, slide order, embedded and missing equation images, and a full-resolution thin line through annotation, undo, reopening, backup, restore and PDF export. The original pass skipped device comparisons.
+
+The follow-up adds offline WMF and EMF rendering, positioned math characters, group scaling, theme-based graph nodes, connectors, picture fills and spacing around embedded equations. The Rust and Flutter host suites cover both metafile formats, damaged records, symbol positioning, graph geometry, bullet mapping and label fitting. On a physical Galaxy Tab S9 the isolated Android test package imported a 108-slide lecture with 27 WMF and 17 EMF parts, reopened it and exported PDF. All staged images measured 1,918 × 1,439 pixels. Compared representative pages with a local LibreOffice rendering. Font substitution, patterns, gradients and crowded labels can still differ. The lecture and its renderings stay outside version control. The Android emulator, iPad simulator, file picker and visual comparison of the exported PDF were skipped.
 
 ### RN-211 document import and page range
 

@@ -10,6 +10,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `commit`, `core_paper`, `editor_update`, `first_page_id`, `inserted`, `library_change`, `library_entry`, `library_folder`, `lock`, `page_paper`, `render_ids`, `render`, `selection_clipboard`, `session`, `snapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`
 
+Future<Uint8List?> renderSlideMetafile({required List<int> bytes}) =>
+    RustLib.instance.api.crateApiRenderSlideMetafile(bytes: bytes);
+
 Future<List<PageDimensions?>?> readPdfPageSizes({
   required String path,
   required int limit,
