@@ -1009,3 +1009,80 @@ fn retains_legacy_page_local_history_without_inventing_cross_page_timestamps() {
     assert_eq!(store.step_history(1, false).unwrap().page_id, Some(2));
     assert_eq!(store.edit_state(2).unwrap(), (Paper::Blank, true, true));
 }
+
+#[test]
+fn copies_transfers_and_restores_a_full_page_of_writing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = notebook::library::Library::open(scratch.path()).unwrap();
+    let id = library.create("Full page").unwrap().entry.id;
+    let mut store = library.open_notebook(&id).unwrap();
+    // Enough samples to exceed the 4 MiB limit of a single stroke record.
+    let count = 1_520;
+    for index in 0..count {
+        let x = 20. + f64::from(index % 40) * 17.123_456_789;
+        let y = 20. + f64::from(index / 40) * 25.123_456_789;
+        let samples = (0..36)
+            .map(|step| Sample {
+                x: x + f64::from(step) * 0.312_345_678,
+                y: y + f64::from(step % 7) * 0.912_345_678,
+                pressure: 0.512_345_678,
+                time_ms: step * 8,
+                tilt: Some(0.512_345_678),
+                orientation: Some(0.312_345_678),
+            })
+            .collect();
+        store.commit(PEN, samples).unwrap();
+    }
+    let ids: Vec<u32> = (1..=count).collect();
+    let pasted = store.add_page().unwrap().id;
+    let moved = store.add_page().unwrap().id;
+    let clipboard = store.copy_selection(1, &ids).unwrap();
+    let paste = store
+        .paste_selection(pasted, &clipboard, [384., 512.])
+        .unwrap();
+    assert_eq!(paste.restored, ids);
+    store
+        .transfer_selection(1, moved, ids.clone(), [384., 512.])
+        .unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
+
+    let path = scratch.path().join("Full.note");
+    store.write_archive(&path).unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    store.reopen().unwrap();
+    assert_eq!(notebook::pdf::export(&store, None).unwrap(), pdf);
+    drop(store);
+
+    let restored = library.restore_backup(&path).unwrap().entry.id;
+    let mut store = library.open_notebook(&restored).unwrap();
+    assert_eq!(notebook::pdf::export(&store, None).unwrap(), pdf);
+    store.step_history(1, false).unwrap();
+    assert_eq!(store.visible_strokes(1).unwrap().count(), ids.len());
+    assert_eq!(store.visible_strokes(moved).unwrap().count(), 0);
+    assert_eq!(store.step_history(1, false).unwrap().removed, ids);
+}
+
+#[test]
+fn exports_pages_in_order_when_painting_them_in_parallel() {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut store = Store::create(scratch.path(), &Manifest::default()).unwrap();
+    // Earlier pages take longer to paint, so later pages finish first.
+    let pages = 12;
+    for page in 1..=pages {
+        if page > 1 {
+            store.add_page().unwrap();
+        }
+        for _ in 0..(pages - page) * 20 + 1 {
+            store
+                .commit_on_page(page, PEN, vec![sample(20., 20., 0), sample(90., 70., 9)])
+                .unwrap();
+        }
+    }
+    let streams = pdf_page_streams(&notebook::pdf::export(&store, None).unwrap());
+    let marks: Vec<_> = streams
+        .iter()
+        .map(|stream| stream.matches(" gs ").count() as u32)
+        .collect();
+    let expected: Vec<_> = (1..=pages).map(|page| (pages - page) * 20 + 1).collect();
+    assert_eq!(marks, expected);
+}

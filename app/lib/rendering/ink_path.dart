@@ -250,6 +250,7 @@ class InkPath {
   bool _trackSamples = true;
   Float32List? _samples;
   int _used = 0;
+  int get sampleCount => _used ~/ 3;
 
   // Rebuild the preview from centers so changing the selection size keeps
   // pressure, cap radii and the breaks between pattern segments intact.
