@@ -277,9 +277,58 @@ void main() {
     expect(recognize(root, shapes: false), isNull);
   });
 
+  test('upright radicals with a shallow entry dip level on hold', () {
+    const recorded = [
+      Offset(0, 54),
+      Offset(15, 57),
+      Offset(24, 60),
+      Offset(30, 69),
+      Offset(29, 34),
+      Offset(30, 2),
+      Offset(64, 3),
+      Offset(120, 0),
+    ];
+    final dense = [
+      for (var i = 1; i < recorded.length; i++)
+        for (var j = 0; j < 40; j++)
+          Offset.lerp(recorded[i - 1], recorded[i], j / 40)!,
+      recorded.last,
+    ];
+    for (final path in [recorded, dense, recorded.reversed.toList()]) {
+      final fit = recognize(path) as OutlineFit;
+      final points = path.first == recorded.first
+          ? fit.points
+          : fit.points.reversed.toList();
+      expect(points[0].dx, greaterThan(15));
+      expect(points[2].dy, points[3].dy);
+    }
+    for (final (height, run, bar) in [
+      (18.0, 6.0, 24.0),
+      (60.0, 20.0, 22.0),
+      (60.0, 3.0, 78.0),
+    ]) {
+      expect(
+        recognize([
+          Offset(-height * .2, -height * .6),
+          Offset.zero,
+          Offset(run, -height),
+          Offset(run + bar, -height),
+        ]),
+        isA<OutlineFit>(),
+      );
+    }
+  });
+
   test('checks, small writing, zigzags and curved bars stay freehand', () {
     for (final path in [
       root.take(6).toList(),
+      // A flat foot without a dip is a step, not a radical.
+      [
+        const Offset(-30, 0),
+        Offset.zero,
+        const Offset(0, -60),
+        const Offset(90, -60),
+      ],
       root.map((p) => p * .2).toList(),
       [const Offset(0, 0), ...root.skip(2)],
       [...root.take(6), const Offset(80, 25), root.last],
