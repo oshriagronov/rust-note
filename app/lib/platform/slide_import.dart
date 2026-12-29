@@ -113,7 +113,10 @@ bool prepareSlide(El root) {
   if (root.find(const Local('oMath')) != null) {
     throw const FormatException('Unsupported inline equation');
   }
-  for (final props in root.findAll(const Local('pPr'))) {
+  // Masters and layouts can inherit bullets through defPPr or lvl1pPr
+  // through lvl9pPr as well as the paragraph's own pPr.
+  for (final props in root.descendants) {
+    if (!props.local.endsWith('pPr') && props.local != 'defPPr') continue;
     final font = props.child(const Local('buFont'));
     final family = font?.attr('typeface');
     final bullet = props.child(const Local('buChar'));
@@ -252,6 +255,23 @@ void _prepareShape(Shape shape) {
         return (double.parse(m[0]!) * scale).toStringAsFixed(5);
       });
     }
+  } else if (shape.geom.presetName == 'leftBrace' ||
+      shape.geom.presetName == 'rightBrace') {
+    final left = (shape.geom.presetName == 'leftBrace') != box.flipH;
+    final edge = left ? w : 0.0;
+    final tip = left ? 0.0 : w;
+    final x = w / 2;
+    final y = h / 2;
+    final radius = math.min(x, h / 4);
+    shape.fill = const NoFill();
+    shape.geom = CustomGeom([
+      CustomPath(
+        d:
+            'M $edge 0 Q $x 0 $x $radius L $x ${y - radius} '
+            'Q $x $y $tip $y Q $x $y $x ${y + radius} '
+            'L $x ${h - radius} Q $x $h $edge $h',
+      ),
+    ]);
   } else if (shape.geom.presetName == 'rightArrow') {
     final neck = w - math.min(w / 2, h / 2);
     shape.geom = CustomGeom([

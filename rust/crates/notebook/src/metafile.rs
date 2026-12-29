@@ -25,7 +25,7 @@ fn bitmap(info: &[u8], budget: &mut usize) -> Option<()> {
 }
 
 fn prepare(bytes: &mut [u8]) -> Option<()> {
-    if bytes.len() > 8 * 1024 * 1024 || !threers_metafile::is_metafile(bytes) {
+    if bytes.len() > 64 * 1024 * 1024 || !threers_metafile::is_metafile(bytes) {
         return None;
     }
     let emf = dword(bytes, 0)? == 1 && dword(bytes, 40)? == 0x464d4520;
@@ -44,6 +44,9 @@ fn prepare(bytes: &mut [u8]) -> Option<()> {
     };
     let mut extent = None;
     let mut depth = 0usize;
+    // Office may include a second representation of the entire drawing in
+    // escape/comment records. Charge only records the renderer interprets.
+    let mut drawing_bytes = 8 * 1024 * 1024usize;
     let mut pixels = 4_000_000;
     for _ in 0..100_000 {
         let tail = bytes.get_mut(at..)?;
@@ -54,6 +57,10 @@ fn prepare(bytes: &mut [u8]) -> Option<()> {
                 return None;
             }
             let kind = dword(r, 0)?;
+            if kind != 70 {
+                // EMR_GDICOMMENT
+                drawing_bytes = drawing_bytes.checked_sub(size)?;
+            }
             match kind {
                 14 => return Some(()),
                 2..=6 | 85..=89 => {
@@ -88,7 +95,12 @@ fn prepare(bytes: &mut [u8]) -> Option<()> {
             }
         } else {
             let p = r.get(6..)?;
-            match word(r, 4)? {
+            let kind = word(r, 4)?;
+            if kind != 0x626 {
+                // META_ESCAPE
+                drawing_bytes = drawing_bytes.checked_sub(size)?;
+            }
+            match kind {
                 0 => return Some(()),
                 0x1e => depth += 1,
                 0x127 => depth = depth.saturating_sub(1),
@@ -149,6 +161,11 @@ fn positioned_text(bytes: &[u8]) -> Option<Vec<u8>> {
             0 => {
                 output.extend_from_slice(record);
                 return Some(output);
+            }
+            // Do not duplicate skipped compatibility payloads in the text pass.
+            0x626 => {
+                at += size;
+                continue;
             }
             0x12e => update = word(p, 0)? & 1 != 0,
             0x214 => position = Some((word(p, 2)? as i16, word(p, 0)? as i16)),
@@ -356,6 +373,29 @@ pub fn render(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use threers_metafile::tests_support::{sample_emf, sample_wmf};
+
+    #[test]
+    fn metafile_duplicate_payloads_do_not_count_as_drawing_commands() {
+        let original = sample_wmf();
+        let mut large = original[..40].to_vec();
+        // Office splits compatibility data over many META_ESCAPE records.
+        let mut record = vec![0u8; 8192];
+        record[..4].copy_from_slice(&4096u32.to_le_bytes());
+        record[4..6].copy_from_slice(&0x626u16.to_le_bytes());
+        for _ in 0..1024 {
+            large.extend_from_slice(&record);
+        }
+        large.extend_from_slice(&original[40..]);
+        let expected = render(original).unwrap();
+        assert_eq!(render(large.clone()).unwrap(), expected);
+
+        // Charging the same bytes as active records must still hit the limit.
+        for i in 0..1024 {
+            let offset = 40 + i * record.len() + 4;
+            large[offset..offset + 2].copy_from_slice(&0x214u16.to_le_bytes());
+        }
+        assert!(prepare(&mut large).is_none());
+    }
 
     #[test]
     fn metafile_preserves_equation_character_positions() {

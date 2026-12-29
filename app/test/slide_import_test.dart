@@ -15,6 +15,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/platform/slide_import.dart';
 
 void main() {
+  test('maps inherited symbol bullets and mirrors diagram braces', () {
+    final master = parseXml(
+      utf8.encode(
+        '<p:bodyStyle><a:lvl1pPr><a:buFont typeface="Wingdings"/>'
+        '<a:buChar char="§"/></a:lvl1pPr></p:bodyStyle>',
+      ),
+    );
+    expect(prepareSlide(master), isTrue);
+    expect(master.find(const Local('buChar'))!.attr('char'), isNot('§'));
+    final slide = Slide(
+      id: SlideId(256),
+      shapes: [
+        for (final left in [true, false])
+          Shape(
+            id: ShapeId(left ? 2 : 3),
+            geom: PresetGeom(left ? 'leftBrace' : 'rightBrace'),
+            xfrm: const Xfrm.box(10, 20, 24, 90),
+          ),
+      ],
+    );
+    final shapes = readSlides(writePptx(Presentation(slides: [slide])))
+        .slides
+        .single
+        .shapes;
+    expect(
+      (shapes.first.geom as CustomGeom).paths.single.d,
+      startsWith('M 24.0 0 Q'),
+    );
+    expect(
+      (shapes.last.geom as CustomGeom).paths.single.d,
+      startsWith('M 0.0 0 Q'),
+    );
+  });
+
   test('maps legacy bullets and preserves mathematical indices', () {
     final root = parseXml(
       utf8.encode(
