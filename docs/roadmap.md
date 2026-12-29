@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-253 square root correction.
+
 **Ready** · RN-233 faster page duplication.
 
 ## Verification policy
@@ -15,7 +17,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
-| RN-253 | Ready | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. |
+| RN-253 | In progress | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. Windows development checks passed in a Flutter copy without the native hook. The 117 shape and editor tests covered rotated and reversed radicals and handwriting rejection. Additional editor checks verified dotted and dashed previews and saved stroke style. Flutter analysis passed. Tablet and persistence checks pending. |
 
 ## Library & notebook management
 
