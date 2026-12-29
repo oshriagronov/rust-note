@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-241 collapsible library sidebar.
+
 **Ready** · RN-233 faster page duplication.
 
 ## Verification policy
@@ -21,7 +23,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-241 | Ready | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. |
+| RN-241 | In progress | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. All 11 focused tests and Flutter analysis passed on Windows without the native hook. English and Hebrew widget tests covered gallery width, rotation and preservation of the folder, filter and query. Tablet verification pending. |
 | RN-251 | Ready | Preserve the appearance of mathematical symbols, graphs, photos and other slide or page assets when creating notebooks from PPTX and PDF files. Build on RN-211 and RN-223. | On the Android tablet emulator and iPad simulator, compare representative PPTX slides and PDF pages with their sources, including equations, special symbols, graphs, photos and other embedded assets. Verify page order, dimensions, proportions and legibility, including after annotation, reopening, backup and restore, and PDF export. Handle unsupported or damaged content without silently producing incomplete notebooks or losing existing data; add regression coverage. |
 
 ## Performance
