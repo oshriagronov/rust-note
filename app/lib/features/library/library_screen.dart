@@ -59,6 +59,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _busy = false;
   AppRelease? _availableUpdate;
   bool _openingBook = false;
+  bool _sidebarCollapsed = false;
 
   @override
   void initState() {
@@ -963,8 +964,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
 
     final device = MediaQuery.sizeOf(context);
-    final persistentSidebar =
-        device.width > device.height && device.width >= 620;
+    final useDrawer = device.width <= device.height || device.width < 620;
+    final showSidebar = !useDrawer && !_sidebarCollapsed;
     final notebookCounts = <String, int>{};
     for (final book in workspace.notebooks) {
       if (book.folderId case final folderId?) {
@@ -1047,7 +1048,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       floatingActionButton: NotebookCreationButton(
         onSelected: _busy ? null : _newNotebook,
       ),
-      drawer: persistentSidebar
+      drawer: !useDrawer
           ? null
           : Drawer(
               child: SafeArea(
@@ -1074,7 +1075,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       body: SafeArea(
         child: Row(
           children: [
-            if (persistentSidebar) ...[
+            if (showSidebar) ...[
               SizedBox(width: 256, child: sidebar),
               const VerticalDivider(width: 1),
             ],
@@ -1118,24 +1119,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ),
                   Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      persistentSidebar ? 20 : 12,
-                      12,
-                      12,
-                      6,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
                     child: Row(
                       children: [
-                        if (!persistentSidebar)
-                          IconButton(
-                            tooltip: _label(
-                              'Library navigation',
-                              'ניווט בספרייה',
-                            ),
-                            icon: const Icon(Icons.menu),
-                            onPressed: () =>
-                                _scaffold.currentState?.openDrawer(),
-                          ),
+                        IconButton(
+                          tooltip: useDrawer
+                              ? _label('Library navigation', 'ניווט בספרייה')
+                              : showSidebar
+                              ? _label('Hide sidebar', 'הסתרת סרגל הצד')
+                              : _label('Show sidebar', 'הצגת סרגל הצד'),
+                          icon: showSidebar
+                              ? Transform.flip(
+                                  flipX:
+                                      Directionality.of(context) ==
+                                      TextDirection.rtl,
+                                  child: const Icon(Icons.menu_open),
+                                )
+                              : const Icon(Icons.menu),
+                          onPressed: () {
+                            if (useDrawer) {
+                              _scaffold.currentState?.openDrawer();
+                            } else {
+                              setState(
+                                () => _sidebarCollapsed = !_sidebarCollapsed,
+                              );
+                            }
+                          },
+                        ),
                         if (parent != null)
                           IconButton(
                             tooltip: _label(

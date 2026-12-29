@@ -21,7 +21,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-241 | Ready | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. |
 | RN-251 | Ready | Preserve the appearance of mathematical symbols, graphs, photos and other slide or page assets when creating notebooks from PPTX and PDF files. Build on RN-211 and RN-223. | On the Android tablet emulator and iPad simulator, compare representative PPTX slides and PDF pages with their sources, including equations, special symbols, graphs, photos and other embedded assets. Verify page order, dimensions, proportions and legibility, including after annotation, reopening, backup and restore, and PDF export. Handle unsupported or damaged content without silently producing incomplete notebooks or losing existing data; add regression coverage. |
 
 ## Performance
@@ -119,6 +118,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-241 | Done | Add a menu button beside the library heading to collapse and reopen the navigation sidebar. When collapsed, let the notebook gallery fill the available width below search. | On the Android tablet emulator and iPad simulator, collapse and reopen the sidebar in portrait and landscape. Verify that the gallery reflows, the selected folder or filter and search query are preserved, and the button remains accessible in English and Hebrew RTL. All 11 focused tests and Flutter analysis passed on Windows without the native hook. English and Hebrew widget tests covered gallery width, rotation and preservation of the folder, filter and query. The contributor approved the RN-241 APK on both Android tablets. See [verification](#rn-241-collapsible-library-sidebar). |
 | RN-266 | Done | Add Move to the folder long-press menu. Move a folder with all nested folders and notebooks into another folder or back to the top level. Builds on RN-104 and RN-225. | On the Android tablet emulator and iPad simulator, move populated and empty folders, check both parents, counts, selection and navigation, then reopen and verify notebook content and folder markers. Check cancellation, self and descendant targets, depth limits, portrait, landscape and Hebrew RTL. Add regression coverage. [Verification](#rn-266-moving-folders) |
 | RN-248 | Done | Add Backup and restore below About in Settings. Preserve nested and empty folders, names, membership and editable content in one portable file. Let users export all notebooks as PDFs or as a `.rustnote` backup, and restore notebooks from a backup file. Build on RN-107 and RN-203; make the distinction between PDF export and an editable backup clear. | On the Android tablet emulator and iPad simulator, export a library with multiple paged and canvas notebooks in both formats and verify every notebook and its content is included. Restore the backup across platforms and verify editable content, page order and existing notebooks are preserved. Check empty libraries, cancellation, invalid or incomplete backups, interrupted operations, and insufficient space without losing existing data; add regression coverage. |
 | RN-215 | Done | Delete notebooks and folders from the library. Add Delete to the notebook and folder menus with a confirmation that names what will be removed. Deleting a folder asks whether to move its notebooks and subfolders to the parent folder, or to Unfiled at the top level, or to delete them with it. Notebook deletion already exists in Rust storage and the bridge from RN-103; folder deletion needs a Rust command and a typed bridge call. | On the Android tablet emulator and iPad simulator, delete a notebook, an empty folder, and a nested folder with each content option. Verify the confirmation and cancel, updated folder counts, search, Recent and Favorites, and that deleted items stay gone after restart while other notebooks reopen unchanged. Check that a failed or interrupted delete keeps the last good library, and test portrait, landscape and Hebrew RTL. [Verification](#rn-215-library-deletion) |
@@ -180,6 +180,12 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-241 collapsible library sidebar
+
+- In wide landscape layouts, use the menu beside the library heading to hide or show the sidebar. The gallery fills the space below search. Portrait and narrow layouts keep the navigation drawer. The landscape choice survives rotation during the session.
+- The contributor tested and approved the APK from daef998 on the Samsung Galaxy Tab S10 Lite and Redmi Pad 2 Pro. English and Hebrew widget tests covered gallery reflow, rotation, folder selection, filters and search.
+- [Linux host acceptance](https://github.com/oshriagronov/rust-note/actions/runs/52532119785) passed on daef998 with Rust formatting, Clippy, the locked workspace suite, Dart formatting, Flutter analysis and the full Flutter host suite. The optional Android emulator and iPad simulator runs were skipped. Physical iPad behavior was not verified.
 
 ### RN-234 on-page text editing
 
