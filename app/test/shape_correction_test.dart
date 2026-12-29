@@ -240,7 +240,7 @@ void main() {
     Offset(80, 3),
     Offset(118, 0),
   ];
-  test('radicals omit the hook and keep bar angle and drawing direction', () {
+  test('radicals level the bar and keep proportions in both directions', () {
     for (final size in [.5, 1.0, 3.0]) {
       for (final angle in [0.0, .37, -1.2, math.pi]) {
         final axis = Offset.fromDirection(angle, size);
@@ -257,13 +257,18 @@ void main() {
             final path = (reverse ? root.reversed : root).map(map).toList();
             final result =
                 recognize(path, style: style, lines: false) as OutlineFit;
-            final expected = [
-              for (final i in [1, 3, 5, 7]) map(root[i]),
-            ];
-            expect(
-              result.points,
-              reverse ? expected.reversed.toList() : expected,
-            );
+            final points = reverse
+                ? result.points.reversed.toList()
+                : result.points;
+            expect(points, hasLength(4));
+            expect(points[2], map(root[5]));
+            expect(points[3].dy, points[2].dy);
+            final direction = axis.dx < 0 ? -1.0 : 1.0;
+            for (final (index, corner) in [1, 3, 5, 7].indexed) {
+              final expected =
+                  points[2] + (root[corner] - root[5]) * (size * direction);
+              expect((points[index] - expected).distance, lessThan(1e-8));
+            }
           }
         }
       }

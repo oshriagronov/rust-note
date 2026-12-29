@@ -3,7 +3,7 @@ part of 'shape_correction.dart';
 double _dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
 
 // Find the two bends relative to the stroke chord, then measure in the
-// frame of the overbar so a tilted radical keeps its handwritten angle.
+// frame of the overbar so tilted radicals are recognized too.
 List<Offset>? _radical(List<Offset> points, double scale, double length) {
   if (points.length < 4 || length * scale < 50) return null;
   for (final path in [points, points.reversed.toList()]) {
@@ -64,7 +64,16 @@ List<Offset>? _radical(List<Offset> points, double scale, double length) {
       }
     }
     if (straight && length <= perimeter * 1.15) {
-      final result = [path[corners.length == 5 ? h : 0], low, top, end];
+      // Level the whole radical around the corner to preserve its proportions.
+      final sign = bar.dx < 0 ? -1.0 : 1.0;
+      Offset level(Offset p) =>
+          top + Offset(_dot(axis, p - top), _cross(axis, p - top)) * sign;
+      final result = [
+        level(path[corners.length == 5 ? h : 0]),
+        level(low),
+        top,
+        Offset(top.dx + sign * bar.distance, top.dy),
+      ];
       return identical(path, points) ? result : result.reversed.toList();
     }
   }
