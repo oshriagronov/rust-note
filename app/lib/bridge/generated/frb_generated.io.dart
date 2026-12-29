@@ -129,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StrokeLine dco_decode_box_autoadd_stroke_line(dynamic raw);
 
   @protected
+  TextFrame dco_decode_box_autoadd_text_frame(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -289,6 +292,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StrokeLine? dco_decode_opt_box_autoadd_stroke_line(dynamic raw);
 
   @protected
+  TextFrame? dco_decode_opt_box_autoadd_text_frame(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -361,6 +367,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeUpdate dco_decode_stroke_update(dynamic raw);
+
+  @protected
+  TextFrame dco_decode_text_frame(dynamic raw);
 
   @protected
   ToolPresets dco_decode_tool_presets(dynamic raw);
@@ -500,6 +509,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeLine sse_decode_box_autoadd_stroke_line(SseDeserializer deserializer);
+
+  @protected
+  TextFrame sse_decode_box_autoadd_text_frame(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -698,6 +710,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TextFrame? sse_decode_opt_box_autoadd_text_frame(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -776,6 +793,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StrokeUpdate sse_decode_stroke_update(SseDeserializer deserializer);
+
+  @protected
+  TextFrame sse_decode_text_frame(SseDeserializer deserializer);
 
   @protected
   ToolPresets sse_decode_tool_presets(SseDeserializer deserializer);
@@ -951,6 +971,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_stroke_line(
     StrokeLine self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_text_frame(
+    TextFrame self,
     SseSerializer serializer,
   );
 
@@ -1210,6 +1236,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_text_frame(
+    TextFrame? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
@@ -1304,6 +1336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stroke_update(StrokeUpdate self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_frame(TextFrame self, SseSerializer serializer);
 
   @protected
   void sse_encode_tool_presets(ToolPresets self, SseSerializer serializer);

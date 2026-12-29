@@ -512,6 +512,7 @@ class EraserPoint {
 enum FolderDeletionMode { moveContentsUp, deleteContents }
 
 class FontFormat {
+  final TextFrame? frame;
   final int alignment;
   final bool bold;
   final bool italic;
@@ -519,6 +520,7 @@ class FontFormat {
   final int spacing;
 
   const FontFormat({
+    this.frame,
     this.alignment = 0,
     required this.bold,
     required this.italic,
@@ -528,6 +530,7 @@ class FontFormat {
 
   @override
   int get hashCode =>
+      frame.hashCode ^
       alignment.hashCode ^
       bold.hashCode ^
       italic.hashCode ^
@@ -539,6 +542,7 @@ class FontFormat {
       identical(this, other) ||
       other is FontFormat &&
           runtimeType == other.runtimeType &&
+          frame == other.frame &&
           alignment == other.alignment &&
           bold == other.bold &&
           italic == other.italic &&
@@ -1201,6 +1205,34 @@ class StrokeUpdate {
           runtimeType == other.runtimeType &&
           stroke == other.stroke &&
           durable == other.durable;
+}
+
+class TextFrame {
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  const TextFrame({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^ y.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextFrame &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height;
 }
 
 class ToolPresets {

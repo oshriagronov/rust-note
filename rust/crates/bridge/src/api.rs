@@ -94,8 +94,16 @@ pub enum NotebookSort {
     Created,
 }
 
+pub struct TextFrame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 #[frb]
 pub struct FontFormat {
+    pub frame: Option<TextFrame>,
     #[frb(default = 0)]
     pub alignment: u8,
     pub bold: bool,
@@ -805,6 +813,15 @@ impl NotebookSession {
         rgb: u32,
     ) -> Result<EditorUpdate> {
         let mut store = self.lock()?;
+        let frame = format
+            .as_ref()
+            .and_then(|f| f.frame.as_ref())
+            .map(|r| media::Bounds {
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+            });
         let format = format
             .map(|f| media::TextFormat {
                 alignment: f.alignment,
@@ -814,6 +831,7 @@ impl NotebookSession {
                 spacing: f.spacing,
             })
             .unwrap_or_default();
+        let format = media::TextOptions { format, frame };
         if let Some(id) = replace_id {
             let change = store.edit_text(page_id, id, text, size, rgb, format)?;
             return editor_update(&store, page_id, change);
@@ -1338,7 +1356,11 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
             let bounds = media.bounds();
             let (label, outline, png, font_size, format) = match media {
                 Media::Text {
-                    text, size, format, ..
+                    text,
+                    size,
+                    format,
+                    manual_box,
+                    ..
                 } => {
                     let outline = media::text_outline(&text, size, bounds.width, format);
                     (
@@ -1347,6 +1369,12 @@ fn render(stroke: StrokeGeometry) -> RenderedStroke {
                         None,
                         Some(size),
                         Some(FontFormat {
+                            frame: manual_box.then_some(TextFrame {
+                                x: bounds.x,
+                                y: bounds.y,
+                                width: bounds.width,
+                                height: bounds.height,
+                            }),
                             alignment: format.alignment,
                             bold: format.bold,
                             italic: format.italic,

@@ -1,5 +1,15 @@
 part of 'editor_screen.dart';
 
+enum _TextEdge {
+  left(Alignment.centerLeft),
+  right(Alignment.centerRight),
+  top(Alignment.topCenter),
+  bottom(Alignment.bottomCenter);
+
+  const _TextEdge(this.alignment);
+  final Alignment alignment;
+}
+
 // Keep the first line at the tap until the actual field would be obscured.
 class _TextPlacement extends SingleChildLayoutDelegate {
   const _TextPlacement(this.anchor, this.width, this.height);
@@ -64,6 +74,110 @@ class _TextEntryState extends State<_TextEntry> {
   late int _alignment = _initial.alignment;
   bool _busy = false;
   bool _failed = false;
+  // Sizes are local page units. Only the editor's view transform scales glyphs.
+  static const _grip = 20.0;
+  static const _inset = 7.0;
+  final _boxKey = GlobalKey();
+  final _fieldKey = GlobalKey();
+  late TextFrame? _frame = _initial.frame;
+  Rect? _startBox;
+  Offset? _startPointer;
+  double _minHeight = 0;
+
+  Offset get _localOrigin {
+    final media = widget.original?.media;
+    return media == null ? widget.position : Offset(media.x, media.y);
+  }
+
+  void _startResize(DragDownDetails event, double scale) {
+    final size = _boxKey.currentContext!.size!;
+    final width = (size.width - 2 * _inset) / scale;
+    final height = (size.height - 2 * _inset) / scale;
+    final page = widget.view.page;
+    final origin = _frame == null ? _localOrigin : Offset(_frame!.x, _frame!.y);
+    _startPointer = event.globalPosition;
+    _minHeight = math.max(
+      1.0,
+      (_fieldKey.currentContext!.size!.height - 2 * _inset) / scale,
+    );
+    _startBox = Rect.fromLTWH(
+      origin.dx.clamp(0.0, math.max(0.0, page.width - width)),
+      origin.dy.clamp(0.0, math.max(0.0, page.height - height)),
+      math.min(page.width, width),
+      math.min(page.height, height),
+    );
+  }
+
+  void _resize(_TextEdge edge, DragUpdateDetails event, double scale) {
+    final r = _startBox!;
+    final d = (event.globalPosition - _startPointer!) / scale;
+    final page = widget.view.page;
+    final minWidth = math.min(r.width, math.max(72.0, _size * 1.5));
+    final minHeight = math.min(r.height, _minHeight);
+    final left = edge == _TextEdge.left
+        ? (r.left + d.dx).clamp(0.0, math.max(0.0, r.right - minWidth))
+        : r.left;
+    final top = edge == _TextEdge.top
+        ? (r.top + d.dy).clamp(0.0, math.max(0.0, r.bottom - minHeight))
+        : r.top;
+    final right = edge == _TextEdge.right
+        ? (r.right + d.dx).clamp(
+            math.min(page.width, r.left + minWidth),
+            page.width,
+          )
+        : r.right;
+    final bottom = edge == _TextEdge.bottom
+        ? (r.bottom + d.dy).clamp(
+            math.min(page.height, r.top + minHeight),
+            page.height,
+          )
+        : r.bottom;
+    setState(() {
+      _frame = TextFrame(
+        x: left.toDouble(),
+        y: top.toDouble(),
+        width: (right - left).toDouble(),
+        height: (bottom - top).toDouble(),
+      );
+      _failed = false;
+    });
+  }
+
+  Widget _handle(_TextEdge edge, double scale, Color color) {
+    final side = edge == _TextEdge.left || edge == _TextEdge.right;
+    return Positioned.fill(
+      child: Align(
+        alignment: edge.alignment,
+        child: MouseRegion(
+          cursor: side
+              ? SystemMouseCursors.resizeLeftRight
+              : SystemMouseCursors.resizeUpDown,
+          child: GestureDetector(
+            key: ValueKey('text-resize-${edge.name}'),
+            behavior: HitTestBehavior.opaque,
+            onPanDown: _busy ? null : (details) => _startResize(details, scale),
+            onPanUpdate: _busy
+                ? null
+                : (details) => _resize(edge, details, scale),
+            child: SizedBox.square(
+              dimension: 2 * _grip,
+              child: Center(
+                child: Container(
+                  width: side ? 9 : 24,
+                  height: side ? 24 : 9,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -80,6 +194,7 @@ class _TextEntryState extends State<_TextEntry> {
       underline: _underline,
       spacing: _initial.spacing,
       alignment: _alignment,
+      frame: _frame,
     );
     final original = widget.original;
     if (original != null &&
@@ -148,22 +263,30 @@ class _TextEntryState extends State<_TextEntry> {
         ? TextDirection.rtl
         : TextDirection.ltr;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final anchor = widget.view.toScreen(widget.position);
+    final frame = _frame;
+    final delta = frame == null
+        ? Offset.zero
+        : Offset(frame.x, frame.y) - _localOrigin;
     final transform = widget.original?.media?.transform;
     final scale =
         widget.view.scale *
         (transform == null
             ? 1.0
             : math.sqrt(transform.a * transform.a + transform.b * transform.b));
-    final width =
-        math.min(
-          420.0,
-          math.max(
-            widget.view.page.width - widget.position.dx,
-            math.min(320.0, _size * 6),
-          ),
-        ) *
-        scale;
+    final anchor =
+        widget.view.toScreen(widget.position) +
+        delta * scale -
+        const Offset(_grip, _grip);
+    final width = frame != null
+        ? frame.width * scale
+        : math.min(
+                420.0,
+                math.max(
+                  widget.view.page.width - widget.position.dx,
+                  math.min(320.0, _size * 6),
+                ),
+              ) *
+              scale;
     final editing = widget.original != null;
     return Stack(
       children: [
@@ -174,64 +297,110 @@ class _TextEntryState extends State<_TextEntry> {
           bottom: keyboard + 64,
           child: LayoutBuilder(
             builder: (context, bounds) {
-              if (bounds.maxHeight < 40 || bounds.maxWidth < 40) {
+              if (bounds.maxHeight < 80 || bounds.maxWidth < 80) {
                 return const SizedBox.shrink();
               }
-              final w = width.clamp(
-                math.min(bounds.maxWidth, 148.0),
+              final w = math.min(
                 bounds.maxWidth,
+                math.max(80.0, width + 2 * (_inset + _grip)),
               );
               final h = math.min(
                 bounds.maxHeight,
-                math.max(88.0, _size * scale * 4 + 36),
+                math.max(88.0, _size * scale * 4 + 36) + 2 * _grip,
+              );
+              final maxHeight = frame == null ? h : bounds.maxHeight;
+              final minHeight = math.min(
+                maxHeight - 2 * _grip,
+                math.max(40.0, (frame?.height ?? 0) * scale + 2 * _inset),
               );
               return CustomSingleChildLayout(
-                delegate: _TextPlacement(anchor, w.toDouble(), h),
-                child: TextField(
-                  key: const ValueKey('page-text-entry'),
-                  controller: _text,
-                  focusNode: _focus,
-                  autofocus: true,
-                  textDirection: direction,
-                  textAlign: [
-                    TextAlign.start,
-                    TextAlign.left,
-                    TextAlign.center,
-                    TextAlign.right,
-                  ][_alignment],
-                  style: TextStyle(
-                    fontSize: (_size * scale).clamp(8, 140),
-                    height: _initial.spacing / 10,
-                    color: ink,
-                    fontWeight: _bold ? FontWeight.bold : FontWeight.normal,
-                    fontStyle: _italic ? FontStyle.italic : FontStyle.normal,
-                    decoration: _underline
-                        ? TextDecoration.underline
-                        : TextDecoration.none,
-                    decorationColor: ink,
-                  ),
-                  cursorColor: ink,
-                  minLines: 1,
-                  maxLines: null,
-                  maxLength: 1024,
-                  readOnly: _busy,
-                  onChanged: (_) => setState(() => _failed = false),
-                  decoration: InputDecoration(
-                    hintText: label('Add text', 'הוספת טקסט'),
-                    hintStyle: TextStyle(color: ink.withValues(alpha: .62)),
-                    counterText: '',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.all(6),
-                    filled: false,
-                    border: const OutlineInputBorder(
-                      borderRadius: BorderRadius.zero,
-                    ),
-                    errorText: _failed
-                        ? label(
-                            'Could not save. Check the length and page bounds.',
-                            'השמירה נכשלה. יש לבדוק את האורך וגבולות הדף.',
-                          )
-                        : null,
+                delegate: _TextPlacement(anchor, w, maxHeight),
+                child: TextFieldTapRegion(
+                  child: Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(_grip),
+                        child: Container(
+                          key: _boxKey,
+                          constraints: BoxConstraints(minHeight: minHeight),
+                          foregroundDecoration: BoxDecoration(
+                            border: Border.all(
+                              color: white ? Colors.white : Colors.black87,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Flexible(
+                                child: SizedBox(
+                                  key: _fieldKey,
+                                  child: TextField(
+                                    key: const ValueKey('page-text-entry'),
+                                    controller: _text,
+                                    focusNode: _focus,
+                                    autofocus: true,
+                                    textDirection: direction,
+                                    textAlign: [
+                                      TextAlign.start,
+                                      TextAlign.left,
+                                      TextAlign.center,
+                                      TextAlign.right,
+                                    ][_alignment],
+                                    style: TextStyle(
+                                      fontSize: (_size * scale).clamp(8, 140),
+                                      height: _initial.spacing / 10,
+                                      color: ink,
+                                      fontWeight: _bold
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      fontStyle: _italic
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
+                                      decoration: _underline
+                                          ? TextDecoration.underline
+                                          : TextDecoration.none,
+                                      decorationColor: ink,
+                                    ),
+                                    cursorColor: ink,
+                                    minLines: 1,
+                                    maxLines: null,
+                                    maxLength: 1024,
+                                    readOnly: _busy,
+                                    onChanged: (_) =>
+                                        setState(() => _failed = false),
+                                    decoration: InputDecoration(
+                                      hintText: label('Add text', 'הוספת טקסט'),
+                                      hintStyle: TextStyle(
+                                        color: ink.withValues(alpha: .62),
+                                      ),
+                                      counterText: '',
+                                      isDense: true,
+                                      contentPadding: const EdgeInsets.all(
+                                        _inset,
+                                      ),
+                                      filled: false,
+                                      border: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      errorText: _failed
+                                          ? label(
+                                              'Could not save. Check the length and page bounds.',
+                                              'השמירה נכשלה. יש לבדוק את האורך וגבולות הדף.',
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      for (final edge in _TextEdge.values)
+                        _handle(edge, scale, const Color(0xff3364c2)),
+                    ],
                   ),
                 ),
               );

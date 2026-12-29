@@ -36,6 +36,21 @@ pub struct Bounds {
     pub height: f64,
 }
 
+/// An optional user-sized box, in the same local coordinates as the text.
+pub struct TextOptions {
+    pub format: TextFormat,
+    pub frame: Option<Bounds>,
+}
+
+impl From<TextFormat> for TextOptions {
+    fn from(format: TextFormat) -> Self {
+        Self {
+            format,
+            frame: None,
+        }
+    }
+}
+
 impl Bounds {
     pub fn corners(self) -> [[f64; 2]; 4] {
         let Self {
@@ -97,6 +112,8 @@ impl TextFormat {
 pub enum Media {
     Text {
         bounds: Bounds,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        manual_box: bool,
         text: String,
         size: f64,
         #[serde(default, skip_serializing_if = "TextFormat::plain")]
@@ -144,7 +161,7 @@ impl Media {
         [x, y]: [f64; 2],
         text: String,
         size: f64,
-        format: TextFormat,
+        TextOptions { format, frame }: TextOptions,
     ) -> Result<Self, InkError> {
         format.validate()?;
         let text = text
@@ -154,6 +171,29 @@ impl Media {
         validate_text(&text, size)?;
         if !x.is_finite() || !y.is_finite() {
             return Err(InkError::MediaBounds);
+        }
+        if let Some(frame) = frame {
+            if !frame.width.is_finite()
+                || !frame.height.is_finite()
+                || frame.width <= 0.
+                || frame.height <= 0.
+            {
+                return Err(InkError::MediaBounds);
+            }
+            let layout = layout_text(&text, size, frame.width, format);
+            let bounds = place(
+                page,
+                [frame.x, frame.y],
+                frame.width,
+                frame.height.max(layout.height),
+            )?;
+            return Ok(Self::Text {
+                bounds,
+                manual_box: true,
+                text,
+                size,
+                format,
+            });
         }
         let width = page
             .width
@@ -168,6 +208,7 @@ impl Media {
         let bounds = place(page, [x, y], width, measured.height)?;
         Ok(Self::Text {
             bounds,
+            manual_box: false,
             text,
             size,
             format,

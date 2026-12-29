@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import '../../bridge/generated/api.dart' show FontFormat;
+import '../../bridge/generated/api.dart' show FontFormat, TextFrame;
 import '../custom_color_picker.dart' show autoInkDisc;
 import 'document_view.dart';
 

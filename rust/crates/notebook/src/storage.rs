@@ -274,7 +274,14 @@ impl Store {
         size: f64,
         rgb: u32,
     ) -> Result<Commit, StoreError> {
-        self.commit_formatted_text(page_id, position, text, size, rgb, Default::default())
+        self.commit_formatted_text(
+            page_id,
+            position,
+            text,
+            size,
+            rgb,
+            crate::media::TextFormat::default(),
+        )
     }
 
     pub fn commit_formatted_text(
@@ -284,10 +291,10 @@ impl Store {
         text: String,
         size: f64,
         rgb: u32,
-        format: crate::media::TextFormat,
+        options: impl Into<crate::media::TextOptions>,
     ) -> Result<Commit, StoreError> {
         let page = &self.notebook.manifest.pages[self.index(page_id)?];
-        let media = crate::media::Media::text(page, position, text, size, format)?;
+        let media = crate::media::Media::text(page, position, text, size, options.into())?;
         self.commit_media(page_id, media, rgb)
     }
 
@@ -299,7 +306,7 @@ impl Store {
         text: String,
         size: f64,
         rgb: u32,
-        format: crate::media::TextFormat,
+        options: impl Into<crate::media::TextOptions>,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
         let history = &self.histories[index];
@@ -319,7 +326,7 @@ impl Store {
             [bounds.x, bounds.y],
             text,
             size,
-            format,
+            options.into(),
         )?);
         stroke.style.rgb = rgb;
         stroke.id = first;

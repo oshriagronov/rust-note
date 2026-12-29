@@ -84,7 +84,7 @@ Text and image records use the same journal file names and IDs as ink. They carr
 }
 ```
 
-The optional text `format` contains boolean `bold`, `italic`, `underline` and integer `spacing` in tenths (10, 12, 15 or 20). The optional integer `alignment` is 0 for the paragraph direction, 1 for left, 2 for center or 3 for right. Missing alignment uses 0. Explicit alignment uses the available text box width, up to 420 page units. Missing format uses plain text at the original line height. Older strict readers need an update for formatted text and tinted page backgrounds in notebooks and backups.
+The optional text `format` contains boolean `bold`, `italic`, `underline` and integer `spacing` in tenths (10, 12, 15 or 20). The optional integer `alignment` is 0 for the paragraph direction, 1 for left, 2 for center or 3 for right. Missing alignment uses 0. Automatic sizing uses up to 420 page units. A manually resized text record sets `manual_box` to true and stores its chosen width and height in `bounds`. Missing or false keeps automatic sizing. Rust wraps at the chosen width and increases height when needed to fit all lines. The font size is independent of these bounds. Older strict readers need an update to open manually resized boxes. Missing format uses plain text at the original line height. Older strict readers need an update for formatted text and tinted page backgrounds in notebooks and backups.
 
 Text stores Unicode in logical order, including line breaks. It is limited to 1,024 Unicode scalars and 4,096 UTF-8 bytes. Font sizes range from 8 to 72 page units. Rust uses the bundled DejaVu Sans face and the paragraph's first strong character to shape and wrap a text box. It derives visual glyphs for the editor and PDF from the saved text and width.
 

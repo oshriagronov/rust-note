@@ -208,6 +208,76 @@ void registerPaletteTests() {
 }
 
 void main() {
+  testWidgets('Each text edge resizes independently without scaling type', (
+    tester,
+  ) async {
+    FontFormat? saved;
+    double? savedSize;
+    final controller = EditorController(
+      page: _blankPage,
+      commitStroke: (_) => fail('stroke'),
+      reopenPage: () async => _blankPage,
+      commitText: (_, _, size, _, format, _) async {
+        saved = format;
+        savedSize = size;
+        return EditorUpdate(
+          pageId: 1,
+          removed: Uint32List(0),
+          restored: [],
+          paper: PagePaper.blank,
+          canUndo: true,
+          canRedo: false,
+          durable: true,
+        );
+      },
+    )..selectTool(WritingTool.text);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(170, 240));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.enterText(
+      field,
+      'One two three four five six seven eight nine ten',
+    );
+    await tester.pumpAndSettle();
+    final font = tester.widget<TextField>(field).style!.fontSize;
+    Finder grip(String name) => find.byKey(ValueKey('text-resize-$name'));
+    Offset center(String name) => tester.getCenter(grip(name));
+    for (final (name, opposite, drag) in [
+      ('right', 'left', const Offset(-110, 0)),
+      ('left', 'right', const Offset(-40, 0)),
+      ('bottom', 'top', const Offset(0, 65)),
+      ('top', 'bottom', const Offset(0, -40)),
+    ]) {
+      // A narrower field can wrap onto more lines, moving both side grips down.
+      double axis(Offset point) => drag.dx == 0 ? point.dy : point.dx;
+      final before = axis(center(name));
+      final fixed = axis(center(opposite));
+      await tester.drag(grip(name), drag);
+      await tester.pumpAndSettle();
+      expect(
+        (axis(center(name)) - before - axis(drag)).abs(),
+        lessThan(2),
+        reason: name,
+      );
+      expect(
+        (axis(center(opposite)) - fixed).abs(),
+        lessThan(2),
+        reason: opposite,
+      );
+      expect(tester.widget<TextField>(field).style!.fontSize, font);
+    }
+    await tester.tap(find.text('Insert text'));
+    await tester.pumpAndSettle();
+    expect(savedSize, NoteTextSize.small.points.toDouble());
+    expect(saved!.frame!.width, lessThan(420));
+    expect(saved!.frame!.height, greaterThan(100));
+  });
+
   testWidgets(
     'Edit text in place, cancel, then save format and Auto Ink above keyboard',
     (tester) async {

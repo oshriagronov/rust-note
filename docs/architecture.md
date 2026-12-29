@@ -70,7 +70,7 @@ The laser pointer lives entirely in the Flutter canvas. It paints page-relative 
 
 ### On-page text
 
-The Text tool opens a Flutter field at the page tap or the selected text box. Editing holds a local draft above the canvas and places formatting controls above the keyboard. Color, size, alignment, bold, italic and underline apply to the entire box. Cancel drops the draft. Saving submits the original ID for edits and leaves the draft available if persistence fails. Other tools retain the existing media selection gestures for moving and copying text.
+The Text tool opens a Flutter field at the page tap or the selected text box. Editing holds a local draft above the canvas and places formatting controls above the keyboard. Color, size, alignment, bold, italic and underline apply to the entire box. Edge handles convert drag distances to local page units using the current view and selection scale. Saving a manual frame reflows the text in Rust without changing its type size or existing transform. Cancel drops the draft. Saving submits the original ID for edits and leaves the draft available if persistence fails. Other tools retain the existing media selection gestures for moving and copying text.
 
 Rust lays out the saved text and supplies the same line offsets to the editor outlines and PDF writer. One atomic journal record replaces a box and preserves its predecessor for undo. Only the saved geometry carries the replacement link, so copying a box does not affect its original.
 

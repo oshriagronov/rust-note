@@ -883,3 +883,92 @@ fn edit_text_restores_content_color_and_format_in_one_step() {
     store.reopen().unwrap();
     assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
 }
+
+#[test]
+fn resize_text_box_keeps_type_and_reflows_through_history_and_backup() {
+    use notebook::media::{Bounds, TextFormat, TextOptions};
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::open(root.path()).unwrap();
+    let entry = library.create("Resize text").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    let wide = Bounds {
+        x: 100.,
+        y: 120.,
+        width: 530.,
+        height: 150.,
+    };
+    let format = TextFormat {
+        bold: true,
+        ..Default::default()
+    };
+    let options = |bounds| TextOptions {
+        frame: Some(bounds),
+        format,
+    };
+    let text = "Lecture notes 123 שלום Rust";
+    let id = store
+        .commit_formatted_text(1, [100., 120.], text.into(), 24., 0x3364c2, options(wide))
+        .unwrap()
+        .id;
+    let narrow = Bounds {
+        x: 120.,
+        y: 80.,
+        width: 145.,
+        height: 10.,
+    };
+    let edit = store
+        .edit_text(1, id, text.into(), 24., 0x3364c2, options(narrow))
+        .unwrap();
+    let new = edit.restored[0];
+    let check = |store: &notebook::storage::Store| {
+        let mark = store.visible_strokes(1).unwrap().next().unwrap();
+        let Some(Media::Text {
+            bounds,
+            size,
+            manual_box: true,
+            format: style,
+            ..
+        }) = &mark.media
+        else {
+            panic!("missing text box")
+        };
+        assert_eq!(*size, 24.);
+        assert_eq!(*style, format);
+        assert_eq!((bounds.x, bounds.y, bounds.width), (120., 80., 145.));
+        assert!(bounds.height > 48.);
+    };
+    store.reopen().unwrap();
+    check(&store);
+    let updated = pdf::export(&store, None).unwrap();
+    store.step_history(1, false).unwrap();
+    assert_eq!(
+        store
+            .visible_strokes(1)
+            .unwrap()
+            .next()
+            .unwrap()
+            .media
+            .as_ref()
+            .unwrap()
+            .bounds(),
+        wide
+    );
+    store.step_history(1, true).unwrap();
+    let invalid = Bounds {
+        width: f64::NAN,
+        ..narrow
+    };
+    assert!(
+        store
+            .edit_text(1, new, text.into(), 24., 0x3364c2, options(invalid))
+            .is_err()
+    );
+    check(&store);
+    drop(store);
+    let backup = root.path().join("resize.rustnote");
+    library.export_backup(&entry.id, &backup).unwrap();
+    let restored = library.restore_backup(&backup).unwrap().entry;
+    let copy = library.open_notebook(&restored.id).unwrap();
+    check(&copy);
+    assert_eq!(pdf::export(&copy, None).unwrap(), updated);
+}
