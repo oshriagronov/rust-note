@@ -1,12 +1,24 @@
 import '../bridge/generated/api.dart';
 
+/// Estimate point objects and path storage alongside exact media sizes.
+int previewWeight(int points, RenderedMedia? media) =>
+    256 +
+    points * 64 +
+    (media?.png?.lengthInBytes ?? 0) +
+    (media?.outline?.lengthInBytes ?? 0);
+
+int strokesWeight(List<RenderedStroke> strokes) => strokes.fold(
+  0,
+  (bytes, stroke) => bytes + previewWeight(stroke.points.length, stroke.media),
+);
+
 /// Keep recent requests, including in-flight ones, shared between grid rebuilds.
 /// A fixed tile count alone can retain hundreds of MiB of original PDF images.
 class PreviewCache<K, V> {
-  PreviewCache(this.capacity, this.strokes);
+  PreviewCache(this.capacity, this.weigh);
 
   final int capacity;
-  final List<RenderedStroke> Function(V) strokes;
+  final int Function(V) weigh;
   final _entries = <K, Future<V>>{};
   final _ready = <K, V>{};
   final _weights = <K, int>{};
@@ -37,13 +49,7 @@ class PreviewCache<K, V> {
     request = Future<V>.sync(load).then(
       (value) {
         if (_entries[key] != request) return value;
-        var bytes = 0;
-        for (final stroke in strokes(value)) {
-          // Estimate point objects and path storage alongside exact media sizes.
-          bytes += 256 + stroke.points.length * 64;
-          bytes += stroke.media?.png?.lengthInBytes ?? 0;
-          bytes += stroke.media?.outline?.lengthInBytes ?? 0;
-        }
+        final bytes = weigh(value);
         _ready[key] = value;
         _weights[key] = bytes;
         _bytes += bytes;
