@@ -504,7 +504,16 @@ fn restores_previously_undone_pdf_sources_and_keeps_them_out_of_history() {
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();
     let source = support.path().join("page.png");
-    fs::write(&source, reference_image()).unwrap();
+    // A one-pixel graph line at the full document raster limit.
+    RgbaImage::from_fn(1920, 1080, |x, y| {
+        if x == y {
+            Rgba([20, 50, 180, 255])
+        } else {
+            Rgba([255; 4])
+        }
+    })
+    .save(&source)
+    .unwrap();
     let page = || notebook::media::StagedPage {
         path: source.to_string_lossy().into_owned(),
         points: None,

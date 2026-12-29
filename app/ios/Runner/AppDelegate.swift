@@ -92,13 +92,13 @@ private func renderPdf(_ source: String, _ directory: String, _ remaining: Int) 
     try autoreleasepool {
       guard let page = pdf.page(at: index + 1) else { throw invalid }
       let box = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox))
-      let scale = 1599 / max(box.width, box.height)
+      let scale = 1919 / max(box.width, box.height)
       let rotated = page.rotationAngle % 180 != 0
       let points = CGSize(width: rotated ? box.height : box.width,
                           height: rotated ? box.width : box.height)
       dimensions.append([Double(points.width), Double(points.height)])
       let size = CGSize(width: points.width * scale, height: points.height * scale)
-      guard size.width >= 1, size.height >= 1, size.width <= 1600, size.height <= 1600 else {
+      guard size.width >= 1, size.height >= 1, size.width <= 1920, size.height <= 1920 else {
         throw invalid
       }
       let bounds = CGRect(origin: .zero, size: size)

@@ -317,7 +317,7 @@ impl Media {
                 &image,
                 (image.width() * 3 / 4).max(1),
                 (image.height() * 3 / 4).max(1),
-                image::imageops::FilterType::Triangle,
+                image::imageops::FilterType::Lanczos3,
             );
         }
     }
@@ -389,8 +389,8 @@ pub(crate) fn decode_png(png: &[u8]) -> Result<DynamicImage, InkError> {
 fn png_reader(png: &[u8]) -> ImageReader<Cursor<&[u8]>> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = Limits::default();
-    limits.max_image_width = Some(1600);
-    limits.max_image_height = Some(1600);
+    limits.max_image_width = Some(1920);
+    limits.max_image_height = Some(1920);
     limits.max_alloc = Some(24 * 1024 * 1024);
     reader.limits(limits);
     reader

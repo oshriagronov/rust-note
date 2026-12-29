@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 56554628;
+  int get rustContentHash => -2078968109;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -447,6 +447,8 @@ abstract class RustLibApi extends BaseApi {
     required String path,
     required int limit,
   });
+
+  Future<Uint8List?> crateApiRenderSlideMetafile({required List<int> bytes});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_NotebookLibrary;
@@ -3033,6 +3035,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "read_pdf_page_sizes",
     argNames: ["path", "limit"],
   );
+
+  @override
+  Future<Uint8List?> crateApiRenderSlideMetafile({required List<int> bytes}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 66,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiRenderSlideMetafileConstMeta,
+        argValues: [bytes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRenderSlideMetafileConstMeta =>
+      const TaskConstMeta(
+        debugName: "render_slide_metafile",
+        argNames: ["bytes"],
+      );
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_NotebookLibrary => wire

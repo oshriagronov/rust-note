@@ -317,7 +317,7 @@ class MainActivity : FlutterActivity() {
                             val height = box?.get(1) ?: page.height.toDouble()
                             require(width > 0 && height > 0)
                             dimensions.add(listOf(width, height))
-                            val scale = 1600.0 / maxOf(width, height)
+                            val scale = 1920.0 / maxOf(width, height)
                             val bitmap = Bitmap.createBitmap(
                                 (width * scale).roundToInt().coerceAtLeast(1),
                                 (height * scale).roundToInt().coerceAtLeast(1),

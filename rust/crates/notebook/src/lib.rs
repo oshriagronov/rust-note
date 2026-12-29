@@ -7,6 +7,7 @@ mod erase;
 pub mod ink;
 pub mod library;
 pub mod media;
+pub mod metafile;
 pub mod pdf;
 pub mod pdf_import;
 pub mod storage;
