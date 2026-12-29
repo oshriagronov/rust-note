@@ -2771,6 +2771,15 @@ void main() {
           Offset(120, 0),
           Offset(90, -20),
         ],
+        const [
+          Offset(0, 28),
+          Offset(8, 22),
+          Offset(20, 60),
+          Offset(31, 32),
+          Offset(40, 0),
+          Offset(80, 3),
+          Offset(118, 0),
+        ],
       ]) {
         const origin = Offset(100, 100);
         controller.start(

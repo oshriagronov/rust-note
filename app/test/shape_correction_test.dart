@@ -230,6 +230,65 @@ void main() {
     },
   );
 
+  const root = [
+    Offset(0, 28),
+    Offset(8, 22),
+    Offset(15, 39),
+    Offset(20, 60),
+    Offset(31, 32),
+    Offset(40, 0),
+    Offset(80, 3),
+    Offset(118, 0),
+  ];
+  test('radicals level the bar and keep proportions in both directions', () {
+    for (final size in [.5, 1.0, 3.0]) {
+      for (final angle in [0.0, .37, -1.2, math.pi]) {
+        final axis = Offset.fromDirection(angle, size);
+        Offset map(Offset p) =>
+            const Offset(300, 350) +
+            axis * p.dx +
+            Offset(-axis.dy, axis.dx) * p.dy;
+        for (final style in [
+          StrokeLine.fixed,
+          StrokeLine.dotted,
+          StrokeLine.dashed,
+        ]) {
+          for (final reverse in [true, false]) {
+            final path = (reverse ? root.reversed : root).map(map).toList();
+            final result =
+                recognize(path, style: style, lines: false) as OutlineFit;
+            final points = reverse
+                ? result.points.reversed.toList()
+                : result.points;
+            expect(points, hasLength(4));
+            expect(points[2], map(root[5]));
+            expect(points[3].dy, points[2].dy);
+            final direction = axis.dx < 0 ? -1.0 : 1.0;
+            for (final (index, corner) in [1, 3, 5, 7].indexed) {
+              final expected =
+                  points[2] + (root[corner] - root[5]) * (size * direction);
+              expect((points[index] - expected).distance, lessThan(1e-8));
+            }
+          }
+        }
+      }
+    }
+    expect((recognize(root.sublist(1)) as OutlineFit).points, hasLength(4));
+    expect(recognize(root, shapes: false), isNull);
+  });
+
+  test('checks, small writing, zigzags and curved bars stay freehand', () {
+    for (final path in [
+      root.take(6).toList(),
+      root.map((p) => p * .2).toList(),
+      [const Offset(0, 0), ...root.skip(2)],
+      [...root.take(6), const Offset(80, 25), root.last],
+      [...root.take(6), const Offset(42, 55)],
+    ]) {
+      expect(recognize(path), isNull, reason: path.toString());
+    }
+  });
+
   const heart = [
     Offset(0, -26),
     Offset(15, -42),
