@@ -14,6 +14,7 @@ import 'package:flutter_office/src/drawingml/text.dart'
 import 'package:flutter_office/src/math/symbol_fonts.dart';
 import 'package:flutter_office/src/pptx/model.dart';
 import 'package:flutter_office/src/pptx/read.dart';
+import 'package:flutter_office/src/pptx/placeholder.dart' show Owner, parents;
 import 'package:flutter_office/src/xml/xml.dart';
 import 'package:flutter_office/src/zip/zip.dart';
 
@@ -61,6 +62,7 @@ Presentation readSlides(Uint8List bytes) {
   };
   for (final slide in deck.slides) {
     _separateEquations(slide);
+    _resolveLayout(deck, slide);
     walk(slide.shapes, (shape, _) {
       _prepareShape(shape);
       final MediaId? preview;
@@ -93,6 +95,78 @@ Presentation readSlides(Uint8List bytes) {
     });
   }
   return deck;
+}
+
+// Resolve body geometry before measuring text. A slide can supply its own
+// text and still inherit the frame, anchor and insets independently.
+void _resolveLayout(Presentation deck, Slide slide) {
+  final owner = deck.masterFor(slide);
+  if (owner == null) return;
+  final (master, layout) = owner;
+  for (final shape in slide.shapes) {
+    final text = shape.text;
+    if (shape.ph == null || text == null) continue;
+    final (local, base) = parents(master, layout, Owner.slide, shape);
+    shape.xfrm ??= local?.xfrm ?? base?.xfrm;
+    for (final parent in [local, base]) {
+      final body = parent?.text?.body;
+      if (body != null) text.body.inherit(body);
+    }
+    if (shape.phType == PhType.title || shape.phType == PhType.ctrTitle) {
+      for (final para in text.paragraphs) {
+        final size =
+            local?.text?.listStyle.level(para.level)?.run.size ??
+            base?.text?.listStyle.level(para.level)?.run.size ??
+            master.titleStyle.level(para.level)?.run.size;
+        for (final run in para.runs) {
+          run.props.size ??= para.defProps.size ?? size;
+        }
+      }
+    }
+  }
+  // The pinned viewer gates layout decorations on the master's visibility.
+  // Materialize them in z-order, including zero-height separator lines.
+  if (slide.showMasterShapes) {
+    final decorations = [
+      if (layout == null || layout.showMasterShapes) ...master.shapes,
+      if (layout != null) ...layout.shapes,
+    ];
+    // A content placeholder may extend slightly into a full-width footer.
+    // Reserve that overlap inside the text area without moving the shape.
+    final size = deck.slideSize;
+    for (final decoration in decorations) {
+      final band = decoration.xfrm;
+      if (decoration.hidden ||
+          decoration.ph != null ||
+          band == null ||
+          band.x > 0 ||
+          band.w < size.width ||
+          band.y < size.height * .85 ||
+          band.y + band.h < size.height - 1) {
+        continue;
+      }
+      for (final shape in slide.shapes) {
+        final box = shape.xfrm;
+        final body = shape.text?.body;
+        if (shape.ph == null ||
+            box == null ||
+            body == null ||
+            body.autofit is! ShrinkAutoFit ||
+            box.rot != 0) {
+          continue;
+        }
+        final overlap = box.y + box.h - band.y;
+        if (overlap > 0 && overlap < box.h * .1) {
+          body.insetB = math.max(body.insetB ?? 3.6, overlap + 3.6);
+        }
+      }
+    }
+    slide.shapes.insertAll(
+      0,
+      decorations.where((s) => s.ph == null && !s.hidden).map((s) => s.copy()),
+    );
+    slide.showMasterShapes = false;
+  }
 }
 
 bool prepareSlide(El root) {
@@ -439,7 +513,10 @@ void fitSlideLabels(Slide slide) {
     );
     try {
       final singleLine =
-          body.wrap == false || runs.any((r) => 1.5 * r.props.size! > height);
+          (shape.phType == PhType.title &&
+              runs.any((r) => 2.5 * r.props.size! > height)) ||
+          body.wrap == false ||
+          runs.any((r) => 1.5 * r.props.size! > height);
       painter.layout(maxWidth: singleLine ? double.infinity : width);
       final factor = math.min(width / painter.width, height / painter.height);
       if (factor < 1 && factor > 0) {

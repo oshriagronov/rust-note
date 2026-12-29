@@ -3,18 +3,190 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter_office/src/pptx/view.dart' show PptxSlideView;
-
+import 'package:flutter/widgets.dart' hide LayoutId, Placeholder;
+import 'package:flutter_office/src/drawingml/text.dart'
+    show TextAnchor, ShrinkAutoFit;
 import 'package:flutter_office/src/drawingml/chart.dart';
 import 'package:flutter_office/src/pptx/model.dart';
 import 'package:flutter_office/src/pptx/write.dart';
 import 'package:flutter_office/src/xml/xml.dart';
 import 'package:flutter_office/src/zip/zip.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/platform/document_import.dart';
 import 'package:rust_note/platform/slide_import.dart';
 
 void main() {
+  testWidgets('auto-fit keeps short titles at the bottom of their frame', (
+    tester,
+  ) async {
+    final text = TxBody.fromText('Title');
+    text.body.autofit = const ShrinkAutoFit();
+    text.body.anchor = TextAnchor.bottom;
+    final slide = Slide(
+      shapes: [Shape(text: text, xfrm: const Xfrm.box(40, 20, 300, 180))],
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ImportSlideView(
+          presentation: Presentation(slides: [slide]),
+          slide: slide,
+        ),
+      ),
+    );
+    expect(tester.getBottomRight(find.byType(RichText)).dy, closeTo(196, 5));
+  });
+
+  test('auto-fit reserves a small overlap with the master footer', () {
+    final layout = Layout(id: LayoutId(1));
+    final master = Master(id: MasterId(1), layouts: [layout]);
+    final body = Shape(
+      id: ShapeId(4),
+      ph: Placeholder(idx: 1),
+      text: TxBody.fromText('Body'),
+    );
+    body.text!.body.autofit = const ShrinkAutoFit();
+    final slide = Slide(id: SlideId(256), layout: layout.id, shapes: [body]);
+    final deck = Presentation(masters: [master], slides: [slide]);
+    final size = deck.slideSize;
+    master.shapes.add(
+      Shape(
+        id: ShapeId(3),
+        xfrm: Xfrm.box(0, size.height - 40, size.width, 40),
+      ),
+    );
+    body.xfrm = Xfrm.box(10, 50, 300, size.height - 80);
+    final content = readSlides(writePptx(deck)).slides.single.shapes.last;
+    expect(content.text!.body.insetB, closeTo(13.6, .1));
+    expect(content.xfrm!.h, closeTo(size.height - 80, .1));
+  });
+  testWidgets('keeps overflowing RTL text inside the anchored box', (
+    tester,
+  ) async {
+    final text = TxBody.fromText('כותרת\nשורה שנייה\nשורה שלישית\nסוף');
+    text.body.autofit = const ShrinkAutoFit();
+    for (final p in text.paragraphs) {
+      p.props.rtl = true;
+      p.runs.single.props.size = 26;
+    }
+    final slide = Slide(
+      shapes: [Shape(text: text, xfrm: const Xfrm.box(40, 60, 220, 65))],
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ImportSlideView(
+          presentation: Presentation(slides: [slide]),
+          slide: slide,
+        ),
+      ),
+    );
+    final last = find.byType(RichText).last;
+    expect(Directionality.of(tester.element(last)), TextDirection.rtl);
+    expect(tester.getBottomRight(last).dy, lessThanOrEqualTo(125));
+    expect(tester.getTopLeft(last).dy, greaterThan(60));
+    expect(tester.getBottomRight(last).dx, closeTo(256, 5));
+  });
+
+  test(
+    'inherits master anchors and layout insets but keeps slide overrides',
+    () {
+      Shape title(int id, String label) => Shape(
+        id: ShapeId(id),
+        ph: Placeholder(kind: PhType.title),
+        text: TxBody.fromText(label),
+      );
+      final base = title(2, 'Master')..xfrm = const Xfrm.box(35, 30, 600, 100);
+      base.text!.body.anchor = TextAnchor.bottom;
+      final local = title(3, 'Layout');
+      local.text!.body.insetR = 21;
+      final heading = title(4, 'כותרת');
+      heading.text!.body.insetL = 8;
+      final layout = Layout(id: LayoutId(1), shapes: [local]);
+      final master = Master(id: MasterId(1), shapes: [base], layouts: [layout]);
+      final slide = Slide(
+        id: SlideId(256),
+        layout: layout.id,
+        shapes: [heading],
+      );
+      final deck = readSlides(
+        writePptx(Presentation(masters: [master], slides: [slide])),
+      );
+      final shape = deck.slides.single.shapes.single;
+      expect(shape.xfrm!.y, 30);
+      expect(shape.text!.body.anchor, TextAnchor.bottom);
+      expect(shape.text!.body.insetR, 21);
+      expect(shape.text!.body.insetL, 8);
+    },
+  );
+
+  testWidgets('each crop stays inside its own picture frame', (tester) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 20, 20),
+      ui.Paint()..color = const ui.Color(0xffff0000),
+    );
+    canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 20, 20, 20),
+      ui.Paint()..color = const ui.Color(0xff0000ff),
+    );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(20, 40);
+    final bytes = await tester.runAsync(
+      () => image.toByteData(format: ui.ImageByteFormat.png),
+    );
+    picture.dispose();
+    image.dispose();
+    final media = MediaItem(
+      id: MediaId(1),
+      name: 'squares.png',
+      contentType: 'image/png',
+      data: bytes!.buffer.asUint8List(),
+    );
+    final slide = Slide(
+      shapes: [
+        for (final i in [0, 1])
+          Shape(
+            xfrm: Xfrm.box(20 + 100.0 * i, 20, 80, 80),
+            kind: ShapeKindPicture(
+              PictureFill(
+                media: media.id,
+                crop: (0, i * 0.5, 0, (1 - i) * 0.5),
+              ),
+            ),
+          ),
+      ],
+    );
+    final deck = Presentation(slides: [slide], media: [media]);
+    const key = ValueKey('crop');
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: key,
+          child: ImportSlideView(presentation: deck, slide: slide),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => precacheImage(
+        MemoryImage(media.data),
+        tester.element(find.byKey(key)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final result = tester
+        .renderObject<RenderRepaintBoundary>(find.byKey(key))
+        .toImageSync();
+    final pixels = await tester.runAsync(() => result.toByteData());
+    int color(int x, int y) => pixels!.getUint32((y * result.width + x) * 4);
+    expect(color(60, 85), 0xff0000ff);
+    expect(color(160, 35), 0x0000ffff);
+    expect(color(110, 60), 0xffffffff);
+    result.dispose();
+  });
+
   test('maps inherited symbol bullets and mirrors diagram braces', () {
     final master = parseXml(
       utf8.encode(
@@ -148,7 +320,7 @@ void main() {
         textDirection: TextDirection.ltr,
         child: RepaintBoundary(
           key: key,
-          child: PptxSlideView(
+          child: ImportSlideView(
             presentation: parsed,
             slide: parsed.slides.single,
           ),

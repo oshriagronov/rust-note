@@ -630,6 +630,8 @@ The follow-up adds offline WMF and EMF rendering, positioned math characters, gr
 
 A second physical Galaxy Tab S9 regression used a 16-slide MDP tutorial with an 8,418,780-byte WMF containing a redundant compatibility copy. The importer now budgets drawing records separately from ignored compatibility data. Both the tutorial and the 108-slide lecture imported, reopened and exported to PDF in the isolated package. Inspected the tutorial's 16 staged pages at 1,918 × 1,079 against a LibreOffice reference. Host coverage checks oversized metadata versus active drawing commands, inherited symbol bullets and mirrored braces.
 
+The 41-slide prototyping deck exercised inherited title positions, Hebrew bullet direction, auto-fit near a footer and multiple crops of one picture. Host regressions cover these cases. The isolated Galaxy Tab S9 test imported all pages, reopened the notebook and exported a PDF. Captured slides were compared with a LibreOffice rendering. Font substitution can still change line breaks. This follow-up skipped the system picker, Android emulator and iPad.
+
 ### RN-211 document import and page range
 
 Opening a PDF or PPTX from another app creates a notebook with static page images in source order. The editor’s **+** menu offers only image files, the photo library and the camera. Host and tablet tests check that the document import action is absent and that image selection still works. **Share → Page range** starts with all pages selected. The selection survives format changes, and sharing is disabled when no pages are selected. PDF and editable Note each export one file. JPG and PNG send one image per selected page together.
