@@ -263,7 +263,12 @@ class EditorSettings extends StatelessWidget {
                 isSelected: rgb == selected,
                 onPressed: () => pick(rgb),
                 onLongPress: custom.contains(rgb)
-                    ? () => showDeleteColorMenu(anchor, l, () => remove(rgb))
+                    ? () => showDeleteColorMenu(
+                        anchor,
+                        l,
+                        () => remove(rgb),
+                        library: true,
+                      )
                     : null,
                 icon: Container(
                   width: 30,
@@ -296,7 +301,7 @@ class EditorSettings extends StatelessWidget {
             tooltip: l('Custom color', 'צבע מותאם אישית'),
             icon: const Icon(Icons.add_circle_outline),
             onPressed: () async {
-              final rgb = await showAppDialog<int>(
+              final rgb = await showLibraryDialog<int>(
                 context: context,
                 builder: (context) => Dialog(
                   constraints: const BoxConstraints(maxWidth: 440),

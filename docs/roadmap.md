@@ -22,6 +22,7 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-278 | In progress | Apply the [rounded menu and dialog design](design.md#menus-and-dialogs) throughout the library and Settings. | Verify notebook and folder actions, creation, sorting, preferences and confirmations in both directions and appearances. Preserve editor surfaces and motion preferences. [Checks](#rn-278-library-menus-and-dialogs) |
 | RN-273 | Ready | Show a dialog when creating a notebook, with a name, a color and an optional cover. Today a new notebook opens at once with default settings. Prefill every choice so one tap on **Create** is enough, and use the same dialog for infinite canvases. Show the chosen color or cover in the library. Use the shared dialog style from RN-249. | Create notebooks and canvases with the defaults and with a custom name and color, both with and without a cover. Verify the choices appear in the library and survive reopening, backup and restore, and that Cancel creates nothing. Verify that existing notebooks look the same. Check long and Hebrew names, the on-screen keyboard, light and dark themes, portrait, landscape and Hebrew RTL. |
 | RN-274 | Ready | Open a menu with **Copy**, **Cut** and **Duplicate** when pressing and holding an object on the page with a finger, whatever tool is selected. Objects are single handwriting strokes, shapes, text boxes and images. To act on a whole word or several objects, select them with the lasso, then press and hold the selection. Today these actions need the lasso, which has no Duplicate. The pen never opens this menu, so holding it still corrects shapes. Reuse the lasso's selection and the shared menu style. | Press and hold each kind of object with a finger and verify that it is highlighted and that each action works, with one undo step each. Lasso a word and several mixed objects, hold the selection with a finger, and verify that each action applies to all of it. Verify that a pen hold never opens the menu, and that scrolling, pinch zoom, palm contact and finger drawing neither open it by accident nor leave stray marks. Check overlapping objects, zoomed pages, infinite canvases, imported pages, reopening and Hebrew RTL; add regression coverage. |
 
@@ -45,6 +46,12 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
+
+### RN-278 library menus and dialogs
+
+The notebook menu is the reference for non-editor action rows. Keep existing actions, confirmations and recovery. Use short creation labels with descriptive accessibility names. Keep editor dialogs and tool panels separate.
+
+Host formatting, analysis and ten focused Flutter suites passed for creation, opening, sidebar, folder dialogs, header, editor settings, library settings, popup menus, photos and the editor. Reviewed host renders of the notebook menu in light English and dark Hebrew at 1024 × 768 with a test font. Full acceptance pending. Android emulator, iPad simulator and physical devices skipped.
 
 ### RN-265 Google Play readiness
 

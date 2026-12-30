@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:rust_note/app_palette.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/popup_menu.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -205,6 +206,74 @@ void main() {
     );
   }
   for (final rtl in [false, true]) {
+    testWidgets(
+      'notebook actions and rename share a rounded panel (RTL: $rtl)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1024, 768));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(
+              appColors(rtl ? Brightness.dark : Brightness.light),
+            ),
+            locale: Locale(rtl ? 'he' : 'en'),
+            supportedLocales: const [Locale('en'), Locale('he')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: LibraryScreen(
+              open: () async => _Library(),
+              onPreferences: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byTooltip(rtl ? 'אפשרויות מחברת' : 'Notebook options'),
+        );
+        await tester.pumpAndSettle();
+        final panel = find.byType(PopupSurface);
+        final surface = tester.widget<Material>(
+          find.descendant(of: panel, matching: find.byType(Material)).first,
+        );
+        expect(
+          (surface.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(22),
+        );
+        final rename = find.text(rtl ? 'שינוי שם' : 'Rename');
+        final trash = find.text(rtl ? 'העברה לאשפה' : 'Move to trash');
+        expect(
+          tester.getCenter(rename).dy,
+          lessThan(tester.getCenter(find.byIcon(Icons.chevron_right).last).dy),
+        );
+        expect(
+          tester
+              .getCenter(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is LibraryActionIcon &&
+                      widget.glyph == LibraryGlyph.rename,
+                ),
+              )
+              .dx,
+          rtl
+              ? greaterThan(tester.getCenter(rename).dx)
+              : lessThan(tester.getCenter(rename).dx),
+        );
+        expect(
+          tester.widget<Text>(trash).style!.color,
+          Theme.of(tester.element(trash)).colorScheme.error,
+        );
+        expect(
+          tester.getCenter(trash).dy,
+          greaterThan(tester.getCenter(find.byType(PopupMenuDivider)).dy),
+        );
+        await tester.tap(rename);
+        await tester.pumpAndSettle();
+        expect(
+          DialogTheme.of(tester.element(find.byType(AlertDialog))).shape,
+          surface.shape,
+        );
+      },
+    );
     testWidgets(
       'sidebar reflows the gallery and retains location on rotation (RTL: $rtl)',
       (tester) async {

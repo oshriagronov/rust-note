@@ -166,30 +166,37 @@ class _NotebookTile extends StatelessWidget {
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
         AppMenuButton<NotebookAction>(
+          maxWidth: libraryMenuWidth,
           enabled: onAction != null,
           position: PopupMenuPosition.under,
           icon: const Icon(Icons.more_horiz_rounded),
           tooltip: label('Notebook options', 'אפשרויות מחברת'),
           onSelected: onAction,
           itemBuilder: (_) => [
-            popupAction(
+            libraryAction(
+              NotebookAction.rename,
+              label('Rename', 'שינוי שם'),
+              LibraryGlyph.rename,
+            ),
+            libraryAction(
+              NotebookAction.move,
+              label('Move to folder', 'העברה לתיקייה'),
+              LibraryGlyph.move,
+              opensPicker: true,
+            ),
+            libraryAction(
               NotebookAction.favorite,
               book.favorite
                   ? label('Remove from favorites', 'הסרה מהמועדפים')
                   : label('Add to favorites', 'הוספה למועדפים'),
+              book.favorite ? LibraryGlyph.unfavorite : LibraryGlyph.favorite,
             ),
-            popupAction(
-              NotebookAction.move,
-              label('Move notebook', 'העברת מחברת'),
-            ),
-            popupAction(
-              NotebookAction.rename,
-              label('Rename notebook', 'שינוי שם המחברת'),
-            ),
-            popupDivider,
-            popupAction(
+            libraryDivider,
+            libraryAction(
               NotebookAction.delete,
-              label('Delete notebook', 'מחיקת מחברת'),
+              label('Move to trash', 'העברה לאשפה'),
+              LibraryGlyph.delete,
+              destructive: true,
             ),
           ],
         ),

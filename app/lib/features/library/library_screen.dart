@@ -925,7 +925,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: libraryPopupTheme(Theme.of(context)),
+    child: Builder(builder: _buildLibrary),
+  );
+
+  Widget _buildLibrary(BuildContext context) {
     final workspace = _workspace;
     final preferences = _preferences;
     final theme = Theme.of(context);

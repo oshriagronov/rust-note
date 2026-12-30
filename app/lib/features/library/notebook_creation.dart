@@ -28,35 +28,39 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
         offset: const Offset(0, -10),
         child: Align(
           alignment: Alignment.bottomRight,
-          child: Padding(
-            padding: const EdgeInsets.only(
-              left: 2 * kFloatingActionButtonMargin,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              textDirection: TextDirection.ltr,
-              spacing: 10,
-              children: [
-                _action(
-                  context,
-                  CreationAction.importFile,
-                  Icons.file_open_outlined,
-                  libraryLabel(context, 'Import', 'ייבוא'),
-                ),
-                _action(
-                  context,
-                  CreationAction.canvas,
-                  Icons.border_outer,
-                  libraryLabel(context, 'Infinite canvas', 'קנבס אינסופי'),
-                ),
-                _action(
-                  context,
-                  CreationAction.pages,
-                  Icons.edit_square,
-                  libraryLabel(context, 'Create notebook', 'יצירת מחברת'),
-                ),
-              ],
+          child: Theme(
+            data: libraryPopupTheme(Theme.of(context)),
+            child: SizedBox(
+              width: 252,
+              child: AppMenuSurface(
+                items: [
+                  libraryAction(
+                    CreationAction.importFile,
+                    libraryLabel(context, 'Import', 'ייבוא'),
+                    LibraryGlyph.importFile,
+                  ),
+                  libraryAction(
+                    CreationAction.canvas,
+                    libraryLabel(context, 'Canvas', 'קנבס'),
+                    LibraryGlyph.canvas,
+                    semanticsLabel: libraryLabel(
+                      context,
+                      'Create infinite canvas',
+                      'יצירת קנבס אינסופי',
+                    ),
+                  ),
+                  libraryAction(
+                    CreationAction.pages,
+                    libraryLabel(context, 'Notebook', 'מחברת'),
+                    LibraryGlyph.notebook,
+                    semanticsLabel: libraryLabel(
+                      context,
+                      'Create notebook',
+                      'יצירת מחברת',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -65,43 +69,13 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
     if (type != null && context.mounted) widget.onSelected?.call(type);
   }
 
-  Widget _action(
-    BuildContext context,
-    CreationAction type,
-    IconData icon,
-    String label,
-  ) {
-    final colors = Theme.of(context).colorScheme;
-    final pages = type == CreationAction.pages;
-    return ElevatedButton.icon(
-      onPressed: () => Navigator.pop(context, type),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: pages
-            ? colors.primary
-            : colors.surfaceContainerHighest,
-        foregroundColor: pages ? colors.onPrimary : colors.onSurface,
-
-        iconSize: 24,
-        minimumSize: const Size(0, 58),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-        shape: const StadiumBorder(),
-        textStyle: TextStyle(
-          fontSize: 16,
-          fontWeight: pages ? FontWeight.w600 : FontWeight.w400,
-        ),
-      ),
-      icon: Icon(icon),
-      label: Text(label),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => CompositedTransformTarget(
     link: _anchor,
     child: SizedBox.square(
       dimension: 64,
       child: FloatingActionButton(
-        tooltip: libraryLabel(context, 'Create notebook', 'יצירת מחברת'),
+        tooltip: libraryLabel(context, 'Add or import', 'הוספה או ייבוא'),
         onPressed: widget.onSelected == null ? null : () => _choose(context),
         shape: const CircleBorder(),
         backgroundColor: Theme.of(context).colorScheme.primary,

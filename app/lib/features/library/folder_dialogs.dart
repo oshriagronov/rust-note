@@ -74,12 +74,8 @@ class _FolderPanel extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: Theme.of(context).brightness == Brightness.dark
-        ? Colors.black
-        : Colors.white,
-    surfaceTintColor: Colors.transparent,
     insetPadding: const EdgeInsets.all(16),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    clipBehavior: Clip.antiAlias,
     constraints: BoxConstraints(maxWidth: 616, maxHeight: maxHeight),
     child: Padding(padding: const EdgeInsets.all(16), child: child),
   );
@@ -91,7 +87,7 @@ Future<NameEdit?> folderDialog(
   required bool nested,
   bool renameOnly = false,
   VoidCallback? onDelete,
-}) => showAppDialog<NameEdit>(
+}) => showLibraryDialog<NameEdit>(
   context: context,
   builder: (context) => renameOnly
       ? _NameDialog(
@@ -404,9 +400,8 @@ Future<({String? folder})?> moveDestinationDialog(
   required String? current,
   String? movingFolderId,
   required Future<List<LibraryFolder>> Function() createFolder,
-}) => showFadingPopup<({String? folder})>(
+}) => showLibraryDialog<({String? folder})>(
   context: context,
-  dialog: true,
   builder: (_) => _DestinationPicker(
     current: current,
     movingFolderId: movingFolderId,

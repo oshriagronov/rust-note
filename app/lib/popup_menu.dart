@@ -3,6 +3,10 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'library_action_icon.dart';
+
+export 'library_action_icon.dart' show LibraryGlyph, LibraryActionIcon;
+
 ColorScheme appColors(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final surface = dark ? const Color(0xff202020) : Colors.white;
@@ -54,6 +58,91 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   );
 }
 
+/// Scoped to Library and Settings. Editor routes retain the app defaults.
+ThemeData libraryPopupTheme(ThemeData theme) {
+  final colors = theme.colorScheme;
+  final menu = theme.popupMenuTheme;
+  return theme.copyWith(
+    popupMenuTheme: menu.copyWith(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(
+          color: colors.onSurface.withValues(alpha: .12),
+          width: .8,
+        ),
+      ),
+      elevation: 8,
+      shadowColor: Colors.black.withValues(
+        alpha: theme.brightness == Brightness.dark ? .5 : .17,
+      ),
+      menuPadding: const EdgeInsets.symmetric(vertical: 9),
+    ),
+  );
+}
+
+Future<T?> showLibraryDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) => showAppDialog<T>(context: context, library: true, builder: builder);
+
+const libraryMenuWidth = 420.0;
+const libraryDivider = PopupMenuDivider(
+  height: 16,
+  thickness: .8,
+  indent: 9,
+  endIndent: 9,
+);
+
+PopupMenuItem<T> libraryAction<T>(
+  T value,
+  String title,
+  LibraryGlyph icon, {
+  bool destructive = false,
+  bool opensPicker = false,
+  String? semanticsLabel,
+}) => PopupMenuItem<T>(
+  value: value,
+  height: popupRowHeight,
+  padding: popupRowPadding,
+  child: Builder(
+    builder: (context) {
+      final colors = Theme.of(context).colorScheme;
+      final ink = destructive ? colors.error : colors.onSurface;
+      return SizedBox(
+        width: libraryMenuWidth - popupRowPadding.horizontal,
+        child: Row(
+          children: [
+            LibraryActionIcon(
+              icon,
+              destructive ? ink : colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 15),
+            Expanded(
+              child: Text(
+                title,
+                semanticsLabel: semanticsLabel,
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ),
+            if (opensPicker) ...[
+              const SizedBox(width: 12),
+              Icon(
+                Icons.chevron_right,
+                size: 21,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  ),
+);
+
 class PopupSurface extends StatelessWidget {
   const PopupSurface({super.key, required this.child});
   final Widget child;
@@ -64,6 +153,7 @@ class PopupSurface extends StatelessWidget {
     return Material(
       color: menu.color,
       elevation: menu.elevation ?? 3,
+      shadowColor: menu.shadowColor,
       surfaceTintColor: menu.surfaceTintColor,
       shape: menu.shape,
       clipBehavior: Clip.antiAlias,
@@ -166,21 +256,27 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  bool library = false,
 }) => showFadingPopup<T>(
   context: context,
   dialog: true,
   barrierDismissible: barrierDismissible,
   builder: (context) {
-    final menu = Theme.of(context).popupMenuTheme;
-    return DialogTheme(
+    final theme = library
+        ? libraryPopupTheme(Theme.of(context))
+        : Theme.of(context);
+    final menu = theme.popupMenuTheme;
+    final dialog = DialogTheme(
       data: DialogTheme.of(context).copyWith(
         backgroundColor: menu.color,
         surfaceTintColor: menu.surfaceTintColor,
         shape: menu.shape,
         elevation: menu.elevation,
+        shadowColor: menu.shadowColor,
       ),
       child: Builder(builder: builder),
     );
+    return library ? Theme(data: theme, child: dialog) : dialog;
   },
 );
 
@@ -191,6 +287,7 @@ Future<T?> showAppMenu<T>({
   required List<Widget> items,
   PopupMenuPosition position = PopupMenuPosition.over,
   Offset offset = Offset.zero,
+  double maxWidth = 280,
 }) {
   final box = context.findRenderObject()! as RenderBox;
   final navigator = Navigator.of(context);
@@ -198,10 +295,7 @@ Future<T?> showAppMenu<T>({
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
   final origin = box.localToGlobal(offset, ancestor: overlay);
   final anchor = origin & box.size;
-  final strings = MaterialLocalizations.of(context);
-  final padding =
-      PopupMenuTheme.of(context).menuPadding ??
-      const EdgeInsets.symmetric(vertical: 8);
+  final bounds = BoxConstraints(minWidth: 112, maxWidth: maxWidth);
   return showFadingPopup<T>(
     context: context,
     builder: (ctx) {
@@ -210,45 +304,56 @@ Future<T?> showAppMenu<T>({
         delegate: _MenuPlacement(
           anchor,
           position,
+          bounds,
           media.viewPadding + media.viewInsets + const EdgeInsets.all(8),
         ),
-        child: themes.wrap(
-          Semantics(
-            role: SemanticsRole.menu,
-            scopesRoute: true,
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: strings.popupMenuLabel,
-            child: PopupSurface(
-              child: SingleChildScrollView(
-                padding: padding,
-                child: IntrinsicWidth(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: items,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: themes.wrap(AppMenuSurface(items: items)),
       );
     },
   );
 }
 
+class AppMenuSurface extends StatelessWidget {
+  const AppMenuSurface({required this.items, super.key});
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = MaterialLocalizations.of(context);
+    final padding =
+        PopupMenuTheme.of(context).menuPadding ??
+        const EdgeInsets.symmetric(vertical: 8);
+    return Semantics(
+      role: SemanticsRole.menu,
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: strings.popupMenuLabel,
+      child: PopupSurface(
+        child: SingleChildScrollView(
+          padding: padding,
+          child: IntrinsicWidth(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: items,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MenuPlacement extends SingleChildLayoutDelegate {
-  const _MenuPlacement(this.anchor, this.position, this.insets);
+  const _MenuPlacement(this.anchor, this.position, this.bounds, this.insets);
   final Rect anchor;
   final PopupMenuPosition position;
+  final BoxConstraints bounds;
   final EdgeInsets insets;
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints
-          .deflate(insets)
-          .loosen()
-          .enforce(const BoxConstraints(minWidth: 112, maxWidth: 280));
+      bounds.enforce(constraints.deflate(insets).loosen());
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -272,7 +377,10 @@ class _MenuPlacement extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_MenuPlacement old) =>
-      anchor != old.anchor || position != old.position || insets != old.insets;
+      bounds != old.bounds ||
+      anchor != old.anchor ||
+      position != old.position ||
+      insets != old.insets;
 }
 
 class AppMenuButton<T> extends StatelessWidget {
@@ -283,6 +391,7 @@ class AppMenuButton<T> extends StatelessWidget {
     this.enabled = true,
     this.position = PopupMenuPosition.over,
     this.offset = Offset.zero,
+    this.maxWidth = 280,
     this.icon,
     this.child,
     this.style,
@@ -293,6 +402,7 @@ class AppMenuButton<T> extends StatelessWidget {
   final bool enabled;
   final PopupMenuPosition position;
   final Offset offset;
+  final double maxWidth;
   final Widget? icon, child;
   final ButtonStyle? style;
   final String? tooltip;
@@ -305,6 +415,7 @@ class AppMenuButton<T> extends StatelessWidget {
         items: itemBuilder(context),
         position: position,
         offset: offset,
+        maxWidth: maxWidth,
       );
       if (context.mounted && result != null) onSelected?.call(result);
     }

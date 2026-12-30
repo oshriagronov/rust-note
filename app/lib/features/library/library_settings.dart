@@ -55,7 +55,7 @@ Future<bool> confirmNotebookDeletion(
   bool permanent = false,
 }) async {
   String label(String en, String he) => libraryLabel(context, en, he);
-  return await showAppDialog<bool>(
+  return await showLibraryDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
@@ -272,7 +272,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         if (!popped && _section != null) setState(() => _section = null);
       },
       child: Theme(
-        data: theme,
+        data: libraryPopupTheme(theme),
         child: Scaffold(
           backgroundColor: background,
           body: SafeArea(

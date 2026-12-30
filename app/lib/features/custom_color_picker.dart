@@ -6,13 +6,24 @@ import '../popup_menu.dart';
 Future<void> showDeleteColorMenu(
   BuildContext context,
   String Function(String, String) label,
-  VoidCallback onDelete,
-) async {
+  VoidCallback onDelete, {
+  bool library = false,
+}) async {
   final remove = await showAppMenu<bool>(
     context: context,
     position: PopupMenuPosition.under,
     offset: const Offset(0, 10),
-    items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
+    items: [
+      if (library)
+        libraryAction(
+          true,
+          label('Delete color', 'מחיקת צבע'),
+          LibraryGlyph.delete,
+          destructive: true,
+        )
+      else
+        popupAction(true, label('Delete color', 'מחיקת צבע')),
+    ],
   );
   if (context.mounted && remove == true) onDelete();
 }
