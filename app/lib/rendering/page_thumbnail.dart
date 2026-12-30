@@ -188,11 +188,17 @@ class _TileImageState extends State<_TileImage> {
 }
 
 Future<ui.Image> _render(PageThumbnail page, Size pixels) async {
+  final highlighted =
+      page.marks == null &&
+      page.strokes.any((s) => s.brush == InkBrush.highlighter);
   final marks =
       page.marks ??
       [
         for (final stroke in page.strokes)
-          InkPath.committed(stroke, trackSamples: false),
+          InkPath.committed(
+            stroke,
+            trackSamples: highlighted && stroke.brush == InkBrush.pen,
+          ),
       ];
   final area = page.infiniteCanvas
       ? drawingBounds(page.size, marks)

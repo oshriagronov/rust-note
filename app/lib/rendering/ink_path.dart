@@ -20,12 +20,152 @@ List<InkPath> _orderInk(List<InkPath> marks) {
   final first = marks.indexWhere(
     (mark) => mark.png == null && !highlight(mark),
   );
-  if (first < 0 || marks.indexWhere(highlight, first + 1) < 0) return marks;
-  return [
-    ...marks.take(first),
-    ...marks.skip(first).where(highlight),
-    ...marks.skip(first).where((mark) => !highlight(mark)),
-  ];
+  final last = marks.lastIndexWhere(highlight);
+  if (first < 0 || last <= first) return marks;
+  // A marker crossing only wide ink already belongs at its journal position.
+  // Avoid copying the entire pen path and rasterizing a clip per marker.
+  // Work backwards so overlapping marker colors keep their original order.
+  final firstWide = marks.indexWhere((mark) => mark._widePen, first);
+  if (firstWide == first &&
+      !marks
+          .getRange(first, last)
+          .any((mark) => !highlight(mark) && !mark._widePen)) {
+    return marks;
+  }
+  final direct = <InkPath>{};
+  final underlays = <InkPath>[];
+  var lastUnderlay = first;
+  for (var i = last; i > first; i--) {
+    final marker = marks[i];
+    if (!highlight(marker)) continue;
+    if (firstWide >= first &&
+        firstWide < i &&
+        _canPaintDirectly(marks, first, i, underlays)) {
+      direct.add(marker);
+    } else {
+      if (underlays.isEmpty) lastUnderlay = i;
+      underlays.add(marker);
+    }
+  }
+  if (underlays.isEmpty) return marks;
+  final ordered = [...marks.take(first), ...underlays.reversed];
+  final coverage = <(int, int), int>{};
+  final wide = <InkPath>[];
+  final solid = <(int, int)>{};
+  for (var i = first; i <= lastUnderlay; i++) {
+    final mark = marks[i];
+    if (direct.contains(mark)) {
+      ordered.add(mark);
+    } else if (!highlight(mark)) {
+      ordered.add(mark);
+      if (i < lastUnderlay &&
+          mark.media == null &&
+          mark.brush == InkBrush.pen &&
+          mark.paint.color.a >= .95) {
+        // A single nib as wide as a grid cell already defines a fill.
+        // Preserve its continuous outline, including pressure changes and caps.
+        if (mark._widePen) {
+          wide.add(mark);
+          continue;
+        }
+        mark._coverage.forEach((cell, bits) {
+          final combined = (coverage[cell] ?? 0) | bits;
+          coverage[cell] = combined;
+          if (combined == 0xffff) solid.add(cell);
+        });
+      }
+    } else if (solid.isNotEmpty || wide.isNotEmpty) {
+      Path? clip;
+      final bounds = mark.bounds;
+      for (final pen in wide) {
+        if (bounds.overlaps(pen.bounds)) {
+          (clip ??= Path()).addPath(pen.path, Offset.zero);
+        }
+      }
+      for (final (x, y) in solid) {
+        final rect = Rect.fromLTWH(x * 12.0, y * 12.0, 12, 12);
+        if (bounds.overlaps(rect)) (clip ??= Path()).addRect(rect);
+      }
+      if (clip != null) ordered.add(_FillHighlight(mark, clip));
+    }
+  }
+  ordered.addAll(marks.skip(lastUnderlay + 1));
+  return ordered;
+}
+
+bool _canPaintDirectly(
+  List<InkPath> marks,
+  int first,
+  int index,
+  List<InkPath> underlays,
+) {
+  final bounds = marks[index].bounds;
+  if (underlays.any((other) => bounds.overlaps(other.bounds))) return false;
+  var crossesWide = false;
+  for (var j = first; j < index; j++) {
+    final prior = marks[j];
+    if (prior.brush == InkBrush.highlighter || !bounds.overlaps(prior.bounds)) {
+      continue;
+    }
+    if (!prior._widePen) return false;
+    crossesWide = true;
+  }
+  return crossesWide;
+}
+
+// A second, clipped pass at the marker's journal position. Keep the same
+// identity for eraser hits and selection without adding a stored stroke.
+class _FillHighlight extends InkPath {
+  _FillHighlight(this.source, this.clip)
+    : super(
+        id: source.id,
+        brush: source.brush,
+        rgb: source.rgb,
+        opacity: source.paint.color.a,
+      );
+  final InkPath source;
+  final Path clip;
+  @override
+  Rect get bounds => source.bounds;
+  @override
+  bool touches(Offset a, Offset b, double radius) =>
+      source.touches(a, b, radius);
+  @override
+  void draw(Canvas canvas, Map<int, Image> images) {
+    canvas.save();
+    canvas.clipPath(clip);
+    source.draw(canvas, images);
+    canvas.restore();
+  }
+}
+
+// Match pdf.rs. Sample the union of round nibs on a three-point lattice.
+// A 12-point square needs all 16 samples, so retracing a thin line never
+// counts as a fill. Cache each immutable stroke across successive edits.
+Map<(int, int), int> _sampleCoverage(InkPath mark) {
+  final result = <(int, int), int>{};
+  final points = mark._samples;
+  if (points == null) return result;
+  for (var i = 0; i < mark._used; i += 3) {
+    final j = i == 0 || points[i + 2] < 0 ? i : i - 3;
+    final dx = points[i] - points[j], dy = points[i + 1] - points[j + 1];
+    final steps = math.max(1, (math.max(dx.abs(), dy.abs()) / 1.5).ceil());
+    for (var k = 1; k <= steps; k++) {
+      final t = k / steps;
+      final x = points[j] + dx * t, y = points[j + 1] + dy * t;
+      final r = points[j + 2].abs() * (1 - t) + points[i + 2].abs() * t;
+      for (var v = ((y - r - 1.5) / 3).ceil(); v * 3 + 1.5 <= y + r; v++) {
+        final b = v * 3 + 1.5 - y;
+        for (var u = ((x - r - 1.5) / 3).ceil(); u * 3 + 1.5 <= x + r; u++) {
+          final a = u * 3 + 1.5 - x;
+          if (a * a + b * b > r * r) continue;
+          final cell = (u >> 2, v >> 2);
+          result[cell] = (result[cell] ?? 0) | (1 << ((v & 3) * 4 + (u & 3)));
+        }
+      }
+    }
+  }
+  return result;
 }
 
 // Reserved outside 24-bit RGB. The Rust journal and workspace use AUTO_INK.
@@ -177,6 +317,12 @@ class InkPath {
   final Paint paint;
   Offset? _previous;
   double _previousRadius = 0;
+  double _maxRadius = 0;
+  bool get _widePen =>
+      media == null &&
+      brush == InkBrush.pen &&
+      paint.color.a >= .95 &&
+      _maxRadius >= 6;
 
   void startSegment() => _previous = null;
 
@@ -250,6 +396,7 @@ class InkPath {
   bool _trackSamples = true;
   Float32List? _samples;
   int _used = 0;
+  late final _coverage = _sampleCoverage(this);
   int get sampleCount => _used ~/ 3;
 
   // Rebuild the preview from centers so changing the selection size keeps
@@ -312,6 +459,7 @@ class InkPath {
   }
 
   void add(Offset point, double radius) {
+    _maxRadius = math.max(_maxRadius, radius);
     if (id != null && media == null) {
       _inkBounds = null;
     }

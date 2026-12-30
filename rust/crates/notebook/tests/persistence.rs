@@ -79,6 +79,93 @@ fn pdf_paints_highlights_before_pen_in_either_order_after_reopen() {
 }
 
 #[test]
+fn pdf_paints_wide_pen_with_a_curved_marker_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store
+        .commit(
+            Style {
+                rgb: 0,
+                width: 128.,
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            vec![sample(100., 103., 0), sample(300., 103., 10)],
+        )
+        .unwrap();
+    store
+        .commit(
+            Style {
+                brush: Brush::Highlighter,
+                rgb: 0xffff00,
+                width: 16.,
+                opacity: 0.45,
+                line_style: LineStyle::Fixed,
+            },
+            vec![sample(5., 42., 0), sample(395., 42., 10)],
+        )
+        .unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    let clip = page
+        .split_once("128.000000 w")
+        .unwrap()
+        .1
+        .split_once("W n")
+        .unwrap()
+        .0;
+    assert!(clip.contains("100.000 39.000"));
+    assert!(clip.contains("300.000 39.000"));
+    assert!(clip.contains(" c\n"));
+    assert!(!clip.contains("12 12 re"));
+}
+
+#[test]
+fn pdf_paints_a_clipped_highlight_over_dense_pen_after_redo_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    for y in (20..52).step_by(2) {
+        store
+            .commit(
+                Style {
+                    rgb: 0,
+                    width: 4.,
+                    line_style: LineStyle::Fixed,
+                    ..PEN
+                },
+                vec![sample(20., y as f64, 0), sample(60., y as f64, 10)],
+            )
+            .unwrap();
+    }
+    store
+        .commit(
+            Style {
+                brush: Brush::Highlighter,
+                rgb: 0xffff00,
+                width: 18.,
+                opacity: 0.45,
+                ..PEN
+            },
+            vec![sample(10., 32., 0), sample(100., 32., 10)],
+        )
+        .unwrap();
+    let page =
+        |store: &Store| pdf_page_streams(&notebook::pdf::export(store, None).unwrap()).remove(0);
+    let original = page(&store);
+    assert!(original.contains("24 24 12 12 re"));
+    assert!(!original.contains("72 24 12 12 re"));
+    let marker = "1.000000 1.000000 0.000000 rg";
+    assert_eq!(original.matches(marker).count(), 2);
+    assert!(original.rfind(" RG ").unwrap() < original.rfind(marker).unwrap());
+    store.step_history(1, false).unwrap();
+    assert!(!page(&store).contains(marker));
+    store.step_history(1, true).unwrap();
+    assert_eq!(page(&store), original);
+    drop(store);
+    assert_eq!(page(&Store::open(dir.path()).unwrap()), original);
+}
+
+#[test]
 fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();

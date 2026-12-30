@@ -1188,6 +1188,126 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('dense pen keeps marker coverage up to the maximum-width edge', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final book = await library.create(title: 'Wide edges');
+    final session = await library.openNotebook(id: book.entry.id);
+    addTearDown(session.dispose);
+    for (final marker in [false, true]) {
+      await session.commitPageStroke(
+        pageId: 1,
+        input: StrokeInput(
+          width: marker ? 16 : 128,
+          rgb: marker ? 0xffff00 : 0,
+          opacity: marker ? .45 : 1,
+          brush: marker ? InkBrush.highlighter : InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: [
+            for (final (i, x) in (marker ? [5, 395] : [100, 300]).indexed)
+              PointerSample(
+                x: x.toDouble(),
+                y: marker ? 42 : 103,
+                pressure: 1,
+                timeMs: i * 200,
+              ),
+          ],
+        ),
+      );
+    }
+    final marks = (await session.loadPage(pageId: 1)).strokes
+        .map(InkPath.committed)
+        .toList();
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final mark in inkPaintOrder(marks)) {
+      mark.draw(canvas, const {});
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(400, 200);
+    final data = (await image.toByteData())!;
+    image.dispose();
+    picture.dispose();
+    for (final x in [90, 150, 310]) {
+      expect(data.getUint8((41 * 400 + x) * 4), inInclusiveRange(113, 116));
+    }
+  });
+
+  testWidgets('dense pen keeps the highlight after lift and reopen', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Dense highlights');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Dense highlights'));
+    await _waitFor(tester, _canvas);
+    final center = tester.getCenter(_canvas);
+    final pen = await tester.startGesture(
+      center + const Offset(-45, -24),
+      kind: PointerDeviceKind.stylus,
+    );
+    for (var i = 0; i <= 48; i++) {
+      await pen.moveTo(center + Offset(i.isEven ? 45 : -45, i - 24.0));
+    }
+    await pen.up();
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _waitUntil(
+      tester,
+      () => editor.canReopen && editor.committed.value.isNotEmpty,
+    );
+    await _tap(tester, find.byTooltip('Highlighter'));
+    final marker = await tester.startGesture(
+      center + const Offset(-80, 0),
+      kind: PointerDeviceKind.stylus,
+    );
+    await marker.moveBy(const Offset(160, 0));
+    await marker.up();
+    await _waitUntil(
+      tester,
+      () => editor.canReopen && editor.committed.value.length == 2,
+    );
+    Future<void> verifyInk() async {
+      final marks = tester
+          .widget<EditorScreen>(_editor)
+          .controller
+          .committed
+          .value;
+      final point = marks.last.bounds.center;
+      Future<int> pixel(List<InkPath> strokes) async {
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder)..translate(1 - point.dx, 1 - point.dy);
+        for (final stroke in inkPaintOrder(strokes)) {
+          stroke.draw(canvas, const {});
+        }
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(2, 2);
+        final value = (await image.toByteData())!.getUint32(0);
+        image.dispose();
+        picture.dispose();
+        return value;
+      }
+
+      final base = await pixel([marks.first]);
+      expect(base & 255, 255);
+      expect(await pixel(marks), isNot(base));
+    }
+
+    await verifyInk();
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Dense highlights'));
+    await _waitFor(tester, _canvas);
+    await verifyInk();
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets('highlighter opacity survives restart and PDF export', (
     tester,
   ) async {
