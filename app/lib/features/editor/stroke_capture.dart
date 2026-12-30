@@ -217,6 +217,7 @@ class StrokeCapture {
     }
     final turns = _waveTurns();
     if (turns.isEmpty && !_isCompactScribble()) return null;
+    if (_looksLikeJoinedWriting()) return null;
     final sweep = [
       for (final point in _samples) EraserPoint(x: point.x, y: point.y),
     ];
@@ -237,6 +238,38 @@ class StrokeCapture {
       }
     }
     return sweep;
+  }
+
+  // A loop can look like a scrawl before the writer finishes the letter.
+  // Check the whole candidate, including its connector, before erasing.
+  bool _looksLikeJoinedWriting() {
+    final first = _samples.first;
+    final advance = lastSample.x - first.x;
+    if (advance <= 0) return false;
+    var left = first.x, right = first.x, top = first.y, bottom = first.y;
+    var backwards = 0.0, vertical = 0.0;
+    var previous = first;
+    for (final p in _samples.skip(1)) {
+      left = math.min(left, p.x);
+      right = math.max(right, p.x);
+      top = math.min(top, p.y);
+      bottom = math.max(bottom, p.y);
+      backwards += math.max(0.0, previous.x - p.x);
+      vertical += (p.y - previous.y).abs();
+      previous = p;
+    }
+    final width = right - left, height = bottom - top;
+    // Preserve repeated sweeps over the same area, vertical scrawls and
+    // nearly horizontal strikeouts. Ratios are independent of page zoom.
+    if (advance < width * .55 ||
+        advance < height * .45 ||
+        backwards >= width * .5 ||
+        height == 0 ||
+        vertical < height * 1.6) {
+      return false;
+    }
+    // A tight zigzag covers the full height several times in a short span.
+    return !(height >= width * .55 && vertical >= height * 5);
   }
 
   // Project onto the normal to the writing direction. This catches a wave

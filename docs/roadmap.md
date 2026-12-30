@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-277 reduce accidental erasure during cursive writing.
+
 **Ready** · RN-233 faster page duplication.
 
 ## Verification policy
@@ -14,6 +16,7 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-277 | In progress | Reduce accidental Scribble to erase triggers when writing connected English letters over earlier handwriting. | Check loops, connectors and uneven humps across existing ink at different sizes with the pen, fountain pen and pencil. Verify deliberate scrawls and waves still erase, including undo, misses and the disabled setting. Windows Flutter checks without the native hook reproduced a cursive e triggering the eraser on all three tools before the fix. Afterward 99 checks passed including editor and settings tests and a temporary replay of the RN-252 recognition paths. Analysis passed. Native history and tablet verification pending. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 
 ## UI
