@@ -79,6 +79,48 @@ fn pdf_paints_highlights_before_pen_in_either_order_after_reopen() {
 }
 
 #[test]
+fn pdf_paints_wide_pen_with_a_curved_marker_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    store
+        .commit(
+            Style {
+                rgb: 0,
+                width: 128.,
+                line_style: LineStyle::Fixed,
+                ..PEN
+            },
+            vec![sample(100., 103., 0), sample(300., 103., 10)],
+        )
+        .unwrap();
+    store
+        .commit(
+            Style {
+                brush: Brush::Highlighter,
+                rgb: 0xffff00,
+                width: 16.,
+                opacity: 0.45,
+                line_style: LineStyle::Fixed,
+            },
+            vec![sample(5., 42., 0), sample(395., 42., 10)],
+        )
+        .unwrap();
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let page = &pdf_page_streams(&pdf)[0];
+    let clip = page
+        .split_once("128.000000 w")
+        .unwrap()
+        .1
+        .split_once("W n")
+        .unwrap()
+        .0;
+    assert!(clip.contains("100.000 39.000"));
+    assert!(clip.contains("300.000 39.000"));
+    assert!(clip.contains(" c\n"));
+    assert!(!clip.contains("12 12 re"));
+}
+
+#[test]
 fn pdf_paints_a_clipped_highlight_over_dense_pen_after_redo_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();

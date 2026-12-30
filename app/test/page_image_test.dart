@@ -36,6 +36,44 @@ void main() {
     ];
   }
 
+  test(
+    'wide pen keeps marker color at straight edges and rounded caps',
+    () async {
+      final pen = InkPath(id: 1, rgb: 0, opacity: 1)
+        ..add(const Offset(100, 103), 64)
+        ..add(const Offset(300, 103), 64);
+      final marker =
+          InkPath(
+              id: 2,
+              brush: InkBrush.highlighter,
+              rgb: 0xffff00,
+              opacity: .45,
+            )
+            ..add(const Offset(5, 42), 8)
+            ..add(const Offset(395, 42), 8);
+      final bytes = await renderPageImage(
+        size: const Size(400, 200),
+        paper: PagePaper.blank,
+        paperRgb: 0xffffff,
+        marks: [pen, marker],
+        infiniteCanvas: false,
+        jpeg: false,
+      );
+      final image = await decodeImageFromList(bytes);
+      addTearDown(image.dispose);
+      final data = (await image.toByteData())!;
+      int pixel(int x, int y) =>
+          data.getUint32((2 * y * image.width + 2 * x) * 4);
+      for (final x in [90, 150, 310]) {
+        expect(pixel(x, 41), pixel(150, 48));
+        expect(pixel(x, 41) >> 24, inInclusiveRange(113, 116));
+        expect(pixel(x, 37), pixel(10, 37));
+      }
+      expect(pixel(80, 41), pixel(10, 41));
+      expect(pixel(150, 52), 0x000000ff);
+    },
+  );
+
   test('one marker crosses a fill and thin handwriting on light, dark and imported pages', () async {
     final background = await renderPageImage(
       size: const Size.square(30),

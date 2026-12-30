@@ -24,6 +24,7 @@ List<InkPath> _orderInk(List<InkPath> marks) {
   if (first < 0 || last <= first) return marks;
   final ordered = [...marks.take(first), ...marks.skip(first).where(highlight)];
   final coverage = <(int, int), int>{};
+  final wide = <InkPath>[];
   final solid = <(int, int)>{};
   for (var i = first; i < marks.length; i++) {
     final mark = marks[i];
@@ -33,15 +34,26 @@ List<InkPath> _orderInk(List<InkPath> marks) {
           mark.media == null &&
           mark.brush == InkBrush.pen &&
           mark.paint.color.a >= .95) {
+        // A single nib as wide as a grid cell already defines a fill.
+        // Preserve its continuous outline, including pressure changes and caps.
+        if (mark._maxRadius >= 6) {
+          wide.add(mark);
+          continue;
+        }
         mark._coverage.forEach((cell, bits) {
           final combined = (coverage[cell] ?? 0) | bits;
           coverage[cell] = combined;
           if (combined == 0xffff) solid.add(cell);
         });
       }
-    } else if (solid.isNotEmpty) {
+    } else if (solid.isNotEmpty || wide.isNotEmpty) {
       Path? clip;
       final bounds = mark.bounds;
+      for (final pen in wide) {
+        if (bounds.overlaps(pen.bounds)) {
+          (clip ??= Path()).addPath(pen.path, Offset.zero);
+        }
+      }
       for (final (x, y) in solid) {
         final rect = Rect.fromLTWH(x * 12.0, y * 12.0, 12, 12);
         if (bounds.overlaps(rect)) (clip ??= Path()).addRect(rect);
@@ -72,7 +84,7 @@ class _FillHighlight extends InkPath {
   @override
   void draw(Canvas canvas, Map<int, Image> images) {
     canvas.save();
-    canvas.clipPath(clip, doAntiAlias: false);
+    canvas.clipPath(clip);
     source.draw(canvas, images);
     canvas.restore();
   }
@@ -256,6 +268,7 @@ class InkPath {
   final Paint paint;
   Offset? _previous;
   double _previousRadius = 0;
+  double _maxRadius = 0;
 
   void startSegment() => _previous = null;
 
@@ -392,6 +405,7 @@ class InkPath {
   }
 
   void add(Offset point, double radius) {
+    _maxRadius = math.max(_maxRadius, radius);
     if (id != null && media == null) {
       _inkBounds = null;
     }

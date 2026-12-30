@@ -1188,6 +1188,54 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('dense pen keeps marker coverage up to the maximum-width edge', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final library = await openLibraryIn(scratch.path);
+    addTearDown(library.dispose);
+    final book = await library.create(title: 'Wide edges');
+    final session = await library.openNotebook(id: book.entry.id);
+    addTearDown(session.dispose);
+    for (final marker in [false, true]) {
+      await session.commitPageStroke(
+        pageId: 1,
+        input: StrokeInput(
+          width: marker ? 16 : 128,
+          rgb: marker ? 0xffff00 : 0,
+          opacity: marker ? .45 : 1,
+          brush: marker ? InkBrush.highlighter : InkBrush.pen,
+          line: StrokeLine.fixed,
+          samples: [
+            for (final x in [100, 300])
+              PointerSample(
+                x: x.toDouble(),
+                y: marker ? 42 : 103,
+                pressure: 1,
+                timeMs: x,
+              ),
+          ],
+        ),
+      );
+    }
+    final marks = (await session.loadPage(pageId: 1)).strokes
+        .map(InkPath.committed)
+        .toList();
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final mark in inkPaintOrder(marks)) {
+      mark.draw(canvas, const {});
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(400, 200);
+    final data = (await image.toByteData())!;
+    image.dispose();
+    picture.dispose();
+    for (final x in [90, 150, 310]) {
+      expect(data.getUint8((41 * 400 + x) * 4), inInclusiveRange(113, 116));
+    }
+  });
+
   testWidgets('dense pen keeps the highlight after lift and reopen', (
     tester,
   ) async {

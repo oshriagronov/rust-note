@@ -357,12 +357,13 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
         .chain(tail.iter().filter(|s| s.style.brush == Brush::Highlighter));
     let mut coverage = Coverage::new();
     let mut solid = BTreeSet::new();
+    let mut wide: Vec<([f64; 4], StrokeGeometry)> = Vec::new();
     for (index, stroke) in base
         .map(|s| (None, s))
         .chain(tail.iter().enumerate().map(|(i, s)| (Some(i), s)))
     {
         let overlay = index.is_some() && stroke.style.brush == Brush::Highlighter;
-        if overlay && solid.is_empty() {
+        if overlay && solid.is_empty() && wide.is_empty() {
             continue;
         }
         match &stroke.media {
@@ -390,25 +391,8 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
                     let first = 5 * index_of(&mut pencils, stroke.style.rgb);
                     std::array::from_fn(|layer| first + layer)
                 });
-                if stroke.style.brush == Brush::Pen
-                    && stroke.style.opacity >= 0.95
-                    && index.zip(last).is_some_and(|(i, end)| i < end)
-                {
-                    sample_coverage(&stroke, &mut coverage, &mut solid);
-                }
                 if overlay {
-                    let (mut left, mut top, mut right, mut bottom) = (
-                        f64::INFINITY,
-                        f64::INFINITY,
-                        f64::NEG_INFINITY,
-                        f64::NEG_INFINITY,
-                    );
-                    for p in stroke.paths.iter().flatten() {
-                        left = left.min(p.x - p.radius);
-                        top = top.min(p.y - p.radius);
-                        right = right.max(p.x + p.radius);
-                        bottom = bottom.max(p.y + p.radius);
-                    }
+                    let [left, top, right, bottom] = ink_bounds(&stroke);
                     let mut dense = solid
                         .iter()
                         .copied()
@@ -417,16 +401,37 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
                             x < right && x + 12. > left && y < bottom && y + 12. > top
                         })
                         .peekable();
-                    if dense.peek().is_none() {
+                    let mut outlines = wide
+                        .iter()
+                        .filter(|(bounds, _)| {
+                            let [x0, y0, x1, y1] = *bounds;
+                            x0 < right && x1 > left && y0 < bottom && y1 > top
+                        })
+                        .peekable();
+                    if dense.peek().is_none() && outlines.peek().is_none() {
                         continue;
                     }
                     writeln!(content, "q")?;
+                    for (_, pen) in outlines {
+                        append_outline(&mut content, pen, 1.)?;
+                    }
                     for (x, y) in dense {
                         writeln!(content, "{} {} 12 12 re", x * 12, y * 12)?;
                     }
                     writeln!(content, "W n")?;
                 }
                 write_ink(&mut content, &stroke, state, graphite)?;
+                if stroke.style.brush == Brush::Pen
+                    && stroke.style.opacity >= 0.95
+                    && index.zip(last).is_some_and(|(i, end)| i < end)
+                {
+                    // Match Flutter's continuous clip for a cell-wide nib.
+                    if stroke.paths.iter().flatten().any(|p| p.radius >= 6.) {
+                        wide.push((ink_bounds(&stroke), stroke));
+                    } else {
+                        sample_coverage(&stroke, &mut coverage, &mut solid);
+                    }
+                }
                 if overlay {
                     writeln!(content, "Q")?;
                 }
@@ -642,7 +647,28 @@ fn round_radius(stroke: &StrokeGeometry) -> Option<f64> {
         .then_some(radius)
 }
 
+fn ink_bounds(stroke: &StrokeGeometry) -> [f64; 4] {
+    let mut bounds = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for p in stroke.paths.iter().flatten() {
+        bounds[0] = bounds[0].min(p.x - p.radius);
+        bounds[1] = bounds[1].min(p.y - p.radius);
+        bounds[2] = bounds[2].max(p.x + p.radius);
+        bounds[3] = bounds[3].max(p.y + p.radius);
+    }
+    bounds
+}
+
 fn write_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) -> io::Result<()> {
+    append_outline(content, stroke, scale)?;
+    content.write_all(b"f ")
+}
+
+fn append_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) -> io::Result<()> {
     for path in &stroke.paths {
         if stroke.style.brush == Brush::Fountain {
             write_nib(content, path)?;
@@ -682,7 +708,7 @@ fn write_outline(content: &mut impl Write, stroke: &StrokeGeometry, scale: f64) 
             )?;
         }
     }
-    content.write_all(b"f ")
+    Ok(())
 }
 
 // Sweep the same angled edge as InkPath, keeping subpaths clockwise.
