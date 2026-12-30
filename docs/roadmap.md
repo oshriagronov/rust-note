@@ -192,9 +192,11 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 ### RN-271 highlights over dense pen
 
+The wide-stroke correction at `3771656` uses the actual pen outline when the nib reaches 12 points across. Formatting, analysis, Clippy and both full host suites passed. The isolated Galaxy Tab S9 tests passed with the corrected synthetic fixture, checking marker pixels on both rounded ends and the straight edge of a 128-point stroke, plus the dense-fill lift and reopen regression. The host image test checked unhighlighted ink and adjacent paper. The PDF clip test and a Poppler raster at 72 dpi confirmed the curved outline and matching RGB (115, 115, 0) at all three edge probes. No physical stylus or iPad run.
+
 At `7bce41e`, formatting, Clippy, Flutter analysis and the full Rust and Flutter host suites passed. Image and thumbnail pixel tests cover black and colored fills, nearby handwriting, light and dark paper and imported backgrounds. Existing tests cover both drawing orders and notebook compatibility. Rust checks the vector clip through undo, redo and reopening. Poppler at 72 dpi rendered a 45% yellow marker over black as RGB (115, 115, 0) and adjacent untouched pen as (0, 0, 0).
 
-A focused isolated Android test on a physical Galaxy Tab S9 (SM-X710) drew a fill and marker using synthetic stylus events and checked the committed rendering after lift and reopening. Android emulator, iPad simulator, physical S Pen and Apple Pencil checks were skipped. The 12-point coverage grid can treat broad lettering as fill and miss small patches. No notebook migration is required.
+A focused isolated Android test on a physical Galaxy Tab S9 (SM-X710) drew a fill and marker using synthetic stylus events and checked the committed rendering after lift and reopening. Android emulator, iPad simulator, physical S Pen and Apple Pencil checks were skipped. The 12-point grid can miss small patches built from narrow strokes. No notebook migration is required.
 
 ### RN-275 inline choices
 

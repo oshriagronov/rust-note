@@ -1207,12 +1207,12 @@ void main() {
           brush: marker ? InkBrush.highlighter : InkBrush.pen,
           line: StrokeLine.fixed,
           samples: [
-            for (final x in [100, 300])
+            for (final (i, x) in (marker ? [5, 395] : [100, 300]).indexed)
               PointerSample(
                 x: x.toDouble(),
                 y: marker ? 42 : 103,
                 pressure: 1,
-                timeMs: x,
+                timeMs: i * 200,
               ),
           ],
         ),
