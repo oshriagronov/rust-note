@@ -37,6 +37,56 @@ void main() {
   }
 
   test(
+    'repeated wide highlights use one draw each, even beside handwriting',
+    () {
+      final pen = InkPath(id: 1, rgb: 0, opacity: 1)
+        ..add(const Offset(100, 103), 64)
+        ..add(const Offset(300, 103), 64);
+      final writing = InkPath(id: 2, rgb: 0x334455, opacity: 1)
+        ..add(const Offset(150, 210), 2);
+      final markers = List.generate(
+        20,
+        (i) =>
+            InkPath(
+                id: i + 3,
+                rgb: 0xffee00,
+                opacity: .45,
+                brush: InkBrush.highlighter,
+              )
+              ..add(Offset(50, 40.0 + i * 5), 8)
+              ..add(Offset(350, 40.0 + i * 5), 8),
+      );
+      final page = [writing, pen, ...markers];
+      expect(inkPaintOrder(page), same(page));
+      final earlier = InkPath(
+        id: 42,
+        rgb: 0xff0000,
+        opacity: .4,
+        brush: InkBrush.highlighter,
+      )..add(const Offset(150, 210), 8);
+      expect(inkPaintOrder([writing, earlier, pen, ...markers]), [
+        earlier,
+        writing,
+        pen,
+        ...markers,
+      ]);
+      final crossing =
+          InkPath(
+              id: 44,
+              rgb: 0x00ff00,
+              opacity: .4,
+              brush: InkBrush.highlighter,
+            )
+            ..add(const Offset(150, 120), 8)
+            ..add(const Offset(150, 220), 8);
+      final mixed = inkPaintOrder([...page, crossing]);
+      expect(mixed.indexOf(markers.last), lessThan(mixed.indexOf(crossing)));
+      expect(mixed.indexOf(crossing), lessThan(mixed.indexOf(writing)));
+      expect(mixed.last.id, crossing.id);
+    },
+  );
+
+  test(
     'wide pen keeps marker color at straight edges and rounded caps',
     () async {
       final pen = InkPath(id: 1, rgb: 0, opacity: 1)

@@ -22,21 +22,49 @@ List<InkPath> _orderInk(List<InkPath> marks) {
   );
   final last = marks.lastIndexWhere(highlight);
   if (first < 0 || last <= first) return marks;
-  final ordered = [...marks.take(first), ...marks.skip(first).where(highlight)];
+  // A marker crossing only wide ink already belongs at its journal position.
+  // Avoid copying the entire pen path and rasterizing a clip per marker.
+  // Work backwards so overlapping marker colors keep their original order.
+  final firstWide = marks.indexWhere((mark) => mark._widePen, first);
+  if (firstWide == first &&
+      !marks
+          .getRange(first, last)
+          .any((mark) => !highlight(mark) && !mark._widePen)) {
+    return marks;
+  }
+  final direct = <InkPath>{};
+  final underlays = <InkPath>[];
+  var lastUnderlay = first;
+  for (var i = last; i > first; i--) {
+    final marker = marks[i];
+    if (!highlight(marker)) continue;
+    if (firstWide >= first &&
+        firstWide < i &&
+        _canPaintDirectly(marks, first, i, underlays)) {
+      direct.add(marker);
+    } else {
+      if (underlays.isEmpty) lastUnderlay = i;
+      underlays.add(marker);
+    }
+  }
+  if (underlays.isEmpty) return marks;
+  final ordered = [...marks.take(first), ...underlays.reversed];
   final coverage = <(int, int), int>{};
   final wide = <InkPath>[];
   final solid = <(int, int)>{};
-  for (var i = first; i < marks.length; i++) {
+  for (var i = first; i <= lastUnderlay; i++) {
     final mark = marks[i];
-    if (!highlight(mark)) {
+    if (direct.contains(mark)) {
       ordered.add(mark);
-      if (i < last &&
+    } else if (!highlight(mark)) {
+      ordered.add(mark);
+      if (i < lastUnderlay &&
           mark.media == null &&
           mark.brush == InkBrush.pen &&
           mark.paint.color.a >= .95) {
         // A single nib as wide as a grid cell already defines a fill.
         // Preserve its continuous outline, including pressure changes and caps.
-        if (mark._maxRadius >= 6) {
+        if (mark._widePen) {
           wide.add(mark);
           continue;
         }
@@ -61,7 +89,28 @@ List<InkPath> _orderInk(List<InkPath> marks) {
       if (clip != null) ordered.add(_FillHighlight(mark, clip));
     }
   }
+  ordered.addAll(marks.skip(lastUnderlay + 1));
   return ordered;
+}
+
+bool _canPaintDirectly(
+  List<InkPath> marks,
+  int first,
+  int index,
+  List<InkPath> underlays,
+) {
+  final bounds = marks[index].bounds;
+  if (underlays.any((other) => bounds.overlaps(other.bounds))) return false;
+  var crossesWide = false;
+  for (var j = first; j < index; j++) {
+    final prior = marks[j];
+    if (prior.brush == InkBrush.highlighter || !bounds.overlaps(prior.bounds)) {
+      continue;
+    }
+    if (!prior._widePen) return false;
+    crossesWide = true;
+  }
+  return crossesWide;
 }
 
 // A second, clipped pass at the marker's journal position. Keep the same
@@ -269,6 +318,11 @@ class InkPath {
   Offset? _previous;
   double _previousRadius = 0;
   double _maxRadius = 0;
+  bool get _widePen =>
+      media == null &&
+      brush == InkBrush.pen &&
+      paint.color.a >= .95 &&
+      _maxRadius >= 6;
 
   void startSegment() => _previous = null;
 
