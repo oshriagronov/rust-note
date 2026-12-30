@@ -1,6 +1,8 @@
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show decodeImageFromList;
+import 'package:flutter/widgets.dart' show MediaQuery, MediaQueryData, RawImage;
+import 'package:rust_note/rendering/page_thumbnail.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/rendering/ink_path.dart';
@@ -8,6 +10,103 @@ import 'package:rust_note/rendering/page_image.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  List<RenderedStroke> filledPage(int rgb) {
+    RenderedStroke line(
+      int id,
+      double x,
+      double end,
+      double y,
+      int color, {
+      bool marker = false,
+    }) => RenderedStroke(
+      id: id,
+      brush: marker ? InkBrush.highlighter : InkBrush.pen,
+      rgb: color,
+      opacity: marker ? .45 : 1,
+      points: [
+        for (final px in [x, end])
+          RenderPoint(x: px, y: y, radius: marker ? 7 : 2, breakBefore: false),
+      ],
+    );
+    return [
+      for (var y = 8; y <= 28; y += 2) line(y, 6, 32, y.toDouble(), rgb),
+      line(31, 42, 56, 18, 0x3364c2),
+      line(32, 3, 58, 18, 0xffff00, marker: true),
+    ];
+  }
+
+  test('one marker crosses a fill and thin handwriting on light, dark and imported pages', () async {
+    final background = await renderPageImage(
+      size: const Size.square(30),
+      paper: PagePaper.blank,
+      marks: [],
+      infiniteCanvas: false,
+      jpeg: false,
+    );
+    for (final paper in [0xffffff, 0x121212, null]) {
+      final rgb = paper == 0x121212 ? 0x335599 : 0;
+      final marks = [
+        if (paper == null)
+          InkPath(
+            id: 1,
+            rgb: 0,
+            opacity: 1,
+            media: RenderedMedia(
+              x: 0,
+              y: 0,
+              width: 60,
+              height: 60,
+              transform: identityTransform,
+              png: background,
+              fixed: true,
+            ),
+          ),
+        ...filledPage(rgb).map(InkPath.committed),
+      ];
+      final bytes = await renderPageImage(
+        size: const Size.square(60),
+        paper: PagePaper.blank,
+        paperRgb: paper,
+        marks: marks,
+        infiniteCanvas: false,
+        jpeg: false,
+      );
+      final image = await decodeImageFromList(bytes);
+      addTearDown(image.dispose);
+      final data = (await image.toByteData())!;
+      int pixel(int x, int y) =>
+          data.getUint32((y * 2 * image.width + x * 2) * 4);
+      expect(pixel(18, 18) >> 24, inInclusiveRange(113, 116 + (rgb >> 16)));
+      expect(pixel(18, 27), rgb << 8 | 255);
+      expect(pixel(48, 18), 0x3364c2ff);
+      expect(
+        inkPaintOrder(marks).last
+            .touches(const Offset(18, 18), const Offset(18, 18), 1),
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('reconstructed thumbnail keeps marker over black fill', (
+    tester,
+  ) async {
+    final thumbnail = PageThumbnail(
+      paperRgb: null,
+      size: const Size.square(60),
+      paper: PagePaper.blank,
+      strokes: filledPage(0),
+      rasterEdge: 60,
+    );
+    await tester.runAsync(thumbnail.warm);
+    await tester.pumpWidget(
+      MediaQuery(data: const MediaQueryData(), child: thumbnail),
+    );
+    final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
+    final data = await tester.runAsync(() => image.toByteData());
+    expect(data!.getUint8((18 * 60 + 18) * 4), inInclusiveRange(113, 116));
+    expect(data.getUint32((18 * 60 + 48) * 4), 0x3364c2ff);
+  });
 
   test(
     'finished highlights preserve pen pixels in either drawing order',

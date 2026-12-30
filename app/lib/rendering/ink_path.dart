@@ -20,12 +20,91 @@ List<InkPath> _orderInk(List<InkPath> marks) {
   final first = marks.indexWhere(
     (mark) => mark.png == null && !highlight(mark),
   );
-  if (first < 0 || marks.indexWhere(highlight, first + 1) < 0) return marks;
-  return [
-    ...marks.take(first),
-    ...marks.skip(first).where(highlight),
-    ...marks.skip(first).where((mark) => !highlight(mark)),
-  ];
+  final last = marks.lastIndexWhere(highlight);
+  if (first < 0 || last <= first) return marks;
+  final ordered = [...marks.take(first), ...marks.skip(first).where(highlight)];
+  final coverage = <(int, int), int>{};
+  final solid = <(int, int)>{};
+  for (var i = first; i < marks.length; i++) {
+    final mark = marks[i];
+    if (!highlight(mark)) {
+      ordered.add(mark);
+      if (i < last &&
+          mark.media == null &&
+          mark.brush == InkBrush.pen &&
+          mark.paint.color.a >= .95) {
+        mark._coverage.forEach((cell, bits) {
+          final combined = (coverage[cell] ?? 0) | bits;
+          coverage[cell] = combined;
+          if (combined == 0xffff) solid.add(cell);
+        });
+      }
+    } else if (solid.isNotEmpty) {
+      Path? clip;
+      final bounds = mark.bounds;
+      for (final (x, y) in solid) {
+        final rect = Rect.fromLTWH(x * 12.0, y * 12.0, 12, 12);
+        if (bounds.overlaps(rect)) (clip ??= Path()).addRect(rect);
+      }
+      if (clip != null) ordered.add(_FillHighlight(mark, clip));
+    }
+  }
+  return ordered;
+}
+
+// A second, clipped pass at the marker's journal position. Keep the same
+// identity for eraser hits and selection without adding a stored stroke.
+class _FillHighlight extends InkPath {
+  _FillHighlight(this.source, this.clip)
+    : super(
+        id: source.id,
+        brush: source.brush,
+        rgb: source.rgb,
+        opacity: source.paint.color.a,
+      );
+  final InkPath source;
+  final Path clip;
+  @override
+  Rect get bounds => source.bounds;
+  @override
+  bool touches(Offset a, Offset b, double radius) =>
+      source.touches(a, b, radius);
+  @override
+  void draw(Canvas canvas, Map<int, Image> images) {
+    canvas.save();
+    canvas.clipPath(clip, doAntiAlias: false);
+    source.draw(canvas, images);
+    canvas.restore();
+  }
+}
+
+// Match pdf.rs. Sample the union of round nibs on a three-point lattice.
+// A 12-point square needs all 16 samples, so retracing a thin line never
+// counts as a fill. Cache each immutable stroke across successive edits.
+Map<(int, int), int> _sampleCoverage(InkPath mark) {
+  final result = <(int, int), int>{};
+  final points = mark._samples;
+  if (points == null) return result;
+  for (var i = 0; i < mark._used; i += 3) {
+    final j = i == 0 || points[i + 2] < 0 ? i : i - 3;
+    final dx = points[i] - points[j], dy = points[i + 1] - points[j + 1];
+    final steps = math.max(1, (math.max(dx.abs(), dy.abs()) / 1.5).ceil());
+    for (var k = 1; k <= steps; k++) {
+      final t = k / steps;
+      final x = points[j] + dx * t, y = points[j + 1] + dy * t;
+      final r = points[j + 2].abs() * (1 - t) + points[i + 2].abs() * t;
+      for (var v = ((y - r - 1.5) / 3).ceil(); v * 3 + 1.5 <= y + r; v++) {
+        final b = v * 3 + 1.5 - y;
+        for (var u = ((x - r - 1.5) / 3).ceil(); u * 3 + 1.5 <= x + r; u++) {
+          final a = u * 3 + 1.5 - x;
+          if (a * a + b * b > r * r) continue;
+          final cell = (u >> 2, v >> 2);
+          result[cell] = (result[cell] ?? 0) | (1 << ((v & 3) * 4 + (u & 3)));
+        }
+      }
+    }
+  }
+  return result;
 }
 
 // Reserved outside 24-bit RGB. The Rust journal and workspace use AUTO_INK.
@@ -250,6 +329,7 @@ class InkPath {
   bool _trackSamples = true;
   Float32List? _samples;
   int _used = 0;
+  late final _coverage = _sampleCoverage(this);
   int get sampleCount => _used ~/ 3;
 
   // Rebuild the preview from centers so changing the selection size keeps

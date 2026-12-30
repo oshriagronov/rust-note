@@ -1188,6 +1188,78 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('dense pen keeps the highlight after lift and reopen', (
+    tester,
+  ) async {
+    final scratch = await _scratch();
+    final app = _app(scratch);
+    final library = await openLibraryIn(scratch.path);
+    await library.create(title: 'Dense highlights');
+    library.dispose();
+    await _launch(tester, app);
+    await _tap(tester, find.text('Dense highlights'));
+    await _waitFor(tester, _canvas);
+    final center = tester.getCenter(_canvas);
+    final pen = await tester.startGesture(
+      center + const Offset(-45, -24),
+      kind: PointerDeviceKind.stylus,
+    );
+    for (var i = 0; i <= 48; i++) {
+      await pen.moveTo(center + Offset(i.isEven ? 45 : -45, i - 24.0));
+    }
+    await pen.up();
+    final editor = tester.widget<EditorScreen>(_editor).controller;
+    await _waitUntil(
+      tester,
+      () => editor.canReopen && editor.committed.value.isNotEmpty,
+    );
+    await _tap(tester, find.byTooltip('Highlighter'));
+    final marker = await tester.startGesture(
+      center + const Offset(-80, 0),
+      kind: PointerDeviceKind.stylus,
+    );
+    await marker.moveBy(const Offset(160, 0));
+    await marker.up();
+    await _waitUntil(
+      tester,
+      () => editor.canReopen && editor.committed.value.length == 2,
+    );
+    Future<void> verifyInk() async {
+      final marks = tester
+          .widget<EditorScreen>(_editor)
+          .controller
+          .committed
+          .value;
+      final point = marks.last.bounds.center;
+      Future<int> pixel(List<InkPath> strokes) async {
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder)..translate(1 - point.dx, 1 - point.dy);
+        for (final stroke in inkPaintOrder(strokes)) {
+          stroke.draw(canvas, const {});
+        }
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(2, 2);
+        final value = (await image.toByteData())!.getUint32(0);
+        image.dispose();
+        picture.dispose();
+        return value;
+      }
+
+      final base = await pixel([marks.first]);
+      expect(base & 255, 255);
+      expect(await pixel(marks), isNot(base));
+    }
+
+    await verifyInk();
+    await _returnToLibrary(tester);
+    await _restart(tester, app);
+    await _tap(tester, find.text('Dense highlights'));
+    await _waitFor(tester, _canvas);
+    await verifyInk();
+    await _returnToLibrary(tester);
+    await _unmount(tester);
+  });
+
   testWidgets('highlighter opacity survives restart and PDF export', (
     tester,
   ) async {
