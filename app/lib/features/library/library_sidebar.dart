@@ -92,7 +92,7 @@ class LibrarySidebar extends StatelessWidget {
         items: [
           popupAction(
             _FolderAction.newFolder,
-            label('Insert folder', 'הוספת תיקייה'),
+            label('Create folder', 'יצירת תיקייה'),
           ),
           popupDivider,
           popupAction(_FolderAction.edit, label('Edit', 'עריכה')),
@@ -266,7 +266,7 @@ class LibrarySidebar extends StatelessWidget {
                         style: theme.textTheme.titleSmall,
                       ),
                       trailing: IconButton(
-                        tooltip: label('New folder', 'תיקייה חדשה'),
+                        tooltip: label('Create folder', 'יצירת תיקייה'),
                         onPressed: enabled ? () => onNewFolder(null) : null,
                         icon: const Icon(Icons.add),
                       ),

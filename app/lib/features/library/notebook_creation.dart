@@ -54,7 +54,7 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
                   context,
                   CreationAction.pages,
                   Icons.edit_square,
-                  libraryLabel(context, 'Create Note', 'יצירת מחברת'),
+                  libraryLabel(context, 'Create notebook', 'יצירת מחברת'),
                 ),
               ],
             ),
@@ -101,7 +101,7 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
     child: SizedBox.square(
       dimension: 64,
       child: FloatingActionButton(
-        tooltip: libraryLabel(context, 'New notebook', 'מחברת חדשה'),
+        tooltip: libraryLabel(context, 'Create notebook', 'יצירת מחברת'),
         onPressed: widget.onSelected == null ? null : () => _choose(context),
         shape: const CircleBorder(),
         backgroundColor: Theme.of(context).colorScheme.primary,

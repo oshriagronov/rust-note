@@ -204,9 +204,7 @@ void main() {
         expect(find.text('Lab'), findsNothing);
         expect(find.byIcon(Icons.chevron_right), findsNothing);
         expect(find.byIcon(Icons.check), findsOneWidget);
-        await tester.tap(
-          find.text(rtl ? 'יצירת תיקייה חדשה' : 'Create a new folder'),
-        );
+        await tester.tap(find.text(rtl ? 'יצירת תיקייה' : 'Create folder'));
         await tester.pumpAndSettle();
         expect(find.text('New'), findsOneWidget);
         expect(find.byIcon(Icons.chevron_right), findsNothing);
@@ -249,9 +247,7 @@ void main() {
         await tester.tap(find.byIcon(Icons.chevron_right));
         await tester.pumpAndSettle();
         expect(find.text('Lab'), findsOneWidget);
-        await tester.tap(
-          find.text(rtl ? 'יצירת תיקייה חדשה' : 'Create a new folder'),
-        );
+        await tester.tap(find.text(rtl ? 'יצירת תיקייה' : 'Create folder'));
         await tester.pumpAndSettle();
         expect(result, isNull);
         await tester.tap(find.text('Added'));

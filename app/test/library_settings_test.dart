@@ -169,8 +169,8 @@ void main() {
     for (final option in [
       'Content matches theme',
       'Keep device awake',
-      'Hide status bar in note view',
-      'Hide navigation bar in note view',
+      'Hide status bar in notebook view',
+      'Hide navigation bar in notebook view',
     ]) {
       final row = find.widgetWithText(SwitchListTile, option);
       await tester.ensureVisible(row);
@@ -181,7 +181,7 @@ void main() {
     expect(attempts.last.editor!.keepDeviceAwake, isTrue);
     expect(attempts.last.editor!.hideStatusBar, isTrue);
     expect(attempts.last.editor!.hideNavigationBar, isTrue);
-    await tap('Note editor');
+    await tap('Notebook editor');
     expect(find.text('Document defaults'), findsOneWidget);
     await tap('Handwriting & drawing');
     expect(find.text('Writing hand'), findsNothing);

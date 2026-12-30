@@ -3,6 +3,43 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/features/library/notebook_creation.dart';
 
 void main() {
+  for (final (language, label) in [
+    ('en', 'Create notebook'),
+    ('he', 'יצירת מחברת'),
+  ]) {
+    testWidgets('creation tooltip and menu agree in $language after rotation', (
+      tester,
+    ) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final locale = Locale(language);
+      await tester.binding.setSurfaceSize(const Size(600, 960));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          supportedLocales: [locale],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            floatingActionButtonLocation: language == 'he'
+                ? FloatingActionButtonLocation.startFloat
+                : FloatingActionButtonLocation.endFloat,
+            floatingActionButton: NotebookCreationButton(onSelected: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(label));
+      await tester.pumpAndSettle();
+      for (final size in [const Size(600, 960), const Size(960, 600)]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        final action = find.widgetWithText(ElevatedButton, label);
+        expect(action, findsOneWidget);
+        final bounds = tester.getRect(action);
+        expect(bounds.intersect(Offset.zero & size), bounds);
+      }
+    });
+  }
+
   testWidgets('creation actions follow the plus when the library resizes', (
     tester,
   ) async {
@@ -32,7 +69,7 @@ void main() {
     expect(tester.getSize(add), const Size.square(64));
     await tester.tap(add);
     await tester.pumpAndSettle();
-    final pages = find.widgetWithText(ElevatedButton, 'Create Note');
+    final pages = find.widgetWithText(ElevatedButton, 'Create notebook');
     final canvas = find.widgetWithText(ElevatedButton, 'Infinite canvas');
     final importFile = find.widgetWithText(ElevatedButton, 'Import');
     for (final size in [400.0, 550.0]) {
