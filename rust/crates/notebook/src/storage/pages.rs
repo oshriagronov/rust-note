@@ -267,41 +267,62 @@ impl Store {
             }
             self.notebook.manifest = m.clone();
             let mut sequence = self.next_history_sequence()?;
-            for stroke in self.visible_strokes(after)? {
-                let geometry = self.histories[index].copy_geometry(stroke.id);
-                let mut copy = stroke.clone();
-                let next = staged.next_stroke_id(index);
-                copy.id = next;
-                let fixed = copy.is_document_page(&page);
-                copy.history_sequence = if fixed { 0 } else { sequence };
-                let record = PasteRecord {
-                    paste: vec![PastedStroke {
+            let mut visible = self.visible_strokes(after)?.peekable();
+            while let Some(source) = visible.peek() {
+                let first = staged.next_stroke_id(index);
+                let fixed = source.is_document_page(&page);
+                let mut record = PasteRecord { paste: Vec::new() };
+                // Encode once and bound the working buffer. One last element can
+                // add up to 4 MiB, still well within the paste record limit.
+                let mut data = br#"{"paste":["#.to_vec();
+                while let Some(stroke) = visible
+                    .next_if(|s| record.paste.is_empty() || (!fixed && !s.is_document_page(&page)))
+                {
+                    let mut copy = stroke.clone();
+                    copy.id = first + record.paste.len() as u32;
+                    copy.history_sequence = if fixed { 0 } else { sequence };
+                    if !fixed {
+                        sequence = sequence.checked_add(1).ok_or(StoreError::Size)?;
+                    }
+                    let item = PastedStroke {
                         stroke: copy,
-                        geometry,
-                    }],
-                };
+                        geometry: self.histories[index].copy_geometry(stroke.id),
+                    };
+                    if !record.paste.is_empty() {
+                        data.push(b',');
+                    }
+                    let start = data.len();
+                    serde_json::to_writer(&mut data, &item)?;
+                    if (data.len() - start) as u64 > MAX_STROKE_BYTES {
+                        return Err(StoreError::Size);
+                    }
+                    record.paste.push(item);
+                    if data.len() as u64 >= MAX_STROKE_BYTES || record.paste.len() == 256 {
+                        break;
+                    }
+                }
+                data.extend_from_slice(b"]}");
                 validate_paste(&staged, index, &record, ImageValidation::Full)?;
-                let data = serde_json::to_vec(&record)?;
                 bytes += data.len() as u64;
-                if data.len() as u64 > MAX_STROKE_BYTES
+                if data.len() as u64 > MAX_PASTE_BYTES
                     || bytes + self.journal_bytes > MAX_JOURNAL_BYTES
                 {
                     return Err(StoreError::Size);
                 }
-                let name = paste_name(Some(id), next);
+                let name = paste_name(Some(id), first);
                 let durable = publish(&self.directory, &name, &data, false)?;
                 pending.0.push(self.directory.join(name));
                 if !durable {
                     return Err(StoreError::Incomplete);
                 }
                 append_paste(&mut staged, index, record);
-                if fixed {
-                    history.protect_source(next);
-                } else {
-                    history.paste(next, &staged.page_pastes[index][&next], sequence);
-                    sequence = sequence.checked_add(1).ok_or(StoreError::Size)?;
-                }
             }
+            history = History::replay(
+                edit::Journal::default(),
+                &page,
+                &staged.page_strokes[index],
+                &staged.page_pastes[index],
+            )?;
             let paper = self.edit_state(after)?.0;
             if paper != self.template().map_or(Paper::Blank, |t| t.1) {
                 let revision = self.next_revision()?;

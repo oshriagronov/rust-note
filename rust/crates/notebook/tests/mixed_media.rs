@@ -80,6 +80,16 @@ fn keeps_imported_page_rasters_out_of_selection_after_reopening() {
     ));
     store.move_selection(page, vec![photo], [10., 20.]).unwrap();
     assert_eq!(store.stroke_offset(page, photo).unwrap(), [10., 20.]);
+    let duplicate = store.insert_page(page, true).unwrap().id;
+    store.reopen().unwrap();
+    assert!(store.render_stroke(duplicate, 1).unwrap().fixed_media);
+    assert_eq!(store.step_history(page, false).unwrap().removed, [photo]);
+    assert_eq!(store.visible_strokes(duplicate).unwrap().count(), 1);
+    assert_eq!(
+        store.step_history(duplicate, false).unwrap().page_id,
+        Some(page)
+    );
+    store.delete_page(duplicate).unwrap();
     store.clear_page(page).unwrap();
     assert_eq!(pdf::export(&store, None).unwrap(), original);
 }

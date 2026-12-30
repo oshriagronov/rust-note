@@ -1278,6 +1278,16 @@ fn validate_paste(
     };
     let first = notebook.next_stroke_id(index);
     let mut points = notebook.sample_count;
+    // A regular paste has one sequence. A packed page copy has a
+    // consecutive sequence on every item, preserving each undo step.
+    let separate = record
+        .paste
+        .get(1)
+        .is_some_and(|item| item.stroke.history_sequence != 0);
+    let sequence = record.paste[0].stroke.history_sequence;
+    if separate && sequence == 0 {
+        return Err(StoreError::Incomplete);
+    }
     for (offset, item) in record.paste.iter().enumerate() {
         if let Some(old) = item.geometry.replaces_text {
             use crate::media::Media;
@@ -1293,9 +1303,14 @@ fn validate_paste(
                 return Err(StoreError::InvalidEdit);
             }
         }
-        if item.stroke.id != first + offset as u32
-            || (offset != 0 && item.stroke.history_sequence != 0)
-        {
+        let expected = if offset == 0 || separate {
+            sequence
+                .checked_add(offset as u64)
+                .ok_or(StoreError::Incomplete)?
+        } else {
+            0
+        };
+        if item.stroke.id != first + offset as u32 || item.stroke.history_sequence != expected {
             return Err(StoreError::Incomplete);
         }
         item.stroke.validate(&original, images)?;

@@ -966,12 +966,44 @@ fn notebook_templates_override_legacy_papers_and_follow_page_history() {
 }
 
 #[test]
+fn duplicate_rejects_sequence_gaps_and_reads_legacy_single_item_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    for x in [10., 20.] {
+        store.commit(PEN, vec![sample(x, 10., 0)]).unwrap();
+    }
+    store.insert_page(1, true).unwrap();
+    drop(store);
+    let first = dir.path().join("page-0000000002-paste-00000001.json");
+    let second = dir.path().join("page-0000000002-paste-00000002.json");
+    assert!(!second.exists());
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&first).unwrap()).unwrap();
+    let items = record["paste"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 2);
+    record["paste"][1]["stroke"]["history_sequence"] = 5.into();
+    fs::write(&first, record.to_string()).unwrap();
+    assert!(matches!(
+        Store::open(dir.path()),
+        Err(StoreError::Incomplete)
+    ));
+
+    for (path, item) in [first, second].into_iter().zip(items) {
+        fs::write(path, serde_json::json!({"paste": [item]}).to_string()).unwrap();
+    }
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.step_history(1, false).unwrap().removed, [2]);
+    assert_eq!(store.step_history(1, false).unwrap().removed, [1]);
+}
+
+#[test]
 fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
     store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
-    store.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
-    let blocked = dir.path().join("page-0000000002-paste-00000002.json");
+    for _ in 0..256 {
+        store.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
+    }
+    let blocked = dir.path().join("page-0000000002-paste-00000257.json");
     fs::create_dir(&blocked).unwrap();
     assert!(store.insert_page(1, true).is_err());
     assert!(
@@ -982,7 +1014,7 @@ fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
     fs::remove_dir(blocked).unwrap();
     store.reopen().unwrap();
     assert_eq!(store.notebook().manifest().pages.len(), 1);
-    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 257);
     assert_eq!(store.insert_page(1, true).unwrap().id, 3);
     store.apply_template(3, Paper::Dots, true).unwrap();
     store.move_page(3, 0).unwrap();
@@ -992,6 +1024,11 @@ fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
     assert!(!pages[1].contains("[0 32] 0 d"));
     store.step_history(3, false).unwrap();
     assert_eq!(store.page_papers(), [Paper::Blank; 2]);
+    assert_eq!(store.step_history(1, false).unwrap().removed, [257]);
+    store.reopen().unwrap();
+    assert_eq!(store.step_history(1, false).unwrap().removed, [256]);
+    assert_eq!(store.step_history(1, true).unwrap().restored, [256]);
+    assert_eq!(store.step_history(1, true).unwrap().restored, [257]);
 }
 
 #[test]
