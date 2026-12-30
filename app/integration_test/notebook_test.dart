@@ -5743,11 +5743,13 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
 
+      await _tap(tester, find.text('List'));
+      await _waitFor(tester, _enabledNewNotebook());
+      await _tap(tester, find.byTooltip('Sort by'));
+      await _tap(tester, _menuItem('Date created'));
+      await _waitFor(tester, _enabledNewNotebook());
       await _tap(tester, find.text('Settings'));
       await _tap(tester, find.text('Dark'));
-      await tester.ensureVisible(find.text('List'));
-      await _tap(tester, find.text('List'));
-      await _selectSetting(tester, 'Sort by', 'Date created');
       await _tap(tester, find.text('Note editor'));
       expect(find.text('Save settings'), findsNothing);
       await _tap(tester, find.text('Template'));

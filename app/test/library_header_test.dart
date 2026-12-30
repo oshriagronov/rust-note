@@ -120,19 +120,14 @@ void main() {
         tester.view.physicalSize = const Size(1200, 800);
         await tester.pumpAndSettle();
         await tap(find.text(rtl ? 'הגדרות' : 'Settings'));
-        expect(
-          tester
-              .widget<InlineChoice<NotebookView>>(
-                find.byType(InlineChoice<NotebookView>),
-              )
-              .value,
-          NotebookView.list,
-        );
-        final grid = find.text(rtl ? 'רשת' : 'Grid');
-        await tester.ensureVisible(grid);
-        await tester.pumpAndSettle();
-        await tap(grid);
+        expect(find.text(rtl ? 'ספרייה' : 'Library'), findsNothing);
+        expect(find.byType(InlineChoice<NotebookView>), findsNothing);
+        expect(find.text(rtl ? 'מיון לפי' : 'Sort by'), findsNothing);
+        expect(find.text(rtl ? 'סדר מיון' : 'Sort order'), findsNothing);
         await tap(find.byType(BackButton));
+        expect(gallery().view, NotebookView.list);
+        expect(find.byIcon(Icons.arrow_downward), findsOneWidget);
+        await tap(find.text(rtl ? 'רשת' : 'Grid'));
         expect(gallery().view, NotebookView.grid);
         tester.view.physicalSize = const Size(720, 600);
         await tester.pumpAndSettle();
