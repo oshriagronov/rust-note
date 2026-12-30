@@ -5152,12 +5152,12 @@ void main() {
       await _tap(tester, find.text('Copy'));
       expect(controller.tool, WritingTool.highlighter);
       expect(controller.hasSelectionClipboard, isTrue);
-      await _tap(tester, find.byTooltip('Lasso'));
       final pastePoint = canvasCenter + const Offset(-200, 185);
       await doubleTap(pastePoint);
       await _tap(tester, find.text('Paste'));
       await _waitUntil(tester, () => controller.committed.value.length == 103);
       final pasted = controller.committed.value.last;
+      expect(controller.tool, WritingTool.highlighter);
       expect(pasted.id, isNot(galleryPhoto.id));
       expect(pasted.media?.png, galleryPhoto.media?.png);
       expect(pasted.bounds.height, closeTo(rotated.height, .05));
@@ -5168,7 +5168,6 @@ void main() {
       );
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
-      await _tap(tester, find.byTooltip('Highlighter'));
       await doubleTap(onCanvas(rotated.center));
       await _waitFor(tester, find.byKey(lassoSelectionKey));
       await _tap(tester, find.text('Delete'));

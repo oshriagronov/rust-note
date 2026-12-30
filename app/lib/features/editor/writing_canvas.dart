@@ -266,6 +266,7 @@ class WritingCanvasState extends State<WritingCanvas>
     WidgetsBinding.instance.removeObserver(this);
     _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
+    _singleTap?.cancel();
     _zoomBadge?.cancel();
     _motion.dispose();
     _pullPause?.cancel();
@@ -285,6 +286,7 @@ class WritingCanvasState extends State<WritingCanvas>
   int _layoutRevision = 0;
   PaperViewport? _inkView;
   PointerDownEvent? _ink;
+  Timer? _singleTap;
   _SelectionTap? _selectionTap;
   bool _navigating = false;
 
@@ -906,12 +908,12 @@ class WritingCanvasState extends State<WritingCanvas>
     final pageId = _controller.page.id;
     setState(() => _lassoMenu = null);
     if (action == _LassoAction.paste) {
-      if (anchor == null || !_usingLasso) return;
+      if (anchor == null || !_controller.hasSelectionClipboard) return;
       final ids = await _controller.pasteLasso(
         _clampToPage(view.toPage(anchor), view.page),
       );
       if (mounted &&
-          _usingLasso &&
+          tool == _controller.tool &&
           pageId == _controller.page.id &&
           ids.isNotEmpty) {
         setState(() => _selectElements(ids));
@@ -949,10 +951,14 @@ class WritingCanvasState extends State<WritingCanvas>
           ];
     final style = Theme.of(context).popupMenuTheme.labelTextStyle?.resolve({});
     final size = Size(
-      math.min(168, view.viewport.width),
-      popupRowHeight * items.length +
-          16 +
-          (frame == null ? 0 : popupDivider.height),
+      math.min(
+        84.0 * items.length + 8,
+        math.max(
+          0.0,
+          view.viewport.width - (view.viewport.width >= 300 ? 120 : 16),
+        ),
+      ),
+      72,
     );
     final rect =
         frame?.menuRect(view.viewport, size) ??
@@ -961,10 +967,10 @@ class WritingCanvasState extends State<WritingCanvas>
                 0,
                 view.viewport.width - size.width,
               ),
-              (anchor.dy + 12).clamp(
-                0,
-                math.max(0, view.viewport.height - size.height),
-              ),
+              (anchor.dy >= size.height + 80
+                      ? anchor.dy - size.height - 12
+                      : anchor.dy + 12)
+                  .clamp(0, math.max(0, view.viewport.height - size.height)),
             ) &
             size);
     return Positioned.fromRect(
@@ -976,26 +982,57 @@ class WritingCanvasState extends State<WritingCanvas>
         builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
         child: PopupSurface(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
+            padding: const EdgeInsets.all(4),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (action, title) in items) ...[
-                  if (action == _LassoAction.delete) popupDivider,
+                for (final (action, title) in items)
                   Expanded(
                     child: TextButton(
                       style: TextButton.styleFrom(
-                        padding: popupRowPadding,
-                        foregroundColor: style?.color,
-                        textStyle: style,
-                        shape: const RoundedRectangleBorder(),
-                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.all(4),
+                        foregroundColor: action == _LassoAction.delete
+                            ? Theme.of(context).colorScheme.error
+                            : style?.color,
+                        textStyle: style?.copyWith(fontSize: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
                       onPressed: () => _runSelectionAction(action, view),
-                      child: Text(title),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          switch (action) {
+                            _LassoAction.copy => const Icon(
+                              AppIcons.copy,
+                              size: 22,
+                            ),
+                            _LassoAction.cut => const Icon(
+                              AppIcons.scissors,
+                              size: 22,
+                            ),
+                            _LassoAction.delete => const Icon(
+                              AppIcons.trash2,
+                              size: 22,
+                            ),
+                            _LassoAction.paste => MenuActionIcon(
+                              MenuGlyph.paste,
+                              style?.color ??
+                                  Theme.of(context).colorScheme.onSurface,
+                            ),
+                          },
+                          const SizedBox(height: 4),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(title),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
               ],
             ),
           ),
@@ -1044,6 +1081,8 @@ class WritingCanvasState extends State<WritingCanvas>
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
         _selectionTap = null;
+        _lastLassoTap = null;
+        _singleTap?.cancel();
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
@@ -1114,7 +1153,7 @@ class WritingCanvasState extends State<WritingCanvas>
                 (event.kind == PointerDeviceKind.touch || _usingLasso) &&
                     frame.contains(position));
     if (event.kind == PointerDeviceKind.touch && !drag) {
-      if (tool != WritingTool.laser) {
+      if (tool != WritingTool.laser || _controller.hasSelectionClipboard) {
         _trackSelectionTap(
           event,
           document,
@@ -1193,7 +1232,7 @@ class WritingCanvasState extends State<WritingCanvas>
     required bool canDismiss,
   }) {
     if (!_controller.canReopen || !_controller.canLasso || _selecting) return;
-    final mark = index == null
+    final mark = index == null || _controller.tool == WritingTool.laser
         ? null
         : _tapTarget(index, document.pageAt(index), event.localPosition);
     // Preserve the lasso's outside-tap dismissal, even over other ink.
@@ -1202,9 +1241,7 @@ class WritingCanvasState extends State<WritingCanvas>
             (_selection.isNotEmpty && _usingLasso && mark.media == null)
         ? null
         : (pageIndex: index!, mark: mark);
-    final pastePageIndex = _usingLasso && _controller.hasSelectionClipboard
-        ? index
-        : null;
+    final pastePageIndex = _controller.hasSelectionClipboard ? index : null;
     if (hit == null && !canDismiss && pastePageIndex == null) return;
     _selectionTap = (
       down: event,
@@ -1444,14 +1481,7 @@ class WritingCanvasState extends State<WritingCanvas>
         case WritingTool.laser:
           _laser.finish(position);
         case WritingTool.text:
-          widget.onInsertText(
-            _controller.editorDefaults?.tapAnywhere == false &&
-                    !_controller.infiniteCanvas
-                ? Offset(32, position.dy)
-                : position,
-            view,
-            null,
-          );
+          _insertTextAt(position, view);
         default:
           _controller.end(event, position);
       }
@@ -1459,6 +1489,46 @@ class WritingCanvasState extends State<WritingCanvas>
     } else {
       _cancelInk();
     }
+  }
+
+  void _insertTextAt(Offset position, PaperViewport view) {
+    widget.onInsertText(
+      _controller.editorDefaults?.tapAnywhere == false &&
+              !_controller.infiniteCanvas
+          ? Offset(32, position.dy)
+          : position,
+      view,
+      null,
+    );
+  }
+
+  void _deferSingleTap(_SelectionTap tap, PointerUpEvent event, int index) {
+    // Give a second tap a chance to claim the gesture before inserting
+    // text, committing a dot or erasing the tapped point.
+    final document = tap.document;
+    final view = document.pageAt(index);
+    _singleTap = Timer(kDoubleTapTimeout, () {
+      if (!mounted ||
+          _document != document ||
+          _controller.tool != tap.tool ||
+          _controller.pageNumber != index + 1 ||
+          !_controller.canReopen ||
+          _fingers.isNotEmpty ||
+          _ink != null) {
+        return;
+      }
+      _lastLassoTap = null;
+      final position = view.toPage(event.localPosition);
+      if (_textTool) {
+        _insertTextAt(position, view);
+      } else if (_controller.start(
+        tap.down,
+        view.toPage(tap.down.localPosition),
+        scale: view.scale,
+      )) {
+        _controller.end(event, position);
+      }
+    });
   }
 
   bool _finishSelectionTap(
@@ -1477,7 +1547,13 @@ class WritingCanvasState extends State<WritingCanvas>
     if (hit != null && !_pageMarks(hit.pageIndex).contains(hit.mark)) {
       return false;
     }
-    if (_ink?.pointer == tap.down.pointer) _cancelInk();
+    final editing = _ink?.pointer == tap.down.pointer;
+    if (editing &&
+        hit == null &&
+        event.timeStamp - tap.down.timeStamp > kDoubleTapTimeout) {
+      return false;
+    }
+    if (editing) _cancelInk();
     if (hit == null) {
       final index = tap.pastePageIndex;
       final pasteTap =
@@ -1488,7 +1564,12 @@ class WritingCanvasState extends State<WritingCanvas>
       setState(() {
         _resetSelection();
         if (pasteTap) {
+          _selectionTool = tap.tool;
           _recordLassoTap(event, inside: false);
+          _singleTap?.cancel();
+          if (_lassoMenu == null && editing && tap.tool != WritingTool.laser) {
+            _deferSingleTap(tap, event, index);
+          }
         } else {
           _lastLassoTap = null;
         }
@@ -1710,6 +1791,7 @@ class WritingCanvasState extends State<WritingCanvas>
         final whiteInk = _whiteInk(index, matchContent);
         _prepareScrollInk(document, primary, matchContent);
         _reportViewport(document, primary);
+        if (!_selectionToolActive) _singleTap?.cancel();
         if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
