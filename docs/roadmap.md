@@ -72,7 +72,7 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 ### RN-276 library header
 
-- **Sidebar header.** Show **Rust Note** as a clean text heading without a logo or accent dot. Move the existing sidebar toggle to the edge of the sidebar beside the main pane, on the same row as the name. Keep a visible way to reopen the sidebar without losing the current folder or search.
+- **Sidebar header.** Show **Rust Note** as a clean text heading without a logo or accent dot. Keep a visible way to reopen the sidebar without losing the current folder or search.
 - **Search and heading.** At the leading edge of the main pane, place a wide, rounded search field with a magnifying glass and the hint **Search notebooks, folders, and PDFs**. Below it, show the current collection or folder name in large bold text with a smaller inline result count, including zero when nothing matches.
 - **View and filter controls.** Align the sort field button, ascending/descending arrow button and **Grid / List** toggle with the search field at the trailing edge. Below them, align **All**, **Notebook** and **Canvas** filter chips with the heading. Use a solid high-contrast fill for the active chip. **Notebook** shows paged notebooks, including imported PDFs and slides. **Canvas** shows infinite canvases. **All** shows both types. Switching views preserves the current search, sort and filter.
 - Mirror the layout in Hebrew and let controls wrap on narrow screens. Keep the notebook cards, folder tree and creation button outside this redesign.
