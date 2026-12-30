@@ -1,6 +1,4 @@
 mod backup;
-mod test_notebooks;
-
 use std::{
     collections::HashSet,
     fs::{self, File},
