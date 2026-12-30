@@ -397,6 +397,80 @@ void main() {
     WritingTool.pencil,
   ]) {
     test(
+      'connected cursive with $tool never requests erasure over ink',
+      () async {
+        final saved = <StrokeInput>[];
+        final controller = EditorController(
+          page: _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async {
+            saved.add(input);
+            return _update(input, saved.length);
+          },
+          eraseScribble: (_) => fail('Cursive sent to eraser'),
+        )..selectTool(tool);
+        addTearDown(controller.dispose);
+        const kind = PointerDeviceKind.stylus;
+        Future<void> write(List<Offset> path) async {
+          final count = saved.length;
+          controller.start(const PointerDownEvent(kind: kind), path.first);
+          for (final p in path.skip(1)) {
+            controller.move(PointerMoveEvent(kind: kind, position: p), p);
+          }
+          controller.end(const PointerUpEvent(kind: kind), path.last);
+          await Future<void>.delayed(Duration.zero);
+          expect(saved, hasLength(count + 1), reason: path.toString());
+          expect(controller.saveError, isNull);
+        }
+
+        for (final scale in [.6, 1.0, 2.0]) {
+          for (final path in const [
+            // Looped e with a rising connector.
+            [
+              Offset(0, 16),
+              Offset(10, 10),
+              Offset(8, 6),
+              Offset(3, 7),
+              Offset(1, 13),
+              Offset(5, 18),
+              Offset(12, 17),
+              Offset(19, 11),
+            ],
+            // Tall loop flowing into a second letter.
+            [
+              Offset(0, 24),
+              Offset(11, 3),
+              Offset(14, 1),
+              Offset(15, 6),
+              Offset(6, 24),
+              Offset(10, 28),
+              Offset(22, 17),
+              Offset(24, 26),
+              Offset(34, 20),
+            ],
+            // Uneven joined m and n humps.
+            [
+              Offset(0, 20),
+              Offset(6, 5),
+              Offset(8, 20),
+              Offset(16, 6),
+              Offset(19, 18),
+              Offset(26, 8),
+              Offset(28, 21),
+              Offset(39, 10),
+              Offset(42, 19),
+              Offset(49, 14),
+            ],
+          ]) {
+            Offset map(Offset p) => const Offset(50, 50) + p * scale;
+            await write([map(const Offset(0, 12)), map(const Offset(50, 12))]);
+            await write(path.map(map).toList());
+          }
+        }
+      },
+    );
+
+    test(
       'scribble with $tool resolves after queued ink and keeps misses',
       () async {
         final first = Completer<StrokeUpdate>();

@@ -29,6 +29,8 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 ## Engineering rules
 
+- All contributors must follow the app’s [English and Hebrew terminology](docs/architecture.md#ui-terminology) when adding or changing UI text, including menus, dialogs, messages, tooltips and accessibility labels. Reuse the agreed terms in both languages. When introducing a new term, add both translations to the table and update affected tests.
+
 - Keep coordinates page-relative. Paint active input immediately in Flutter, then hand off completed strokes to Rust asynchronously. Preserve update order and display the pending preview until the committed stroke can replace it.
 - Put committed editing commands, IDs, validation, and serialization in Rust. Maintain typed bridge calls and transfer incremental updates for small edits.
 - Preserve the last good notebook when writes, retries, recovery, or migration fail. Test reopening data from prior supported versions before changing the schema. Update the file-format documentation in the same change.

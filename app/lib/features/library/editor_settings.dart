@@ -7,6 +7,7 @@ import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
 import '../../rendering/ink_path.dart' show autoInk;
 import '../custom_color_picker.dart';
+import '../editor/scribble_sensitivity.dart';
 import '../text_size.dart';
 
 typedef SettingsLabel = String Function(String, String);
@@ -616,6 +617,15 @@ class EditorSettings extends StatelessWidget {
                 'קשקשו מעט על כתב היד בעט, בעט נובע או בעיפרון. הרימו את העט למחיקה.',
               ),
             ),
+            AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              alignment: Alignment.topCenter,
+              child: d.scribbleToErase
+                  ? const _SensitivitySlider()
+                  : const SizedBox.shrink(),
+            ),
             const Divider(height: 1),
             toggle(
               l('Smart highlighter', 'מדגיש חכם'),
@@ -719,6 +729,96 @@ class EditorSettings extends StatelessWidget {
           ],
         );
     }
+  }
+}
+
+class _SensitivitySlider extends StatefulWidget {
+  const _SensitivitySlider();
+
+  @override
+  State<_SensitivitySlider> createState() => _SensitivitySliderState();
+}
+
+class _SensitivitySliderState extends State<_SensitivitySlider> {
+  ScribbleSensitivity? _level;
+
+  @override
+  void initState() {
+    super.initState();
+    ScribbleSensitivity.load().then((level) {
+      if (mounted) setState(() => _level = level);
+    });
+  }
+
+  Future<void> _change(double value) async {
+    final level = ScribbleSensitivity.values[value.round()];
+    if (level == _level) return;
+    setState(() => _level = level);
+    try {
+      await level.save();
+    } catch (_) {
+      final saved = await ScribbleSensitivity.load();
+      if (!mounted || _level != level) return;
+      setState(() => _level = saved);
+      final he = Localizations.localeOf(context).languageCode == 'he';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            he ? 'שמירת הרגישות נכשלה' : 'Could not save sensitivity',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final he = Localizations.localeOf(context).languageCode == 'he';
+    final labels = he
+        ? ['נמוכה', 'בינונית', 'גבוהה']
+        : ['Low', 'Medium', 'High'];
+    final title = he ? 'רגישות' : 'Sensitivity';
+    final index = (_level ?? ScribbleSensitivity.medium).index;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        children: [
+          Text(title, style: Theme.of(context).textTheme.labelLarge),
+          Semantics(
+            label: title,
+            child: Slider(
+              value: index.toDouble(),
+              max: 2,
+              divisions: 2,
+              label: labels[index],
+              semanticFormatterCallback: (v) => labels[v.round()],
+              onChanged: _level == null ? null : _change,
+            ),
+          ),
+          Row(
+            children: [
+              for (final (i, label) in labels.indexed)
+                Expanded(
+                  child: Text(
+                    label,
+                    textAlign: [
+                      TextAlign.start,
+                      TextAlign.center,
+                      TextAlign.end,
+                    ][i],
+                    style: i == index
+                        ? TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.primary,
+                          )
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

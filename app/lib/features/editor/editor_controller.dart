@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
 import 'eraser_preview.dart';
+import 'scribble_sensitivity.dart';
 import 'stroke_capture.dart';
 import 'shape_correction.dart';
 import 'text_line_snap.dart';
@@ -62,6 +63,7 @@ class EditorController extends ChangeNotifier {
     this.leftHanded = false,
     this.fingerDrawing = false,
     this.editorDefaults,
+    this.scribbleSensitivity = ScribbleSensitivity.medium,
     List<ToolPresets> presets = const [],
     List<ToolSelection> toolSelections = const [],
     this.onToolPreferencesChanged,
@@ -397,6 +399,7 @@ class EditorController extends ChangeNotifier {
   Object? editError;
   final bool fingerDrawing;
   final EditorDefaults? editorDefaults;
+  final ScribbleSensitivity scribbleSensitivity;
   bool pageDurabilityWarning = false;
   bool saving = false;
   bool reopening = false;
@@ -924,7 +927,7 @@ class EditorController extends ChangeNotifier {
               scribble != null &&
                   (editorDefaults?.scribbleToErase ?? true) &&
                   committed.value.isNotEmpty
-              ? pending.scribbleSweep()
+              ? pending.scribbleSweep(scribbleSensitivity)
               : null;
           if (sweep != null) {
             final update = await scribble!(sweep);

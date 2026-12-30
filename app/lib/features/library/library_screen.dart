@@ -16,6 +16,7 @@ import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
 import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
+import '../editor/scribble_sensitivity.dart';
 import '../editor/editor_screen.dart';
 import '../editor/loading_page.dart';
 import 'library_dialogs.dart';
@@ -625,6 +626,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ? await session.loadPage(pageId: remembered)
             : await session.loadSnapshot();
         if (!mounted || !route.isActive) return;
+        final sensitivity = await ScribbleSensitivity.load();
+        if (!mounted || !route.isActive) return;
         final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted || !route.isActive) return;
         try {
@@ -641,6 +644,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
           editorDefaults: defaults,
+          scribbleSensitivity: sensitivity,
           presets: preferences.presets,
           toolSelections: preferences.toolSelections,
           onToolPreferencesChanged: (selection, preset) {
