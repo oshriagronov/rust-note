@@ -1546,6 +1546,7 @@ void main() {
     );
     final canvasTitle = defaultEditor.noteTitle(tester.element(canvas));
     await _tap(tester, canvas);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
     await _waitFor(tester, _canvas);
     _expectPageActions(tester, canvas: true);
     final controller = tester.widget<EditorScreen>(_editor).controller;
@@ -5334,6 +5335,7 @@ void main() {
     expect(find.text('Rust Note'), findsNothing);
     await _tap(tester, _enabledNewNotebook());
     await _tap(tester, find.text('Create Note'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
     await _waitFor(tester, _canvas);
     final first = tester.widget<EditorScreen>(_editor).controller;
     expect(first.infiniteCanvas, isFalse);
@@ -5832,6 +5834,15 @@ void main() {
       await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(tester, _enabledNewNotebook());
       await _tap(tester, find.text('Create Note'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ),
+        'Fluid dynamics',
+      );
+      await _tap(tester, find.byTooltip('Waves'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
       await _waitFor(tester, _canvas);
       final folderTitle = tester
           .widget<EditorScreen>(_editor)
@@ -5839,6 +5850,7 @@ void main() {
           .page
           .title;
       await _returnToLibrary(tester);
+      expect(folderTitle, 'Fluid dynamics');
       await _waitFor(tester, find.text(folderTitle));
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
@@ -5960,6 +5972,7 @@ void main() {
       expect(defaults.fontColors, [0x123456]);
       await _tap(tester, _enabledNewNotebook());
       await _tap(tester, find.text('Create Note'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
       await _waitFor(tester, _canvas);
       final journal = tester.widget<EditorScreen>(_editor).controller;
       expect(journal.page.title, defaults.title);
@@ -6051,6 +6064,7 @@ void main() {
       expect(note, findsNothing);
       await _tap(tester, _enabledNewNotebook('מחברת חדשה'));
       await _tap(tester, canvasAction);
+      await _tap(tester, find.widgetWithText(FilledButton, 'יצירה'));
       await _waitFor(tester, _canvas);
       final board = tester.widget<EditorScreen>(_editor).controller;
       expect(board.infiniteCanvas, isTrue);
