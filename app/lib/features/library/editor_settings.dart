@@ -301,7 +301,7 @@ class EditorSettings extends StatelessWidget {
             tooltip: l('Custom color', 'צבע מותאם אישית'),
             icon: const Icon(Icons.add_circle_outline),
             onPressed: () async {
-              final rgb = await showLibraryDialog<int>(
+              final rgb = await showAppDialog<int>(
                 context: context,
                 builder: (context) => Dialog(
                   constraints: const BoxConstraints(maxWidth: 440),

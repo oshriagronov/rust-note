@@ -171,6 +171,7 @@ Future<int?> pickTextColor(
   EditorLabel label,
   int selected,
 ) => showAppDialog<int>(
+  rounded: false,
   context: context,
   builder: (ctx) => Dialog(
     child: ConstrainedBox(

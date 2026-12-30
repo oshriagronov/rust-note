@@ -412,23 +412,43 @@ class _PageBrowserState extends State<PageBrowser> {
         icon: const Icon(Icons.more_vert_rounded),
         position: PopupMenuPosition.under,
         onSelected: (action) => _action(id, number, action),
+        maxWidth: compactMenuWidth,
         itemBuilder: (_) => [
-          popupAction(PageAction.add, label('Add page', 'הוספת עמוד')),
-          popupAction(PageAction.duplicate, label('Duplicate', 'שכפול')),
-          popupAction(
+          menuAction(
+            PageAction.add,
+            label('Add page', 'הוספת עמוד'),
+            MenuGlyph.addPage,
+          ),
+          menuAction(
+            PageAction.duplicate,
+            label('Duplicate', 'שכפול'),
+            MenuGlyph.duplicate,
+          ),
+          menuAction(
             PageAction.move,
             label('Move page', 'העברת עמוד'),
+            MenuGlyph.movePage,
+            opensPicker: true,
             enabled: controller.pageCount > 1,
           ),
-          popupAction(
+          menuAction(
             PageAction.setTemplate,
             label('Set template', 'הגדרת תבנית'),
+            MenuGlyph.template,
+            opensPicker: true,
           ),
-          popupAction(PageAction.clear, label('Clear page', 'ניקוי עמוד')),
-          popupDivider,
-          popupAction(
+          actionDivider,
+          menuAction(
+            PageAction.clear,
+            label('Clear page', 'ניקוי עמוד'),
+            MenuGlyph.clear,
+            destructive: true,
+          ),
+          menuAction(
             PageAction.delete,
             label('Delete', 'מחיקה'),
+            MenuGlyph.delete,
+            destructive: true,
             enabled: controller.pageCount > 1,
           ),
         ],

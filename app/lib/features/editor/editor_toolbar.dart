@@ -160,14 +160,17 @@ class EditorToolbar extends StatelessWidget {
             ),
           ],
           if (controller.commitImage != null)
-            _PhotoButton(
-              label: label,
-              style: onPhotoSelected != null && controller.pageReady
-                  ? stable
-                  : null,
-              onSelected: controller.canReopen && controller.pageReady
-                  ? onPhotoSelected
-                  : null,
+            Theme(
+              data: roundedPopupTheme(Theme.of(context)),
+              child: _PhotoButton(
+                label: label,
+                style: onPhotoSelected != null && controller.pageReady
+                    ? stable
+                    : null,
+                onSelected: controller.canReopen && controller.pageReady
+                    ? onPhotoSelected
+                    : null,
+              ),
             ),
         ],
       ),
@@ -1274,16 +1277,23 @@ class _PhotoButtonState extends State<_PhotoButton> {
         context: context,
         position: PopupMenuPosition.under,
         offset: const Offset(0, 10),
+        maxWidth: compactMenuWidth,
         items: [
-          popupAction(
+          menuAction(
             PhotoSource.files,
-            label('From your files', 'מהקבצים שלך'),
+            label('Files', 'קבצים'),
+            MenuGlyph.files,
           ),
-          popupAction(
+          menuAction(
             PhotoSource.gallery,
-            label('From your photos', 'מהתמונות שלך'),
+            label('Photos', 'תמונות'),
+            MenuGlyph.photos,
           ),
-          popupAction(PhotoSource.camera, label('Take a photo', 'צילום תמונה')),
+          menuAction(
+            PhotoSource.camera,
+            label('Take a photo', 'צילום תמונה'),
+            MenuGlyph.camera,
+          ),
         ],
       );
       if (mounted && result != null) widget.onSelected?.call(result);

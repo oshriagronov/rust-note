@@ -89,35 +89,35 @@ class LibrarySidebar extends StatelessWidget {
     ) async {
       final action = await showAppMenu<_FolderAction>(
         context: rowContext,
-        maxWidth: libraryMenuWidth,
+        maxWidth: wideMenuWidth,
         items: [
-          libraryAction(
+          menuAction(
             _FolderAction.newFolder,
             label('Create folder', 'יצירת תיקייה'),
-            LibraryGlyph.createFolder,
+            MenuGlyph.createFolder,
           ),
-          libraryDivider,
-          libraryAction(
+          actionDivider,
+          menuAction(
             _FolderAction.edit,
             label('Edit', 'עריכה'),
-            LibraryGlyph.edit,
+            MenuGlyph.edit,
           ),
-          libraryAction(
+          menuAction(
             _FolderAction.rename,
             label('Rename', 'שינוי שם'),
-            LibraryGlyph.rename,
+            MenuGlyph.rename,
           ),
-          libraryAction(
+          menuAction(
             _FolderAction.move,
             label('Move folder', 'העברת תיקייה'),
-            LibraryGlyph.move,
+            MenuGlyph.move,
             opensPicker: true,
           ),
-          libraryDivider,
-          libraryAction(
+          actionDivider,
+          menuAction(
             _FolderAction.delete,
             label('Delete', 'מחיקה'),
-            LibraryGlyph.delete,
+            MenuGlyph.delete,
             destructive: true,
           ),
         ],

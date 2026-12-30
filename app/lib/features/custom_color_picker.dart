@@ -15,10 +15,10 @@ Future<void> showDeleteColorMenu(
     offset: const Offset(0, 10),
     items: [
       if (library)
-        libraryAction(
+        menuAction(
           true,
           label('Delete color', 'מחיקת צבע'),
-          LibraryGlyph.delete,
+          MenuGlyph.delete,
           destructive: true,
         )
       else

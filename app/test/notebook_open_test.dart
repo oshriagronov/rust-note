@@ -250,8 +250,8 @@ void main() {
               .getCenter(
                 find.byWidgetPredicate(
                   (widget) =>
-                      widget is LibraryActionIcon &&
-                      widget.glyph == LibraryGlyph.rename,
+                      widget is MenuActionIcon &&
+                      widget.glyph == MenuGlyph.rename,
                 ),
               )
               .dx,

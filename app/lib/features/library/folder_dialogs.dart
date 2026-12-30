@@ -87,7 +87,7 @@ Future<NameEdit?> folderDialog(
   required bool nested,
   bool renameOnly = false,
   VoidCallback? onDelete,
-}) => showLibraryDialog<NameEdit>(
+}) => showAppDialog<NameEdit>(
   context: context,
   builder: (context) => renameOnly
       ? _NameDialog(
@@ -400,7 +400,7 @@ Future<({String? folder})?> moveDestinationDialog(
   required String? current,
   String? movingFolderId,
   required Future<List<LibraryFolder>> Function() createFolder,
-}) => showLibraryDialog<({String? folder})>(
+}) => showAppDialog<({String? folder})>(
   context: context,
   builder: (_) => _DestinationPicker(
     current: current,

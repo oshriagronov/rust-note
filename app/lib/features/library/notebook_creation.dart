@@ -29,30 +29,30 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
         child: Align(
           alignment: Alignment.bottomRight,
           child: Theme(
-            data: libraryPopupTheme(Theme.of(context)),
+            data: roundedPopupTheme(Theme.of(context)),
             child: SizedBox(
               width: 252,
               child: AppMenuSurface(
                 items: [
-                  libraryAction(
+                  menuAction(
                     CreationAction.importFile,
                     libraryLabel(context, 'Import', 'ייבוא'),
-                    LibraryGlyph.importFile,
+                    MenuGlyph.importFile,
                   ),
-                  libraryAction(
+                  menuAction(
                     CreationAction.canvas,
                     libraryLabel(context, 'Canvas', 'קנבס'),
-                    LibraryGlyph.canvas,
+                    MenuGlyph.canvas,
                     semanticsLabel: libraryLabel(
                       context,
                       'Create infinite canvas',
                       'יצירת קנבס אינסופי',
                     ),
                   ),
-                  libraryAction(
+                  menuAction(
                     CreationAction.pages,
                     libraryLabel(context, 'Notebook', 'מחברת'),
-                    LibraryGlyph.notebook,
+                    MenuGlyph.notebook,
                     semanticsLabel: libraryLabel(
                       context,
                       'Create notebook',

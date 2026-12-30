@@ -6,6 +6,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/editor/editor_controller.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
+import 'package:rust_note/popup_menu.dart';
 
 class TestPicker extends ImagePickerPlatform {
   final sources = <ImageSource>[];
@@ -64,13 +65,22 @@ void main() {
       );
       await tester.tap(find.byTooltip('Add photo'));
       await tester.pumpAndSettle();
-      final rows = ['From your files', 'From your photos', 'Take a photo'];
+      final menu = find.byType(PopupSurface);
+      expect(tester.getSize(menu).width, 340);
+      expect(
+        (Theme.of(tester.element(menu)).popupMenuTheme.shape!
+                as RoundedRectangleBorder)
+            .borderRadius,
+        BorderRadius.circular(22),
+      );
+      expect(find.byType(MenuActionIcon), findsNWidgets(3));
+      final rows = ['Files', 'Photos', 'Take a photo'];
       expect(find.text('Import PDF or PowerPoint'), findsNothing);
       final positions = rows
           .map((title) => tester.getCenter(find.text(title)).dy)
           .toList();
       expect(positions, orderedEquals(positions.toList()..sort()));
-      await tester.tap(find.text('From your photos'));
+      await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();
       expect(picker.sources, [ImageSource.gallery]);
       expect(center?.x, closeTo(384, .01));

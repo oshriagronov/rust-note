@@ -89,7 +89,7 @@ Use lightweight outline icons with a 1.5 stroke, round caps and joins, and the c
 
 - Use a fluid 12-column grid for Library and Settings. At 1024 × 768 and 1280 × 800, allow 260 for an open navigation rail and 28 outer margins. Let the editor fill the viewport. Adapt to portrait, split screens and large text.
 - Space elements in steps of 4. Use 8 between related controls, 16 within groups, 24 or 32 between groups and 48 between sections. Component-specific dimensions below take precedence.
-- Use radii of 6 for small details, 10 by default, 12 for cards and sidebar rows, 16 for settings groups and 24 for large rounded panels. Round search fields, floating toolbars and folder badges fully. Use 22 for library and Settings popups. Keep editor popup frames square.
+- Use radii of 6 for small details, 10 by default, 12 for cards and sidebar rows, 16 for settings groups and 24 for large rounded panels. Round search fields, floating toolbars and folder badges fully. Use 22 for library, Settings and notebook management popups. Drawing tools retain their own surfaces.
 - Separate the background, groups and cards with surface, low and lowest container tones and subtle 1-pixel outlines. Reserve a soft shadow for floating toolbars and the library plus, with a vertical offset of 4, blur 20 and 6% black. Menus, dialogs and segmented controls retain their own elevation.
 - Mirror navigation, alignment and directional icons in Hebrew. Preserve physical control sides, page coordinates, drawing angles and artwork. Support bidirectional text.
 
@@ -116,17 +116,19 @@ Use [popup_menu.dart](../app/lib/popup_menu.dart) for the theme, anchoring, layo
 | --- | --- |
 | Button menu or anchored long press | `AppMenuButton` or `showAppMenu` |
 | Settings choice | `PopupChoice` where applicable, with the current selection visible |
-| Library and Settings dialogs including rename, deletion, folder editing, destinations and custom colors | `showLibraryDialog` |
+| Library and Settings dialogs including rename, deletion, folder editing, destinations and custom colors | `showAppDialog` |
 | Non-tool editor dialogs including Pages, Templates, page actions and Share | `showAppDialog` |
 | Custom panel | `showFadingPopup` and `PopupSurface` for the shared frame |
 | Drawing tool color, width and line-style panels | Dedicated visual controls and surfaces with the shared fade |
 
 - Fade the entire panel at its final size in **160 ms**. Use `popupDuration` for zero duration with reduced motion. Avoid unfolding, scaling and staggered rows. Keep the menu on screen and mirror alignment in Hebrew.
-- **Library and Settings.** Use `libraryPopupTheme` for a 22 radius, a 0.8 outline at 12% foreground, elevation 8 and a soft shadow. Follow the selected palette. Use 9 vertical menu padding. Preserve check marks in sort and settings choices.
-- **Action rows.** Use `libraryAction` with [22-pixel outline icons](../app/lib/library_action_icon.dart), a 15 gap, regular 18 labels, 24 horizontal padding and at least 52 height. Cap notebook menus at 340 and folder menus at 420. Mirror the trailing chevron for a destination picker. Use `libraryDivider` before destructive actions and the error color for both icon and label. Show only working actions and shortcuts.
+- **Shared panels.** Use `roundedPopupTheme` for a 22 radius, a 0.8 outline at 12% foreground, elevation 8 and a soft shadow. Follow the selected palette. Use 9 vertical menu padding. Preserve check marks in sort and settings choices.
+- **Action rows.** Use `menuAction` with [22-pixel outline icons](../app/lib/menu_action_icon.dart), a 15 gap, regular 18 labels, 24 horizontal padding and at least 52 height. Cap notebook, page and photo menus at 340 and folder menus at 420. Mirror the trailing chevron for a destination picker. Use `actionDivider` before destructive actions and the error color for both icon and label. Show only working actions and shortcuts.
 - **Notebook menu.** Order **Rename**, **Move to folder**, **Add to favorites** or **Remove from favorites**, then **Move to trash** below the divider. Keep the confirmation and recovery through Recently deleted.
 - **Folder long press.** Group **Create folder**, then **Edit**, **Rename** and **Move folder**, then **Delete** alone. Keep both dividers and the named confirmation.
-- **Editor.** Retain square frames, thin neutral outlines, elevation 3, no tint and 8 vertical menu padding. Use `popupAction` for text-only rows with regular 16 labels, minimum height 52 and 24 horizontal padding. Use `popupDivider` between groups. Keep disabled menu labels at 38% opacity.
+- **Notebook dialogs.** Use the shared rounded frame for Share, page range, Pages, Templates, page destinations and confirmations. Keep the content layouts and tablet grids. In page menus, group Clear page and Delete below the divider. Keep disabled actions visible at 38% opacity.
+- **Editor plus.** Offer **Files**, **Photos** and **Take a photo** with outline icons. Files selects an image. Document import stays in the library.
+- **Drawing controls.** Keep dedicated tool surfaces, including the text color picker (`rounded: false`). Use `popupAction` and `popupDivider` for plain tool menus.
 
 ## Library and folders
 

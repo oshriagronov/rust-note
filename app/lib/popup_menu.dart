@@ -3,9 +3,9 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'library_action_icon.dart';
+import 'menu_action_icon.dart';
 
-export 'library_action_icon.dart' show LibraryGlyph, LibraryActionIcon;
+export 'menu_action_icon.dart' show MenuGlyph, MenuActionIcon;
 
 ColorScheme appColors(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -58,8 +58,8 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   );
 }
 
-/// Scoped to Library and Settings. Editor routes retain the app defaults.
-ThemeData libraryPopupTheme(ThemeData theme) {
+/// Shared by the library, Settings and notebook management surfaces.
+ThemeData roundedPopupTheme(ThemeData theme) {
   final colors = theme.colorScheme;
   final menu = theme.popupMenuTheme;
   return theme.copyWith(
@@ -80,42 +80,42 @@ ThemeData libraryPopupTheme(ThemeData theme) {
   );
 }
 
-Future<T?> showLibraryDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-}) => showAppDialog<T>(context: context, library: true, builder: builder);
-
-const libraryMenuWidth = 420.0;
-const libraryDivider = PopupMenuDivider(
+const compactMenuWidth = 340.0;
+const wideMenuWidth = 420.0;
+const actionDivider = PopupMenuDivider(
   height: 16,
   thickness: .8,
   indent: 9,
   endIndent: 9,
 );
 
-PopupMenuItem<T> libraryAction<T>(
+PopupMenuItem<T> menuAction<T>(
   T value,
   String title,
-  LibraryGlyph icon, {
+  MenuGlyph icon, {
+  bool enabled = true,
   bool destructive = false,
   bool opensPicker = false,
   String? semanticsLabel,
 }) => PopupMenuItem<T>(
   value: value,
+  enabled: enabled,
   height: popupRowHeight,
   padding: popupRowPadding,
   child: Builder(
     builder: (context) {
       final colors = Theme.of(context).colorScheme;
-      final ink = destructive ? colors.error : colors.onSurface;
+      final ink = !enabled
+          ? colors.onSurface.withValues(alpha: .38)
+          : destructive
+          ? colors.error
+          : colors.onSurface;
+      final detail = enabled ? colors.onSurfaceVariant : ink;
       return SizedBox(
-        width: libraryMenuWidth - popupRowPadding.horizontal,
+        width: wideMenuWidth - popupRowPadding.horizontal,
         child: Row(
           children: [
-            LibraryActionIcon(
-              icon,
-              destructive ? ink : colors.onSurfaceVariant,
-            ),
+            MenuActionIcon(icon, destructive ? ink : detail),
             const SizedBox(width: 15),
             Expanded(
               child: Text(
@@ -130,11 +130,7 @@ PopupMenuItem<T> libraryAction<T>(
             ),
             if (opensPicker) ...[
               const SizedBox(width: 12),
-              Icon(
-                Icons.chevron_right,
-                size: 21,
-                color: colors.onSurfaceVariant,
-              ),
+              Icon(Icons.chevron_right, size: 21, color: detail),
             ],
           ],
         ),
@@ -256,14 +252,14 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-  bool library = false,
+  bool rounded = true,
 }) => showFadingPopup<T>(
   context: context,
   dialog: true,
   barrierDismissible: barrierDismissible,
   builder: (context) {
-    final theme = library
-        ? libraryPopupTheme(Theme.of(context))
+    final theme = rounded
+        ? roundedPopupTheme(Theme.of(context))
         : Theme.of(context);
     final menu = theme.popupMenuTheme;
     final dialog = DialogTheme(
@@ -276,7 +272,7 @@ Future<T?> showAppDialog<T>({
       ),
       child: Builder(builder: builder),
     );
-    return library ? Theme(data: theme, child: dialog) : dialog;
+    return rounded ? Theme(data: theme, child: dialog) : dialog;
   },
 );
 

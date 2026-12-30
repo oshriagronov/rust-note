@@ -995,6 +995,9 @@ void main() {
       ],
       commitStroke: (input) async => _update(input, 1),
       reopenPage: () async => _blankPage,
+      managePage: ({required pageId, required action, destination, paper}) =>
+          fail('unexpected page edit'),
+      setPaper: (_) => fail('unexpected paper change'),
       loadPagePreview: (id) {
         requests.add(id);
         return preview.future;
@@ -1013,6 +1016,16 @@ void main() {
       await tester.pump();
     }
     expect(requests, [2]);
+    await tester.tap(find.byTooltip('Paper template'));
+    await tester.pumpAndSettle();
+    expect(
+      (DialogTheme.of(tester.element(find.text('Templates'))).shape!
+              as RoundedRectangleBorder)
+          .borderRadius,
+      BorderRadius.circular(22),
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Pages'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
@@ -1034,6 +1047,12 @@ void main() {
     }
     void expectReady() {
       expect(browser, findsOneWidget);
+      expect(
+        (DialogTheme.of(tester.element(browser)).shape!
+                as RoundedRectangleBorder)
+            .borderRadius,
+        BorderRadius.circular(22),
+      );
       final tiles = tester.widgetList<RawImage>(
         find.descendant(of: browser, matching: find.byType(RawImage)),
       );
@@ -1049,6 +1068,12 @@ void main() {
     }
 
     expectReady();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Page 1 options'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuActionIcon), findsNWidgets(6));
+    expect(tester.getSize(find.byType(PopupSurface)).width, compactMenuWidth);
+    await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close pages'));
     await tester.pumpAndSettle();
@@ -1143,11 +1168,17 @@ void main() {
     final theme = DialogTheme.of(tester.element(find.byType(ShareSheet)));
     expect(
       theme.shape,
-      const RoundedRectangleBorder(side: BorderSide(color: Color(0xff737373))),
+      roundedPopupTheme(appTheme(const ColorScheme.dark()))
+          .popupMenuTheme
+          .shape,
     );
     expect(theme.backgroundColor, const Color(0xff151515));
     expect(find.text('All'), findsOneWidget);
     await tap(find.text('Page range'));
+    expect(
+      DialogTheme.of(tester.element(find.text('Deselect All'))).shape,
+      theme.shape,
+    );
     await tap(find.text('Deselect All'));
     expect(find.text('0 of 3 selected'), findsOneWidget);
     await tap(find.byType(BackButton));

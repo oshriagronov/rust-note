@@ -5073,7 +5073,7 @@ void main() {
 
       await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your photos'));
+      await _tap(tester, find.text('Photos'));
       expect(picker.sources, [ImageSource.gallery]);
       await _waitUntil(
         tester,
@@ -5245,7 +5245,7 @@ void main() {
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your photos'));
+      await _tap(tester, find.text('Photos'));
       expect(picker.sources.last, ImageSource.gallery);
       expect(controller.committed.value, hasLength(101));
 
@@ -5255,11 +5255,11 @@ void main() {
       addTearDown(() => FileSelectorPlatform.instance = originalFiles);
       await _tap(tester, find.byTooltip('Add photo'));
       expect(find.text('Import PDF or PowerPoint'), findsNothing);
-      await _tap(tester, find.text('From your files'));
+      await _tap(tester, find.text('Files'));
       expect(controller.committed.value, hasLength(101));
       files.selection = photo;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your files'));
+      await _tap(tester, find.text('Files'));
       await _waitUntil(
         tester,
         () =>
