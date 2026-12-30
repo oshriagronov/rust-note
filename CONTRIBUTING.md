@@ -90,7 +90,13 @@ To measure a notebook filled with 256 pages and 200,000 strokes, run the `stress
 
 To measure restore separately from fixture generation, run the same release benchmark executable with `restore <scratch-directory>/dense-notebook.rustnote` under `/usr/bin/time -l` on macOS. Each invocation restores to a fresh temporary library and reports elapsed restore time. Compare the maximum resident set size across runs using the same archive.
 
-The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
+Before merging storage or PDF changes, run the full-course regression in release mode. It takes a few seconds and checks opening, page memory, undo, PDF export, backup and restore with 256 pages and 200,704 strokes.
+
+```sh
+cargo +1.99.1 test --locked --release --manifest-path rust/Cargo.toml -p notebook --lib full_course -- --ignored
+```
+
+The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. On Linux, `unshare -rm` followed by `mount -t tmpfs -o size=100m none <directory>` gives a private one without root. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
 
 ```sh
 cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml -p notebook --test backup full_volume_preserves_ink_history_and_backup_until_retry -- --ignored

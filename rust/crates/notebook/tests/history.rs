@@ -333,17 +333,13 @@ fn reopening_always_matches_the_running_session() {
             }
         }
         let shown = fingerprint(&store);
-        let backup = dir
-            .path()
-            .join("../")
-            .join(format!("rn269-{seed}-{}.rustnote", std::process::id()));
+        let support = tempfile::tempdir().unwrap();
+        let backup = support.path().join("session.rustnote");
         store.write_archive(&backup).unwrap();
         let states = walk(&mut store, 1000);
         assert_eq!(states[0], shown);
-        let support = tempfile::tempdir().unwrap();
         let library = Library::open(support.path()).unwrap();
         let id = library.restore_backup(&backup).unwrap().entry.id;
-        fs::remove_file(&backup).unwrap();
         let mut restored = library.open_notebook(&id).unwrap();
         assert_eq!(walk(&mut restored, 1000), states);
     }

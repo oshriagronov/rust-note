@@ -2,9 +2,7 @@
 
 ## Current focus
 
-**In progress** · RN-269 full-course notebook capacity and edit-history limits.
-
-**Done** · RN-233 faster page duplication.
+**Done** · RN-269 full-course notebook capacity and edit-history limits.
 
 ## Verification policy
 
@@ -28,9 +26,7 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 ## Performance
 
-| ID | Status | Work | Acceptance |
-| --- | --- | --- | --- |
-| RN-269 | In progress | Let one notebook hold a full course of handwritten notes. Today it stops accepting ink at 20,000 strokes, which can be as few as 25 dense pages, and erased strokes count. A heavily erased page can also fill its 8 MiB edit history, which blocks further erasing and even undo. Raising the numbers alone would make notebooks slow to open and use too much memory. Append edits instead of rewriting the history, store each page's strokes in one compact file, load pages only when needed, then raise the limits. Keep only the last 100 edits for undo, including after reopening, and set that number in one place so it is easy to change. Remove erased strokes from storage once undo can no longer restore them. Ship it as one file format change. Older app versions do not need to open converted notebooks. | Fill 256 pages with 200,000 strokes and verify that opening, writing, erasing, undo, PDF export and backup work without long waits or high memory use. Verify that the last 100 edits can be undone and redone after reopening, that older edits are dropped without changing the visible ink, and that changing the number in its one place is enough. Verify that a long erasing session never blocks editing or undo, that interrupted saves lose no finished strokes, that old notebooks and backups open with the same visible ink, and that older app versions refuse converted notebooks without changing them. |
+No active tasks.
 
 ## Stability & data integrity
 
@@ -159,6 +155,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-269 | Done | Let one notebook hold a full course of handwritten notes. Today it stops accepting ink at 20,000 strokes, which can be as few as 25 dense pages, and erased strokes count. A heavily erased page can also fill its 8 MiB edit history, which blocks further erasing and even undo. Raising the numbers alone would make notebooks slow to open and use too much memory. Append edits instead of rewriting the history, store each page's strokes in one compact file, load pages only when needed, then raise the limits. Keep only the last 100 edits for undo, including after reopening, and set that number in one place so it is easy to change. Remove erased strokes from storage once undo can no longer restore them. Ship it as one file format change. Older app versions do not need to open converted notebooks. | Fill 256 pages with 200,000 strokes and verify that opening, writing, erasing, undo, PDF export and backup work without long waits or high memory use. Verify that the last 100 edits can be undone and redone after reopening, that older edits are dropped without changing the visible ink, and that changing the number in its one place is enough. Verify that a long erasing session never blocks editing or undo, that interrupted saves lose no finished strokes, that old notebooks and backups open with the same visible ink, and that older app versions refuse converted notebooks without changing them. [Verification](#rn-269-full-course-notebooks). |
 | RN-233 | Done | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and per-element undo and redo on the shared notebook history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. [Host results](#rn-233-faster-page-duplication). |
 | RN-267 | Done | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, and similar heavy use. [Findings and verification](#rn-267-stress-testing) | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
 | RN-243 | Done | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. [Verification](#rn-243-dense-handwriting-scrolling) |
@@ -193,6 +190,30 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-269 full-course notebooks
+
+Format version 3 keeps each page in one append-only file, loads pages on demand and keeps the last 100 edits for undo, set by `UNDO_LIMIT`. [File format](file-format.md)
+
+The `stress` benchmark filled 256 pages with 200,000 strokes on an x86-64 Linux PC in release mode, using memory-backed storage. Version 0.46.1 stopped at 20,000 strokes on 26 pages, so its figures describe that smaller notebook.
+
+| Operation | 0.46.1, 20,000 strokes | RN-269, 200,000 strokes |
+| --- | --- | --- |
+| Open | 290 ms | 0.9 ms |
+| Erase, median | 0.36 ms | 0.13 ms |
+| Undo, median | 0.47 ms | 0.005 ms |
+| Export PDF | 1.22 s | 1.33 s |
+| Back up | 663 ms | 856 ms |
+| Restore | 486 ms | 669 ms |
+| Peak memory | 172 MB | 294 MB |
+
+On an NVMe disk, the median time to save a stroke fell from 9.7 ms to 4.7 ms.
+
+Rust workspace and Flutter host tests, formatting, Clippy, Flutter analysis, the storage benchmarks and the disk-full test passed. Regression checks cover undo and redo of the last 100 edits across pages after reopening, removal of erased ink, long erasing sessions, random editing with the app stopped at any point, interrupted saves, moves and conversion, pages leaving memory, and notebooks and backups written by 0.46.1. The undo checks also passed with `UNDO_LIMIT` set to 17. Version 0.46.1 refused a converted notebook and a new backup without changing any file.
+
+The acceptance list passed on a physical iPad with a test build holding a 256-page notebook of 200,704 strokes. Its model and timings were not recorded. The Android APK was built but not run by the author. The Android emulator and iPad simulator were skipped.
+
+Duplicating a page counts every copied element as one edit, so a page with 100 or more elements fills the undo history. Erased strokes count toward the 250,000-stroke limit until undo can no longer restore them.
 
 ### RN-233 faster page duplication
 

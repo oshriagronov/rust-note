@@ -1742,3 +1742,158 @@ fn publish_with(
     .map_err(|error| error.error)?;
     Ok(parent.sync_all().is_ok())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ink::{Brush, LineStyle};
+
+    const PEN: Style = Style {
+        width: 2.4,
+        rgb: 0x292842,
+        opacity: 1.0,
+        brush: Brush::Pen,
+        line_style: LineStyle::Variable,
+    };
+
+    fn letter(index: u32) -> Vec<Sample> {
+        let x = 40.0 + f64::from(index % 28) * 24.0;
+        let y = 112.0 + f64::from(index / 28 % 28) * 32.0;
+        (0..36)
+            .map(|step| {
+                let t = f64::from(step) / 35.0;
+                Sample {
+                    x: x + 17.0 * t,
+                    y: y + 7.0 * (t * 8.0 + f64::from(index)).sin(),
+                    pressure: 0.35 + 0.3 * (t * 3.0).sin(),
+                    time_ms: step * 8,
+                    tilt: Some(0.6),
+                    orientation: Some(0.3),
+                }
+            })
+            .collect()
+    }
+
+    fn visible(store: &Store) -> Vec<usize> {
+        let pages = store.manifest.pages.iter();
+        pages
+            .map(|page| store.page(page.id).unwrap().visible_strokes().count())
+            .collect()
+    }
+
+    fn loaded(store: &Store) -> usize {
+        let slots = store.slots.iter();
+        slots.filter(|slot| slot.data().is_some()).count()
+    }
+
+    #[test]
+    fn edits_and_undo_work_while_pages_leave_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+        store.add_page().unwrap();
+        store.add_page().unwrap();
+        let mut states = vec![visible(&store)];
+        for index in 0..60 {
+            let page = index % 3 + 1;
+            store.unload(0);
+            // Empty pages take no memory, so they can stay.
+            assert!(index < 3 || loaded(&store) <= 1);
+            if index % 10 == 9 {
+                let ids = store.page(page).unwrap();
+                let ids = ids.visible_strokes().map(|stroke| stroke.id).collect();
+                store.unload(0);
+                store
+                    .transfer_selection(page, page % 3 + 1, ids, [380.0, 500.0])
+                    .unwrap();
+            } else {
+                store.commit_on_page(page, PEN, letter(index)).unwrap();
+            }
+            states.push(visible(&store));
+        }
+        for reopen in [false, true] {
+            if reopen {
+                drop(store);
+                store = Store::open(dir.path()).unwrap();
+                assert_eq!(loaded(&store), 0, "the index avoids reading pages");
+            }
+            for state in states.iter().rev().skip(1) {
+                store.unload(0);
+                store.step_history(1, false).unwrap();
+                assert_eq!(visible(&store), *state);
+            }
+            for state in &states[1..] {
+                store.unload(0);
+                store.step_history(1, true).unwrap();
+                assert_eq!(visible(&store), *state);
+            }
+        }
+    }
+
+    /// Too slow without optimization, so CONTRIBUTING.md lists it separately.
+    #[test]
+    #[ignore = "run with --release before merging storage or PDF changes"]
+    fn a_full_course_opens_edits_exports_and_restores() {
+        const PER_PAGE: u32 = 784;
+        let support = tempfile::tempdir().unwrap();
+        let directory = support.path().join("course");
+        fs::create_dir(&directory).unwrap();
+        let mut manifest = Manifest::default();
+        let first = manifest.pages[0].clone();
+        manifest.pages = (1..=MAX_PAGES as u32)
+            .map(|id| Page {
+                id,
+                ..first.clone()
+            })
+            .collect();
+        for page in &manifest.pages {
+            let mut data = PageData::default();
+            for index in 0..PER_PAGE {
+                data.append(Stroke {
+                    id: index + 1,
+                    history_sequence: 0,
+                    style: PEN,
+                    samples: letter(index + page.id),
+                    shape: None,
+                    media: None,
+                });
+            }
+            stage_page(&directory, page, &data).unwrap();
+        }
+        write_manifest(&directory, &manifest, false).unwrap();
+        drop(Store::open(&directory).unwrap());
+
+        let mut store = Store::open(&directory).unwrap();
+        assert_eq!(loaded(&store), 0);
+        let strokes = PER_PAGE as usize;
+        assert_eq!(visible(&store), vec![strokes; MAX_PAGES]);
+        assert!(loaded(&store) < MAX_PAGES / 2, "pages stay in memory");
+        // Twenty edits more than undo keeps, spread over every page.
+        let edits = UNDO_LIMIT as u32 + 20;
+        for index in 0..edits {
+            let page = index * 37 % MAX_PAGES as u32 + 1;
+            store.commit_on_page(page, PEN, letter(index)).unwrap();
+        }
+        drop(store);
+        let mut store = Store::open(&directory).unwrap();
+        for redo in [false, true] {
+            for _ in 0..UNDO_LIMIT {
+                store.step_history(1, redo).unwrap();
+            }
+            let (_, undo, can_redo) = store.edit_state(1).unwrap();
+            assert_eq!((undo, can_redo), (redo, !redo));
+            let kept = if redo { edits as usize } else { 20 };
+            let total: usize = visible(&store).iter().sum();
+            assert_eq!(total, strokes * MAX_PAGES + kept);
+        }
+        let pdf = crate::pdf::export(&store, None).unwrap();
+        assert!(pdf.len() < 200 * 1024 * 1024, "{} bytes", pdf.len());
+        let backup = support.path().join("course.rustnote");
+        store.write_archive(&backup).unwrap();
+        let library = crate::library::Library::open(support.path()).unwrap();
+        let id = library.restore_backup(&backup).unwrap().entry.id;
+        assert_eq!(
+            visible(&library.open_notebook(&id).unwrap()),
+            visible(&store)
+        );
+    }
+}

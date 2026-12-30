@@ -208,6 +208,53 @@ fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
     assert!(page.contains("22.831 43.500 m"));
 }
 
+/// Outlining every sample made a full course too large to export.
+#[test]
+fn pdf_draws_pressure_as_few_lines_with_the_right_width() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut store = Store::create(temporary.path(), &Manifest::default()).unwrap();
+    let samples: Vec<_> = (0..200)
+        .map(|index| Sample {
+            pressure: 0.5 + 0.5 * (f64::from(index) / 40.0).sin(),
+            ..sample(50.0 + f64::from(index) * 3.0, 100.0, index)
+        })
+        .collect();
+    store.commit(PEN, samples).unwrap();
+    let view = store.page(1).unwrap();
+    let path = view.render(view.visible_strokes().next().unwrap()).paths[0].clone();
+
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let [page] = pdf_page_streams(&pdf).try_into().unwrap();
+    let (mut width, mut lines, mut drawn) = (0.0, 0, Vec::new());
+    for line in page.lines() {
+        let words: Vec<_> = line.split(' ').collect();
+        match words[..] {
+            [first, "w", x, _, "m"] => {
+                width = first.parse::<f64>().unwrap();
+                lines += 1;
+                drawn.push((x.parse::<f64>().unwrap(), width));
+            }
+            [x, _, "l"] if lines > 0 => drawn.push((x.parse().unwrap(), width)),
+            _ => {}
+        }
+    }
+    assert!(lines > 10, "the width follows the pressure");
+    assert!(page.len() < 200 * 40, "{} bytes", page.len());
+    for point in &path {
+        let widths: Vec<_> = drawn
+            .iter()
+            .filter(|(x, _)| (x - point.x).abs() < 0.001)
+            .collect();
+        assert!(!widths.is_empty(), "{point:?} is missing");
+        for (_, width) in widths {
+            assert!(
+                (width / 2.0 - point.radius).abs() < 0.021,
+                "{point:?} {width}"
+            );
+        }
+    }
+}
+
 #[test]
 fn pdf_exports_only_the_selected_page_or_all_pages_in_order() {
     let temporary = tempfile::tempdir().unwrap();
