@@ -55,7 +55,7 @@ class _Library extends Fake implements NotebookLibrary {
 void main() {
   for (final rtl in [false, true]) {
     testWidgets(
-      'Library search, filters, ordering and view survive layout changes rtl=$rtl',
+      'Library search, ordering and view survive layout changes rtl=$rtl',
       (tester) async {
         final lib = _Library();
         tester.view.devicePixelRatio = 1;
@@ -92,21 +92,23 @@ void main() {
         await tester.enterText(find.byType(TextField), 'math');
         await tester.pumpAndSettle();
         expect(gallery().childFolders.single.id, 'f');
-        await tap(find.text(rtl ? 'מחברת' : 'Notebook'));
-        expect(count(), '2');
+        expect(find.byType(ChoiceChip), findsNothing);
+        expect(count(), '4');
         await tap(find.byIcon(Icons.arrow_upward));
         await tap(find.text(rtl ? 'רשימה' : 'List'));
-        expect(gallery().notebooks.map((b) => b.title), ['Math B', 'Math A']);
+        expect(gallery().notebooks.map((b) => b.title), [
+          'Math canvas',
+          'Math B',
+          'Math A',
+        ]);
         expect(gallery().view, NotebookView.list);
         await tap(find.byIcon(Icons.menu_open));
         expect(find.text('Rust Note'), findsNothing);
         await tap(find.byIcon(Icons.menu));
-        expect(count(), '2');
-        await tap(find.text(rtl ? 'קנבס' : 'Canvas'));
-        expect(count(), '1');
+        expect(count(), '4');
         tester.view.physicalSize = const Size(800, 1200);
         await tester.pumpAndSettle();
-        expect(gallery().notebooks.single.infiniteCanvas, isTrue);
+        expect(gallery().notebooks.first.infiniteCanvas, isTrue);
         await tap(find.byIcon(Icons.menu));
         expect(find.text('Rust Note'), findsOneWidget);
         await tap(find.byIcon(Icons.close));

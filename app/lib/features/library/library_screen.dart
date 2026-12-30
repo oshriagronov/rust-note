@@ -25,8 +25,6 @@ import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 import 'notebook_creation.dart';
 
-enum _Kind { all, notebook, canvas }
-
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
     required this.open,
@@ -43,7 +41,6 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   final _scaffold = GlobalKey<ScaffoldState>();
-  _Kind _kind = _Kind.all;
   final _search = TextEditingController();
   final _expanded = <String>{};
   final _thumbnails = PreviewCache<(String, double), NotebookThumbnail>(
@@ -889,10 +886,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         .subtract(const Duration(days: 30))
         .millisecondsSinceEpoch;
     final books = workspace.notebooks.where((book) {
-      if (_kind != _Kind.all &&
-          book.infiniteCanvas != (_kind == _Kind.canvas)) {
-        return false;
-      }
       if (!book.title.toLowerCase().contains(query)) return false;
       if (folder != null) return book.folderId == folder.id;
       return switch (_filter) {
@@ -1026,7 +1019,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         workspace.folders
             .where(
               (folder) =>
-                  _kind == _Kind.all &&
                   (selectedFolder == null
                       ? _filter == LibraryFilter.all && query.isNotEmpty
                       : folder.parentId == selectedFolder.id) &&
@@ -1182,97 +1174,68 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ],
                           ),
                         ),
-                        _HeaderRow(
-                          leading: Row(
-                            children: [
+                        Row(
+                          children: [
+                            IconButton(
+                              tooltip: useDrawer
+                                  ? _label(
+                                      'Library navigation',
+                                      'ניווט בספרייה',
+                                    )
+                                  : showSidebar
+                                  ? _label('Hide sidebar', 'הסתרת סרגל הצד')
+                                  : _label('Show sidebar', 'הצגת סרגל הצד'),
+                              icon: showSidebar
+                                  ? Transform.flip(
+                                      flipX:
+                                          Directionality.of(context) ==
+                                          TextDirection.rtl,
+                                      child: const Icon(Icons.menu_open),
+                                    )
+                                  : const Icon(Icons.menu),
+                              onPressed: () {
+                                if (useDrawer) {
+                                  _scaffold.currentState?.openDrawer();
+                                } else {
+                                  setState(
+                                    () =>
+                                        _sidebarCollapsed = !_sidebarCollapsed,
+                                  );
+                                }
+                              },
+                            ),
+                            if (parent != null)
                               IconButton(
-                                tooltip: useDrawer
-                                    ? _label(
-                                        'Library navigation',
-                                        'ניווט בספרייה',
-                                      )
-                                    : showSidebar
-                                    ? _label('Hide sidebar', 'הסתרת סרגל הצד')
-                                    : _label('Show sidebar', 'הצגת סרגל הצד'),
-                                icon: showSidebar
-                                    ? Transform.flip(
-                                        flipX:
-                                            Directionality.of(context) ==
-                                            TextDirection.rtl,
-                                        child: const Icon(Icons.menu_open),
-                                      )
-                                    : const Icon(Icons.menu),
-                                onPressed: () {
-                                  if (useDrawer) {
-                                    _scaffold.currentState?.openDrawer();
-                                  } else {
-                                    setState(
-                                      () => _sidebarCollapsed =
-                                          !_sidebarCollapsed,
-                                    );
-                                  }
-                                },
-                              ),
-                              if (parent != null)
-                                IconButton(
-                                  tooltip: _label(
-                                    'Open parent folder',
-                                    'פתיחת תיקיית האב',
-                                  ),
-                                  icon: const BackButtonIcon(),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => openFolder(parent),
+                                tooltip: _label(
+                                  'Open parent folder',
+                                  'פתיחת תיקיית האב',
                                 ),
+                                icon: const BackButtonIcon(),
+                                onPressed: _busy
+                                    ? null
+                                    : () => openFolder(parent),
+                              ),
 
-                              Flexible(
-                                child: Text(
-                                  heading,
-                                  key: const ValueKey('library-location'),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.headlineMedium
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                            Flexible(
+                              child: Text(
+                                heading,
+                                key: const ValueKey('library-location'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.headlineMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Text(
-                                '${books.length + childFolders.length}',
-                                key: const ValueKey('library-count'),
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '${books.length + childFolders.length}',
+                              key: const ValueKey('library-count'),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
                               ),
-                            ],
-                          ),
-                          trailing: Wrap(
-                            spacing: 6,
-                            alignment: WrapAlignment.end,
-                            children: [
-                              for (final kind in _Kind.values)
-                                ChoiceChip(
-                                  showCheckmark: false,
-                                  shape: const StadiumBorder(),
-                                  selected: _kind == kind,
-                                  selectedColor: colors.onSurface,
-                                  labelStyle: TextStyle(
-                                    color: _kind == kind
-                                        ? colors.surface
-                                        : colors.onSurface,
-                                  ),
-                                  label: Text(switch (kind) {
-                                    _Kind.all => _label('All', 'הכול'),
-                                    _Kind.notebook => _label(
-                                      'Notebook',
-                                      'מחברת',
-                                    ),
-                                    _Kind.canvas => _label('Canvas', 'קנבס'),
-                                  }),
-                                  onSelected: (_) =>
-                                      setState(() => _kind = kind),
-                                ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1300,7 +1263,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             child: Padding(
                               padding: const EdgeInsets.all(24),
                               child: Text(
-                                query.isNotEmpty || _kind != _Kind.all
+                                query.isNotEmpty
                                     ? _label(
                                         selectedFolder == null
                                             ? 'No matching notebooks'
