@@ -120,9 +120,25 @@ With no release key available, the command builds a profile APK signed with the 
 adb install -r dist/device-tests/rust-note-android-arm64.apk
 ```
 
-For stress testing, add `--filled` to any of these commands, for example `./scripts/build-device.sh android --filled`. The app then adds two notebooks on its first launch: **Filled course**, with 256 pages and 200,704 strokes, and **Undo 1-120**, for counting undo steps. The packages are named `rust-note-filled-…` and use the same app ID, so back up your library before installing one over an existing copy. Deleting the notebooks is permanent. Every other build leaves this code out, and release packaging fails if the option is left on. Without a Mac, the iPad build pushes a temporary `filled/<branch>` branch to GitHub and deletes it when finished.
-
 The iOS command builds `dist/device-tests/rust-note-ipados.ipa` in release mode for standalone use on provisioned iPads. It packages the Xcode-signed application, checks its signature and requires an embedded profile with a test device. The default command builds Android first and reports a failure if the iPad build cannot finish. A package from an earlier run remains available when a build fails, so use the paths reported by the current run.
+
+#### Test apps with filled notebooks
+
+Some problems only show in a very full notebook, such as slow opening, high memory use or limits on erasing and undo. Add `--filled` to build a test app that already contains such notebooks, so anyone can check them on a real device:
+
+```sh
+./scripts/build-device.sh android --filled
+./scripts/build-device.sh ios --filled
+```
+
+The app adds two notebooks on its first launch, which takes longer than usual:
+
+- **Filled course** has 256 numbered pages and 200,704 strokes. Use it for opening, scrolling, writing, erasing, PDF export and backup.
+- **Undo 1-120** has 120 numbers added one at a time. Undo until it stops, and 1–20 should remain with the current limit of 100 edits.
+
+The packages are named `dist/device-tests/rust-note-filled-android-arm64.apk` and `rust-note-filled-ipados.ipa`. They use the same app ID and version as the normal app, so back up your library before installing one over an existing copy. Deleted notebooks do not come back.
+
+Default test packages and releases never include these notebooks. The option turns on the `filled-notebooks` Cargo feature through a temporary `app/.filled-notebooks` file, and release packaging fails if that file is left behind. Without a Mac, the iPad command pushes a temporary `filled/<branch>` branch to start the build on GitHub, then deletes it. The notebooks are defined in `rust/crates/notebook/src/library/filled_notebooks.rs`.
 
 #### iPad builds without a Mac
 
