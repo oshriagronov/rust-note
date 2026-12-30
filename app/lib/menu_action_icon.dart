@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 enum MenuGlyph {
+  paste,
   files,
   photos,
   camera,
@@ -51,6 +52,11 @@ class _Outline extends CustomPainter {
       stroke,
     );
     switch (glyph) {
+      case MenuGlyph.paste:
+        box(const Rect.fromLTRB(3, 4, 19, 21));
+        box(const Rect.fromLTRB(8, 1, 14, 6));
+        line(7, 11, 15, 11);
+        line(7, 15, 12, 15);
       case MenuGlyph.photos:
         box(const Rect.fromLTRB(1, 2, 21, 20));
         canvas.drawCircle(const Offset(7, 8), 2, stroke);

@@ -4034,6 +4034,61 @@ void main() {
     expect(controller.line, StrokeLine.dashed);
   });
 
+  testWidgets('one finger tap offers rounded Paste in every tool', (
+    tester,
+  ) async {
+    var pastes = 0;
+    final controller = EditorController(
+      page: _blankPage,
+      fingerDrawing: true,
+      pasteSelection: (point) async {
+        pastes++;
+        return EditorUpdate(
+          pageId: _blankPage.pageId,
+          removed: Uint32List(0),
+          restored: const [],
+          paper: _blankPage.paper,
+          canUndo: true,
+          canRedo: false,
+          durable: true,
+        );
+      },
+      commitStroke: (_) => fail('tap created a dot'),
+      reopenPage: () async => _blankPage,
+      hitTestLasso: (_) => fail('finger traced a lasso'),
+      transformSelection: (_, _) => fail('finger moved a selection'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final point = tester.getCenter(find.byKey(writingSurfaceKey));
+    controller.selectTool(WritingTool.lasso);
+    await tester.pump();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 75));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(find.text('Paste'), findsNothing);
+    for (final tool in WritingTool.values) {
+      controller.selectTool(tool);
+      controller.hasSelectionClipboard = true;
+      await tester.pump();
+      await tester.tapAt(point);
+      await tester.pumpAndSettle();
+      expect(find.text('Paste'), findsOneWidget, reason: tool.name);
+      final menu = Theme.of(tester.element(find.text('Paste'))).popupMenuTheme;
+      expect(
+        (menu.shape as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(22),
+      );
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+      expect(pastes, tool.index + 1);
+      expect(controller.tool, tool);
+    }
+  });
+
   testWidgets(
     'finger taps edit points without starting a lasso or moving the stroke',
     (tester) async {
@@ -4226,6 +4281,10 @@ void main() {
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    expect(drawn, isEmpty);
+    await tester.tapAt(center, kind: PointerDeviceKind.stylus);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy'), findsOneWidget);
     expect(drawn, isEmpty);
     await tester.dragFrom(
       center,
