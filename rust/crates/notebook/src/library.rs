@@ -50,6 +50,7 @@ pub struct NotebookChange {
 }
 
 pub struct WorkspaceNotebook {
+    pub cover: Option<crate::document::Cover>,
     pub entry: NotebookEntry,
     pub organization: Organization,
     pub created_ms: i64,
@@ -135,6 +136,7 @@ impl Library {
                         .remove(&manifest.notebook_id)
                         .unwrap_or_default(),
                     entry: entry_from_manifest(&manifest),
+                    cover: manifest.cover,
                 })
             })
             .collect::<Result<_, StoreError>>()?;
@@ -383,8 +385,19 @@ impl Library {
         folder_id: Option<&str>,
         infinite_canvas: bool,
     ) -> Result<NotebookChange, StoreError> {
+        self.create_with_cover(title, folder_id, infinite_canvas, None)
+    }
+
+    pub fn create_with_cover(
+        &self,
+        title: &str,
+        folder_id: Option<&str>,
+        infinite_canvas: bool,
+        cover: Option<crate::document::Cover>,
+    ) -> Result<NotebookChange, StoreError> {
         let _lock = self.lock()?;
-        let (store, durable) = self.create_store_locked(title, folder_id, infinite_canvas)?;
+        let (store, durable) =
+            self.create_store_locked(title, folder_id, infinite_canvas, cover)?;
         Ok(NotebookChange {
             entry: entry_from_manifest(store.notebook().manifest()),
             durable,
@@ -419,7 +432,7 @@ impl Library {
             Some(entry) => &entry.id,
             None => {
                 return self
-                    .create_store_locked(DEFAULT_TITLE, None, false)
+                    .create_store_locked(DEFAULT_TITLE, None, false, None)
                     .map(|(store, _)| store);
             }
         };
@@ -666,12 +679,14 @@ impl Library {
         title: &str,
         folder_id: Option<&str>,
         infinite_canvas: bool,
+        cover: Option<crate::document::Cover>,
     ) -> Result<(Store, bool), StoreError> {
         let (id, path) = self.new_notebook_path()?;
         let temporary = Builder::new()
             .prefix(CREATE_PREFIX)
             .tempdir_in(&self.directory)?;
         let mut manifest = Manifest::new(id.clone(), title.into());
+        manifest.cover = cover;
         let mut workspace = self.live_workspace()?;
         let defaults = workspace.preferences.editor.as_ref();
         let page = &mut manifest.pages[0];

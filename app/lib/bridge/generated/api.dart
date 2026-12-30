@@ -51,6 +51,13 @@ abstract class NotebookLibrary implements RustOpaqueInterface {
     required String folderId,
   });
 
+  Future<LibraryChange> createStyled({
+    required String title,
+    String? folderId,
+    required bool infiniteCanvas,
+    required NotebookCover cover,
+  });
+
   Future<bool> delete({required String id});
 
   Future<bool> deleteFolder({
@@ -705,6 +712,26 @@ class LocalPreferences {
           toolSelections == other.toolSelections;
 }
 
+class NotebookCover {
+  final int rgb;
+  final int pattern;
+  final Uint8List? photo;
+
+  const NotebookCover({required this.rgb, required this.pattern, this.photo});
+
+  @override
+  int get hashCode => rgb.hashCode ^ pattern.hashCode ^ photo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NotebookCover &&
+          runtimeType == other.runtimeType &&
+          rgb == other.rgb &&
+          pattern == other.pattern &&
+          photo == other.photo;
+}
+
 enum NotebookSort { name, modified, created }
 
 class NotebookThumbnail {
@@ -1313,6 +1340,7 @@ class ToolSelection {
 }
 
 class WorkspaceBook {
+  final NotebookCover? cover;
   final String id;
   final String title;
   final String? folderId;
@@ -1325,6 +1353,7 @@ class WorkspaceBook {
   final int pageCount;
 
   const WorkspaceBook({
+    this.cover,
     required this.id,
     required this.title,
     this.folderId,
@@ -1339,6 +1368,7 @@ class WorkspaceBook {
 
   @override
   int get hashCode =>
+      cover.hashCode ^
       id.hashCode ^
       title.hashCode ^
       folderId.hashCode ^
@@ -1355,6 +1385,7 @@ class WorkspaceBook {
       identical(this, other) ||
       other is WorkspaceBook &&
           runtimeType == other.runtimeType &&
+          cover == other.cover &&
           id == other.id &&
           title == other.title &&
           folderId == other.folderId &&

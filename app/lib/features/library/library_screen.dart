@@ -25,6 +25,7 @@ import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 import 'notebook_creation.dart';
+import 'notebook_dialog.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -230,14 +231,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final suggested = (_preferences?.editor ?? defaultEditor).noteTitle(
       context,
     );
-    final title = suggested.isEmpty ? defaultEditor.title : suggested;
+    final canvas = type == CreationAction.canvas;
+    final draft = await notebookDialog(
+      context,
+      initial: suggested.isEmpty ? defaultEditor.title : suggested,
+      canvas: canvas,
+    );
+    if (!mounted || draft == null) return;
     String? createdId;
     await _change((library) async {
-      final change = type == CreationAction.canvas
-          ? await library.createCanvas(title: title, folderId: folder?.id)
-          : folder == null
-          ? await library.create(title: title)
-          : await library.createInFolder(title: title, folderId: folder.id);
+      final change = await library.createStyled(
+        title: draft.title,
+        folderId: folder?.id,
+        infiniteCanvas: canvas,
+        cover: draft.cover,
+      );
       createdId = change.entry.id;
       if (mounted) {
         _search.clear();
