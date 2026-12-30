@@ -407,8 +407,7 @@ void main() {
     await _tap(tester, find.text('Backup and restore'));
     expect(find.text('Restore library'), findsOneWidget);
     await _tap(tester, find.text('Appearance'));
-    await _tap(tester, find.text('Side'));
-    await _tap(tester, find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
+    await _tap(tester, find.text('Top'));
     await _tap(tester, find.byType(BackButton));
     await _restart(tester, app);
 
@@ -5739,7 +5738,8 @@ void main() {
 
       await _tap(tester, find.text('Settings'));
       await _tap(tester, find.text('Dark'));
-      await _selectSetting(tester, 'Library view', 'List');
+      await tester.ensureVisible(find.text('List'));
+      await _tap(tester, find.text('List'));
       await _selectSetting(tester, 'Sort by', 'Date created');
       await _tap(tester, find.text('Note editor'));
       expect(find.text('Save settings'), findsNothing);

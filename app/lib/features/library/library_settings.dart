@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../inline_choice.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
@@ -1062,13 +1063,20 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     T selected,
     Map<T, String> options,
     LocalPreferences Function(T) update,
-  ) => ListTile(
-    title: Text(title),
-    trailing: PopupChoice<T>(
-      value: selected,
-      options: options,
-      icon: const Icon(Icons.unfold_more_rounded, size: 20),
-      onChanged: _busy ? null : (value) => _change(update(value)),
-    ),
-  );
+  ) => options.length == 2
+      ? InlineChoice<T>(
+          label: title,
+          value: selected,
+          options: options,
+          onChanged: _busy ? null : (value) => _change(update(value)),
+        )
+      : ListTile(
+          title: Text(title),
+          trailing: PopupChoice<T>(
+            value: selected,
+            options: options,
+            icon: const Icon(Icons.unfold_more_rounded, size: 20),
+            onChanged: _busy ? null : (value) => _change(update(value)),
+          ),
+        );
 }

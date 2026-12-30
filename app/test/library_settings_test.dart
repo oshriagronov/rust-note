@@ -163,8 +163,7 @@ void main() {
     await tap('Retry');
     expect(preview(), Brightness.dark);
     expect(find.text('Save settings'), findsNothing);
-    await tap('Side');
-    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, 'Top'));
+    await tester.tap(find.text('Top'));
     await tester.pumpAndSettle();
     expect(attempts.last.editor!.toolbarAtTop, isTrue);
     for (final option in [

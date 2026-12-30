@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../inline_choice.dart';
 import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
 import '../../rendering/ink_path.dart' show autoInk;
@@ -408,10 +409,6 @@ class EditorSettings extends StatelessWidget {
                   'Letter',
                   'A4',
                 ], (v) => onChanged(d.copyWith(pageSize: v))),
-                field(l('Orientation', 'כיוון'), d.landscape ? 1 : 0, [
-                  l('Portrait', 'לאורך'),
-                  l('Landscape', 'לרוחב'),
-                ], (v) => onChanged(d.copyWith(landscape: v == 1))),
                 palette(
                   selected: d.paperRgb,
                   presets: const [
@@ -428,6 +425,15 @@ class EditorSettings extends StatelessWidget {
                       onChanged(d.copyWith(paperRgb: rgb, paperColors: colors)),
                 ),
               ],
+            ),
+            InlineChoice<bool>(
+              label: l('Orientation', 'כיוון'),
+              value: d.landscape,
+              options: {
+                false: l('Portrait', 'לאורך'),
+                true: l('Landscape', 'לרוחב'),
+              },
+              onChanged: (v) => onChanged(d.copyWith(landscape: v)),
             ),
             const SizedBox(height: 30),
             Wrap(
@@ -686,20 +692,17 @@ class EditorSettings extends StatelessWidget {
                   item.$2,
                 ),
             ]),
-            group(
-              l('Enter and exit focus mode', 'כניסה למצב ריכוז ויציאה ממנו'),
-              [
-                choice(
-                  l('4 finger tap', 'הקשה בארבע אצבעות'),
-                  d.focusTap,
-                  () => onChanged(d.copyWith(focusTap: true)),
-                ),
-                choice(
-                  l('None', 'ללא'),
-                  !d.focusTap,
-                  () => onChanged(d.copyWith(focusTap: false)),
-                ),
-              ],
+            InlineChoice<bool>(
+              label: l(
+                'Enter and exit focus mode',
+                'כניסה למצב ריכוז ויציאה ממנו',
+              ),
+              value: d.focusTap,
+              options: {
+                true: l('4 finger tap', 'הקשה בארבע אצבעות'),
+                false: l('None', 'ללא'),
+              },
+              onChanged: (v) => onChanged(d.copyWith(focusTap: v)),
             ),
             group(l('Stylus side button', 'כפתור צד בעט'), [
               for (final (i, text) in actions.indexed)
