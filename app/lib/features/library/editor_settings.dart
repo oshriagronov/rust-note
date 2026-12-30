@@ -20,7 +20,7 @@ enum EditorSection {
 
   String nameFor(SettingsLabel label) => switch (this) {
     template => label('Template', 'תבנית'),
-    title => label('Note title', 'כותרת המחברת'),
+    title => label('Notebook title', 'כותרת המחברת'),
     typing => label('Typing', 'הקלדה'),
     handwriting => label('Handwriting & drawing', 'כתב יד וציור'),
     gestures => label('Gestures', 'מחוות'),
@@ -36,7 +36,7 @@ String paperName(int index, SettingsLabel label) => [
 ][index];
 
 final defaultEditor = EditorDefaults(
-  title: 'Note',
+  title: 'Notebook',
   datePosition: 2,
   timePosition: 0,
   paper: 0,
@@ -347,7 +347,7 @@ class EditorSettings extends StatelessWidget {
           children: [
             _TitleField(
               title: d.title,
-              label: l('Default note title', 'כותרת ברירת מחדל'),
+              label: l('Default notebook title', 'כותרת ברירת המחדל למחברת'),
               onChanged: (text) => onChanged(d.copyWith(title: text)),
             ),
             const SizedBox(height: 16),

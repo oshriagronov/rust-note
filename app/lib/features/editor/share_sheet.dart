@@ -143,7 +143,7 @@ class _ShareSheetState extends State<ShareSheet> {
     final options = {
       ExportFileType.pdf: ('PDF', Icons.picture_as_pdf_outlined),
       if (widget.allowNote)
-        ExportFileType.note: (label('Note', 'מחברת'), Icons.book_outlined),
+        ExportFileType.note: (label('Notebook', 'מחברת'), Icons.book_outlined),
       ExportFileType.jpg: ('JPG', Icons.landscape_outlined),
       ExportFileType.png: ('PNG', Icons.image_outlined),
     };

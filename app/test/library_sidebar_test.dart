@@ -92,7 +92,7 @@ void main() {
         await tester.tap(row('b'));
         expect(action, 'select b');
         for (final (name, result) in [
-          (rtl ? 'הוספת תיקייה' : 'Insert folder', 'new a'),
+          (rtl ? 'יצירת תיקייה' : 'Create folder', 'new a'),
           (rtl ? 'עריכה' : 'Edit', 'edit a'),
           (rtl ? 'שינוי שם' : 'Rename', 'rename a'),
           (rtl ? 'העברת תיקייה' : 'Move folder', 'move a'),
@@ -104,8 +104,8 @@ void main() {
           expect(action, previous);
           expect(find.byType(PopupMenuDivider), findsNWidgets(2));
           final labels = rtl
-              ? ['הוספת תיקייה', 'עריכה', 'שינוי שם', 'העברת תיקייה', 'מחיקה']
-              : ['Insert folder', 'Edit', 'Rename', 'Move folder', 'Delete'];
+              ? ['יצירת תיקייה', 'עריכה', 'שינוי שם', 'העברת תיקייה', 'מחיקה']
+              : ['Create folder', 'Edit', 'Rename', 'Move folder', 'Delete'];
           final positions = labels
               .map((title) => tester.getCenter(find.text(title)).dy)
               .toList();
