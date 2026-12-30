@@ -160,6 +160,7 @@ void main() {
         await tester.enterText(search, 'Alg');
         await tester.pumpAndSettle();
         final initial = tester.getRect(gallery);
+        final initialSearch = tester.getSize(search).width;
         final tile = find.byKey(const ValueKey('one'));
         final initialTile = tester.getRect(tile);
         expect(tester.getCenter(hide).dx < tester.getCenter(location).dx, !rtl);
@@ -168,7 +169,10 @@ void main() {
         checkSearch();
         expect(tester.getSize(gallery).width, 1100);
         expect(tester.getRect(tile), isNot(initialTile));
-        expect(tester.getSize(search).width, greaterThan(initial.width));
+        expect(
+          tester.getSize(search).width - initialSearch,
+          closeTo(1100 - initial.width, 0.01),
+        );
         expect(tester.getCenter(show).dx < tester.getCenter(location).dx, !rtl);
 
         tester.view.physicalSize = const Size(760, 1100);

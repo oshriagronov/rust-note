@@ -223,6 +223,21 @@ class LibrarySidebar extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 8),
           child: Column(
             children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    'Rust Note',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
                 child: ListView(
                   primary: false,

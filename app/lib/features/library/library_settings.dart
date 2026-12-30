@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../inline_choice.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
@@ -556,12 +557,17 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         ),
       ]),
       _group(label('Note view', 'תצוגת המחברת'), [
-        _option(
-          label('Notebook toolbar', 'סרגל המחברת'),
-          d.toolbarAtTop,
-          {false: label('Side', 'בצד'), true: label('Top', 'למעלה')},
-          (value) =>
-              _preferences.withChanges(editor: d.copyWith(toolbarAtTop: value)),
+        InlineChoice<bool>(
+          label: label('Notebook toolbar', 'סרגל המחברת'),
+          value: d.toolbarAtTop,
+          options: {false: label('Side', 'בצד'), true: label('Top', 'למעלה')},
+          onChanged: _busy
+              ? null
+              : (value) => _change(
+                  _preferences.withChanges(
+                    editor: d.copyWith(toolbarAtTop: value),
+                  ),
+                ),
         ),
         _appearanceSwitch(
           'Content matches theme',
@@ -587,20 +593,6 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           d.hideNavigationBar,
           (d, v) => d.copyWith(hideNavigationBar: v),
         ),
-      ]),
-      _group(label('Library', 'ספרייה'), [
-        _option(label('Library view', 'תצוגת ספרייה'), _preferences.view, {
-          NotebookView.grid: label('Grid', 'רשת'),
-          NotebookView.list: label('List', 'רשימה'),
-        }, (value) => _preferences.withChanges(view: value)),
-        _option(label('Sort by', 'מיון לפי'), _preferences.sortBy, {
-          for (final sort in NotebookSort.values)
-            sort: sortLabel(context, sort),
-        }, (value) => _preferences.withChanges(sortBy: value)),
-        _option(label('Sort order', 'סדר מיון'), _preferences.ascending, {
-          true: label('Ascending', 'עולה'),
-          false: label('Descending', 'יורד'),
-        }, (value) => _preferences.withChanges(ascending: value)),
       ]),
     ];
   }
@@ -1055,20 +1047,5 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           ),
       ]);
     },
-  );
-
-  Widget _option<T>(
-    String title,
-    T selected,
-    Map<T, String> options,
-    LocalPreferences Function(T) update,
-  ) => ListTile(
-    title: Text(title),
-    trailing: PopupChoice<T>(
-      value: selected,
-      options: options,
-      icon: const Icon(Icons.unfold_more_rounded, size: 20),
-      onChanged: _busy ? null : (value) => _change(update(value)),
-    ),
   );
 }
