@@ -200,13 +200,12 @@ class _FolderTile extends StatelessWidget {
                                   ),
                                 ),
                               Align(
-                                // The name is anchored to the artwork in both languages.
-                                alignment: Alignment.bottomLeft,
+                                alignment: AlignmentDirectional.bottomStart,
                                 child: Text(
                                   folder.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.left,
+                                  textAlign: TextAlign.start,
                                   style: theme.textTheme.titleSmall,
                                 ),
                               ),

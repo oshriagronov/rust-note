@@ -372,9 +372,7 @@ void main() {
   }
 
   for (final view in NotebookView.values) {
-    testWidgets('Hebrew folder names stay bottom left in $view', (
-      tester,
-    ) async {
+    testWidgets('RTL folder names align bottom right in $view', (tester) async {
       const folder = LibraryFolder(
         id: 'long',
         name: 'תיקייה עם שם ארוך מאוד מאוד',
@@ -405,9 +403,10 @@ void main() {
       final tile = find.byKey(const ValueKey(('folder', 'long')));
       final label = find.text(folder.name);
       expect(
-        tester.getBottomLeft(label),
-        tester.getBottomLeft(tile) + const Offset(12, -12),
+        tester.getBottomRight(label),
+        tester.getBottomRight(tile) + const Offset(-12, -12),
       );
+      expect(tester.widget<Text>(label).textAlign, TextAlign.start);
       expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
       expect(
         tester
