@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'menu_action_icon.dart';
+import 'studio_theme.dart';
 
 export 'menu_action_icon.dart' show MenuGlyph, MenuActionIcon;
 
@@ -22,9 +24,15 @@ ColorScheme appColors(Brightness brightness) {
   );
 }
 
-ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
+ThemeData appTheme(
+  ColorScheme colors, {
+  bool monochrome = true,
+  bool studio = false,
+}) {
   final dark = colors.brightness == Brightness.dark;
-  final surface = !monochrome
+  final surface = studio
+      ? colors.surfaceContainerLowest
+      : !monochrome
       ? colors.surface
       : dark
       ? const Color(0xff151515)
@@ -39,6 +47,34 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   );
   return ThemeData(
     colorScheme: colors,
+    fontFamily: uiFont,
+    fontFamilyFallback: uiFallback,
+    textTheme: studioTypography(),
+    canvasColor: studio ? colors.surfaceContainerLowest : colors.surface,
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const Icon(AppIcons.arrowLeft),
+      closeButtonIconBuilder: (_) => const Icon(AppIcons.x),
+    ),
+    dividerTheme: DividerThemeData(
+      thickness: 1,
+      color: colors.outlineVariant.withValues(alpha: .55),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      elevation: 4,
+      splashColor: colors.onPrimary.withValues(alpha: .12),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: colors.onSurfaceVariant,
+      selectedColor: colors.onSecondaryContainer,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: colors.surfaceContainerLow,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: colors.outlineVariant),
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
       shape: frame,
       color: surface,
@@ -47,6 +83,8 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
       menuPadding: const EdgeInsets.symmetric(vertical: 8),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
+          fontFamily: uiFont,
+          fontFamilyFallback: uiFallback,
           color: states.contains(WidgetState.disabled)
               ? ink.withValues(alpha: .38)
               : ink,
@@ -122,6 +160,8 @@ PopupMenuItem<T> menuAction<T>(
                 title,
                 semanticsLabel: semanticsLabel,
                 style: TextStyle(
+                  fontFamily: uiFont,
+                  fontFamilyFallback: uiFallback,
                   color: ink,
                   fontSize: 18,
                   fontWeight: FontWeight.w400,
@@ -130,7 +170,7 @@ PopupMenuItem<T> menuAction<T>(
             ),
             if (opensPicker) ...[
               const SizedBox(width: 12),
-              Icon(Icons.chevron_right, size: 21, color: detail),
+              Icon(AppIcons.chevronRight, size: 21, color: detail),
             ],
           ],
         ),
@@ -184,7 +224,7 @@ class PopupChoice<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.expanded = false,
-    this.icon = const Icon(Icons.arrow_drop_down),
+    this.icon = const Icon(AppIcons.chevronDown),
   });
   final T value;
   final Map<T, String> options;

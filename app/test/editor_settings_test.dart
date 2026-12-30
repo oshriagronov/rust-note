@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
 
@@ -74,7 +75,7 @@ void main() {
       await tester.pump();
       expect(
         tester
-            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+            .widget<IconButton>(find.widgetWithIcon(IconButton, AppIcons.check))
             .onPressed,
         isNull,
       );

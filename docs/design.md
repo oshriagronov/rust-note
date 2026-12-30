@@ -2,7 +2,7 @@
 
 Keep the interface quiet. Give handwriting, diagrams and documents the most space and contrast. Use the same visual language on Android tablets and iPad. All dimensions are logical pixels.
 
-**Design target.** The labels, palette, type and layout below guide future UI changes. The linked Flutter widgets show current behavior and may still use earlier styles. Apply the guide within the requested scope. Preserve interaction and accessibility when restyling a control.
+**Studio** is the default appearance. All themes share typography, icons and layouts. Preserve saved palette choices, interactions and accessibility when restyling a control.
 
 - [Words and labels](#words-and-labels)
 - [Color](#color)
@@ -38,7 +38,7 @@ Use **Notebook** for the document, **Folder** for a collection and **Page** for 
 
 ## Color
 
-Define roles once in [appColors and appTheme](../app/lib/popup_menu.dart). Use the same theme in the library, Settings previews and editor. Respect System, Light and Dark. Keep most controls neutral. Reserve Rust Ember for an occasional brand detail or active indicator. Let the actual ink color identify a drawing tool.
+Use the roles in [Studio](../app/lib/studio_theme.dart) through the [selected palette](../app/lib/app_palette.dart) and [shared theme](../app/lib/popup_menu.dart). Use the same theme in the library, Settings previews and editor. Respect System, Light and Dark. Keep most controls neutral. Reserve Rust Ember for an occasional brand detail or active indicator. Let the actual ink color identify a drawing tool.
 
 Each pair lists the fill first and its foreground second.
 
@@ -81,9 +81,9 @@ Keep appearance independent of document colors. Respect content matching for pap
 | Label | Instrument Sans | 14 / 20 or 12 / 16 | 500 | 0 or 0.1 |
 | Metadata | Source Code Pro | 12 / 16 | 500 | 0.2 |
 
-Use tabular numerals for counts, dates and zoom. Localize dates. Support text scaling and Hebrew with offline system fallbacks. Keep document type and export metrics independent of UI fonts.
+Use tabular numerals for counts, dates and zoom. Localize dates. Support text scaling. Use the bundled Noto Sans Hebrew fallback for Hebrew. Keep document type and export metrics independent of UI fonts.
 
-Use lightweight outline icons with a 1.5 stroke, round caps and joins, and the control's foreground color. Prefer existing Flutter vector artwork. Preserve the editor's custom silhouettes and selected details. Keep small glyphs inside full touch targets.
+Use lightweight outline icons with a 1.5 stroke, round caps and joins, and the control's foreground color. Use [AppIcons](../app/lib/app_icons.dart) for Lucide controls and [MenuActionIcon](../app/lib/menu_action_icon.dart) for custom action rows. Mirror directional navigation in Hebrew. Keep literal text alignment and rotation icons fixed. Preserve the editor's custom silhouettes and selected details. Keep small glyphs inside full touch targets.
 
 ## Layout and motion
 
@@ -134,7 +134,7 @@ Use [popup_menu.dart](../app/lib/popup_menu.dart) for the theme, anchoring, layo
 
 Use [LibraryScreen](../app/lib/features/library/library_screen.dart), [LibrarySidebar](../app/lib/features/library/library_sidebar.dart) and [NotebookGallery](../app/lib/features/library/notebook_gallery.dart) as the layout references.
 
-- Show **Rust Note** as plain text in the sidebar without a logo or accent dot. In landscape at width 620 or greater, start with the 260-wide sidebar open. Keep its toggle reachable when collapsed. Portrait and narrower windows use a leading drawer. Preserve the landscape choice through rotation.
+- Show **Rust Note** as plain text in the sidebar without a logo or accent dot. In landscape at width 620 or greater, start with the 260-wide sidebar open. Keep its toggle reachable when collapsed. Portrait and narrower windows use a leading drawer. Preserve the landscape choice through rotation. In Hebrew, reserve space beside Settings for the fixed bottom-right plus.
 - Place the wide rounded search field with magnifier and **Search** at the leading edge. Align the sort field, direction arrow and Grid / List control at the trailing edge. Wrap when space or text scale requires it. Below, show the current collection or folder in large bold type with a smaller inline result count, including zero.
 - Keep view and sort choices in the header and persist them. Preserve search across view changes. Restore the folder or filter, search and scroll position on return from the editor. Search in All notebooks includes folder names throughout the library. Inside a folder, show matching immediate child folders before notebooks in both views.
 - Indent the folder tree one level at a time. Collapsing a branch closes its descendants. Keep expansion separate from opening a folder. Use [FolderBadge](../app/lib/features/library/folder_badge.dart) consistently. A folder can have one color, one emoji or no marker. Choosing an emoji replaces the color.
@@ -146,8 +146,8 @@ Use [LibraryScreen](../app/lib/features/library/library_screen.dart), [LibrarySi
 
 Follow [LibrarySettings](../app/lib/features/library/library_settings.dart) and [EditorSettings](../app/lib/features/library/editor_settings.dart). Keep the selected subject visible alongside its content. Use a leading subject list, rounded groups and a content width up to 760. Use 15 for subject labels, regular when inactive and semibold when selected.
 
-- Keep Appearance, Editor, About, Backup and restore, and Recently deleted in order. Preserve the saved page-control side when changing appearance or placement. Keep the writing-hand selector out of Settings.
-- Group Template and Note title under Document defaults. Group Typing, Handwriting & drawing and Gestures under More options. Autosave settings, show the previous saved state on failure and offer retry.
+- Keep Appearance, Notebook editor, About, Backup and restore, and Recently deleted in order. Preserve the saved page-control side when changing appearance or placement. Keep the writing-hand selector out of Settings.
+- Group Template and Notebook title under Document defaults. Group Typing, Handwriting & drawing and Gestures under More options. Autosave settings, show the previous saved state on failure and offer retry.
 - Preview paper and typing changes. Use the saved title and date/time positions, falling back to **Note** for an empty title. Apply pattern and background to both notebook types, size and orientation only to paged notebooks. Preserve imported and restored layouts.
 - Reuse the [custom color picker](../app/lib/features/custom_color_picker.dart). Persist Template and Typing custom palettes independently. Long-press a custom swatch to delete it. Keep built-ins available and restore the default when the selected custom color is removed.
 

@@ -1,3 +1,4 @@
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../popup_menu.dart';
@@ -80,7 +81,7 @@ class _NotebookCreationButtonState extends State<NotebookCreationButton> {
         shape: const CircleBorder(),
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Theme.of(context).colorScheme.onPrimary,
-        child: const Icon(Icons.add, size: 28),
+        child: const Icon(AppIcons.plus, size: 28),
       ),
     ),
   );

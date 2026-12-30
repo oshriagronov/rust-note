@@ -1,3 +1,4 @@
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../platform/file_share.dart';
@@ -120,6 +121,7 @@ class _ShareSheetState extends State<ShareSheet> {
                                 '$total of $count selected',
                                 'נבחרו $total מתוך $count',
                               ),
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
                           ],
                         ),
@@ -141,11 +143,11 @@ class _ShareSheetState extends State<ShareSheet> {
     final label = widget.label;
     final theme = Theme.of(context);
     final options = {
-      ExportFileType.pdf: ('PDF', Icons.picture_as_pdf_outlined),
+      ExportFileType.pdf: ('PDF', AppIcons.fileText),
       if (widget.allowNote)
-        ExportFileType.note: (label('Notebook', 'מחברת'), Icons.book_outlined),
-      ExportFileType.jpg: ('JPG', Icons.landscape_outlined),
-      ExportFileType.png: ('PNG', Icons.image_outlined),
+        ExportFileType.note: (label('Notebook', 'מחברת'), AppIcons.book),
+      ExportFileType.jpg: ('JPG', AppIcons.mountain),
+      ExportFileType.png: ('PNG', AppIcons.image),
     };
     final format = options[type]!.$1;
     final pages = numbers;
@@ -160,9 +162,7 @@ class _ShareSheetState extends State<ShareSheet> {
               label('Share “${widget.title}”', 'שיתוף ״${widget.title}״'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+              style: theme.textTheme.headlineSmall,
             ),
             const SizedBox(height: 24),
             Text(
@@ -195,7 +195,7 @@ class _ShareSheetState extends State<ShareSheet> {
             if (!widget.canvas)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.copy_outlined),
+                leading: const Icon(AppIcons.copy),
                 title: Text(label('Page range', 'טווח עמודים')),
                 subtitle: Text(
                   pages.length == count
@@ -205,7 +205,7 @@ class _ShareSheetState extends State<ShareSheet> {
                           'נבחרו ${pages.length} מתוך $count',
                         ),
                 ),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(AppIcons.chevronRight),
                 onTap: _choose,
               )
             else if (type != ExportFileType.note)
@@ -231,7 +231,7 @@ class _ShareSheetState extends State<ShareSheet> {
                           type: type,
                           numbers: pages,
                         )),
-                  icon: const Icon(Icons.share_outlined, size: 18),
+                  icon: const Icon(AppIcons.share, size: 18),
                   label: Text(label('Share $format', 'שיתוף $format')),
                 ),
               ],

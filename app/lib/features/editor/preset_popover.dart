@@ -269,7 +269,7 @@ class _ColorGridState extends State<_ColorGrid> {
             else
               IconButton(
                 tooltip: label('Sample from page', 'דגימת צבע מהדף'),
-                icon: const Icon(Icons.colorize),
+                icon: const Icon(AppIcons.pipette),
                 onPressed: () => Navigator.pop(context, -1),
               ),
             IconButton(
@@ -300,7 +300,7 @@ class _ColorGridState extends State<_ColorGrid> {
             Expanded(
               child: Tooltip(
                 message: label('Recent colors', 'צבעים אחרונים'),
-                child: const Icon(Icons.schedule),
+                child: const Icon(AppIcons.clock),
               ),
             ),
             for (final rgb in recent) Expanded(child: swatch(rgb)),

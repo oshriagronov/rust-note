@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, LicenseEntryWithLineBreaks;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_palette.dart';
@@ -5,7 +8,22 @@ import 'bridge/generated/api.dart';
 import 'bridge/local_notebook.dart';
 import 'features/library/library_screen.dart';
 
-void main() => runApp(const RustNoteApp());
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    for (final entry in const {
+      'Red Hat Text': 'RedHatText-OFL',
+      'Instrument Sans': 'InstrumentSans-OFL',
+      'Source Code Pro': 'SourceCodePro-OFL',
+      'Noto Sans Hebrew': 'NotoSansHebrew-OFL',
+      'Lucide': 'Lucide-LICENSE',
+    }.entries) {
+      yield LicenseEntryWithLineBreaks([
+        entry.key,
+      ], await rootBundle.loadString('assets/fonts/${entry.value}.txt'));
+    }
+  });
+  runApp(const RustNoteApp());
+}
 
 class RustNoteApp extends StatefulWidget {
   const RustNoteApp({super.key, this.open = openLocalLibrary});
@@ -18,7 +36,7 @@ class RustNoteApp extends StatefulWidget {
 
 class _RustNoteAppState extends State<RustNoteApp> {
   ThemeMode _themeMode = ThemeMode.system;
-  AppPalette _palette = AppPalette.monochrome;
+  AppPalette _palette = AppPalette.studio;
   bool _chosen = false;
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -158,18 +159,21 @@ class _NotebookTile extends StatelessWidget {
             book.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: theme.textTheme.titleSmall,
           ),
         ),
         if (book.favorite)
-          Icon(Icons.star_rounded, size: 18, color: colors.primary),
+          SizedBox.square(
+            dimension: 18,
+            child: FittedBox(
+              child: MenuActionIcon(MenuGlyph.unfavorite, colors.secondary),
+            ),
+          ),
         AppMenuButton<NotebookAction>(
           maxWidth: compactMenuWidth,
           enabled: onAction != null,
           position: PopupMenuPosition.under,
-          icon: const Icon(Icons.more_horiz_rounded),
+          icon: const Icon(AppIcons.ellipsis),
           tooltip: label('Notebook options', 'אפשרויות מחברת'),
           onSelected: onAction,
           itemBuilder: (_) => [
@@ -202,7 +206,7 @@ class _NotebookTile extends StatelessWidget {
         ),
       ],
     );
-    final metadataStyle = theme.textTheme.bodySmall?.copyWith(
+    final metadataStyle = theme.textTheme.labelSmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
     final subtitle = book.infiniteCanvas
@@ -239,10 +243,10 @@ class _NotebookTile extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       elevation: 0,
-      color: colors.surface,
+      color: colors.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: InkWell(
         onTap: onOpen,

@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     hide XFile;
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -3206,7 +3207,7 @@ void main() {
       final selection = find.byKey(lassoSelectionKey);
       final delete = find.text('Delete');
       await _waitFor(tester, selection);
-      expect(find.byIcon(Icons.rotate_right), findsOneWidget);
+      expect(find.byIcon(AppIcons.rotateCw), findsOneWidget);
       for (final handle in SelectionHandle.values) {
         final widget = tester.widget<DecoratedBox>(
           find.byKey(ValueKey(handle)),
@@ -4298,7 +4299,7 @@ void main() {
             box: mode == 'Box',
           );
           expect(selection, findsNothing);
-          expect(find.byIcon(Icons.rotate_right), findsNothing);
+          expect(find.byIcon(AppIcons.rotateCw), findsNothing);
         }
       }
 
@@ -5604,10 +5605,7 @@ void main() {
         expect(find.text('Physics'), findsOneWidget);
       }
       await _tap(tester, row('All notebooks'));
-      final search = find.widgetWithText(
-        TextField,
-        'Search notebooks, folders, and PDFs',
-      );
+      final search = find.widgetWithText(TextField, 'Search');
       await tester.enterText(search, 'Discarded');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -5671,10 +5669,7 @@ void main() {
       final app = _app(scratch);
       await _launch(tester, app);
 
-      final search = find.widgetWithText(
-        TextField,
-        'Search notebooks, folders, and PDFs',
-      );
+      final search = find.widgetWithText(TextField, 'Search');
       expect(search, findsOneWidget);
       expect(
         tester.getCenter(search).dx,
@@ -5816,10 +5811,7 @@ void main() {
       expect(_folderTile(tester, 'School').selected, isFalse);
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
-      expect(
-        find.widgetWithText(TextField, 'Search notebooks, folders, and PDFs'),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(TextField, 'Search'), findsOneWidget);
       expect(
         find.descendant(
           of: find.widgetWithText(ListTile, 'Science'),
@@ -6016,10 +6008,7 @@ void main() {
 
       binding.platformDispatcher.localesTestValue = const [Locale('he')];
       await tester.pumpAndSettle();
-      final rtlSearch = find.widgetWithText(
-        TextField,
-        'חיפוש מחברות, תיקיות וקובצי PDF',
-      );
+      final rtlSearch = find.widgetWithText(TextField, 'חיפוש');
       expect(
         Directionality.of(tester.element(_libraryLocation)),
         TextDirection.rtl,

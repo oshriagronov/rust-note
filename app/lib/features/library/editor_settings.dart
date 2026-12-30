@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -202,7 +203,7 @@ class EditorSettings extends StatelessWidget {
       child: ListTile(
         title: Text(name),
         subtitle: detail == null ? null : Text(detail),
-        trailing: selected ? const Icon(Icons.check_rounded) : null,
+        trailing: selected ? const Icon(AppIcons.check) : null,
         onTap: pick,
       ),
     );
@@ -300,7 +301,7 @@ class EditorSettings extends StatelessWidget {
             ),
           IconButton(
             tooltip: l('Custom color', 'צבע מותאם אישית'),
-            icon: const Icon(Icons.add_circle_outline),
+            icon: const Icon(AppIcons.circlePlus),
             onPressed: () async {
               final rgb = await showAppDialog<int>(
                 context: context,
@@ -505,19 +506,19 @@ class EditorSettings extends StatelessWidget {
                   children: [
                     style(
                       l('Bold', 'מודגש'),
-                      Icons.format_bold,
+                      AppIcons.bold,
                       d.bold,
                       d.copyWith(bold: !d.bold),
                     ),
                     style(
                       l('Italic', 'נטוי'),
-                      Icons.format_italic,
+                      AppIcons.italic,
                       d.italic,
                       d.copyWith(italic: !d.italic),
                     ),
                     style(
                       l('Underline', 'קו תחתון'),
-                      Icons.format_underlined,
+                      AppIcons.underline,
                       d.underline,
                       d.copyWith(underline: !d.underline),
                     ),
@@ -863,7 +864,7 @@ class _TitleFieldState extends State<_TitleField> {
       labelText: widget.label,
       border: const OutlineInputBorder(),
       suffixIcon: IconButton(
-        icon: const Icon(Icons.cancel),
+        icon: const Icon(AppIcons.circleX),
         onPressed: () {
           _controller.clear();
           widget.onChanged('');

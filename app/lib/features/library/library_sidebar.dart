@@ -1,3 +1,4 @@
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -20,6 +21,7 @@ extension FilterLabel on LibraryFilter {
 class LibrarySidebar extends StatelessWidget {
   const LibrarySidebar({
     required this.notebookCounts,
+    this.reserveCreateSpace = false,
     required this.folders,
     required this.filter,
     required this.selectedFolder,
@@ -38,6 +40,7 @@ class LibrarySidebar extends StatelessWidget {
   });
 
   final Map<String, int> notebookCounts;
+  final bool reserveCreateSpace;
   final List<LibraryFolder> folders;
   final LibraryFilter filter;
   final String? selectedFolder;
@@ -205,7 +208,7 @@ class LibrarySidebar extends StatelessWidget {
                           '$count notebooks',
                           '$count מחברות',
                         ),
-                        style: theme.textTheme.labelMedium?.copyWith(
+                        style: theme.textTheme.labelSmall?.copyWith(
                           color: selected
                               ? colors.onSecondaryContainer
                               : colors.onSurfaceVariant,
@@ -218,7 +221,7 @@ class LibrarySidebar extends StatelessWidget {
                             : label('Expand folder', 'הרחבת תיקייה'),
                         onPressed: enabled ? () => toggle(folder.id) : null,
                         icon: Icon(
-                          open ? Icons.expand_more : Icons.chevron_right,
+                          open ? AppIcons.chevronDown : AppIcons.chevronRight,
                           textDirection: Directionality.of(context),
                         ),
                       )
@@ -235,7 +238,7 @@ class LibrarySidebar extends StatelessWidget {
     }
 
     return Material(
-      color: colors.surface,
+      color: colors.surfaceContainerLow,
       child: SafeArea(
         top: false,
         bottom: false,
@@ -252,9 +255,7 @@ class LibrarySidebar extends StatelessWidget {
                   ),
                   child: Text(
                     'Rust Note',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: theme.textTheme.headlineSmall,
                   ),
                 ),
               ),
@@ -270,9 +271,9 @@ class LibrarySidebar extends StatelessWidget {
                         selectedTileColor: colors.secondaryContainer,
                         selectedColor: colors.onSecondaryContainer,
                         leading: Icon(switch (location) {
-                          LibraryFilter.all => Icons.menu_book_outlined,
-                          LibraryFilter.recent => Icons.history,
-                          LibraryFilter.favorites => Icons.star_border_rounded,
+                          LibraryFilter.all => AppIcons.bookOpen,
+                          LibraryFilter.recent => AppIcons.history,
+                          LibraryFilter.favorites => AppIcons.star,
                         }),
                         title: Text(location.label(context)),
                         selected: selectedFolder == null && filter == location,
@@ -288,7 +289,7 @@ class LibrarySidebar extends StatelessWidget {
                       trailing: IconButton(
                         tooltip: label('Create folder', 'יצירת תיקייה'),
                         onPressed: enabled ? () => onNewFolder(null) : null,
-                        icon: const Icon(Icons.add),
+                        icon: const Icon(AppIcons.plus),
                       ),
                     ),
                     ...rows(null, 0),
@@ -298,7 +299,11 @@ class LibrarySidebar extends StatelessWidget {
               const Divider(height: 12),
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.settings_outlined),
+                // The create button stays at the physical right in Hebrew.
+                contentPadding: reserveCreateSpace
+                    ? const EdgeInsetsDirectional.only(start: 80, end: 8)
+                    : null,
+                leading: const Icon(AppIcons.settings),
                 title: Text(label('Settings', 'הגדרות')),
                 onTap: enabled ? onSettings : null,
               ),

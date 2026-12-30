@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/features/editor/selection_overlay.dart';
 
@@ -61,7 +62,7 @@ void main() {
           (tester.widget<DecoratedBox>(rotate).decoration as BoxDecoration)
               .color!;
       Color arrow() =>
-          tester.widget<Icon>(find.byIcon(Icons.rotate_right)).color!;
+          tester.widget<Icon>(find.byIcon(AppIcons.rotateCw)).color!;
       expect(fill(), dark ? Colors.black : Colors.white);
       expect(arrow(), dark ? Colors.white : Colors.black);
       final before = await pixels();

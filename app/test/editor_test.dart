@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/rendering/page_thumbnail.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -351,7 +352,7 @@ void main() {
 
       await edit();
       await tester.enterText(find.byType(TextField), 'Discard');
-      await tap(find.byIcon(Icons.close).last);
+      await tap(find.byIcon(AppIcons.x).last);
       expect(savedId, isNull);
       await edit();
       tester.view.viewInsets = FakeViewPadding(
@@ -3296,7 +3297,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tints(), before);
         expect(controller.canReopen, isFalse);
-        for (final icon in [Icons.undo_rounded, Icons.note_add_outlined]) {
+        for (final icon in [AppIcons.undo2, AppIcons.filePlus]) {
           final button = tester.widget<IconButton>(
             find.widgetWithIcon(IconButton, icon),
           );
@@ -3806,7 +3807,7 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .widget<IconButton>(find.widgetWithIcon(IconButton, AppIcons.check))
           .onPressed,
       isNull,
     );

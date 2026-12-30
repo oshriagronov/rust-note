@@ -16,6 +16,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import '../../popup_menu.dart';
 import '../../rendering/ink_path.dart';
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_controller.dart';
@@ -375,7 +376,7 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+
     final he = Localizations.localeOf(context).languageCode == 'he';
     String label(String english, String hebrew) => he ? hebrew : english;
 
@@ -393,9 +394,7 @@ class _EditorScreenState extends State<EditorScreen> {
           canPop: controller.canReopen && !_exporting && !_inserting,
           child: Scaffold(
             resizeToAvoidBottomInset: false,
-            backgroundColor: dark
-                ? const Color(0xff191919)
-                : const Color(0xffededed),
+            backgroundColor: theme.colorScheme.surfaceContainer,
             body: SafeArea(
               child: LayoutBuilder(
                 builder: (context, bounds) {
@@ -518,7 +517,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               'יציאה ממצב ריכוז',
                             ),
                             onPressed: () => setState(() => _focus = false),
-                            icon: const Icon(Icons.fullscreen_exit),
+                            icon: const Icon(AppIcons.minimize),
                           ),
                         ),
                       Positioned(
@@ -577,6 +576,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                             '$pageNumber of $pageCount',
                                             '$pageNumber מתוך $pageCount',
                                           ),
+                                          style: theme.textTheme.labelSmall,
                                           semanticsLabel: label(
                                             'Page $pageNumber of $pageCount',
                                             'עמוד $pageNumber מתוך $pageCount',
@@ -661,7 +661,7 @@ class _StorageMessage extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(22, 4, 12, 4),
         child: Row(
           children: [
-            Icon(Icons.info_outline, color: colors.onErrorContainer),
+            Icon(AppIcons.info, color: colors.onErrorContainer),
             const SizedBox(width: 10),
             Expanded(
               child: Semantics(

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/semantics.dart' show SemanticsProperties;
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -2404,7 +2405,7 @@ class _PullCue extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.note_add_outlined, size: 20, color: foreground),
+              Icon(AppIcons.filePlus, size: 20, color: foreground),
               const SizedBox(width: 8),
               Text(text, style: TextStyle(color: foreground)),
             ],

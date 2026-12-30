@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/inline_choice.dart';
@@ -94,7 +95,7 @@ void main() {
         expect(gallery().childFolders.single.id, 'f');
         expect(find.byType(ChoiceChip), findsNothing);
         expect(count(), '4');
-        await tap(find.byIcon(Icons.arrow_upward));
+        await tap(find.byIcon(AppIcons.arrowUp));
         await tap(find.text(rtl ? 'רשימה' : 'List'));
         expect(gallery().notebooks.map((b) => b.title), [
           'Math canvas',
@@ -102,16 +103,20 @@ void main() {
           'Math A',
         ]);
         expect(gallery().view, NotebookView.list);
-        await tap(find.byIcon(Icons.menu_open));
+        await tap(find.byIcon(AppIcons.panelLeftClose));
         expect(find.text('Rust Note'), findsNothing);
-        await tap(find.byIcon(Icons.menu));
+        await tap(find.byIcon(AppIcons.menu));
         expect(count(), '4');
         tester.view.physicalSize = const Size(800, 1200);
         await tester.pumpAndSettle();
         expect(gallery().notebooks.first.infiniteCanvas, isTrue);
-        await tap(find.byIcon(Icons.menu));
+        await tap(find.byIcon(AppIcons.menu));
         expect(find.text('Rust Note'), findsOneWidget);
-        await tap(find.byIcon(Icons.close));
+        await tap(
+          find.byTooltip(
+            rtl ? 'סגירת ניווט בספרייה' : 'Close library navigation',
+          ),
+        );
         await tester.enterText(find.byType(TextField), 'unknown');
         await tester.pumpAndSettle();
         expect(count(), '0');
@@ -126,13 +131,13 @@ void main() {
         expect(find.text(rtl ? 'סדר מיון' : 'Sort order'), findsNothing);
         await tap(find.byType(BackButton));
         expect(gallery().view, NotebookView.list);
-        expect(find.byIcon(Icons.arrow_downward), findsOneWidget);
+        expect(find.byIcon(AppIcons.arrowDown), findsOneWidget);
         await tap(find.text(rtl ? 'רשת' : 'Grid'));
         expect(gallery().view, NotebookView.grid);
         tester.view.physicalSize = const Size(720, 600);
         await tester.pumpAndSettle();
         expect(
-          tester.getTopLeft(find.byIcon(Icons.sort)).dy,
+          tester.getTopLeft(find.byIcon(AppIcons.listFilter)).dy,
           greaterThan(tester.getBottomLeft(find.byType(TextField)).dy),
         );
       },

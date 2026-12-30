@@ -34,3 +34,25 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/InstrumentSans-OFL.txt
+    - assets/fonts/RedHatText-OFL.txt
+    - assets/fonts/SourceCodePro-OFL.txt
+    - assets/fonts/NotoSansHebrew-OFL.txt
+    - assets/fonts/Lucide-LICENSE.txt
+  fonts:
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/InstrumentSans.ttf
+    - family: Red Hat Text
+      fonts:
+        - asset: assets/fonts/RedHatText.ttf
+    - family: Source Code Pro
+      fonts:
+        - asset: assets/fonts/SourceCodePro.ttf
+    - family: Noto Sans Hebrew
+      fonts:
+        - asset: assets/fonts/NotoSansHebrew.ttf
+    - family: Lucide
+      fonts:
+        - asset: assets/fonts/Lucide.ttf

@@ -97,6 +97,13 @@ Use the same wording in UI labels, tooltips, messages and accessibility text. Ke
 | English | Hebrew |
 | --- | --- |
 | Notebook | מחברת |
+| Studio | סטודיו |
+| Search | חיפוש |
+| Add or import | הוספה או ייבוא |
+| Canvas | קנבס |
+| Files | קבצים |
+| Photos | תמונות |
+| Take a photo | צילום תמונה |
 | Create notebook | יצירת מחברת |
 | Create folder | יצירת תיקייה |
 | Notebook editor | עורך המחברות |
@@ -111,7 +118,7 @@ Use the same wording in UI labels, tooltips, messages and accessibility text. Ke
 
 Notebook editor groups Template and Notebook title under Document defaults. Both library creation actions open the new notebook directly by ID. Flutter formats its title using the saved text and local date and time settings, falling back to `Notebook` when the result is empty. Template and Typing use the same custom color picker as the drawing tools. The library workspace stores separate Template and Typing presets. Deleting the selected custom color restores that setting’s default. Rust applies the saved background and pattern when creating both paged notebooks and infinite canvases. Only paged notebooks use the saved page size and orientation. Imports and restored backups keep their own layout. Typing defaults apply to new text elements. The editor and PDF share DejaVu Sans metrics, slant, weight offset, underline position and line spacing. Handwriting & drawing controls hold-to-shape correction and Scribble to erase. Gestures observes finger contacts alongside navigation, waits for the final lift before undo, redo or focus mode, and rejects cancelled contacts and moving taps. In swipe mode the three-finger gesture owns the remaining contacts until final lift so they cannot pan the page. Four-finger focus works independently of the history setting.
 
-The library, Settings preview, editor, menus and dialogs share a Material palette with light and dark variants. Monochrome remains the default. The device stores the palette name in `ui.palette` independently of the workspace brightness preference. Missing or unknown names fall back to monochrome. Selection rings and controls use the theme foreground independently of ink, paper and folder colors.
+The library, Settings preview, editor, menus and dialogs share a Material palette with light and dark variants. Studio is the default. Monochrome and the eleven color palettes remain available. The device stores the palette name in `ui.palette` independently of the workspace brightness preference. Missing or unknown names fall back to Studio. Selection rings and controls use the theme foreground independently of ink, paper and folder colors.
 
 Appearance can darken the live canvas through a luminance filter. Artwork colors in storage and exports are independent of this display preference. Native notebook view settings manage screen wake and system indicators while the editor is open. Android can hide the status and system navigation bars separately. iPadOS controls when the home indicator reappears. Smart Highlighter samples a rendered document page near a stationary contact and commits a normal, editable highlighter stroke when it finds a text band. This works from the page image, including older imports, and leaves ambiguous areas freehand. Canvas haptics covers shape and highlight snapping and the 100% zoom cue.
 
@@ -186,6 +193,8 @@ The Flutter build flag `RN_PLAY=true` also selects the Android Play source direc
 The release-mode Rust benchmark on the Apple Silicon development Mac measured a mean of 0.8 µs to generate geometry for a 256-point stroke, an 8.1 ms p95 local commit, and 17.6 ms to reopen 200 such strokes. The [RN-102 baseline](roadmap.md#simulated-performance-baseline) records Flutter frame and Rust bridge timings on the emulator and simulator. Use the [verification procedures](../CONTRIBUTING.md#device-verification) to repeat the simulated workload or measure pen-tip-to-ink on hardware.
 
 ## Dependency and license choices
+
+The UI bundles Red Hat Text, Instrument Sans, Source Code Pro and Noto Sans Hebrew from [Google Fonts](https://github.com/google/fonts/tree/main/ofl) under the SIL Open Font License. [Lucide Static](https://www.npmjs.com/package/lucide-static/v/1.97.0) 1.97.0 supplies the outline icon font. Keep its ISC and MIT notices and update [AppIcons](../app/lib/app_icons.dart) from the same release’s codepoints when upgrading. Flutter registers the [bundled notices](../app/assets/fonts/) at startup. No font downloads are needed at runtime. Keep UI type separate from the document renderer and PDF export.
 
 Serde and serde_json cover readable, versioned data with exact `f64` round trips. Tempfile supplies same-directory staging and no-clobber publication. The UUID crate supplies new notebook IDs through the OS random source. Thiserror defines core failure types and Anyhow carries errors through the bridge. Flate2 uses the pure-Rust miniz_oxide backend for gzip (MIT or Apache-2.0), and rmp-serde (MIT) is used by the format benchmark. The image crate (MIT or Apache-2.0) is built with PNG and JPEG support for bounded image imports. Base64 (MIT or Apache-2.0) encodes embedded PNG bytes in the existing JSON journal. Rustybuzz (MIT), unicode-bidi (MIT or Apache-2.0), unicode-linebreak (Apache-2.0), and unicode-segmentation (MIT or Apache-2.0) shape and wrap text. The [DejaVu Sans font and its license](../rust/crates/notebook/assets/DejaVu-LICENSE.txt) are bundled for consistent appearance and offline PDF export. Flutter's file_selector plugin (BSD-3-Clause) supplies the backup document picker. Flutter's image_picker plugin (Apache-2.0 or BSD-3-Clause) opens the system camera and photo library. Flutter Material supplies standard focus and accessibility semantics. Path Provider supplies private storage roots. Flutter Rust Bridge 2.13.0 uses typed asynchronous calls and Flutter Native Assets packaging. Pin related bridge versions together and verify both mobile builds before updating. Keep dependency choices grounded in active maintenance, licensing and measured resource use. [Flutter Rust Bridge](https://pub.dev/packages/flutter_rust_bridge/versions) · [Flutter Native Assets integration](https://cjycode.com/flutter_rust_bridge/manual/integrate/builtin)
 

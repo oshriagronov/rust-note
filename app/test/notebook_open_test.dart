@@ -7,6 +7,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_screen.dart';
@@ -182,8 +183,17 @@ void main() {
             Theme.of(tester.element(finder)).colorScheme.primary;
         expect(
           primary(find.byType(LibraryScreen)),
-          AppPalette.monochrome.colors(brightness).primary,
+          AppPalette.studio.colors(brightness).primary,
         );
+        if (he) {
+          final plus = tester.getRect(find.byType(FloatingActionButton));
+          for (final target in [
+            find.byIcon(AppIcons.settings),
+            find.text('הגדרות'),
+          ]) {
+            expect(plus.overlaps(tester.getRect(target)), isFalse);
+          }
+        }
         await tester.tap(find.text(he ? 'הגדרות' : 'Settings'));
         await tester.pumpAndSettle();
         for (final p in AppPalette.values) {
@@ -243,7 +253,9 @@ void main() {
         final trash = find.text(rtl ? 'העברה לאשפה' : 'Move to trash');
         expect(
           tester.getCenter(rename).dy,
-          lessThan(tester.getCenter(find.byIcon(Icons.chevron_right).last).dy),
+          lessThan(
+            tester.getCenter(find.byIcon(AppIcons.chevronRight).last).dy,
+          ),
         );
         expect(
           tester
