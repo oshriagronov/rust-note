@@ -22,11 +22,14 @@ enum WritingTool {
   pen(width: 3.2, rgb: 0x292842, opacity: 1),
   fountain(width: 3.2, rgb: 0x292842, opacity: 1),
   pencil(width: 6, rgb: 0x292842, opacity: .49),
-  highlighter(width: 18, rgb: 0xf1be49, opacity: 0.45),
-  eraser(width: 16, rgb: 0xba493c, opacity: 0.3),
+  highlighter(width: 9, rgb: 0xf1be49, opacity: 0.45),
+  eraser(width: 8, rgb: 0xba493c, opacity: 0.3),
   laser(width: 3, rgb: 0xff172a, opacity: 1),
   lasso(width: 0, rgb: 0, opacity: 0),
   text(width: 0, rgb: 0, opacity: 0);
+
+  static const minWidth = 0.3;
+  static const maxWidth = 12.0;
 
   const WritingTool({
     required this.width,

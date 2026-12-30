@@ -193,11 +193,16 @@ class EditorController extends ChangeNotifier {
   ToolSelection? get _selection => _toolSelections[tool.name];
   int get widthSlot =>
       _selection?.widthSlot ?? (tool == WritingTool.pencil ? 2 : 1);
+  static double _toolWidth(double value) =>
+      value.clamp(WritingTool.minWidth, WritingTool.maxWidth);
+
   List<double> get widths =>
-      _presets[tool.name]?.widthsTenths.map((w) => w / 10).toList() ??
+      _presets[tool.name]?.widthsTenths
+          .map((w) => _toolWidth(w / 10))
+          .toList() ??
       switch (tool) {
-        WritingTool.eraser => [8, 16, 32],
-        WritingTool.highlighter => [10, 18, 28],
+        WritingTool.eraser => [4, 8, 12],
+        WritingTool.highlighter => [6, 9, 12],
         WritingTool.laser => [2, 3, 5],
         _ => [1.6, 3.2, 6],
       };
@@ -263,7 +268,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void customizeWidth(int index, double size) {
-    _updatePresets(sizes: widths.toList()..[index] = size);
+    _updatePresets(sizes: widths.toList()..[index] = _toolWidth(size));
     selectSlot(index);
   }
 
@@ -388,7 +393,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void selectWidth(double value) {
-    _widths[tool] = value;
+    _widths[tool] = _toolWidth(value);
     notifyListeners();
   }
 
@@ -815,7 +820,7 @@ class EditorController extends ChangeNotifier {
                 kind: ShapeKind.line,
                 start: EraserPoint(x: band.left, y: band.center.dy),
                 end: EraserPoint(x: band.right, y: band.center.dy),
-                width: band.height.clamp(1.0, 128.0),
+                width: band.height.clamp(1.0, WritingTool.maxWidth),
                 brush: input.brush,
                 opacity: input.opacity,
                 rgb: input.rgb,
