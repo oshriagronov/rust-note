@@ -231,6 +231,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final panel = find.byType(PopupSurface);
+        expect(tester.getSize(panel).width, 340);
         final surface = tester.widget<Material>(
           find.descendant(of: panel, matching: find.byType(Material)).first,
         );

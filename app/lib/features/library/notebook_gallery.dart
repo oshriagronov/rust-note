@@ -166,7 +166,7 @@ class _NotebookTile extends StatelessWidget {
         if (book.favorite)
           Icon(Icons.star_rounded, size: 18, color: colors.primary),
         AppMenuButton<NotebookAction>(
-          maxWidth: libraryMenuWidth,
+          maxWidth: 340,
           enabled: onAction != null,
           position: PopupMenuPosition.under,
           icon: const Icon(Icons.more_horiz_rounded),
