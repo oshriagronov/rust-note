@@ -371,6 +371,62 @@ void main() {
     );
   }
 
+  for (final view in NotebookView.values) {
+    testWidgets('Hebrew folder names stay bottom left in $view', (
+      tester,
+    ) async {
+      const folder = LibraryFolder(
+        id: 'long',
+        name: 'תיקייה עם שם ארוך מאוד מאוד',
+        emoji: '📚',
+      );
+      LibraryFolder? opened;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: NotebookGallery(
+                notebooks: const [],
+                folders: const [folder],
+                childFolders: const [folder],
+                onOpenFolder: (value) => opened = value,
+                view: view,
+                thumbnail: (_) => fail('unexpected preview'),
+                onOpen: (_) => fail('unexpected notebook'),
+                onAction: (_, _) => fail('unexpected action'),
+                interactive: true,
+                location: 'test',
+              ),
+            ),
+          ),
+        ),
+      );
+      final tile = find.byKey(const ValueKey(('folder', 'long')));
+      final label = find.text(folder.name);
+      expect(
+        tester.getBottomLeft(label),
+        tester.getBottomLeft(tile) + const Offset(12, -12),
+      );
+      expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: tile, matching: find.byType(Tooltip)),
+            )
+            .message,
+        folder.name,
+      );
+      expect(find.bySemanticsLabel(folder.name), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('📚')).dy,
+        lessThan(tester.getTopLeft(label).dy),
+      );
+      await tester.tap(tile);
+      expect(opened, folder);
+    });
+  }
+
   testWidgets('browse and search immediate folder contents', (tester) async {
     final library = _Library();
     await tester.pumpWidget(
@@ -385,17 +441,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Algebra'), findsOneWidget);
     expect(tile('math'), findsOneWidget);
-    expect(
-      find.descendant(of: tile('math'), matching: find.text('Math')),
-      findsNothing,
+    final label = find.descendant(
+      of: tile('math'),
+      matching: find.text('Math'),
     );
+    expect(label, findsOneWidget);
+    final bounds = tester.getRect(tile('math'));
     expect(
-      find.descendant(of: tile('math'), matching: find.byType(Card)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: tile('math'), matching: find.text('M')),
-      findsOneWidget,
+      tester.getBottomLeft(label),
+      bounds.bottomLeft + const Offset(12, -12),
     );
     expect(
       tester.getBottomLeft(tile('math')).dy,

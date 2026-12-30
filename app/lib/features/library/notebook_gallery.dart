@@ -43,6 +43,7 @@ class NotebookGallery extends StatelessWidget {
     final grid = view == NotebookView.grid;
     final foldersById = {for (final folder in folders) folder.id: folder};
     final textScaler = MediaQuery.textScalerOf(context);
+    final folderHeight = math.max(104.0, 80 + textScaler.scale(15) * 1.4);
     final headerHeight = math.max(52.0, textScaler.scale(22) + 16);
     final footerHeight = math.max(40.0, textScaler.scale(18) + 14);
     Widget notebookItem(BuildContext context, int index) {
@@ -69,20 +70,19 @@ class NotebookGallery extends StatelessWidget {
           SliverPadding(
             padding: padding.copyWith(bottom: notebooks.isEmpty ? 88 : 16),
             sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 60,
-                mainAxisExtent: 48,
-                mainAxisSpacing: 6,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 180,
+                mainAxisExtent: folderHeight,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 16,
               ),
               itemCount: childFolders.length,
               itemBuilder: (context, index) {
                 final folder = childFolders[index];
-                return InkResponse(
+                return _FolderTile(
                   key: ValueKey(('folder', folder.id)),
+                  folder: folder,
                   onTap: interactive ? () => onOpenFolder(folder) : null,
-                  child: Center(
-                    child: FolderBadge(folder: folder, diameter: 28),
-                  ),
                 );
               },
             ),
@@ -123,6 +123,133 @@ class NotebookGallery extends StatelessWidget {
       ],
     );
   }
+}
+
+class _FolderTile extends StatelessWidget {
+  const _FolderTile({required this.folder, this.onTap, super.key});
+
+  final LibraryFolder folder;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = folder.color == null
+        ? colors.onSurfaceVariant
+        : Color(0xff000000 | folder.color!);
+    Color tint(double strength) =>
+        Color.lerp(colors.surfaceContainerLowest, accent, strength)!;
+    final dark = theme.brightness == Brightness.dark;
+    return Semantics(
+      button: true,
+      label: folder.name,
+      child: Tooltip(
+        message: folder.name,
+        excludeFromSemantics: true,
+        child: ClipPath(
+          clipper: const _FolderOutline(),
+          child: Material(
+            color: tint(dark ? .52 : .56),
+            child: InkWell(
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      top: 17,
+                      bottom: 8,
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 22),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          color: tint(dark ? .24 : .16),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .22),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(11),
+                          child: Stack(
+                            children: [
+                              if (folder.emoji case final emoji?)
+                                Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Text(
+                                    emoji,
+                                    textScaler: TextScaler.noScaling,
+                                    style: const TextStyle(
+                                      fontFamilyFallback: [
+                                        'Apple Color Emoji',
+                                        'Noto Color Emoji',
+                                      ],
+                                      fontSize: 22,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              Align(
+                                // The name is anchored to the artwork in both languages.
+                                alignment: Alignment.bottomLeft,
+                                child: Text(
+                                  folder.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.left,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderOutline extends CustomClipper<Path> {
+  const _FolderOutline();
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    final tab = w * .35;
+    return Path()
+      ..moveTo(0, 10)
+      ..quadraticBezierTo(0, 0, 10, 0)
+      ..lineTo(tab, 0)
+      ..cubicTo(tab + 8, 0, tab + 12, 11, tab + 20, 11)
+      ..lineTo(w - 10, 11)
+      ..quadraticBezierTo(w, 11, w, 21)
+      ..lineTo(w, h - 12)
+      ..quadraticBezierTo(w, h, w - 12, h)
+      ..lineTo(12, h)
+      ..quadraticBezierTo(0, h, 0, h - 12)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_FolderOutline oldClipper) => false;
 }
 
 class _NotebookTile extends StatelessWidget {
