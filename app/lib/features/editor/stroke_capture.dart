@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../rendering/ink_path.dart';
+import 'scribble_sensitivity.dart';
 
 enum HighlighterOpacity {
   light(30),
@@ -207,7 +208,7 @@ class StrokeCapture {
     return value.isFinite ? value.clamp(min, max) : null;
   }
 
-  List<EraserPoint>? scribbleSweep() {
+  List<EraserPoint>? scribbleSweep(ScribbleSensitivity sensitivity) {
     if (correctedPreview != null ||
         (tool != WritingTool.pen &&
             tool != WritingTool.fountain &&
@@ -217,7 +218,10 @@ class StrokeCapture {
     }
     final turns = _waveTurns();
     if (turns.isEmpty && !_isCompactScribble()) return null;
-    if (_looksLikeJoinedWriting()) return null;
+    if (sensitivity != ScribbleSensitivity.high &&
+        _looksLikeJoinedWriting(sensitivity)) {
+      return null;
+    }
     final sweep = [
       for (final point in _samples) EraserPoint(x: point.x, y: point.y),
     ];
@@ -242,7 +246,7 @@ class StrokeCapture {
 
   // A loop can look like a scrawl before the writer finishes the letter.
   // Check the whole candidate, including its connector, before erasing.
-  bool _looksLikeJoinedWriting() {
+  bool _looksLikeJoinedWriting(ScribbleSensitivity sensitivity) {
     final first = _samples.first;
     final advance = lastSample.x - first.x;
     if (advance <= 0) return false;
@@ -269,6 +273,10 @@ class StrokeCapture {
       return false;
     }
     // A tight zigzag covers the full height several times in a short span.
+    // Medium also admits shorter, less tightly packed erase waves.
+    if (sensitivity == ScribbleSensitivity.medium) {
+      return !(height >= width * .40 && vertical >= height * 3.5);
+    }
     return !(height >= width * .55 && vertical >= height * 5);
   }
 
