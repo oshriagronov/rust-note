@@ -1157,11 +1157,11 @@ void main() {
     await tap(find.text('Select All'));
     await tap(find.bySemanticsLabel('Select page 2'));
     await tap(find.byType(BackButton));
-    for (final type in ['JPG', 'PNG', 'Note']) {
+    for (final type in ['JPG', 'PNG', 'Notebook']) {
       await tap(find.widgetWithText(ChoiceChip, type));
       expect(find.text('2 of 3 selected'), findsOneWidget);
     }
-    await tap(find.text('Share Note'));
+    await tap(find.text('Share Notebook'));
     expect(result?.numbers, [1, 3]);
   });
 

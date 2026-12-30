@@ -132,7 +132,7 @@ class _EditorScreenState extends State<EditorScreen> {
       // Host previews have no mobile system bars.
     } on PlatformException catch (error, stack) {
       developer.log(
-        'Could not update note view',
+        'Could not update notebook view',
         error: error,
         stackTrace: stack,
       );

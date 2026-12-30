@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../inline_choice.dart';
+import '../../app_palette.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
@@ -236,9 +237,15 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       AppearanceMode.dark => true,
       AppearanceMode.light => false,
     };
-    final colors = appColors(dark ? Brightness.dark : Brightness.light);
+    final palette = PaletteScope.of(context)?.value ?? AppPalette.monochrome;
+    final theme = palette.theme(dark ? Brightness.dark : Brightness.light);
+    final colors = theme.colorScheme;
     final ink = colors.primary;
-    final background = dark ? const Color(0xff111111) : const Color(0xfff5f5f5);
+    final background = palette != AppPalette.monochrome
+        ? colors.surfaceContainerLow
+        : dark
+        ? const Color(0xff111111)
+        : const Color(0xfff5f5f5);
     final subjects = {
       _Subject.appearance: (
         Icons.contrast_rounded,
@@ -246,7 +253,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       ),
       _Subject.editor: (
         Icons.edit_note_rounded,
-        label('Note editor', 'עורך המחברות'),
+        label('Notebook editor', 'עורך המחברות'),
       ),
       _Subject.about: (Icons.info_outline_rounded, label('About', 'אודות')),
       _Subject.backup: (
@@ -265,7 +272,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         if (!popped && _section != null) setState(() => _section = null);
       },
       child: Theme(
-        data: appTheme(colors),
+        data: theme,
         child: Scaffold(
           backgroundColor: background,
           body: SafeArea(
@@ -555,8 +562,9 @@ class _LibrarySettingsState extends State<LibrarySettings> {
             ],
           ),
         ),
+        if (PaletteScope.of(context) != null) const PalettePicker(),
       ]),
-      _group(label('Note view', 'תצוגת המחברת'), [
+      _group(label('Notebook view', 'תצוגת המחברת'), [
         InlineChoice<bool>(
           label: label('Notebook toolbar', 'סרגל המחברת'),
           value: d.toolbarAtTop,
@@ -582,13 +590,13 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           (d, v) => d.copyWith(keepDeviceAwake: v),
         ),
         _appearanceSwitch(
-          'Hide status bar in note view',
+          'Hide status bar in notebook view',
           'הסתרת שורת המצב בתצוגת המחברת',
           d.hideStatusBar,
           (d, v) => d.copyWith(hideStatusBar: v),
         ),
         _appearanceSwitch(
-          'Hide navigation bar in note view',
+          'Hide navigation bar in notebook view',
           'הסתרת סרגל הניווט בתצוגת המחברת',
           d.hideNavigationBar,
           (d, v) => d.copyWith(hideNavigationBar: v),
@@ -927,7 +935,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           title: Text(label('Export all as PDFs', 'ייצוא הכול כקובצי PDF')),
           subtitle: Text(
             label(
-              'Save one PDF per notebook in a ZIP file. PDFs cannot restore editable notes.',
+              'Save one PDF per notebook in a ZIP file. PDFs cannot restore editable notebooks.',
               'שמירת PDF לכל מחברת בקובץ ZIP אחד. אי אפשר לשחזר ממנו מחברות לעריכה.',
             ),
           ),

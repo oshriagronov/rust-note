@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_palette.dart';
 import 'bridge/generated/api.dart';
 import 'bridge/local_notebook.dart';
 import 'features/library/library_screen.dart';
-import 'popup_menu.dart';
 
 void main() => runApp(const RustNoteApp());
 
@@ -18,14 +18,41 @@ class RustNoteApp extends StatefulWidget {
 
 class _RustNoteAppState extends State<RustNoteApp> {
   ThemeMode _themeMode = ThemeMode.system;
+  AppPalette _palette = AppPalette.monochrome;
+  bool _chosen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restorePalette();
+  }
+
+  Future<void> _restorePalette() async {
+    try {
+      final saved = await AppPalette.load();
+      if (mounted && !_chosen && saved != _palette) {
+        setState(() => _palette = saved);
+      }
+    } catch (_) {
+      // A missing platform store must not prevent opening the library.
+    }
+  }
+
+  void _selectPalette(AppPalette value) {
+    if (!mounted) return;
+    _chosen = true;
+    setState(() => _palette = value);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Rust Note',
       debugShowCheckedModeBanner: false,
-      theme: appTheme(appColors(Brightness.light)),
-      darkTheme: appTheme(appColors(Brightness.dark)),
+      theme: _palette.theme(Brightness.light),
+      darkTheme: _palette.theme(Brightness.dark),
+      builder: (_, child) =>
+          PaletteScope(value: _palette, select: _selectPalette, child: child!),
       themeMode: _themeMode,
       supportedLocales: const [Locale('en'), Locale('he')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

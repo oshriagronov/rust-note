@@ -145,7 +145,7 @@ class _FolderEditorState extends State<_FolderEditor> {
         ? l('Edit folder', 'עריכת תיקייה')
         : widget.nested
         ? l('New subfolder', 'תיקיית משנה חדשה')
-        : l('New folder', 'תיקייה חדשה');
+        : l('Create folder', 'יצירת תיקייה');
     final outline = OutlineInputBorder(
       borderRadius: BorderRadius.circular(9),
       borderSide: const BorderSide(color: Color(0xff737373), width: 1.5),
@@ -618,7 +618,7 @@ class _DestinationPickerState extends State<_DestinationPicker> {
               foregroundColor: Theme.of(context).colorScheme.primary,
             ),
             child: Text(
-              l('Create a new folder', 'יצירת תיקייה חדשה'),
+              l('Create folder', 'יצירת תיקייה'),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
           ),

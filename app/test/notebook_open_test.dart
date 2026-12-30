@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:rust_note/app_palette.dart';
+import 'package:rust_note/main.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -76,7 +81,7 @@ class _Library extends Fake implements NotebookLibrary {
     ],
     unreadableNotebooks: 0,
     preferences: LocalPreferences(
-      appearance: AppearanceMode.light,
+      appearance: AppearanceMode.system,
       view: NotebookView.grid,
       sortBy: NotebookSort.name,
       ascending: true,
@@ -117,6 +122,88 @@ Future<_Library> _startOpening(
 }
 
 void main() {
+  test('all color themes keep controls, surfaces and menus readable', () {
+    for (final brightness in Brightness.values) {
+      final seen = <Color>{};
+      for (final palette in AppPalette.values) {
+        final theme = palette.theme(brightness);
+        final colors = theme.colorScheme;
+        expect(seen.add(colors.primary), isTrue, reason: palette.name);
+        for (final (a, b) in [
+          (colors.primary, colors.onPrimary),
+          (colors.surface, colors.onSurface),
+          (colors.surfaceContainerLow, colors.primary),
+          (colors.secondaryContainer, colors.onSecondaryContainer),
+          (
+            theme.popupMenuTheme.color!,
+            theme.popupMenuTheme.labelTextStyle!.resolve({})!.color!,
+          ),
+        ]) {
+          final pair = [a.computeLuminance(), b.computeLuminance()]..sort();
+          expect(
+            (pair.last + .05) / (pair.first + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: '${palette.name} $brightness $a $b',
+          );
+        }
+      }
+    }
+  });
+
+  for (final he in [false, true]) {
+    testWidgets(
+      'palette switches live, rotates and survives restart (Hebrew: $he)',
+      (tester) async {
+        final brightness = he ? Brightness.dark : Brightness.light;
+        tester.binding.platformDispatcher.platformBrightnessTestValue =
+            brightness;
+        addTearDown(
+          tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+        );
+        final previous = SharedPreferencesAsyncPlatform.instance;
+        SharedPreferencesAsyncPlatform.instance =
+            InMemorySharedPreferencesAsync.withData({'ui.palette': 'unknown'});
+        addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+        tester.binding.platformDispatcher.localesTestValue = [
+          Locale(he ? 'he' : 'en'),
+        ];
+        addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(1100, 760));
+        final library = _Library();
+        Future<void> launch() async {
+          await tester.pumpWidget(RustNoteApp(open: () async => library));
+          await tester.pumpAndSettle();
+        }
+
+        await launch();
+        Color primary(Finder finder) =>
+            Theme.of(tester.element(finder)).colorScheme.primary;
+        expect(
+          primary(find.byType(LibraryScreen)),
+          AppPalette.monochrome.colors(brightness).primary,
+        );
+        await tester.tap(find.text(he ? 'הגדרות' : 'Settings'));
+        await tester.pumpAndSettle();
+        for (final p in AppPalette.values) {
+          final swatch = find.byTooltip(he ? p.hebrew : p.english);
+          await tester.ensureVisible(swatch);
+          await tester.tap(swatch);
+          await tester.pumpAndSettle();
+          expect(primary(swatch), p.colors(brightness).primary);
+        }
+        await tester.binding.setSurfaceSize(const Size(760, 1100));
+        await tester.pumpAndSettle();
+        expect(find.byType(PalettePicker), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await launch();
+        expect(
+          primary(find.byType(LibraryScreen)),
+          AppPalette.slate.colors(brightness).primary,
+        );
+      },
+    );
+  }
   for (final rtl in [false, true]) {
     testWidgets(
       'sidebar reflows the gallery and retains location on rotation (RTL: $rtl)',
