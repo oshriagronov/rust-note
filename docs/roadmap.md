@@ -2,6 +2,8 @@
 
 ## Current focus
 
+**In progress** · RN-269 full-course notebook capacity and edit-history limits.
+
 **Done** · RN-233 faster page duplication.
 
 ## Verification policy
@@ -28,7 +30,7 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-269 | Ready | Let one notebook hold a full course of handwritten notes. Today it stops accepting ink at 20,000 strokes, which can be as few as 25 dense pages, and erased strokes count. A heavily erased page can also fill its 8 MiB edit history, which blocks further erasing and even undo. Raising the numbers alone would make notebooks slow to open and use too much memory. Append edits instead of rewriting the history, store each page's strokes in one compact file, load pages only when needed, then raise the limits. Keep only the last 100 edits for undo, including after reopening, and set that number in one place so it is easy to change. Remove erased strokes from storage once undo can no longer restore them. Ship it as one file format change. Older app versions do not need to open converted notebooks. | Fill 256 pages with 200,000 strokes and verify that opening, writing, erasing, undo, PDF export and backup work without long waits or high memory use. Verify that the last 100 edits can be undone and redone after reopening, that older edits are dropped without changing the visible ink, and that changing the number in its one place is enough. Verify that a long erasing session never blocks editing or undo, that interrupted saves lose no finished strokes, that old notebooks and backups open with the same visible ink, and that older app versions refuse converted notebooks without changing them. |
+| RN-269 | In progress | Let one notebook hold a full course of handwritten notes. Today it stops accepting ink at 20,000 strokes, which can be as few as 25 dense pages, and erased strokes count. A heavily erased page can also fill its 8 MiB edit history, which blocks further erasing and even undo. Raising the numbers alone would make notebooks slow to open and use too much memory. Append edits instead of rewriting the history, store each page's strokes in one compact file, load pages only when needed, then raise the limits. Keep only the last 100 edits for undo, including after reopening, and set that number in one place so it is easy to change. Remove erased strokes from storage once undo can no longer restore them. Ship it as one file format change. Older app versions do not need to open converted notebooks. | Fill 256 pages with 200,000 strokes and verify that opening, writing, erasing, undo, PDF export and backup work without long waits or high memory use. Verify that the last 100 edits can be undone and redone after reopening, that older edits are dropped without changing the visible ink, and that changing the number in its one place is enough. Verify that a long erasing session never blocks editing or undo, that interrupted saves lose no finished strokes, that old notebooks and backups open with the same visible ink, and that older app versions refuse converted notebooks without changing them. |
 
 ## Stability & data integrity
 
