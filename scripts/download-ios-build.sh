@@ -26,11 +26,20 @@ head="$(git rev-parse HEAD)"
 remote="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
 [[ "$remote" == "$head" ]] || fail "Local $branch and origin/$branch differ. Push or pull first."
 
-# The workflow adds the notebooks on branches named filled/<branch>. The
-# branch is only needed to start the build.
+# Start the build from a temporary branch with one extra commit that turns the
+# notebooks on. The local branch, index and files stay as they are.
 if [[ "${FILLED_NOTEBOOKS:-false}" == true ]]; then
     branch="filled/$branch"
     target_ipa=rust-note-filled-ipados.ipa
+    index="$(mktemp -u)"
+    head="$(
+        export GIT_INDEX_FILE="$index"
+        git read-tree "$head"
+        git update-index --add --cacheinfo \
+            "100644,$(git hash-object -w --stdin </dev/null),app/.filled-notebooks"
+        git commit-tree "$(git write-tree)" -p "$head" -m "Temporary build with filled notebooks"
+    )"
+    rm -f -- "$index"
     git push --quiet --force origin "$head:refs/heads/$branch"
     trap 'git push --quiet origin --delete "$branch"' EXIT
 fi
@@ -40,6 +49,12 @@ fi
 find_run() {
     local id sha
     while read -r id sha; do
+        # A temporary build is only ever its own commit.
+        if [[ "$branch" == filled/* ]]; then
+            [[ "$sha" == "$head" ]] || continue
+            printf '%s\n' "$id"
+            return
+        fi
         if git cat-file -e "$sha^{commit}" 2>/dev/null &&
             git diff --quiet "$sha" "$head" -- . ':(exclude,glob)**/*.md' ':(exclude)docs'; then
             printf '%s\n' "$id"
