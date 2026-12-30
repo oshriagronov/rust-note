@@ -1746,7 +1746,10 @@ fn publish_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::{Brush, LineStyle};
+    use crate::{
+        ink::{Brush, LineStyle},
+        library::{Library, filled_notebooks::COURSE_TITLE},
+    };
 
     const PEN: Style = Style {
         width: 2.4,
@@ -1833,38 +1836,19 @@ mod tests {
     #[test]
     #[ignore = "run with --release before merging storage or PDF changes"]
     fn a_full_course_opens_edits_exports_and_restores() {
-        const PER_PAGE: u32 = 784;
         let support = tempfile::tempdir().unwrap();
-        let directory = support.path().join("course");
-        fs::create_dir(&directory).unwrap();
-        let mut manifest = Manifest::default();
-        let first = manifest.pages[0].clone();
-        manifest.pages = (1..=MAX_PAGES as u32)
-            .map(|id| Page {
-                id,
-                ..first.clone()
-            })
-            .collect();
-        for page in &manifest.pages {
-            let mut data = PageData::default();
-            for index in 0..PER_PAGE {
-                data.append(Stroke {
-                    id: index + 1,
-                    history_sequence: 0,
-                    style: PEN,
-                    samples: letter(index + page.id),
-                    shape: None,
-                    media: None,
-                });
-            }
-            stage_page(&directory, page, &data).unwrap();
-        }
-        write_manifest(&directory, &manifest, false).unwrap();
-        drop(Store::open(&directory).unwrap());
+        let library = Library::open(support.path()).unwrap();
+        library.add_filled_notebooks().unwrap();
+        library.add_filled_notebooks().unwrap();
+        let entries = library.list().unwrap();
+        assert_eq!(entries.len(), 2, "they are added once");
+        let course = entries.iter().find(|e| e.title == COURSE_TITLE).unwrap();
+        let open = || library.open_notebook(&course.id).unwrap();
 
-        let mut store = Store::open(&directory).unwrap();
+        let mut store = open();
         assert_eq!(loaded(&store), 0);
-        let strokes = PER_PAGE as usize;
+        // 784 strokes and a title.
+        let strokes = 785;
         assert_eq!(visible(&store), vec![strokes; MAX_PAGES]);
         assert!(loaded(&store) < MAX_PAGES / 2, "pages stay in memory");
         // Twenty edits more than undo keeps, spread over every page.
@@ -1874,7 +1858,7 @@ mod tests {
             store.commit_on_page(page, PEN, letter(index)).unwrap();
         }
         drop(store);
-        let mut store = Store::open(&directory).unwrap();
+        let mut store = open();
         for redo in [false, true] {
             for _ in 0..UNDO_LIMIT {
                 store.step_history(1, redo).unwrap();
@@ -1889,7 +1873,6 @@ mod tests {
         assert!(pdf.len() < 200 * 1024 * 1024, "{} bytes", pdf.len());
         let backup = support.path().join("course.rustnote");
         store.write_archive(&backup).unwrap();
-        let library = crate::library::Library::open(support.path()).unwrap();
         let id = library.restore_backup(&backup).unwrap().entry.id;
         assert_eq!(
             visible(&library.open_notebook(&id).unwrap()),

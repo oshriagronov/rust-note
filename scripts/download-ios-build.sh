@@ -12,6 +12,7 @@ fail() {
 workflow=.github/workflows/ios-test-build.yml
 artifact=ios-test-build
 ipa=rust-note-ipados.ipa
+target_ipa="$ipa"
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 command -v gh >/dev/null 2>&1 || fail "Install the GitHub CLI (gh) to download iPad test builds."
@@ -24,6 +25,15 @@ git diff --quiet HEAD -- || fail "Commit and push your changes first. GitHub bui
 head="$(git rev-parse HEAD)"
 remote="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
 [[ "$remote" == "$head" ]] || fail "Local $branch and origin/$branch differ. Push or pull first."
+
+# The workflow adds the notebooks on branches named filled/<branch>. The
+# branch is only needed to start the build.
+if [[ "${FILLED_NOTEBOOKS:-false}" == true ]]; then
+    branch="filled/$branch"
+    target_ipa=rust-note-filled-ipados.ipa
+    git push --quiet --force origin "$head:refs/heads/$branch"
+    trap 'git push --quiet origin --delete "$branch"' EXIT
+fi
 
 # Pushes that only change documentation do not start a build, so accept an
 # earlier commit when everything else is identical.
@@ -88,11 +98,15 @@ id="$(artifact_id)"
 output_dir="$PWD/dist/device-tests"
 mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.build.XXXXXX")"
-trap 'rm -rf -- "$staging_dir"' EXIT
+cleanup() {
+    rm -rf -- "$staging_dir"
+    [[ "$branch" != filled/* ]] || git push --quiet origin --delete "$branch"
+}
+trap cleanup EXIT
 gh run download "$run" --name "$artifact" --dir "$staging_dir"
 unzip -tq "$staging_dir/$ipa"
-mv -f "$staging_dir/$ipa" "$output_dir/$ipa"
-printf 'Created %s\n' "$output_dir/$ipa"
+mv -f "$staging_dir/$ipa" "$output_dir/$target_ipa"
+printf 'Created %s\n' "$output_dir/$target_ipa"
 
 if gh api --method DELETE "repos/{owner}/{repo}/actions/artifacts/$id" >/dev/null; then
     printf 'Deleted the copy on GitHub.\n'

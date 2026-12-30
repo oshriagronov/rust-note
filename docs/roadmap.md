@@ -211,6 +211,8 @@ On an NVMe disk, the median time to save a stroke fell from 9.7 ms to 4.7 ms.
 
 Rust workspace and Flutter host tests, formatting, Clippy, Flutter analysis, the storage benchmarks and the disk-full test passed. Regression checks cover undo and redo of the last 100 edits across pages after reopening, removal of erased ink, long erasing sessions, random editing with the app stopped at any point, interrupted saves, moves and conversion, pages leaving memory, and notebooks and backups written by 0.46.1. The undo checks also passed with `UNDO_LIMIT` set to 17. Version 0.46.1 refused a converted notebook and a new backup without changing any file.
 
+`scripts/build-device.sh --filled` builds the same filled notebooks into a test app on request. Default and release builds leave them out. [Test packages](../CONTRIBUTING.md#test-packages-for-real-devices)
+
 The acceptance list passed on a physical iPad with a test build holding a 256-page notebook of 200,704 strokes. Its model and timings were not recorded. The Android APK was built but not run by the author. The Android emulator and iPad simulator were skipped.
 
 Duplicating a page counts every copied element as one edit, so a page with 100 or more elements fills the undo history. Erased strokes count toward the 250,000-stroke limit until undo can no longer restore them.

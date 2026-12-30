@@ -120,6 +120,8 @@ With no release key available, the command builds a profile APK signed with the 
 adb install -r dist/device-tests/rust-note-android-arm64.apk
 ```
 
+For stress testing, add `--filled` to any of these commands, for example `./scripts/build-device.sh android --filled`. The app then adds two notebooks on its first launch: **Filled course**, with 256 pages and 200,704 strokes, and **Undo 1-120**, for counting undo steps. The packages are named `rust-note-filled-…` and use the same app ID, so back up your library before installing one over an existing copy. Deleting the notebooks is permanent. Every other build leaves this code out, and release packaging fails if the option is left on. Without a Mac, the iPad build pushes a temporary `filled/<branch>` branch to GitHub and deletes it when finished.
+
 The iOS command builds `dist/device-tests/rust-note-ipados.ipa` in release mode for standalone use on provisioned iPads. It packages the Xcode-signed application, checks its signature and requires an embedded profile with a test device. The default command builds Android first and reports a failure if the iPad build cannot finish. A package from an earlier run remains available when a build fails, so use the paths reported by the current run.
 
 #### iPad builds without a Mac

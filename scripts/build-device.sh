@@ -3,12 +3,14 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/build-device.sh [all|android|ios]
+Usage: scripts/build-device.sh [all|android|ios] [--filled]
 
   all       Build the Android APK, then the iPadOS IPA (default).
   android   Build an APK for ARM64 Android tablets. Use release signing when available.
   ios       Build a signed release IPA for provisioned iPads. Without macOS,
             download the unsigned IPA that GitHub built for the pushed branch.
+  --filled  Add a 256-page notebook with 200,704 strokes and an undo test
+            notebook on first launch, for stress testing. Never for releases.
 
 Packages are written to dist/device-tests/ in the repository.
 See CONTRIBUTING.md for signing and device setup.
@@ -20,6 +22,11 @@ fail() {
     exit 1
 }
 
+filled=false
+if [[ $# -gt 0 && "${!#}" == --filled ]]; then
+    filled=true
+    set -- "${@:1:$#-1}"
+fi
 target="${1:-all}"
 if [[ $# -gt 1 ]]; then
     usage >&2
@@ -32,6 +39,10 @@ case "$target" in
 esac
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+export FILLED_NOTEBOOKS="$filled"
+suffix=""
+[[ "$filled" == false ]] || suffix=-filled
+marker="$repo_root/app/.filled-notebooks"
 if [[ "$target" == ios && "$(uname -s)" != Darwin ]]; then
     exec "$repo_root/scripts/download-ios-build.sh"
 fi
@@ -45,10 +56,12 @@ fi
 output_dir="$repo_root/dist/device-tests"
 mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.build.XXXXXX")"
-trap 'rm -rf -- "$staging_dir"' EXIT
+trap 'rm -rf -- "$staging_dir" "$marker"' EXIT
+rm -f -- "$marker"
+[[ "$filled" == false ]] || touch "$marker"
 
 build_android() (
-    local apk="rust-note-android-arm64.apk"
+    local apk="rust-note$suffix-android-arm64.apk"
     local version_line version build package keychain_password
     local keystore="$HOME/RustNoteSigning/rust-note-release.p12"
     local android_studio_java="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -96,7 +109,7 @@ build_android() (
 
 build_ios() {
     local app_bundle="build/ios/iphoneos/Runner.app"
-    local ipa="rust-note-ipados.ipa"
+    local ipa="rust-note$suffix-ipados.ipa"
 
     if [[ "$(uname -s)" != Darwin ]]; then
         "$repo_root/scripts/download-ios-build.sh"

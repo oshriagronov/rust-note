@@ -1,4 +1,7 @@
 mod backup;
+#[cfg(any(test, feature = "filled-notebooks"))]
+pub(crate) mod filled_notebooks;
+
 use std::{
     collections::HashSet,
     fs::{self, File},

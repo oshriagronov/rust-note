@@ -413,8 +413,12 @@ pub struct StrokeUpdate {
 }
 
 pub fn open_library(application_support: String) -> Result<NotebookLibrary> {
+    let library = Library::open(application_support)?;
+    // A failure here must not keep the library closed.
+    #[cfg(feature = "filled-notebooks")]
+    library.add_filled_notebooks().ok();
     Ok(NotebookLibrary {
-        library: Library::open(application_support)?,
+        library,
         clipboard: Arc::default(),
     })
 }

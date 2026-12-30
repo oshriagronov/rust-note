@@ -36,6 +36,11 @@ jobs:
       - run: rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-ios
       - name: Build and package
         run: |
+          # scripts/build-device.sh ios --filled pushes these branches.
+          if [[ "$GITHUB_REF_NAME" == filled/* ]]; then
+            touch app/.filled-notebooks
+            export FILLED_NOTEBOOKS=true
+          fi
           version_line="$(sed -n 's/^version:[[:space:]]*//p' app/pubspec.yaml)"
           VERSION="${version_line%%+*}" BUILD_NUMBER="${version_line##*+}" \
             scripts/build-release.sh ios "$RUNNER_TEMP/packages"
