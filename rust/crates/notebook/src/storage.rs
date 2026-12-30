@@ -593,7 +593,11 @@ impl Store {
         if len < slot.compact_at || !worthwhile(data.compact_size()) {
             return;
         }
-        // Everything is already saved, so a failure only postpones this.
+        // Everything is already saved, so a failure only postpones this. An
+        // unfinished move still has to append to the page as it is now.
+        if transaction::finish(&self.directory).is_err() {
+            return;
+        }
         let page = &self.manifest.pages[index];
         slot.compact_at = len + len / 4 + MIN_WASTE;
         let Ok(payload) = data.encode() else { return };

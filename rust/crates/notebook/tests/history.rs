@@ -4,7 +4,7 @@ mod common;
 
 use std::{fs, path::Path};
 
-use common::{fingerprint, page_file, walk};
+use common::{Blocked, fingerprint, page_file, walk};
 use notebook::{
     document::Manifest,
     edit::{Eraser, Paper, UNDO_LIMIT},
@@ -351,4 +351,29 @@ fn reopening_always_matches_the_running_session() {
 
 fn pages_first(store: &Store) -> u32 {
     store.notebook().manifest().pages[0].id
+}
+
+#[test]
+fn trimming_waits_for_an_unfinished_move_between_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let second = store.add_page().unwrap().id;
+    let small = store.commit(PEN, line(30., 30., 5)).unwrap().id;
+    let large = store.commit(PEN, line(30., 60., 8000)).unwrap().id;
+    store.delete_selection(1, vec![large]).unwrap();
+    for index in 1..UNDO_LIMIT {
+        store
+            .commit(PEN, line(200., 50. + index as f64, 5))
+            .unwrap();
+    }
+    // This move makes the erase permanent, so page 1 is ready to be rewritten.
+    let blocked = Blocked::page(dir.path(), second);
+    let _ = store.transfer_selection(1, second, vec![small], [300., 300.]);
+    drop(blocked);
+    let shown = fingerprint(&store);
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(fingerprint(&store), shown);
+    assert_eq!(store.visible_strokes(second).unwrap().count(), 1);
+    assert_eq!(undo_all(&mut store), UNDO_LIMIT);
 }
