@@ -84,7 +84,9 @@ cd ..
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all
 ```
 
-Pass an empty scratch directory after `--` to keep the portable benchmark's three encodings for each synthetic notebook. The benchmark prints the executable path. Run that executable with `decode json`, `decode gzip`, or `decode msgpack` followed by the matching fixture path to measure one format's peak process memory with the platform's `time` command.
+Pass an empty scratch directory after `--` to keep the portable benchmark's backup of each synthetic notebook. The benchmark prints the executable path.
+
+To measure a notebook filled with 256 pages and 200,000 strokes, run the `stress` benchmark with `-- course`. It reports the time of each operation and, on Linux, peak memory. Set `TMPDIR` to a memory-backed directory to leave out disk latency.
 
 To measure restore separately from fixture generation, run the same release benchmark executable with `restore <scratch-directory>/dense-notebook.rustnote` under `/usr/bin/time -l` on macOS. Each invocation restores to a fresh temporary library and reports elapsed restore time. Compare the maximum resident set size across runs using the same archive.
 

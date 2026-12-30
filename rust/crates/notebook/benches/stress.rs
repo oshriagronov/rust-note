@@ -142,9 +142,9 @@ fn page() {
         }
     }
     let size = |label| {
-        let bytes = std::fs::metadata(directory.path().join("page-0000000001-edits.json"))
+        let bytes = std::fs::metadata(directory.path().join("page-0000000001.ink"))
             .map_or(0, |file| file.len());
-        println!("page: edit history {label}: {} KB", bytes / 1024);
+        println!("page: file {label}: {} KB", bytes / 1024);
     };
     size("after writing");
     for pass in 0..600 {

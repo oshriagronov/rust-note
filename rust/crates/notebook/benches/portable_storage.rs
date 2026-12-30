@@ -1,19 +1,15 @@
 use std::{
-    env,
-    fs::{self, File},
+    env, fs,
     hint::black_box,
-    io::{self, BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use flate2::read::GzDecoder;
 use notebook::{
     edit::Paper,
-    ink::{Brush, LineStyle, Sample, Stroke, Style},
+    ink::{Brush, LineStyle, Sample, Style},
     library::Library,
 };
-use serde_json::Value;
 
 fn main() {
     let args: Vec<_> = env::args_os()
@@ -30,15 +26,6 @@ fn main() {
         println!("restore {:?}", start.elapsed());
         return;
     }
-    if let [mode, codec, path] = args.as_slice() {
-        assert_eq!(mode, "decode");
-        println!(
-            "{} records",
-            decode(codec.to_str().unwrap(), Path::new(path))
-        );
-        return;
-    }
-
     let temporary = tempfile::tempdir().unwrap();
     let root = args
         .first()
@@ -54,24 +41,16 @@ fn fixture(root: &Path, name: &str, pages: u32, strokes_per_page: u32, samples: 
     let library = Library::open(support.path()).unwrap();
     let id = library.create(name).unwrap().entry.id;
     let mut notebook = library.open_notebook(&id).unwrap();
-    let journal = support.path().join("notebooks-v1").join(&id);
     for _ in 1..pages {
         notebook.add_page().unwrap();
     }
-    drop(notebook);
 
     for page in 1..=pages {
         for id in 1..=strokes_per_page {
-            let stroke = sample_stroke(page, id, samples);
-            let filename = if page == 1 {
-                format!("stroke-{id:08}.json")
-            } else {
-                format!("page-{page:010}-stroke-{id:08}.json")
-            };
-            fs::write(journal.join(filename), serde_json::to_vec(&stroke).unwrap()).unwrap();
+            let (style, samples) = sample_stroke(page, id, samples);
+            notebook.commit_on_page(page, style, samples).unwrap();
         }
     }
-    let mut notebook = library.open_notebook(&id).unwrap();
     for page in 1..=pages {
         let paper = if page % 2 == 0 {
             Paper::Grid
@@ -83,43 +62,26 @@ fn fixture(root: &Path, name: &str, pages: u32, strokes_per_page: u32, samples: 
         notebook.step_history(page, false).unwrap();
     }
     drop(notebook);
-    let replay = median(|| drop(black_box(library.open_notebook(&id).unwrap())));
-
-    let gzip = root.join(format!("{name}.rustnote"));
-    let json = root.join(format!("{name}.jsonl"));
-    let binary = root.join(format!("{name}.msgpack"));
-    let mut plain = BufWriter::new(File::create(&json).unwrap());
-    let mut packed = BufWriter::new(File::create(&binary).unwrap());
-    library.export_backup(&id, &gzip).unwrap();
-    io::copy(&mut GzDecoder::new(File::open(&gzip).unwrap()), &mut plain).unwrap();
-    plain.flush().unwrap();
-    for line in BufReader::new(File::open(&json).unwrap()).split(b'\n') {
-        let record: Value = serde_json::from_slice(&line.unwrap()).unwrap();
-        rmp_serde::encode::write_named(&mut packed, &record).unwrap();
-    }
-    packed.flush().unwrap();
-    let json_records = BufReader::new(File::open(&json).unwrap()).split(b'\n');
-    let mut binary_records = BufReader::new(File::open(&binary).unwrap());
-    for line in json_records {
-        let expected: Value = serde_json::from_slice(&line.unwrap()).unwrap();
-        let actual: Value = rmp_serde::from_read(&mut binary_records).unwrap();
-        assert_eq!(expected, actual);
-    }
-    assert!(binary_records.fill_buf().unwrap().is_empty());
-
+    let directory = support.path().join("notebooks-v1").join(&id);
+    let open = median(|| drop(black_box(library.open_notebook(&id).unwrap())));
+    let read = median(|| {
+        // Without its index, opening reads every page.
+        fs::remove_file(directory.join("pages.index")).unwrap();
+        drop(black_box(library.open_notebook(&id).unwrap()));
+    });
+    let backup = root.join(format!("{name}.rustnote"));
+    let export = median(|| {
+        fs::remove_file(&backup).ok();
+        library.export_backup(&id, &backup).unwrap();
+    });
     println!(
-        "{name}: {pages} pages, {} strokes, local replay {replay:.2?}",
+        "{name}: {pages} pages, {} strokes, open {open:.2?}, read every page {read:.2?}",
         pages * strokes_per_page
     );
-    for (codec, path) in [("json", json), ("gzip", gzip), ("msgpack", binary)] {
-        let elapsed = median(|| {
-            assert_eq!(decode(codec, &path), 1 + pages * (strokes_per_page + 1));
-        });
-        println!(
-            "  {codec:7} {:>10} bytes {elapsed:.2?} decode",
-            fs::metadata(path).unwrap().len()
-        );
-    }
+    println!(
+        "  backup {} bytes, export {export:.2?}",
+        fs::metadata(backup).unwrap().len()
+    );
 }
 
 fn median(mut run: impl FnMut()) -> Duration {
@@ -133,45 +95,14 @@ fn median(mut run: impl FnMut()) -> Duration {
     durations[durations.len() / 2]
 }
 
-fn decode(codec: &str, path: &Path) -> u32 {
-    let file = File::open(path).unwrap();
-    match codec {
-        "json" => decode_json(BufReader::new(file)),
-        "gzip" => decode_json(BufReader::new(GzDecoder::new(file))),
-        "msgpack" => {
-            let mut file = BufReader::new(file);
-            let mut count = 0;
-            while !file.fill_buf().unwrap().is_empty() {
-                black_box(rmp_serde::from_read::<_, Value>(&mut file).unwrap());
-                count += 1;
-            }
-            count
-        }
-        _ => panic!("unknown codec {codec}"),
-    }
-}
-
-fn decode_json(input: impl BufRead) -> u32 {
-    let mut count = 0;
-    for line in input.split(b'\n') {
-        black_box(serde_json::from_slice::<Value>(&line.unwrap()).unwrap());
-        count += 1;
-    }
-    count
-}
-
-fn sample_stroke(page: u32, id: u32, max_samples: u32) -> Stroke {
+fn sample_stroke(page: u32, id: u32, max_samples: u32) -> (Style, Vec<Sample>) {
     let phase = f64::from(page * 317 + id);
     let highlighter = id.is_multiple_of(13);
     let length = max_samples / 2 + (page * 113 + id * 67) % max_samples;
     let row = f64::from(id % 32);
     let column = f64::from(id % 5);
-    Stroke {
-        history_sequence: 0,
-        shape: None,
-        media: None,
-        id,
-        style: Style {
+    (
+        Style {
             width: if highlighter { 16. } else { 3.2 },
             rgb: if highlighter { 0xe9c451 } else { 0x292842 },
             opacity: if highlighter { 0.44 } else { 1. },
@@ -186,7 +117,7 @@ fn sample_stroke(page: u32, id: u32, max_samples: u32) -> Stroke {
                 LineStyle::Variable
             },
         },
-        samples: (0..length)
+        (0..length)
             .map(|index| {
                 let t = f64::from(index) / f64::from(length);
                 let swing = 2.0 * (phase + t * 43.).sin() + 5.0 * (phase * 1.7 + t * 101.).sin();
@@ -200,5 +131,5 @@ fn sample_stroke(page: u32, id: u32, max_samples: u32) -> Stroke {
                 }
             })
             .collect(),
-    }
+    )
 }

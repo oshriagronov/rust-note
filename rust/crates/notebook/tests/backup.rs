@@ -490,7 +490,16 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
     let library = Library::open(support.path()).unwrap();
     let book = library.create("Disk recovery").unwrap().entry;
     let mut store = library.open_notebook(&book.id).unwrap();
-    let samples = vec![sample(10., 20., 0); 16_384];
+    // Differing values keep the record from packing into one disk block.
+    let samples: Vec<_> = (0..16_384)
+        .map(|index| {
+            sample(
+                10. + f64::from(index).sin(),
+                20. + f64::from(index).cos(),
+                0,
+            )
+        })
+        .collect();
     store.commit(PEN, samples.clone()).unwrap();
     store.change_paper(1, Paper::Grid).unwrap();
     drop(store);
@@ -518,8 +527,8 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
     }
     drop(filler);
 
+    // A small edit could still fit in the last block of the page file.
     expect_disk_full(store.commit(PEN, samples.clone()));
-    expect_disk_full(store.change_paper(1, Paper::Lined));
     assert_eq!(store.notebook().strokes().unwrap().len(), 1);
     assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
     expect_disk_full(library.restore_backup(&backup));

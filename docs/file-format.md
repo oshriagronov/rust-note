@@ -1,19 +1,46 @@
-# Notebook format version 2
+# Notebook format version 3
 
-A notebook is a directory of UTF-8 JSON records in the app's private Application Support directory, under `notebooks-v1/<notebook-id>/`. The library directory name stays stable across manifest versions. Each notebook declares its own format version. The first app version used `notebook-v1/` for its single document.
+A notebook is a directory in the app's private Application Support directory, under `notebooks-v1/<notebook-id>/`. The library directory name stays stable across manifest versions. Each notebook declares its own format version. Version 3 keeps each page in one append-only file. Versions 1 and 2 kept each stroke in a JSON file and are [converted when opened](#conversion-from-versions-1-and-2). The first app version used `notebook-v1/` for its single document.
 
-## Files and ordering
+## Files
 
 - `manifest.json` describes the notebook and its ordered pages.
-- The original first page keeps the `stroke-00000001.json` naming. Later pages use `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit stroke ID. Element IDs start at 1 on each page and match the embedded ID. Ink, shapes, text, and images share this sequence and render from the lowest ID to the highest. Gaps and journals for unknown pages are invalid except for retired IDs described below.
-- A paste batch uses `paste-00000003.json` or `page-0000000002-paste-00000003.json`. The name gives the first ID in the batch. The remaining IDs in the batch continue the same sequence.
+- `page-0000000001.ink` holds the elements and editing history of one page. The name carries the ten-digit page ID.
+- `pages.index` caches a summary of every page so that opening a notebook does not read them all. It is written when the notebook closes. A missing, damaged or outdated index is rebuilt from the page files.
+- `page-transfer.bin` exists only while a selection moves between pages.
 - `.writer.lock` is the OS writer lock. Names starting with `.pending-` are staging files that may remain after interruption. Readers ignore both kinds.
+
+### Page files
+
+A page file starts with a 16-byte header: the bytes `RNPAGE`, `0x03`, `0x0a`, then an unsigned 64-bit little-endian generation that changes whenever the file is rewritten. Records follow, each with a 12-byte prefix:
+
+| Bytes | Content |
+| --- | --- |
+| 4 | `0xa5`, `R`, `N`, `0x5a` |
+| 4 | Payload length, unsigned little-endian |
+| 4 | CRC-32 of the length and payload, little-endian |
+
+The payload is MessagePack with named fields. A `Base` record can only come first. It holds the page's elements, the edits undo and redo can still reach, and the largest element ID ever used. `Stroke`, `Paste` and `Edit` records each add one element, paste batch or command, with the same fields as the JSON records below. Sample and path coordinates are packed into columns that keep every bit of the original numbers. Images are stored as binary PNG data.
+
+Every added record carries its history `sequence` and a `floor`, the newest edit that undo can no longer reach. An incomplete record at the end of a file comes from an interrupted save and is dropped. Damage anywhere else, or a missing page file, is reported as an error.
+
+Element IDs start at 1 on each page and render from the lowest to the highest. They increase but can have gaps, because erased elements are removed once undo cannot restore them. A removed ID is never reused.
+
+### Undo limit
+
+Undo and redo together keep the last 100 edits of the whole notebook, set by `UNDO_LIMIT` in `rust/crates/notebook/src/edit.rs`. A stroke, paste, erase or other command counts as one edit. A move between two pages also counts as one. Older edits become permanent. When at least 64 KiB and half of a page file is no longer needed, the page is rewritten as a single `Base` record through a staging file and a rename.
+
+### Conversion from versions 1 and 2
+
+Opening an older notebook under its writer lock writes the new page files, reads each one back to check it, then replaces the manifest with version 3. The manifest replacement commits the conversion. Before it the old files are still the notebook, and afterwards they are deleted. Conversion keeps the last 100 edits. App versions before RN-269 refuse a converted notebook and leave it unchanged.
+
+## Manifest
 
 A notebook manifest can contain multiple pages.
 
 ```json
 {
-  "format_version": 2,
+  "format_version": 3,
   "notebook_id": "first-notebook",
   "title": "Physics",
   "created_ms": 1796472000000,
@@ -26,23 +53,25 @@ A notebook manifest can contain multiple pages.
 
 New paged notebooks can use the existing page dimensions in either orientation. Standard is 768 × 1024, Letter is 768 × 994 and A4 is 768 × 1086 in portrait. The default background stays `"blank"`. A custom background uses `{"tint": 16775113}` with a 24-bit RGB value. A non-plain default pattern initializes the existing retained template at revision 1 without creating an undo entry. New pages inherit the paper.
 
-New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest, page edit journals, and the last stroke record on each page.
+New notebook IDs are lowercase, hyphenated UUID v4 values. The migrated notebook keeps its original local ID `first-notebook`. The directory name matches the manifest ID. Titles have at most 1,024 UTF-8 bytes and contain a non-whitespace character. Library dates use Unix epoch milliseconds. The library derives modification time from the manifest and page files.
 
-Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in display order. Without a layout record, IDs must increase. New pages inherit the preceding page's dimensions and background and receive a fresh ID. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The page edit journals and the retained template determine the effective paper pattern.
+Page and stroke IDs are positive unsigned 32-bit integers. The manifest stores pages in display order. Without a layout record, IDs must increase. New pages inherit the preceding page's dimensions and background and receive a fresh ID. Page dimensions are finite and range from 1 to 32,768 logical units. Coordinates start at the upper left and increase rightward and downward. The page histories and the retained template determine the effective paper pattern.
 
 ### Page order and removal
 
-Version 2 manifests can include `"layout":{"original":1,"last_id":7,"retained_template":null}`. The original ID owns the unprefixed stroke and paste names even after moving that page. All other page files use ID prefixes. IDs must be positive, unique and bounded by `last_id`, the largest allocated ID. Display order follows the pages array. Infinite canvases with a non-plain default pattern use this layout only to retain the initial template at revision 1. Both IDs equal the single page ID and the history floor is zero. Older builds that reject canvas layouts require an update to open these canvases or restore backups containing them.
+Manifests since version 2 can include `"layout":{"original":1,"last_id":7,"retained_template":null}`. In version 2 the original ID owns the unprefixed stroke and paste names even after moving that page. IDs must be positive, unique and bounded by `last_id`, the largest allocated ID. Display order follows the pages array. Infinite canvases with a non-plain default pattern use this layout only to retain the initial template at revision 1. Both IDs equal the single page ID and the history floor is zero. Older builds that reject canvas layouts require an update to open these canvases or restore backups containing them.
 
-A duplicate first reserves its ID by raising `last_id`. Visible elements retain their current geometry in one or more paste records. Imported source images occupy individual records. A final atomic manifest write publishes the new page. Moving pages publishes a new page order in one manifest replacement. Deleting one or more pages publishes the remaining page list in one replacement before removing files. Unlisted allocated IDs are retired and never reused. Their leftover records are ignored during recovery and excluded from backups. If a deleted page owned a notebook-wide template, `retained_template` keeps the most recent such deleted selection as a revision and paper pair. Older readers need an update to read manifests containing layout.
+A duplicate first reserves its ID by raising `last_id`. Visible elements retain their current geometry in the new page file. A final atomic manifest write publishes the new page. Moving pages publishes a new page order in one manifest replacement. Deleting one or more pages publishes the remaining page list in one replacement before removing files. Unlisted allocated IDs are retired and never reused. Their leftover records are ignored during recovery and excluded from backups. If a deleted page owned a notebook-wide template, `retained_template` keeps the most recent such deleted selection as a revision and paper pair. Older readers need an update to read manifests containing layout.
 
 ### Infinite canvas
 
-Version 2 manifests may include `"infinite_canvas": true`. This requires exactly one 32,768 × 32,768 page. The center is (16,384, 16,384) and the existing upper-left origin, coordinate limits, journals, and element formats apply. The viewport is transient. A missing flag means continuous pages, including for all version 1 notebooks. Writers omit the flag for continuous pages. Backup version 1 carries the flag in its embedded manifest. Older readers that reject unknown fields cannot open canvas notebooks or restore their backups.
+Manifests since version 2 may include `"infinite_canvas": true`. This requires exactly one 32,768 × 32,768 page. The center is (16,384, 16,384) and the existing upper-left origin, coordinate limits, journals, and element formats apply. The viewport is transient. A missing flag means continuous pages, including for all version 1 notebooks. Writers omit the flag for continuous pages. Backup version 1 carries the flag in its embedded manifest. Older readers that reject unknown fields cannot open canvas notebooks or restore their backups.
 
 ## Stroke records
 
-Both manifest versions use the same stroke data and rendering rules.
+All versions use the same element data and rendering rules. The JSON below is how versions 1 and 2 stored it, and version 3 uses the same field names.
+
+Versions 1 and 2 kept the original first page in `stroke-00000001.json` files. Later pages used `page-0000000002-stroke-00000001.json`, with a ten-digit page ID and an eight-digit element ID that matches the embedded one. A paste batch used `paste-00000003.json` or `page-0000000002-paste-00000003.json`, named after the first ID in the batch. IDs in these versions have no gaps.
 
 ```json
 {
@@ -67,7 +96,7 @@ Geometric elements use the same record and sequence, with an additional `shape` 
 
 ## Text and image records
 
-Text and image records use the same journal file names and IDs as ink. They carry an empty `samples` array and a single `media` value in place of `shape`. The style carries the text color.
+Text and image records share the ID sequence of ink. They carry an empty `samples` array and a single `media` value in place of `shape`. The style carries the text color.
 
 ```json
 {
@@ -104,7 +133,7 @@ A paste record has a nonempty `paste` array. Each item contains a regular `strok
 
 ## Page edits
 
-A page with editing commands has a `page-0000000001-edits.json` file, using the ten-digit page ID. The file contains an `entries` array. Each entry records `after_stroke`, the count of published strokes on that page at the time of the command, and a `command`. For example:
+In version 3 each command is one `Edit` record in the page file. In versions 1 and 2 a page with editing commands has a `page-0000000001-edits.json` file, using the ten-digit page ID. The file contains an `entries` array. Each entry records `after_stroke`, the count of published strokes on that page at the time of the command, and a `command`. For example:
 
 ```json
 {
@@ -116,7 +145,7 @@ A page with editing commands has a `page-0000000001-edits.json` file, using the 
 }
 ```
 
-Replay inserts each immutable stroke at its original position in command order, including strokes appended after the final edit entry. Erase records contain sorted, unique, visible stroke IDs. Page replay moves commands between local stacks that provide the affected page’s geometry and paper when a notebook-wide undo or redo selects that page. Invisible strokes stay in the stroke journal and count toward its limits. A move command stores `{"move":{"ids":[1],"delta":[12.0,-4.0]}}`. IDs are sorted, unique and visible. The delta is measured in page units and accumulated per stroke. Replay validates moved sample coordinates against the page bounds. The source samples, style, IDs, and stroke order stay intact. Undo and redo restore the previous and next offsets. Reading a journal with move commands requires an app build that supports them. Without an active notebook template, each page uses its last applied `paper` command or defaults to plain paper (`blank`). Ruled paper (`lined`) and `grid` use 32-unit spacing from the page origin. The `dense_grid` spacing is 16 units. The `dots` pattern places 3-unit diameter dots every 32 units starting at (16, 16). Readers predating RN-209 require an update to replay journals containing `dense_grid` or `dots`, even after undo or a later paper change.
+Replay inserts each immutable stroke at its original position in command order, including strokes appended after the final edit entry. Erase records contain sorted, unique, visible stroke IDs. Page replay moves commands between local stacks that provide the affected page’s geometry and paper when a notebook-wide undo or redo selects that page. Invisible strokes stay in storage and count toward its limits while undo can restore them. A move command stores `{"move":{"ids":[1],"delta":[12.0,-4.0]}}`. IDs are sorted, unique and visible. The delta is measured in page units and accumulated per stroke. Replay validates moved sample coordinates against the page bounds. The source samples, style, IDs, and stroke order stay intact. Undo and redo restore the previous and next offsets. Reading a journal with move commands requires an app build that supports them. Without an active notebook template, each page uses its last applied `paper` command or defaults to plain paper (`blank`). Ruled paper (`lined`) and `grid` use 32-unit spacing from the page origin. The `dense_grid` spacing is 16 units. The `dots` pattern places 3-unit diameter dots every 32 units starting at (16, 16). Readers predating RN-209 require an update to replay journals containing `dense_grid` or `dots`, even after undo or a later paper change.
 
 A notebook template selection stores `{"template":{"revision":1,"paper":"grid"}}` in the journal of the page where the user saved it. Revisions are positive unsigned 64-bit integers. Each new selection takes the highest revision ever recorded across all journals plus one, including undone selections. Undo and redo deactivate and reactivate the selection in its originating journal. The active selection with the highest revision applies to every page, including later additions. If none remains, earlier per-page paper choices become visible again. This preserves older mixed-paper notebooks until the user saves a template. Backups carry the same journal entries. Builds predating this command need an update to open notebooks that contain it.
 
@@ -128,29 +157,29 @@ A control-point edit uses one `trim` entry for the existing stroke ID. Solid ink
 
 A partial-erase command stores `{"trim":[{"id":1,"paths":[[{"x":12.0,"y":20.0,"radius":1.0}]]}]}`. The paths are the remaining rendered fragments in the element's original coordinate space. An empty paths array hides the element. Each non-empty path has at least one point, and a trimmed element can contain up to 65,536 render points. Undo restores the previous fragments or original geometry. The current transform applies to the remaining fragments when they render. App builds that predate these edit commands need an update to read journals that contain them.
 
-Version 1 and version 2 notebooks without edit files open with their original strokes visible and blank paper. Each edit file is bounded to 8 MiB and replaced atomically under the notebook writer lock. Older app builds require an update to open a notebook containing edit files.
+Version 1 and version 2 notebooks without edit files open with their original strokes visible and blank paper. In those versions an edit file is bounded to 8 MiB. Older app builds require an update to open a notebook containing edit files.
 
 ### Notebook-wide history
 
 Each new undoable stroke, edit entry and history step includes a positive `history_sequence`. An ordinary paste carries its sequence only on its first stroke. Since RN-233, a duplicate can pack several editable elements into one paste record. In this case every stroke carries a consecutive positive sequence, so each element remains individually undoable. Readers predating RN-233 need an update to open notebooks and backups containing these records. Single-element duplicates from older versions replay unchanged. Sequences increase across the entire notebook and are written with their command under the writer lock. Undo and redo journal entries stay on the affected page. The latest stack position across pages determines the next step. Redo positions older than the last new content edit are discarded, even after that edit is undone. When a page is deleted or excluded from a page backup, the layout can retain the last edit’s sequence in `history_floor` to keep discarded redo unavailable.
 
-A cross-page transfer writes a destination paste batch and a source erase entry with the same positive sequence. Paired undo or redo entries likewise share a new sequence. The writer stages both record replacements as `.pending-transfer-0` and `.pending-transfer-1`, then publishes `page-transfer.json` with their ordered targets. Opening under the writer lock finishes any published transaction by installing both replacements before removing the marker. Unpublished staging files are ignored. Backups store the finished records, including their shared sequences. A selected-page backup retains the history for the included pages. Readers predating RN-232 can replay finished records but need an update to undo or redo both sides together.
+A cross-page transfer writes a destination paste batch and a source erase entry with the same positive sequence. Paired undo or redo entries likewise share a new sequence. The writer first publishes both records in `page-transfer.bin`, then appends each to its page and removes the marker. Opening under the writer lock finishes any published transfer. Backups store the finished records, including their shared sequences. A selected-page backup retains the history for the included pages. Readers predating RN-232 can replay finished records but need an update to undo or redo both sides together.
 
-Legacy records omit the sequence. Rust preserves each legacy journal’s stack order and resolves ties between pages by stable page ID. New work receives sequenced positions ahead of that legacy history. Imported source images omit the sequence and remain visible through history operations. When opening an older notebook, Rust replays its original commands before making those images permanent, so source images hidden by old undo or erase records become visible again.
+Legacy records omit the sequence. Conversion preserves each legacy journal’s stack order and resolves ties between pages by stable page ID. It gives those records new positions that keep this order, ahead of which all new work is placed. Imported source images omit the sequence and remain visible through history operations. When opening an older notebook, Rust replays its original commands before making those images permanent, so source images hidden by old undo or erase records become visible again.
 
-Full and selected-page backups carry the history metadata in the existing JSON Lines structure. Readers predating RN-222 require an update to open notebooks or backups containing the new fields.
+Readers predating RN-222 require an update to open notebooks or backups containing the new fields.
 
 ### Notebook appearance
 
-A version 2 manifest may include `cover` with a 24-bit integer `rgb`, a `pattern` number (0 for no pattern, 1–8 for the built-in designs), and an optional `jpeg` (standard base64, at most 20 KiB decoded and 256 pixels on the longest edge). A photo requires pattern 0. The original photo is never stored. An absent cover preserves the old thumbnail. These fields travel in the existing manifest in both backup formats. Older strict readers need an update to read notebooks with a cover. No existing notebook is converted on open.
+A manifest since version 2 may include `cover` with a 24-bit integer `rgb`, a `pattern` number (0 for no pattern, 1–8 for the built-in designs), and an optional `jpeg` (standard base64, at most 20 KiB decoded and 256 pixels on the longest edge). A photo requires pattern 0. The original photo is never stored. An absent cover preserves the old thumbnail. These fields travel in the manifest in both backup formats. Older strict readers need an update to read notebooks with a cover.
 
 ## Library layout and upgrade
 
 - `notebooks-v1/.library.lock` serializes library operations and the upgrade from the original layout. Each notebook has a writer lock for ink and manifest updates.
 - Creation stages a valid manifest in `.creating-*` and publishes the directory by rename. Deleting a closed notebook moves its directory to `.deleted-<notebook-id>`. The deleted ID stays out of the active list and its bytes remain available for recovery. Repeating the deletion is safe. Recently deleted lists retained directories with valid matching manifests. Recovery validates the notebook and its journals under the writer lock before renaming it back to its original ID. Both recovery and permanent removal reject a collision with an active notebook.
 - Confirmed permanent removal renames the retained directory to `.deleted-purging-<notebook-id>` and syncs the library before removing files. Library opening retries cleanup of interrupted removals. Retained notebooks have no automatic expiry.
-- The library validates the legacy document and holds its writer lock while moving it from `notebook-v1/` to `notebooks-v1/first-notebook/`. The move preserves the existing manifest and strokes. The library syncs both parent directories. An interrupted first launch can complete creation of a document that contains only staging files. A missing manifest with committed strokes or a conflicting destination reports an error and leaves the original files in place.
-- A version 1 manifest has a single `page` field and no `created_ms`. It can be opened and written to in place. Rust estimates its creation date from the original manifest's filesystem creation time, falling back to the modification time where needed. Adding a page or renaming the notebook validates the old journal and atomically replaces the manifest with version 2. The original first-page stroke files keep their names and bytes.
+- The library validates the legacy document and holds its writer lock while moving it from `notebook-v1/` to `notebooks-v1/first-notebook/`. The notebook is converted when it is next opened. The library syncs both parent directories. An interrupted first launch can complete creation of a document that contains only staging files. A missing manifest with committed strokes or a conflicting destination reports an error and leaves the original files in place.
+- A version 1 manifest has a single `page` field and no `created_ms`. Opening converts it to version 3. Rust estimates its creation date from the original manifest's filesystem creation time, falling back to the modification time where needed.
 
 ## Library workspace
 
@@ -177,9 +206,9 @@ Deleting a folder and moving its contents updates its immediate notebook members
 
 ## Durability and limits
 
-A writer stages bytes beside the record, syncs the staged file, publishes it, then syncs the directory. New stroke and paste records never overwrite committed files. Adding a page atomically replaces only the manifest. Opening takes the writer lock and replays complete records. An incomplete sequence, journal gap, malformed committed JSON, unknown version, symlinked data record or unsupported size returns an error. Changes that publish but fail the final directory sync report unconfirmed durability.
+A writer appends one record to the page file and syncs it before reporting the edit as saved. A failed append is cut off again, so the page returns to its previous state. New page files, rewritten pages and manifests are staged beside the original, synced, renamed into place, and followed by a directory sync. Opening takes the writer lock and reads the pages that changed since the index was saved. Other pages load when they are shown, edited or exported, and about 64 MiB of them stay in memory. Damaged records, unknown versions, symlinked data files and unsupported sizes return an error. Changes that publish but fail the final directory sync report unconfirmed durability.
 
-The version 1 manifest limit is 16 KiB and the version 2 limit is 64 KiB. Other limits are 256 pages, 4 MiB per stroke record, 32 MiB per paste record, 256 MiB across those records, 16,384 samples per stroke, 20,000 elements and 1,000,000 retained samples per notebook. Migration and restore preserve the original data until the replacement has been validated.
+The manifest limit is 64 KiB. Other limits are 256 pages, 32 MiB per record, 16,384 samples per stroke, and 250,000 elements, 16,000,000 samples and 1 GiB of page files per notebook. Erased elements count until undo can no longer restore them. Conversion and restore preserve the original data until the replacement has been validated.
 
 ## Portable backups
 
@@ -191,10 +220,12 @@ The library file is a ZIP with stored entries. Its `library-v1.json` index follo
 
 ### Single notebook
 
-Open the notebook and choose **Share → Note** to send a `.note` file. All pages are selected by default. **+ → Import** in the library reads it into a new editable notebook in All notebooks. This action also accepts older single-notebook `.rustnote` files. The archive contents are unchanged. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, embedded text and images, paper, and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup. A version 1 source is represented by a version 2 manifest in the backup using the creation date inferred from its original manifest, while its local files remain as they were.
+Open the notebook and choose **Share → Note** to send a `.note` file. All pages are selected by default. **+ → Import** in the library reads it into a new editable notebook in All notebooks. This action also accepts older single-notebook `.rustnote` files. The archive contents are unchanged. A restore preserves the title, creation date, page and stroke IDs, raw samples, styles, embedded text and images, paper, and editing history. It assigns a new notebook ID and leaves the backup and any existing notebook intact. Folders, favorites, recent access and global preferences belong to the local library and are outside the backup.
 
-Backup version 1 is a single gzip member containing UTF-8 JSON Lines with a final newline. To inspect it using standard tools, run `gzip -dc < notebook.note`. The first line is an object containing `archive_version` (1), `manifest` (the version 2 manifest above), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of elements, including every element in a paste batch) and `edits` (whether an edit journal follows them).
+Backup version 2 is a single gzip member. Its first line is a JSON object containing `archive_version` (2), `manifest` (the manifest above) and `page_bytes`, the size of each page file in manifest order. The page files follow in the same order without separators, exactly as they are stored. To inspect the header, run `gzip -dc < notebook.note | head -1`. App versions before RN-269 refuse these backups.
 
-After the header, each page contributes its stroke and paste records in increasing ID order, followed by its edit journal if declared. Each paste batch occupies one line and advances the element count by the number of items it contains. The lines use the same JSON objects as the local format. The header determines where each page ends, including blank pages. The importer derives local record names from validated page IDs and ordinal stroke IDs.
+Backup version 1 holds versions 1 and 2 notebooks as UTF-8 JSON Lines and can still be restored. The first line is an object containing `archive_version` (1), `manifest` (a version 2 manifest), and `journals`. The `journals` array has one object per manifest page in the same order. Each object declares `strokes` (the number of elements, including every element in a paste batch) and `edits` (whether an edit journal follows them).
 
-The header is limited to 80 KiB, each stroke line to 4 MiB, each paste line to 32 MiB, and each edit line to 8 MiB, excluding newlines. The 256 MiB aggregate stroke-data limit and the local limits on page, stroke and sample counts also apply. The importer checks the declared counts, gzip checksum and end of input, and validates the manifest, strokes and replayed edit history before installing the new directory. A truncated or malformed backup, unexpected trailing data or failed write leaves the notebook out of the library. The app-private staging directory is ignored after an interruption. A final directory-sync failure after publication is reported as unconfirmed durability.
+After the header, each page contributes its stroke and paste records in increasing ID order, followed by its edit journal if declared. Each paste batch occupies one line and advances the element count by the number of items it contains. The lines use the JSON objects described above. The header determines where each page ends, including blank pages.
+
+The header is limited to 80 KiB. In version 1 each stroke line is limited to 4 MiB, each paste line to 32 MiB, and each edit line to 8 MiB, excluding newlines. The limits on notebook size, pages, elements and samples also apply. The importer checks the declared sizes and counts, gzip checksum and end of input, and validates the manifest, strokes and replayed edit history before installing the new directory. A truncated or malformed backup, unexpected trailing data or failed write leaves the notebook out of the library. The app-private staging directory is ignored after an interruption. A final directory-sync failure after publication is reported as unconfirmed durability.
