@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
+import '../../inline_choice.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
@@ -23,6 +24,8 @@ import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 import 'notebook_creation.dart';
+
+enum _Kind { all, notebook, canvas }
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -40,6 +43,7 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   final _scaffold = GlobalKey<ScaffoldState>();
+  _Kind _kind = _Kind.all;
   final _search = TextEditingController();
   final _expanded = <String>{};
   final _thumbnails = PreviewCache<(String, double), NotebookThumbnail>(
@@ -885,6 +889,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
         .subtract(const Duration(days: 30))
         .millisecondsSinceEpoch;
     final books = workspace.notebooks.where((book) {
+      if (_kind != _Kind.all &&
+          book.infiniteCanvas != (_kind == _Kind.canvas)) {
+        return false;
+      }
       if (!book.title.toLowerCase().contains(query)) return false;
       if (folder != null) return book.folderId == folder.id;
       return switch (_filter) {
@@ -1018,8 +1026,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
         workspace.folders
             .where(
               (folder) =>
-                  selectedFolder != null &&
-                  folder.parentId == selectedFolder.id &&
+                  _kind == _Kind.all &&
+                  (selectedFolder == null
+                      ? _filter == LibraryFilter.all && query.isNotEmpty
+                      : folder.parentId == selectedFolder.id) &&
                   folder.name.toLowerCase().contains(query),
             )
             .toList()
@@ -1083,143 +1093,185 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      20,
-                      16,
-                      20,
-                      0,
-                    ),
-                    child: TextField(
-                      controller: _search,
-                      enabled: !_busy,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        labelText: _folder == null
-                            ? _label('Search notebooks', 'חיפוש מחברות')
-                            : _label(
-                                'Search in "$heading"',
-                                'חיפוש בתיקייה "$heading"',
-                              ),
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: _label('Clear search', 'ניקוי החיפוש'),
-                                onPressed: _busy ? null : _search.clear,
-                                icon: const Icon(Icons.clear),
-                              ),
-                        filled: true,
-                        fillColor: colors.surfaceContainer,
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-                    child: Row(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Column(
+                      spacing: 12,
                       children: [
-                        IconButton(
-                          tooltip: useDrawer
-                              ? _label('Library navigation', 'ניווט בספרייה')
-                              : showSidebar
-                              ? _label('Hide sidebar', 'הסתרת סרגל הצד')
-                              : _label('Show sidebar', 'הצגת סרגל הצד'),
-                          icon: showSidebar
-                              ? Transform.flip(
-                                  flipX:
-                                      Directionality.of(context) ==
-                                      TextDirection.rtl,
-                                  child: const Icon(Icons.menu_open),
-                                )
-                              : const Icon(Icons.menu),
-                          onPressed: () {
-                            if (useDrawer) {
-                              _scaffold.currentState?.openDrawer();
-                            } else {
-                              setState(
-                                () => _sidebarCollapsed = !_sidebarCollapsed,
-                              );
-                            }
-                          },
-                        ),
-                        if (parent != null)
-                          IconButton(
-                            tooltip: _label(
-                              'Open parent folder',
-                              'פתיחת תיקיית האב',
-                            ),
-                            icon: const BackButtonIcon(),
-                            onPressed: _busy ? null : () => openFolder(parent),
-                          ),
-                        Expanded(
-                          child: Text(
-                            heading,
-                            key: const ValueKey('library-location'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.headlineSmall,
-                          ),
-                        ),
-                        AppMenuButton<NotebookSort>(
-                          tooltip: _label('Sort by', 'מיון לפי'),
-                          enabled: !_busy,
-                          icon: const Icon(Icons.sort),
-                          onSelected: (sort) => _changePreferences(
-                            preferences.withChanges(sortBy: sort),
-                          ),
-                          itemBuilder: (_) => [
-                            for (final sort in NotebookSort.values)
-                              CheckedPopupMenuItem(
-                                value: sort,
-                                checked: sort == preferences.sortBy,
-                                child: Text(sortLabel(context, sort)),
+                        _HeaderRow(
+                          leading: TextField(
+                            controller: _search,
+                            enabled: !_busy,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              hintText: _label(
+                                'Search notebooks, folders, and PDFs',
+                                'חיפוש מחברות, תיקיות וקובצי PDF',
                               ),
-                          ],
-                        ),
-                        IconButton(
-                          tooltip: preferences.ascending
-                              ? _label('Ascending order', 'סדר עולה')
-                              : _label('Descending order', 'סדר יורד'),
-                          onPressed: _busy
-                              ? null
-                              : () => _changePreferences(
-                                  preferences.withChanges(
-                                    ascending: !preferences.ascending,
-                                  ),
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: _search.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: _label(
+                                        'Clear search',
+                                        'ניקוי החיפוש',
+                                      ),
+                                      onPressed: _busy ? null : _search.clear,
+                                      icon: const Icon(Icons.clear),
+                                    ),
+                              filled: true,
+                              fillColor: colors.surfaceContainer,
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                          trailing: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              AppMenuButton<NotebookSort>(
+                                tooltip: _label('Sort by', 'מיון לפי'),
+                                enabled: !_busy,
+                                icon: const Icon(Icons.sort),
+                                onSelected: (sort) => _changePreferences(
+                                  preferences.withChanges(sortBy: sort),
                                 ),
-                          icon: Icon(
-                            preferences.ascending
-                                ? Icons.arrow_upward
-                                : Icons.arrow_downward,
+                                itemBuilder: (_) => [
+                                  for (final sort in NotebookSort.values)
+                                    CheckedPopupMenuItem(
+                                      value: sort,
+                                      checked: sort == preferences.sortBy,
+                                      child: Text(sortLabel(context, sort)),
+                                    ),
+                                ],
+                              ),
+                              IconButton(
+                                tooltip: preferences.ascending
+                                    ? _label('Ascending order', 'סדר עולה')
+                                    : _label('Descending order', 'סדר יורד'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _changePreferences(
+                                        preferences.withChanges(
+                                          ascending: !preferences.ascending,
+                                        ),
+                                      ),
+                                icon: Icon(
+                                  preferences.ascending
+                                      ? Icons.arrow_upward
+                                      : Icons.arrow_downward,
+                                ),
+                              ),
+
+                              InlineChoice<NotebookView>(
+                                label: _label('Library view', 'תצוגת ספרייה'),
+                                showLabel: false,
+                                value: preferences.view,
+                                options: {
+                                  NotebookView.grid: _label('Grid', 'רשת'),
+                                  NotebookView.list: _label('List', 'רשימה'),
+                                },
+                                onChanged: _busy
+                                    ? null
+                                    : (view) => _changePreferences(
+                                        preferences.withChanges(view: view),
+                                      ),
+                              ),
+                            ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: preferences.view == NotebookView.grid
-                              ? _label(
-                                  'Switch to list view',
-                                  'מעבר לתצוגת רשימה',
-                                )
-                              : _label(
-                                  'Switch to grid view',
-                                  'מעבר לתצוגת רשת',
-                                ),
-                          onPressed: _busy
-                              ? null
-                              : () => _changePreferences(
-                                  preferences.withChanges(
-                                    view: preferences.view == NotebookView.grid
-                                        ? NotebookView.list
-                                        : NotebookView.grid,
+                        _HeaderRow(
+                          leading: Row(
+                            children: [
+                              IconButton(
+                                tooltip: useDrawer
+                                    ? _label(
+                                        'Library navigation',
+                                        'ניווט בספרייה',
+                                      )
+                                    : showSidebar
+                                    ? _label('Hide sidebar', 'הסתרת סרגל הצד')
+                                    : _label('Show sidebar', 'הצגת סרגל הצד'),
+                                icon: showSidebar
+                                    ? Transform.flip(
+                                        flipX:
+                                            Directionality.of(context) ==
+                                            TextDirection.rtl,
+                                        child: const Icon(Icons.menu_open),
+                                      )
+                                    : const Icon(Icons.menu),
+                                onPressed: () {
+                                  if (useDrawer) {
+                                    _scaffold.currentState?.openDrawer();
+                                  } else {
+                                    setState(
+                                      () => _sidebarCollapsed =
+                                          !_sidebarCollapsed,
+                                    );
+                                  }
+                                },
+                              ),
+                              if (parent != null)
+                                IconButton(
+                                  tooltip: _label(
+                                    'Open parent folder',
+                                    'פתיחת תיקיית האב',
                                   ),
+                                  icon: const BackButtonIcon(),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => openFolder(parent),
                                 ),
-                          icon: Icon(
-                            preferences.view == NotebookView.grid
-                                ? Icons.view_list_outlined
-                                : Icons.grid_view_outlined,
+
+                              Flexible(
+                                child: Text(
+                                  heading,
+                                  key: const ValueKey('library-location'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.headlineMedium
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '${books.length + childFolders.length}',
+                                key: const ValueKey('library-count'),
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                          trailing: Wrap(
+                            spacing: 6,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              for (final kind in _Kind.values)
+                                ChoiceChip(
+                                  showCheckmark: false,
+                                  shape: const StadiumBorder(),
+                                  selected: _kind == kind,
+                                  selectedColor: colors.onSurface,
+                                  labelStyle: TextStyle(
+                                    color: _kind == kind
+                                        ? colors.surface
+                                        : colors.onSurface,
+                                  ),
+                                  label: Text(switch (kind) {
+                                    _Kind.all => _label('All', 'הכול'),
+                                    _Kind.notebook => _label(
+                                      'Notebook',
+                                      'מחברת',
+                                    ),
+                                    _Kind.canvas => _label('Canvas', 'קנבס'),
+                                  }),
+                                  onSelected: (_) =>
+                                      setState(() => _kind = kind),
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -1248,7 +1300,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             child: Padding(
                               padding: const EdgeInsets.all(24),
                               child: Text(
-                                _search.text.trim().isNotEmpty
+                                query.isNotEmpty || _kind != _Kind.all
                                     ? _label(
                                         selectedFolder == null
                                             ? 'No matching notebooks'
@@ -1344,4 +1396,35 @@ class _ViewedPageSave {
     _timer?.cancel();
     controller.removeListener(_onChange);
   }
+}
+
+class _HeaderRow extends StatelessWidget {
+  const _HeaderRow({required this.leading, required this.trailing});
+  final Widget leading;
+  final Widget trailing;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      if (bounds.maxWidth < 640 * scale.clamp(1, 2)) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            leading,
+            Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
+          ],
+        );
+      }
+      return Row(
+        spacing: 16,
+        children: [
+          Expanded(child: leading),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: bounds.maxWidth * .5),
+            child: trailing,
+          ),
+        ],
+      );
+    },
+  );
 }

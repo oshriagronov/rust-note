@@ -22,6 +22,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
+import 'package:rust_note/inline_choice.dart';
 import 'package:rust_note/features/editor/document_view.dart';
 import 'package:rust_note/features/editor/editor_screen.dart';
 import 'package:rust_note/features/editor/editor_toolbar.dart'
@@ -5483,7 +5484,10 @@ void main() {
         expect(find.text('Physics'), findsOneWidget);
       }
       await _tap(tester, row('All notebooks'));
-      final search = find.widgetWithText(TextField, 'Search notebooks');
+      final search = find.widgetWithText(
+        TextField,
+        'Search notebooks, folders, and PDFs',
+      );
       await tester.enterText(search, 'Discarded');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -5547,7 +5551,10 @@ void main() {
       final app = _app(scratch);
       await _launch(tester, app);
 
-      final search = find.widgetWithText(TextField, 'Search notebooks');
+      final search = find.widgetWithText(
+        TextField,
+        'Search notebooks, folders, and PDFs',
+      );
       expect(search, findsOneWidget);
       expect(
         tester.getCenter(search).dx,
@@ -5690,7 +5697,7 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
       expect(
-        find.widgetWithText(TextField, 'Search in "Science"'),
+        find.widgetWithText(TextField, 'Search notebooks, folders, and PDFs'),
         findsOneWidget,
       );
       expect(
@@ -5790,7 +5797,13 @@ void main() {
       await _tap(tester, find.text('Draw with fingers'));
       await _tap(tester, find.byType(BackButton));
       await _tap(tester, find.byType(BackButton));
-      await _waitFor(tester, find.byTooltip('Switch to grid view'));
+      await _waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is InlineChoice<NotebookView> && w.value == NotebookView.list,
+        ),
+      );
 
       await _restart(tester, app);
       expect(folderLabel, findsOneWidget);
@@ -5798,7 +5811,13 @@ void main() {
         Theme.of(tester.element(_libraryLocation)).brightness,
         Brightness.dark,
       );
-      expect(find.byTooltip('Switch to grid view'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is InlineChoice<NotebookView> && w.value == NotebookView.list,
+        ),
+        findsOneWidget,
+      );
       final check = await openLibraryIn(scratch.path);
       final restored = await check.workspace();
       expect(restored.preferences.ascending, isTrue);
@@ -5877,7 +5896,7 @@ void main() {
       await tester.pumpAndSettle();
       final rtlSearch = find.widgetWithText(
         TextField,
-        'חיפוש בתיקייה "Science"',
+        'חיפוש מחברות, תיקיות וקובצי PDF',
       );
       expect(
         Directionality.of(tester.element(_libraryLocation)),
