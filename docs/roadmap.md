@@ -24,7 +24,7 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-279 | In progress | Redesign the lasso action menu and standalone Paste menu. Double-tap the page with one finger to offer Paste with any tool after Copy or Cut. | Verify Copy, Cut and Delete on mixed selections, Paste at the second tap without switching tools, empty clipboard, single taps, navigation, finger drawing, Text, RTL and edge placement. |
+| RN-279 | In progress | Redesign the lasso action menu and standalone Paste menu. Use rounded corners for both menus. Tap a selection once with a finger or stylus for actions. Tap open paper once with one finger to offer Paste with any tool after Copy or Cut. | Verify Copy, Cut and Delete on mixed selections, Paste at the tap without switching tools, empty clipboard, single taps, navigation, finger drawing, Text, RTL and edge placement. |
 | RN-274 | Ready | Open a menu with **Copy**, **Cut** and **Duplicate** when pressing and holding an object on the page with a finger, whatever tool is selected. Objects are single handwriting strokes, shapes, text boxes and images. To act on a whole word or several objects, select them with the lasso, then press and hold the selection. Today these actions need the lasso, which has no Duplicate. The pen never opens this menu, so holding it still corrects shapes. Reuse the lasso's selection and the shared menu style. | Press and hold each kind of object with a finger and verify that it is highlighted and that each action works, with one undo step each. Lasso a word and several mixed objects, hold the selection with a finger, and verify that each action applies to all of it. Verify that a pen hold never opens the menu, and that scrolling, pinch zoom, palm contact and finger drawing neither open it by accident nor leave stray marks. Check overlapping objects, zoomed pages, infinite canvases, imported pages, reopening and Hebrew RTL; add regression coverage. |
 
 ## Performance
@@ -49,7 +49,7 @@ Automated checks and builds, device packaging, signing, installation, and releas
 
 ### RN-279 selection and Paste menus
 
-Flutter formatting, analysis and the focused editor widget suite passed on the host. The new test checks an empty clipboard and invokes Paste with all eight tools while finger drawing is enabled. The integration scenario now keeps Highlighter selected through photo copy and paste. Android, iPad and physical device checks are pending, including visual review in both languages.
+Flutter formatting, analysis and the focused editor widget suite passed on the host. Widget tests check an empty clipboard, rounded single-tap Paste with all eight tools while finger drawing is enabled, finger and stylus selection actions and continued highlighter drawing on stylus drag. The integration scenario now keeps Highlighter selected through photo copy and paste. Android, iPad and physical device checks are pending, including visual review in both languages.
 
 ### RN-265 Google Play readiness
 

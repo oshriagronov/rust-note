@@ -4034,7 +4034,7 @@ void main() {
     expect(controller.line, StrokeLine.dashed);
   });
 
-  testWidgets('one finger double tap offers Paste in every tool', (
+  testWidgets('one finger tap offers rounded Paste in every tool', (
     tester,
   ) async {
     var pastes = 0;
@@ -4075,11 +4075,13 @@ void main() {
       controller.hasSelectionClipboard = true;
       await tester.pump();
       await tester.tapAt(point);
-      await tester.pump(const Duration(milliseconds: 75));
-      expect(find.text('Paste'), findsNothing);
-      await tester.tapAt(point);
       await tester.pumpAndSettle();
       expect(find.text('Paste'), findsOneWidget, reason: tool.name);
+      final menu = Theme.of(tester.element(find.text('Paste'))).popupMenuTheme;
+      expect(
+        (menu.shape as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(22),
+      );
       await tester.tap(find.text('Paste'));
       await tester.pumpAndSettle();
       expect(pastes, tool.index + 1);
@@ -4279,6 +4281,10 @@ void main() {
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    expect(drawn, isEmpty);
+    await tester.tapAt(center, kind: PointerDeviceKind.stylus);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy'), findsOneWidget);
     expect(drawn, isEmpty);
     await tester.dragFrom(
       center,

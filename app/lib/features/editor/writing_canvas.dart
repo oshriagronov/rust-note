@@ -38,13 +38,6 @@ enum _StylusAction { eraser, previous, undo, options, none }
 
 enum _LassoAction { copy, cut, delete, paste }
 
-typedef _LassoTap = ({
-  Offset position,
-  Duration time,
-  PointerDeviceKind kind,
-  bool inside,
-});
-
 typedef _SelectionTap = ({
   PointerDownEvent down,
   DocumentView document,
@@ -266,7 +259,6 @@ class WritingCanvasState extends State<WritingCanvas>
     WidgetsBinding.instance.removeObserver(this);
     _stylus.setMethodCallHandler(null);
     _zoomPause?.cancel();
-    _singleTap?.cancel();
     _zoomBadge?.cancel();
     _motion.dispose();
     _pullPause?.cancel();
@@ -286,7 +278,6 @@ class WritingCanvasState extends State<WritingCanvas>
   int _layoutRevision = 0;
   PaperViewport? _inkView;
   PointerDownEvent? _ink;
-  Timer? _singleTap;
   _SelectionTap? _selectionTap;
   bool _navigating = false;
 
@@ -311,7 +302,6 @@ class WritingCanvasState extends State<WritingCanvas>
   WritingTool? _selectionTool;
   bool _selecting = false;
   bool _lassoMoved = false;
-  _LassoTap? _lastLassoTap;
   Offset? _lassoMenu;
   WritingTool? _inkTool;
 
@@ -476,7 +466,6 @@ class WritingCanvasState extends State<WritingCanvas>
     _motion.stop();
     _momentum = null;
     _curve = curve;
-    _lastLassoTap = null;
     _lassoMenu = null;
     _startView = _document!;
     _targetView = target;
@@ -696,60 +685,23 @@ class WritingCanvasState extends State<WritingCanvas>
     _lassoMoved |= (event.localPosition - down.localPosition).distance > slop;
   }
 
-  bool _handleLassoTap(
-    PointerDownEvent down,
-    PointerUpEvent up,
-    PaperViewport view,
-  ) {
+  bool _handleLassoTap(PointerDownEvent down, PointerUpEvent up) {
     _trackLassoMovement(down, up);
     if (_lassoMoved ||
         _drag?.handle != null ||
-        up.timeStamp - down.timeStamp > kDoubleTapTimeout ||
+        up.timeStamp - down.timeStamp > kLongPressTimeout ||
         _selectionSource != _controller.committed.value) {
-      _lastLassoTap = null;
       return false;
     }
-    final inside = _drag != null;
-    // A group tap belongs to the whole selection, including the first
-    // half of the double tap that opens Copy, Cut and Delete.
-    final touched =
-        inside && _selection.length == 1 && down.kind == PointerDeviceKind.touch
-        ? _tapTarget(_controller.pageNumber - 1, view, down.localPosition)
-        : null;
     setState(() {
-      if (!inside) {
+      if (_drag == null) {
         _resetSelection();
-      } else if (touched != null &&
-          _selection.contains(touched.id) &&
-          touched.media == null) {
-        _showShapePoints(touched);
-        _resetSelectionGesture();
-        return;
+      } else {
+        _lassoMenu = up.localPosition;
       }
       _resetSelectionGesture();
-      _recordLassoTap(up, inside: inside);
     });
     return true;
-  }
-
-  void _recordLassoTap(PointerUpEvent up, {required bool inside}) {
-    final tap = (
-      position: up.localPosition,
-      time: up.timeStamp,
-      kind: up.kind,
-      inside: inside,
-    );
-    final previous = _lastLassoTap;
-    final doubleTap =
-        previous != null &&
-        previous.inside == inside &&
-        previous.kind == tap.kind &&
-        tap.time - previous.time <= kDoubleTapTimeout &&
-        (tap.position - previous.position).distance <= kDoubleTapSlop;
-    _lastLassoTap = doubleTap ? null : tap;
-    if (doubleTap && (inside || _controller.hasSelectionClipboard)) {
-      _lassoMenu = tap.position;
-    }
   }
 
   Future<void> _finishSelectionGesture(
@@ -860,7 +812,6 @@ class WritingCanvasState extends State<WritingCanvas>
 
   void _showShapePoints(InkPath target) {
     _resetSelection();
-    _lastLassoTap = null;
     _shapeTarget = target;
     _selectionSource = _controller.committed.value;
     _selectionTool = _controller.tool;
@@ -980,60 +931,63 @@ class WritingCanvasState extends State<WritingCanvas>
         duration: popupDuration(context),
         curve: Curves.easeOutCubic,
         builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
-        child: PopupSurface(
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (action, title) in items)
-                  Expanded(
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
-                        foregroundColor: action == _LassoAction.delete
-                            ? Theme.of(context).colorScheme.error
-                            : style?.color,
-                        textStyle: style?.copyWith(fontSize: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+        child: Theme(
+          data: roundedPopupTheme(Theme.of(context)),
+          child: PopupSurface(
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (action, title) in items)
+                    Expanded(
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.all(4),
+                          foregroundColor: action == _LassoAction.delete
+                              ? Theme.of(context).colorScheme.error
+                              : style?.color,
+                          textStyle: style?.copyWith(fontSize: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        onPressed: () => _runSelectionAction(action, view),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            switch (action) {
+                              _LassoAction.copy => const Icon(
+                                AppIcons.copy,
+                                size: 22,
+                              ),
+                              _LassoAction.cut => const Icon(
+                                AppIcons.scissors,
+                                size: 22,
+                              ),
+                              _LassoAction.delete => const Icon(
+                                AppIcons.trash2,
+                                size: 22,
+                              ),
+                              _LassoAction.paste => MenuActionIcon(
+                                MenuGlyph.paste,
+                                style?.color ??
+                                    Theme.of(context).colorScheme.onSurface,
+                              ),
+                            },
+                            const SizedBox(height: 4),
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(title),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      onPressed: () => _runSelectionAction(action, view),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          switch (action) {
-                            _LassoAction.copy => const Icon(
-                              AppIcons.copy,
-                              size: 22,
-                            ),
-                            _LassoAction.cut => const Icon(
-                              AppIcons.scissors,
-                              size: 22,
-                            ),
-                            _LassoAction.delete => const Icon(
-                              AppIcons.trash2,
-                              size: 22,
-                            ),
-                            _LassoAction.paste => MenuActionIcon(
-                              MenuGlyph.paste,
-                              style?.color ??
-                                  Theme.of(context).colorScheme.onSurface,
-                            ),
-                          },
-                          const SizedBox(height: 4),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(title),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1081,8 +1035,6 @@ class WritingCanvasState extends State<WritingCanvas>
       _fingers[event.pointer] = event.localPosition;
       if (_fingers.length > 1) {
         _selectionTap = null;
-        _lastLassoTap = null;
-        _singleTap?.cancel();
         _navigating = true;
         if (_ink?.kind == PointerDeviceKind.touch) _cancelInk();
       }
@@ -1146,12 +1098,21 @@ class WritingCanvasState extends State<WritingCanvas>
     final frame = bounds != null && index == current
         ? _frameBounds(bounds, view)
         : null;
+    final inside = frame?.contains(position) ?? false;
     final drag =
         control != null ||
-        frame != null &&
-            (handle != null ||
-                (event.kind == PointerDeviceKind.touch || _usingLasso) &&
-                    frame.contains(position));
+        handle != null ||
+        inside && (event.kind == PointerDeviceKind.touch || _usingLasso);
+    // A stationary pen opens actions, but moving it still draws with the active tool.
+    if (inside && !drag && event.kind == PointerDeviceKind.stylus) {
+      _selectionTap = (
+        down: event,
+        document: document,
+        tool: tool,
+        pastePageIndex: null,
+        hit: null,
+      );
+    }
     if (event.kind == PointerDeviceKind.touch && !drag) {
       if (tool != WritingTool.laser || _controller.hasSelectionClipboard) {
         _trackSelectionTap(
@@ -1265,7 +1226,7 @@ class WritingCanvasState extends State<WritingCanvas>
     _readButtons(event);
     if (_selectionTap case final tap? when tap.down.pointer == event.pointer) {
       if ((event.localPosition - tap.down.localPosition).distance >
-          kTouchSlop) {
+          (tap.down.kind == PointerDeviceKind.stylus ? 3 : kTouchSlop)) {
         _selectionTap = null;
       } else if (_ink == null) {
         return;
@@ -1469,7 +1430,7 @@ class WritingCanvasState extends State<WritingCanvas>
       switch (_inkTool) {
         case _ when _dragging:
         case WritingTool.lasso:
-          if (_control != null || !_handleLassoTap(down, event, view)) {
+          if (_control != null || !_handleLassoTap(down, event)) {
             if (_canCarrySelection && _lassoMoved) {
               _carrySelection(event.localPosition, view);
             } else {
@@ -1502,35 +1463,6 @@ class WritingCanvasState extends State<WritingCanvas>
     );
   }
 
-  void _deferSingleTap(_SelectionTap tap, PointerUpEvent event, int index) {
-    // Give a second tap a chance to claim the gesture before inserting
-    // text, committing a dot or erasing the tapped point.
-    final document = tap.document;
-    final view = document.pageAt(index);
-    _singleTap = Timer(kDoubleTapTimeout, () {
-      if (!mounted ||
-          _document != document ||
-          _controller.tool != tap.tool ||
-          _controller.pageNumber != index + 1 ||
-          !_controller.canReopen ||
-          _fingers.isNotEmpty ||
-          _ink != null) {
-        return;
-      }
-      _lastLassoTap = null;
-      final position = view.toPage(event.localPosition);
-      if (_textTool) {
-        _insertTextAt(position, view);
-      } else if (_controller.start(
-        tap.down,
-        view.toPage(tap.down.localPosition),
-        scale: view.scale,
-      )) {
-        _controller.end(event, position);
-      }
-    });
-  }
-
   bool _finishSelectionTap(
     _SelectionTap tap,
     PointerUpEvent event,
@@ -1543,6 +1475,16 @@ class WritingCanvasState extends State<WritingCanvas>
         (event.localPosition - tap.down.localPosition).distance > kTouchSlop) {
       return false;
     }
+    if (tap.down.kind == PointerDeviceKind.stylus) {
+      if (event.timeStamp - tap.down.timeStamp > kLongPressTimeout ||
+          _selectionSource != _controller.committed.value ||
+          _ink?.pointer != tap.down.pointer) {
+        return false;
+      }
+      _cancelInk();
+      setState(() => _lassoMenu = event.localPosition);
+      return true;
+    }
     final hit = tap.hit;
     if (hit != null && !_pageMarks(hit.pageIndex).contains(hit.mark)) {
       return false;
@@ -1550,7 +1492,7 @@ class WritingCanvasState extends State<WritingCanvas>
     final editing = _ink?.pointer == tap.down.pointer;
     if (editing &&
         hit == null &&
-        event.timeStamp - tap.down.timeStamp > kDoubleTapTimeout) {
+        event.timeStamp - tap.down.timeStamp > kLongPressTimeout) {
       return false;
     }
     if (editing) _cancelInk();
@@ -1558,20 +1500,14 @@ class WritingCanvasState extends State<WritingCanvas>
       final index = tap.pastePageIndex;
       final pasteTap =
           index != null &&
-          event.timeStamp - tap.down.timeStamp <= kDoubleTapTimeout &&
+          event.timeStamp - tap.down.timeStamp <= kLongPressTimeout &&
           _controller.canReopen &&
           _controller.activatePage(_controller.pageIdAt(index));
       setState(() {
         _resetSelection();
         if (pasteTap) {
           _selectionTool = tap.tool;
-          _recordLassoTap(event, inside: false);
-          _singleTap?.cancel();
-          if (_lassoMenu == null && editing && tap.tool != WritingTool.laser) {
-            _deferSingleTap(tap, event, index);
-          }
-        } else {
-          _lastLassoTap = null;
+          _lassoMenu = event.localPosition;
         }
       });
       return true;
@@ -1590,15 +1526,11 @@ class WritingCanvasState extends State<WritingCanvas>
       return true;
     }
     setState(() {
-      _lastLassoTap = null;
       if (hit.mark.media == null) {
         _showShapePoints(hit.mark);
         return;
       }
       _selectElements([hit.mark.id!]);
-      if (event.timeStamp - tap.down.timeStamp <= kDoubleTapTimeout) {
-        _recordLassoTap(event, inside: true);
-      }
     });
     return true;
   }
@@ -1612,7 +1544,6 @@ class WritingCanvasState extends State<WritingCanvas>
       case _ when _dragging:
       case WritingTool.lasso:
         setState(() {
-          _lastLassoTap = null;
           if (_dragStartView case final start?) _document = start;
           _resetSelectionGesture();
         });
@@ -1647,7 +1578,6 @@ class WritingCanvasState extends State<WritingCanvas>
           _zoomBadge?.cancel();
           _zoomBadge = null;
         }
-        _lastLassoTap = null;
         _lassoMenu = null;
       });
     }
@@ -1779,7 +1709,6 @@ class WritingCanvasState extends State<WritingCanvas>
           _eraserTip.value = null;
         }
         if (reset || jumped) {
-          _lastLassoTap = null;
           _lassoMenu = null;
         }
         final primary = reset || jumped || changedPages
@@ -1791,14 +1720,12 @@ class WritingCanvasState extends State<WritingCanvas>
         final whiteInk = _whiteInk(index, matchContent);
         _prepareScrollInk(document, primary, matchContent);
         _reportViewport(document, primary);
-        if (!_selectionToolActive) _singleTap?.cancel();
         if (!_selectionToolActive ||
             (_ink == null &&
                 !_selecting &&
                 _selectionSource != null &&
                 _selectionSource != _controller.committed.value)) {
           _resetSelection();
-          _lastLassoTap = null;
         }
 
         final selectionBounds = _outline.isEmpty ? _selectionBounds : null;
