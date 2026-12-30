@@ -1210,3 +1210,40 @@ fn exports_pages_in_order_when_painting_them_in_parallel() {
     let expected: Vec<_> = (1..=pages).map(|page| (pages - page) * 20 + 1).collect();
     assert_eq!(marks, expected);
 }
+
+/// Each partial erase saves the whole remaining outline of a stroke, so a few
+/// long strokes reach in seconds what an hour of revising a page does.
+#[test]
+#[ignore = "RN-269: the 8 MiB edit history still blocks erasing and undo"]
+fn a_long_erasing_session_never_blocks_editing_or_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let samples = (0..8000)
+        .map(|step| {
+            let t = f64::from(step) / 8000.;
+            sample(20. + 700. * t, 500. + 300. * (t * 40.).sin(), step as u32)
+        })
+        .collect();
+    store.commit(PEN, samples).unwrap();
+    let eraser = Eraser {
+        width: 1.,
+        partial: true,
+    };
+    for pass in 0..40 {
+        let x = 30. + f64::from(pass) * 17.;
+        let change = store
+            .erase_with(1, vec![[x, 100.], [x, 900.]], eraser)
+            .unwrap_or_else(|error| panic!("erase {pass}: {error}"));
+        assert_eq!(change.removed, [1]);
+    }
+    let erased = store.render_stroke(1, 1).unwrap();
+    for _ in 0..40 {
+        assert_eq!(store.step_history(1, false).unwrap().restored, [1]);
+    }
+    for _ in 0..40 {
+        assert_eq!(store.step_history(1, true).unwrap().restored, [1]);
+    }
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths, erased.paths);
+}

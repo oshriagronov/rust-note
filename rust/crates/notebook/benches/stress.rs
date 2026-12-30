@@ -302,16 +302,93 @@ fn library() {
     report.print("Library of 150 notebooks");
 }
 
+/// Peak resident memory of this process, where the platform reports it.
+fn peak_memory(label: &str) {
+    let peak = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))
+                .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok())
+        });
+    if let Some(kilobytes) = peak {
+        println!("peak memory {label}: {} MB", kilobytes / 1024);
+    }
+}
+
+const COURSE_PAGES: usize = 256;
+const COURSE_STROKES: usize = 200_000;
+
+/// Fill a whole course, then reopen, edit, export and back it up. Run this
+/// case alone so its memory figures are not raised by the others.
+fn course() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = Library::open(directory.path()).unwrap();
+    let id = library.create("Course").unwrap().entry.id;
+    let mut store = library.open_notebook(&id).unwrap();
+    let mut report = Report::default();
+    let mut page = 1;
+    let mut written = 0;
+    'course: for number in 0..COURSE_PAGES {
+        if number > 0 {
+            page = store.add_page().unwrap().id;
+        }
+        let end = COURSE_STROKES * (number + 1) / COURSE_PAGES;
+        for index in 0..end - written {
+            if report
+                .run("write", || store.commit_on_page(page, PEN, letter(index)))
+                .is_none()
+            {
+                break 'course;
+            }
+            written += 1;
+        }
+    }
+    println!("course: {written} of {COURSE_STROKES} strokes, last page {page}");
+    peak_memory("after writing");
+    drop(store);
+    let mut store = report
+        .run("open", || library.open_notebook(&id))
+        .expect("the course reopens");
+    peak_memory("after opening");
+    for index in 0..100 {
+        let at = position(index * 7);
+        report.run("erase", || store.erase_with(1, flick(at), PARTIAL));
+    }
+    for _ in 0..100 {
+        report.run("undo", || store.step_history(1, false));
+    }
+    for _ in 0..100 {
+        report.run("redo", || store.step_history(1, true));
+    }
+    report.run("export PDF", || notebook::pdf::export(&store, None));
+    peak_memory("after PDF export");
+    drop(store);
+    report.run("cover", || library.thumbnail(&id));
+    let backup = directory.path().join("course.rustnote");
+    report.run("backup", || library.export_backup(&id, &backup));
+    peak_memory("after backup");
+    println!(
+        "course: backup {} MB",
+        std::fs::metadata(&backup).map_or(0, |file| file.len()) / 1_048_576
+    );
+    report.run("restore", || library.restore_backup(&backup));
+    peak_memory("after restore");
+    report.print("One notebook holding a full course");
+}
+
 fn main() {
     let chosen: Vec<String> = std::env::args()
         .skip(1)
         .filter(|argument| !argument.starts_with('-'))
         .collect();
-    let cases: [(&str, fn()); 4] = [
+    let cases: [(&str, fn()); 5] = [
         ("page", page),
         ("lasso", lasso),
         ("semester", semester),
         ("library", library),
+        ("course", course),
     ];
     for (name, case) in cases {
         if chosen.is_empty() || chosen.iter().any(|choice| choice == name) {
