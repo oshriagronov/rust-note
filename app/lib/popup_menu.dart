@@ -18,10 +18,18 @@ ColorScheme appColors(Brightness brightness) {
   );
 }
 
-ThemeData appTheme(ColorScheme colors) {
+ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   final dark = colors.brightness == Brightness.dark;
-  final surface = dark ? const Color(0xff151515) : Colors.white;
-  final ink = dark ? const Color(0xfffafafa) : const Color(0xff151515);
+  final surface = !monochrome
+      ? colors.surface
+      : dark
+      ? const Color(0xff151515)
+      : Colors.white;
+  final ink = !monochrome
+      ? colors.onSurface
+      : dark
+      ? const Color(0xfffafafa)
+      : const Color(0xff151515);
   const frame = RoundedRectangleBorder(
     side: BorderSide(color: Color(0xff737373)),
   );
