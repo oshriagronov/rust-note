@@ -22,6 +22,8 @@ pub struct Manifest {
     pub format_version: u32,
     pub notebook_id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<Cover>,
     pub created_ms: i64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub infinite_canvas: bool,
@@ -50,6 +52,54 @@ impl Manifest {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cover {
+    pub rgb: u32,
+    pub pattern: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jpeg: Option<String>,
+}
+
+impl Cover {
+    pub fn from_input(
+        rgb: u32,
+        pattern: u8,
+        photo: Option<Vec<u8>>,
+    ) -> Result<Self, crate::ink::InkError> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let jpeg = photo
+            .map(crate::media::cover_jpeg)
+            .transpose()?
+            .map(|bytes| STANDARD.encode(bytes));
+        Ok(Self { rgb, pattern, jpeg })
+    }
+
+    pub fn photo(&self) -> Option<Vec<u8>> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        STANDARD.decode(self.jpeg.as_ref()?).ok()
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        if self.rgb > 0xffffff || self.pattern > 8 {
+            return false;
+        }
+        if self.jpeg.is_none() {
+            return true;
+        }
+        self.pattern == 0
+            && self.photo().is_some_and(|bytes| {
+                bytes.len() <= crate::media::MAX_COVER_BYTES
+                    && image::ImageReader::with_format(
+                        std::io::Cursor::new(bytes),
+                        image::ImageFormat::Jpeg,
+                    )
+                    .into_dimensions()
+                    .is_ok_and(|(w, h)| w > 0 && h > 0 && w.max(h) <= 256)
+            })
+    }
+}
+
 impl Default for Manifest {
     fn default() -> Self {
         Self::new(LEGACY_NOTEBOOK_ID.into(), DEFAULT_TITLE.into())
@@ -62,6 +112,7 @@ impl Manifest {
             format_version: FORMAT_VERSION,
             notebook_id,
             title,
+            cover: None,
             created_ms: now_ms(),
             infinite_canvas: false,
             layout: None,
