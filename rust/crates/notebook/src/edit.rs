@@ -497,7 +497,18 @@ impl History {
                 {
                     return Err(StoreError::InvalidEdit);
                 }
-                self.paste(first, geometry, sequence);
+                // validate_paste checks that packed duplicate sequences are consecutive.
+                if geometry.len() > 1 && strokes[first as usize].history_sequence != 0 {
+                    for (id, item) in (first..end).zip(geometry) {
+                        self.paste(
+                            id,
+                            std::slice::from_ref(item),
+                            strokes[id as usize - 1].history_sequence,
+                        );
+                    }
+                } else {
+                    self.paste(first, geometry, sequence);
+                }
                 first = end;
             } else {
                 if sequence != 0 && fixed.contains(&first) {

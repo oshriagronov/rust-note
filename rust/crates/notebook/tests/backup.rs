@@ -673,6 +673,40 @@ fn notebook_template_survives_a_failed_save_and_backup_restore() {
 }
 
 #[test]
+fn duplicate_keeps_one_shared_undo_step_per_element_after_restore() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let entry = library.create("Duplicate").unwrap().entry;
+    let mut store = library.open_notebook(&entry.id).unwrap();
+    for x in [10., 20., 30.] {
+        store.commit(PEN, vec![sample(x, 20., 0)]).unwrap();
+    }
+    store.delete_selection(1, vec![2]).unwrap();
+    store.move_selection(1, vec![3], [20., 10.]).unwrap();
+    let id = store.insert_page(1, true).unwrap().id;
+    assert_eq!(store.visible_strokes(id).unwrap().count(), 2);
+    assert_eq!(store.stroke_offset(id, 2).unwrap(), [20., 10.]);
+    let undo = store.step_history(1, false).unwrap();
+    assert_eq!((undo.page_id, undo.removed), (Some(id), vec![2]));
+    assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
+    let file = support.path().join("duplicate.note");
+    store.write_archive(&file).unwrap();
+    let restored = library.restore_backup(&file).unwrap();
+    let mut copy = library.open_notebook(&restored.entry.id).unwrap();
+    assert_eq!(copy.step_history(1, true).unwrap().restored, [2]);
+    assert_eq!(copy.step_history(1, false).unwrap().removed, [2]);
+    copy.reopen().unwrap();
+    assert_eq!(copy.step_history(1, false).unwrap().removed, [1]);
+    assert_eq!(copy.visible_strokes(id).unwrap().count(), 0);
+    assert_eq!(copy.step_history(id, false).unwrap().page_id, Some(1));
+    assert_eq!(copy.stroke_offset(1, 3).unwrap(), [0., 0.]);
+    copy.step_history(id, true).unwrap();
+    assert_eq!(copy.step_history(1, true).unwrap().restored, [1]);
+    assert_eq!(copy.step_history(1, true).unwrap().restored, [2]);
+    assert_eq!(copy.stroke_offset(id, 2).unwrap(), [20., 10.]);
+}
+
+#[test]
 fn reordered_pages_keep_ink_templates_and_journals_through_backup() {
     let support = tempfile::tempdir().unwrap();
     let library = Library::open(support.path()).unwrap();

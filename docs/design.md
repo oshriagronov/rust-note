@@ -169,7 +169,7 @@ Follow [preset panels](../app/lib/features/editor/preset_popover.dart) and the t
 
 - **Colors.** Only **+** adds a preset. Tap a swatch to select it and tap the selected swatch to edit in place, even at the 64-color limit. Choosing another slot's color swaps the two. Long-press for **Delete color**. Keep at least one ordinary color. Keep Auto Ink pinned on supported tools and out of recents.
 - **Scrolling.** Show three scrolling swatch slots, two for Laser. Bring a new or selected swatch into view. Keep Auto Ink, add, width and mode controls stationary. Offer session recents, palettes, RGB mixing and an eyedropper that samples the visible page without menus or toolbars.
-- **Widths.** Show Fine, Medium and Wide samples. Tap the selected width again or hold a slot for the dotted adjustment slider with a live value in tenths.
+- **Widths.** Show Fine, Medium and Wide samples. Tap the selected width again or hold a slot for the dotted adjustment slider with a live value in tenths. All width sliders run linearly from 0.3 to 12. Highlighter defaults to 6, 9 and 12. Eraser defaults to 4, 8 and 12.
 - **Line styles.** Show rounded visual samples in two columns for Variable, Fixed, Dashed and Dotted where supported. Below highlighter styles show one accessible 1–100% opacity slider. Retain the saved percentage.
 - **Eraser and Laser.** Offer Whole and Partial erasing with a zoom-scaled tip ring and no residual trail. Laser uses a glowing colored dot with Tail or No Tail. Fade the temporary trail after release over its two-second lifetime. Exclude laser marks from saved content, history and exports.
 

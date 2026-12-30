@@ -731,17 +731,8 @@ class _Presets extends StatelessWidget {
     final tool = controller.tool;
     final initial = controller.widths[index];
     var width = initial;
-    // Reserve most of the rail for everyday sizes and keep the full ink range.
-    final typical =
-        tool == WritingTool.eraser || tool == WritingTool.highlighter
-        ? 48.0
-        : 12.0;
-    double position(double w) => w <= typical
-        ? (w - .3) / (typical - .3) * .9
-        : .9 + (w - typical) / (128 - typical) * .1;
-    double size(double t) => t <= .9
-        ? 0.3 + t / .9 * (typical - .3)
-        : typical + (t - .9) * 10 * (128 - typical);
+    const min = WritingTool.minWidth;
+    const max = WritingTool.maxWidth;
     await _popover<void>(
       context,
       StatefulBuilder(
@@ -759,7 +750,7 @@ class _Presets extends StatelessWidget {
               const SizedBox(height: 8),
               CustomPaint(
                 painter: _ToolTrack(
-                  position(width),
+                  (width - min) / (max - min),
                   rtl,
                   Theme.of(ctx).colorScheme.primary,
                   Theme.of(ctx).colorScheme.outlineVariant,
@@ -772,10 +763,12 @@ class _Presets extends StatelessWidget {
                       horizontal: 10,
                       vertical: 14,
                     ),
-                    value: position(width).clamp(0, 1),
+                    min: min,
+                    max: max,
+                    value: width,
                     semanticFormatterCallback: (_) => '$name $width',
                     onChanged: (t) =>
-                        update(() => width = (size(t) * 10).round() / 10),
+                        update(() => width = (t * 10).round() / 10),
                     onChangeEnd: (_) {
                       if (context.mounted && controller.tool == tool) {
                         controller.customizeWidth(index, width);

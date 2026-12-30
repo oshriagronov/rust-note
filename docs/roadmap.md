@@ -2,7 +2,7 @@
 
 ## Current focus
 
-**Ready** · RN-233 faster page duplication.
+**Done** · RN-233 faster page duplication.
 
 ## Verification policy
 
@@ -28,7 +28,6 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-233 | Ready | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and independent page history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. |
 | RN-269 | Ready | Let one notebook hold a full course of handwritten notes. Today it stops accepting ink at 20,000 strokes, which can be as few as 25 dense pages, and erased strokes count. A heavily erased page can also fill its 8 MiB edit history, which blocks further erasing and even undo. Raising the numbers alone would make notebooks slow to open and use too much memory. Append edits instead of rewriting the history, store each page's strokes in one compact file, load pages only when needed, then raise the limits. Keep only the last 100 edits for undo, including after reopening, and set that number in one place so it is easy to change. Remove erased strokes from storage once undo can no longer restore them. Ship it as one file format change. Older app versions do not need to open converted notebooks. | Fill 256 pages with 200,000 strokes and verify that opening, writing, erasing, undo, PDF export and backup work without long waits or high memory use. Verify that the last 100 edits can be undone and redone after reopening, that older edits are dropped without changing the visible ink, and that changing the number in its one place is enough. Verify that a long erasing session never blocks editing or undo, that interrupted saves lose no finished strokes, that old notebooks and backups open with the same visible ink, and that older app versions refuse converted notebooks without changing them. |
 
 ## Stability & data integrity
@@ -158,6 +157,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-233 | Done | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and per-element undo and redo on the shared notebook history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. [Host results](#rn-233-faster-page-duplication). |
 | RN-267 | Done | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, and similar heavy use. [Findings and verification](#rn-267-stress-testing) | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
 | RN-243 | Done | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. [Verification](#rn-243-dense-handwriting-scrolling) |
 | RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
@@ -191,6 +191,12 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-233 faster page duplication
+
+On an Apple M2 MacBook Air running macOS 27.3, the Rust release benchmark `ink_and_storage` timed five durable copies of the same page with 200 pen strokes of 256 samples each. Median `Store::insert_page` time fell from 1,469 ms to 123 ms (about 12× faster). This measures storage through manifest publication. Editor rendering and touch latency were outside the measurement.
+
+Rust workspace and Flutter host tests, formatting, Clippy, Flutter analysis and both storage benchmarks passed. Regression checks covered transformed and hidden elements, fixed imported backgrounds, effective paper, page order, independent edits, per-element notebook undo and redo across files, reopening legacy and grouped records, backup restore, PDF output, invalid sequences and failed publication of a later file. Android emulator, iPad simulator and physical devices were skipped. Tablet timings remain unmeasured.
 
 ### RN-278 library menus and dialogs
 

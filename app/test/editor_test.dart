@@ -2773,7 +2773,7 @@ void main() {
         45,
         value,
       ]);
-      expect(restored.width, 22);
+      expect(restored.width, 12);
       expect(restored.color, 0x123456);
       restored.start(
         const PointerDownEvent(kind: PointerDeviceKind.stylus),
@@ -2786,6 +2786,33 @@ void main() {
       restored.cancel(0);
     },
   );
+
+  test('every width tool caps legacy presets and new selections at 12', () {
+    for (final tool in WritingTool.values.where(
+      (t) => t.usesStrokeCapture || t == WritingTool.laser,
+    )) {
+      ToolPresets? saved;
+      final controller = EditorController(
+        page: _blankPage,
+        reopenPage: () async => _blankPage,
+        commitStroke: (_) => fail('unexpected save'),
+        presets: [
+          ToolPresets(
+            tool: tool.name,
+            widthsTenths: Uint32List.fromList([32, 180, 1280]),
+            colors: Uint32List.fromList([tool.rgb]),
+          ),
+        ],
+        onToolPreferencesChanged: (_, preset) => saved = preset,
+      )..selectTool(tool);
+      addTearDown(controller.dispose);
+      expect(controller.widths, [3.2, 12, 12]);
+      controller.selectWidth(128);
+      expect(controller.width, 12);
+      controller.customizeWidth(0, 13);
+      expect(saved!.widthsTenths, [120, 120, 120]);
+    }
+  });
 
   testWidgets(
     'highlighter opacity follows the stroke and survives tool changes',
@@ -2822,7 +2849,7 @@ void main() {
         await tester.tapAt(const Offset(20, 550));
         await tester.pumpAndSettle();
         expect(controller.markerOpacity, percent);
-        expect(controller.width, 18);
+        expect(controller.width, 9);
         expect(controller.color, WritingTool.highlighter.rgb);
         const kind = PointerDeviceKind.stylus;
         controller.start(
@@ -2858,7 +2885,7 @@ void main() {
       await tester.pumpAndSettle();
       controller.selectTool(WritingTool.highlighter);
       expect(controller.markerOpacity, 60);
-      expect(controller.width, 28);
+      expect(controller.width, 12);
       expect(controller.color, 0x3364c2);
     },
   );
@@ -3024,7 +3051,7 @@ void main() {
       move(const Offset(100, 0));
       await tester.pump(const Duration(milliseconds: 550));
       final fixed = controller.preview.value.single;
-      expect(fixed.paint.strokeWidth, 28);
+      expect(fixed.paint.strokeWidth, 12);
       expect(fixed.paint.color.a, closeTo(.30, .001));
       controller.end(
         const PointerUpEvent(kind: kind, position: Offset(130, 40)),
@@ -3036,7 +3063,7 @@ void main() {
       expect(line.kind, ShapeKind.line);
       expect(line.brush, InkBrush.highlighter);
       expect(line.opacity, .30);
-      expect(line.width, 28);
+      expect(line.width, 12);
       expect(line.rgb, 0x123456);
       expect(line.end, const EraserPoint(x: 100, y: 0));
     },
@@ -3775,6 +3802,7 @@ void main() {
     await tap('Pen');
     await tap('Medium width');
     expect(find.text('Width: 3.2'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).max, 12);
     await tester.tap(find.byType(Slider));
     await tester.pumpAndSettle();
     expect(controller.width, greaterThan(4));

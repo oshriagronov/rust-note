@@ -1767,7 +1767,7 @@ void main() {
       editor
         ..selectTool(tool)
         ..selectColor(pen ? blue : 0xf1be49)
-        ..selectWidth(pen ? 14 : 28)
+        ..selectWidth(pen ? 6 : 12)
         ..selectLine(StrokeLine.fixed);
       await tester.pumpAndSettle();
       final mid = tester.getCenter(_canvas) + Offset(x, 0);
@@ -2068,7 +2068,7 @@ void main() {
         isFalse,
       );
       await _tap(tester, find.byTooltip('Highlighter'));
-      controller.selectWidth(24);
+      controller.selectWidth(12);
       final highlight = await hold(const [
         Offset(-100, 0),
         Offset(0, 21),
@@ -2076,7 +2076,7 @@ void main() {
       ]);
       expect(highlight.getBounds().height, 0);
       final savedHighlight = controller.committed.value.last;
-      expect(savedHighlight.bounds.height, closeTo(24, .01));
+      expect(savedHighlight.bounds.height, closeTo(12, .01));
       expect(
         savedHighlight.paint.color.a,
         closeTo(WritingTool.highlighter.opacity, .001),
@@ -2217,11 +2217,11 @@ void main() {
       final editor = tester.widget<EditorScreen>(_editor).controller;
       await _tap(tester, tooltip('Highlighter'));
       expect(editor.widthSlot, 0);
-      expect(editor.width, 10);
+      expect(editor.width, 6);
       expect(editor.color, 0xc04968);
       expect(editor.line, StrokeLine.dotted);
       await _tap(tester, tooltip('Eraser'));
-      expect(editor.width, 32);
+      expect(editor.width, 12);
       expect(editor.partialEraser, isTrue);
       await _tap(tester, tooltip('Laser pointer'));
       expect(editor.width, 2);
@@ -2313,7 +2313,7 @@ void main() {
     await verifySettings(updatedPen: true);
     await drawWithRestoredSettings(0xa15bc5, 1.6, InkBrush.pen, false);
     await _tap(tester, tooltip('Highlighter'));
-    await drawWithRestoredSettings(0xc04968, 10, InkBrush.highlighter, true);
+    await drawWithRestoredSettings(0xc04968, 6, InkBrush.highlighter, true);
     await _returnToLibrary(tester);
     await _unmount(tester);
   });
@@ -2354,14 +2354,16 @@ void main() {
         await _tap(tester, find.byTooltip(slot));
         final track = tester.getRect(find.byType(Slider));
         await tester.tapAt(
-          track.centerLeft + Offset(track.width * [.24, .10, .75][i], 0),
+          track.centerLeft + Offset(track.width * [.65, .10, .75][i], 0),
         );
         await tester.pumpAndSettle();
         await tester.tapAt(tester.getCenter(_canvas));
         await tester.pumpAndSettle();
         expect(
           editor.width,
-          i == 1 ? lessThan(defaults[i]) : greaterThan(defaults[i]),
+          i == 1 || defaults[i] == 12
+              ? lessThan(defaults[i])
+              : greaterThan(defaults[i]),
         );
       }
       if (name == 'Eraser') {
@@ -3371,7 +3373,7 @@ void main() {
     expect(find.byTooltip('Blue ink'), findsNothing);
     await _tap(tester, find.byTooltip('Wide width'));
     await _tap(tester, find.byTooltip('Partial erase'));
-    expect(controller.width, 32);
+    expect(controller.width, 12);
     expect(controller.partialEraser, isTrue);
     await _tap(tester, find.byTooltip('Highlighter'));
     // Exercise native gesture messages without requiring paired hardware.
@@ -3394,7 +3396,7 @@ void main() {
       kind: PointerDeviceKind.stylus,
     );
     expect(controller.tool, WritingTool.eraser);
-    expect(controller.width, 32);
+    expect(controller.width, 12);
     await eraser.moveTo(center + const Offset(0, 35));
     await tester.pump();
     final cut = controller.eraserPreview.cut(ink)!;

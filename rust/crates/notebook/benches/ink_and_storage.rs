@@ -56,10 +56,24 @@ fn main() {
 
     drop(store);
     let started = Instant::now();
-    let store = Store::open(directory.path()).unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
     println!(
         "Reopen time for {} strokes {:?}",
         store.notebook().strokes().len(),
         started.elapsed()
+    );
+
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        let started = Instant::now();
+        let copy = store.insert_page(1, true).unwrap();
+        times.push(started.elapsed());
+        assert!(copy.durable);
+        assert_eq!(store.visible_strokes(copy.id).unwrap().count(), 200);
+    }
+    times.sort_unstable();
+    println!(
+        "Median page duplication time (200 × 256 samples) {:?}",
+        times[2]
     );
 }
