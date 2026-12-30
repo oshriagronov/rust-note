@@ -6,7 +6,8 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 
 1. Read the [roadmap](docs/roadmap.md) for the relevant work group, task ID, dependencies, and acceptance checks. Let the contributor's requested scope determine what to work on.
 2. Read the relevant sections of the [architecture](docs/architecture.md), [file format](docs/file-format.md), and [development guide](CONTRIBUTING.md) before editing.
-3. Check the worktree before writing. Preserve local changes and keep patches focused on the requested task.
+3. Read the [design guide](docs/design.md) before making any visual, layout, interaction, motion, accessibility or UI copy decision. Follow the relevant conventions and reuse the linked controls. Update `docs/design.md` in the same change whenever you modify an existing design or introduce a new design convention. Keep design specifications there to avoid conflicting copies.
+4. Check the worktree before writing. Preserve local changes and keep patches focused on the requested task.
 
 ## Feature workflow
 
@@ -34,14 +35,6 @@ Rust Note is a free, open-source, local-first handwriting notebook for Android t
 - Preserve the last good notebook when writes, retries, recovery, or migration fail. Test reopening data from prior supported versions before changing the schema. Update the file-format documentation in the same change.
 - Update handwritten bridge APIs before regenerating Rust and Dart bindings with `app/flutter_rust_bridge.yaml`. Keep the bridge runtime and generator versions aligned and leave generated files to the generator.
 - Keep native Swift or Kotlin code and new dependencies proportional to a measured need. Check maintenance and licensing for new dependencies. Keep account, cloud, backend, collaboration, AI, web, and desktop features outside the project scope. Audio features are limited to local notebook recording, editing, and offline playback.
-- Keep tablet layouts usable in portrait and landscape, with Hebrew RTL for UI and handwriting coordinates independent of writing direction.
-
-## Popup menus
-
-- Use the shared theme and controls in `app/lib/popup_menu.dart` for popup menus, including settings choices and long-press actions, and for non-tool editor dialogs and library rename and deletion dialogs. Open these dialogs with `showAppDialog`. Drawing tool panels such as line style, width and color use their own visual controls and surfaces with the shared fade. Keep square corners, a thin neutral outline, a near-black surface in dark mode and white in light mode. Avoid local shape, tint or elevation overrides.
-- Open menus with `AppMenuButton` or `showAppMenu`. Custom panels use `showFadingPopup`. Fade the whole panel at its final size in 160 ms and honor reduced motion. Avoid unfolding or staggered rows.
-- Use `popupAction` for text-only actions with regular 16 logical pixel labels, 52 logical pixel minimum rows and 24 logical pixels of horizontal padding. Separate related groups with `popupDivider` and isolate Delete at the bottom. Preserve selection indicators and visual tool samples where needed. Mirror alignment in Hebrew.
-- The folder long-press menu is the reference layout. Group Insert folder, then Edit and Rename together, then Delete. Keep the two inset rules and the existing deletion confirmation.
 
 ## Verification and updates
 
