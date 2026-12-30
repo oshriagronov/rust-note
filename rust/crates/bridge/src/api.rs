@@ -744,15 +744,16 @@ impl NotebookSession {
                 .iter()
                 .find(|page| page.id == page_id)
                 .ok_or(StoreError::PageNotFound)?;
-            let geometry = store
-                .visible_strokes(page_id)?
-                .map(|stroke| store.render_stroke(page_id, stroke.id))
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let view = store.page(page_id)?;
+            let geometry: Vec<_> = view
+                .visible_strokes()
+                .map(|stroke| view.render(stroke))
+                .collect();
             (
                 page.background.rgb(),
                 page.width,
                 page.height,
-                page_paper(store.edit_state(page_id)?.0),
+                page_paper(view.paper),
                 geometry,
             )
         };
@@ -1182,8 +1183,8 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         .iter()
         .find(|page| page.id == page_id)
         .ok_or(StoreError::PageNotFound)?;
-    let strokes = store.visible_strokes(page_id)?;
-    let (paper, can_undo, can_redo) = store.edit_state(page_id)?;
+    let view = store.page(page_id)?;
+    let (_, can_undo, can_redo) = store.edit_state(page_id)?;
     Ok(PageSnapshot {
         paper_rgb: page.background.rgb(),
         infinite_canvas: manifest.infinite_canvas,
@@ -1193,10 +1194,11 @@ fn snapshot(store: &Store, page_id: u32) -> Result<PageSnapshot> {
         width: page.width,
         height: page.height,
         max_stroke_samples: MAX_STROKE_SAMPLES as u32,
-        strokes: strokes
-            .map(|stroke| Ok(render(store.render_stroke(page_id, stroke.id)?)))
-            .collect::<Result<_>>()?,
-        paper: page_paper(paper),
+        strokes: view
+            .visible_strokes()
+            .map(|stroke| render(view.render(stroke)))
+            .collect(),
+        paper: page_paper(view.paper),
         can_undo,
         can_redo,
     })

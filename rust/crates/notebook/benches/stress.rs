@@ -348,10 +348,38 @@ fn course() {
     println!("course: {written} of {COURSE_STROKES} strokes, last page {page}");
     peak_memory("after writing");
     drop(store);
+    // Measure using the notebook apart from filling it.
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["use-course", directory.path().to_str().unwrap(), &id])
+        .status();
+    assert!(run.unwrap().success());
+    report.print("Filling one notebook with a full course");
+}
+
+fn use_course(directory: &std::path::Path, id: &str) {
+    let library = Library::open(directory).unwrap();
+    let mut report = Report::default();
     let mut store = report
-        .run("open", || library.open_notebook(&id))
+        .run("open", || library.open_notebook(id))
         .expect("the course reopens");
     peak_memory("after opening");
+    let pages: Vec<u32> = store
+        .notebook()
+        .manifest()
+        .pages
+        .iter()
+        .map(|page| page.id)
+        .collect();
+    for &page in &pages {
+        report.run("show page", || {
+            let view = store.page(page)?;
+            for stroke in view.visible_strokes() {
+                std::hint::black_box(view.render(stroke));
+            }
+            Ok(())
+        });
+    }
+    peak_memory("after showing every page");
     for index in 0..100 {
         let at = position(index * 7);
         report.run("erase", || store.erase_with(1, flick(at), PARTIAL));
@@ -362,12 +390,16 @@ fn course() {
     for _ in 0..100 {
         report.run("redo", || store.step_history(1, true));
     }
-    report.run("export PDF", || notebook::pdf::export(&store, None));
+    let pdf = report.run("export PDF", || notebook::pdf::export(&store, None));
+    println!(
+        "course: PDF {} MB",
+        pdf.map_or(0, |pdf| pdf.len()) / 1_048_576
+    );
     peak_memory("after PDF export");
     drop(store);
-    report.run("cover", || library.thumbnail(&id));
-    let backup = directory.path().join("course.rustnote");
-    report.run("backup", || library.export_backup(&id, &backup));
+    report.run("cover", || library.thumbnail(id));
+    let backup = directory.join("course.rustnote");
+    report.run("backup", || library.export_backup(id, &backup));
     peak_memory("after backup");
     println!(
         "course: backup {} MB",
@@ -375,7 +407,7 @@ fn course() {
     );
     report.run("restore", || library.restore_backup(&backup));
     peak_memory("after restore");
-    report.print("One notebook holding a full course");
+    report.print("Using a notebook that holds a full course");
 }
 
 fn main() {
@@ -383,6 +415,11 @@ fn main() {
         .skip(1)
         .filter(|argument| !argument.starts_with('-'))
         .collect();
+    if let [case, directory, id] = &chosen[..]
+        && case == "use-course"
+    {
+        return use_course(directory.as_ref(), id);
+    }
     let cases: [(&str, fn()); 5] = [
         ("page", page),
         ("lasso", lasso),

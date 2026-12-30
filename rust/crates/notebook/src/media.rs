@@ -185,6 +185,14 @@ impl From<String> for StagedPage {
 }
 
 impl Media {
+    /// Bytes that dominate the size of this element.
+    pub(crate) fn byte_len(&self) -> usize {
+        match self {
+            Self::Text { text, .. } => text.len(),
+            Self::Image { png, .. } => png.len(),
+        }
+    }
+
     pub(crate) fn is_document_page(&self, page: &Page) -> bool {
         // RN-211 source images fill a page with a 1024-unit long edge.
         // Photos are inserted at up to 320 units. Compare saved bounds before transforms.
@@ -656,10 +664,17 @@ mod image_bytes {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
     pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&STANDARD.encode(bytes))
+        if serializer.is_human_readable() {
+            serializer.serialize_str(&STANDARD.encode(bytes))
+        } else {
+            serializer.serialize_bytes(bytes)
+        }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        if !deserializer.is_human_readable() {
+            return Ok(crate::packed::Bytes::deserialize(deserializer)?.0);
+        }
         let value = <&str>::deserialize(deserializer)?;
         STANDARD.decode(value).map_err(D::Error::custom)
     }

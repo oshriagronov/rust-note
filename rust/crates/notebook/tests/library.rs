@@ -1,5 +1,8 @@
+mod common;
+
 use std::fs;
 
+use common::page_file;
 use notebook::{
     library::{FolderContents, Library},
     storage::{Store, StoreError},
@@ -17,7 +20,7 @@ fn seed_legacy(support: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn migrates_existing_v1_ink_and_metadata_without_rewriting_them() {
+fn migrates_existing_v1_ink_and_metadata() {
     let support = tempfile::tempdir().unwrap();
     let source = seed_legacy(support.path());
     fs::write(source.join(".pending-interrupted-stroke"), b"{").unwrap();
@@ -30,28 +33,27 @@ fn migrates_existing_v1_ink_and_metadata_without_rewriting_them() {
 
     let target = support.path().join("notebooks-v1/first-notebook");
     assert!(!source.exists());
-    assert_eq!(fs::read(target.join("manifest.json")).unwrap(), MANIFEST);
-    assert_eq!(
-        fs::read(target.join("stroke-00000001.json")).unwrap(),
-        STROKE
-    );
     let mut store = library.open_default().unwrap();
-    let stroke = &store.notebook().strokes()[0];
+    let stroke = &store.notebook().strokes().unwrap()[0];
     assert_eq!(stroke.samples[0].orientation, Some(-0.5));
     assert_eq!(stroke.geometry().len(), 2);
     let committed = store.commit(stroke.style, stroke.samples.clone()).unwrap();
     assert_eq!(committed.id, 2);
     assert!(committed.durable);
-    assert_eq!(
-        fs::read(target.join("stroke-00000001.json")).unwrap(),
-        STROKE
-    );
+    assert!(page_file(&target, 1).exists());
+    assert!(!target.join("stroke-00000001.json").exists());
     drop(store);
 
     let reopened = Library::open(support.path()).unwrap();
     assert_eq!(reopened.list().unwrap(), listed);
     assert_eq!(
-        reopened.open_default().unwrap().notebook().strokes().len(),
+        reopened
+            .open_default()
+            .unwrap()
+            .notebook()
+            .strokes()
+            .unwrap()
+            .len(),
         2
     );
 }
@@ -462,7 +464,7 @@ fn recovers_an_empty_legacy_directory_and_never_reimports_deleted_notes() {
 
     let library = Library::open(support.path()).unwrap();
     let store = library.open_default().unwrap();
-    assert!(store.notebook().strokes().is_empty());
+    assert!(store.notebook().strokes().unwrap().is_empty());
     drop(store);
     assert!(library.delete("first-notebook").unwrap());
 
@@ -486,7 +488,7 @@ fn waits_for_an_open_legacy_writer_before_moving_its_directory() {
         Library::open(support.path()),
         Err(StoreError::Busy)
     ));
-    assert_eq!(fs::read(source.join("manifest.json")).unwrap(), MANIFEST);
+    assert!(source.join("manifest.json").exists());
     drop(writer);
     assert_eq!(
         Library::open(support.path()).unwrap().list().unwrap().len(),
@@ -500,7 +502,7 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
     seed_legacy(support.path());
     let library = Library::open(support.path()).unwrap();
     let mut store = library.open_notebook("first-notebook").unwrap();
-    let original = store.notebook().strokes()[0].clone();
+    let original = store.notebook().strokes().unwrap()[0].clone();
     let directory = support.path().join("notebooks-v1/first-notebook");
 
     let backup = directory.join(".pending-manifest-backup");
@@ -509,7 +511,6 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
     fs::create_dir(&manifest).unwrap();
     assert!(store.add_page().is_err());
     assert_eq!(store.notebook().manifest().pages.len(), 1);
-    assert_eq!(fs::read(&backup).unwrap(), MANIFEST);
     fs::remove_dir(&manifest).unwrap();
     fs::rename(backup, &manifest).unwrap();
 
@@ -527,7 +528,7 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
 
     let reopened = Library::open(support.path()).unwrap();
     let store = reopened.open_notebook("first-notebook").unwrap();
-    assert_eq!(store.notebook().manifest().format_version, 2);
+    assert_eq!(store.notebook().manifest().format_version, 3);
     assert_eq!(
         store
             .notebook()
@@ -544,21 +545,10 @@ fn v1_pages_upgrade_in_place_and_keep_ink_and_page_order() {
     );
     assert_eq!(
         store.notebook().strokes_on(2).unwrap(),
-        [notebook::ink::Stroke {
-            history_sequence: 1,
-            ..original
-        }]
+        [notebook::ink::Stroke { ..original }]
     );
     assert!(store.notebook().strokes_on(3).unwrap().is_empty());
-    assert_eq!(
-        fs::read(directory.join("stroke-00000001.json")).unwrap(),
-        STROKE
-    );
-    assert!(
-        directory
-            .join("page-0000000002-stroke-00000001.json")
-            .exists()
-    );
+    assert!(page_file(&directory, 2).exists());
 }
 
 #[test]
@@ -802,6 +792,7 @@ fn deleted_ink_and_organization_survive_workspace_writes_until_purged() {
             .unwrap()
             .notebook()
             .strokes()
+            .unwrap()
             .len(),
         1
     );
@@ -847,7 +838,7 @@ fn recovery_never_overwrites_a_collision_or_publishes_a_broken_journal() {
     assert!(library.recover_deleted(id).is_err());
     assert!(library.purge_deleted(id).is_err());
     fs::remove_dir(&active).unwrap();
-    let stroke = root.join(".deleted-first-notebook/stroke-00000001.json");
+    let stroke = page_file(&root.join(".deleted-first-notebook"), 1);
     fs::write(&stroke, b"{").unwrap();
     assert!(library.recover_deleted(id).is_err());
     assert!(!active.exists());
@@ -1041,7 +1032,7 @@ fn reopen_after_lock_contention() {
         .wait_for_notebook(id, Duration::from_secs(2))
         .unwrap();
     release.join().unwrap();
-    assert_eq!(reopened.notebook().strokes().len(), 1);
+    assert_eq!(reopened.notebook().strokes().unwrap().len(), 1);
     let start = std::time::Instant::now();
     let timeout = Duration::from_millis(100);
     assert!(matches!(

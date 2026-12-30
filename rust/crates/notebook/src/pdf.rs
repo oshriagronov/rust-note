@@ -15,10 +15,12 @@ use crate::{
     edit::{Paper, Transform},
     ink::{Brush, InkPoint, Stroke, StrokeGeometry},
     media::{self, Bounds, FACE, FONT_DATA, Media},
-    storage::{Store, StoreError},
+    storage::{PageView, Store, StoreError},
 };
 
-const MAX_EXPORT_BYTES: usize = 128 * 1024 * 1024;
+const MAX_EXPORT_BYTES: usize = 512 * 1024 * 1024;
+/// Pages painted before their output joins the file and is released.
+const PAGE_BATCH: usize = 16;
 const CIRCLE_CONTROL: f64 = 0.552_284_749_830_793_6;
 
 fn auto_ink_rgb(paper: u32) -> u32 {
@@ -79,8 +81,14 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     let mut font = PdfFont::default();
     let mut jobs = Vec::with_capacity(pages.len());
     for page in pages {
-        let (strokes, auto_rgb) = page_ink(store, page)?;
         let mut texts = BTreeMap::new();
+        // Loading a page only to find no text would read a long notebook twice.
+        if !store.has_text(page.id)? {
+            jobs.push((page, texts));
+            continue;
+        }
+        let view = store.page(page.id)?;
+        let (strokes, auto_rgb) = page_ink(&view, page);
         for stroke in strokes {
             if let Some(Media::Text {
                 bounds,
@@ -93,7 +101,7 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
                 let mut content = Vec::new();
                 font.write_text(
                     &mut content,
-                    store.stroke_transform(page.id, stroke.id)?,
+                    view.transform(stroke.id),
                     *bounds,
                     text,
                     (*size, *format),
@@ -111,7 +119,9 @@ pub fn export_pages(store: &Store, ids: &[u32]) -> Result<Vec<u8>, StoreError> {
     let mut children = Vec::new();
     let mut grain_masks = None;
     let mut opacity_objects = BTreeMap::new();
-    for painted in paint_pages(store, &jobs)? {
+    let mut painted = Vec::new();
+    let mut batches = jobs.chunks(PAGE_BATCH);
+    while let Some(painted) = next_page(store, &mut painted, &mut batches)? {
         let mut images = Vec::new();
         for (index, image) in painted.images.iter().enumerate() {
             images.push(format!("/I{index} {} 0 R", image.write(&mut pdf)));
@@ -184,14 +194,14 @@ struct PaintedPage {
     has_text: bool,
 }
 
-fn page_ink<'a>(store: &'a Store, page: &Page) -> Result<(Vec<&'a Stroke>, u32), StoreError> {
-    let strokes: Vec<_> = store.visible_strokes(page.id)?.collect();
+fn page_ink<'a>(view: &'a PageView, page: &Page) -> (Vec<&'a Stroke>, u32) {
+    let strokes: Vec<_> = view.visible_strokes().collect();
     let auto_rgb = if strokes.iter().any(|s| s.is_document_page(page)) {
         0
     } else {
         auto_ink_rgb(page.background.rgb().unwrap_or(0xfffefa))
     };
-    Ok((strokes, auto_rgb))
+    (strokes, auto_rgb)
 }
 
 // Match InkPath._coverage. A tile is solid only when round pen nibs
@@ -254,6 +264,20 @@ fn index_of<T: PartialEq>(items: &mut Vec<T>, item: T) -> usize {
     })
 }
 
+fn next_page<'a>(
+    store: &Store,
+    painted: &mut Vec<PaintedPage>,
+    batches: &mut impl Iterator<Item = &'a [PageJob<'a>]>,
+) -> Result<Option<PaintedPage>, StoreError> {
+    if painted.is_empty()
+        && let Some(batch) = batches.next()
+    {
+        *painted = paint_pages(store, batch)?;
+        painted.reverse();
+    }
+    Ok(painted.pop())
+}
+
 /// Paint on a few threads and return the pages in their original order.
 fn paint_pages(store: &Store, jobs: &[PageJob]) -> Result<Vec<PaintedPage>, StoreError> {
     // Each thread can hold a decoded page image, so bound the memory they use.
@@ -302,8 +326,9 @@ fn paint_pages(store: &Store, jobs: &[PageJob]) -> Result<Vec<PaintedPage>, Stor
 
 fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, StoreError> {
     let mut content = BufWriter::new(ZlibEncoder::new(Vec::new(), Compression::fast()));
+    let view = store.page(page.id)?;
     let (width, height, scale, origin) = if store.notebook().manifest().infinite_canvas {
-        let crop = canvas_crop(store, page)?;
+        let crop = canvas_crop(&view, page);
         // Keep the longest edge within the standard PDF page limit.
         let scale = (14400.0 / crop.width.max(crop.height)).min(1.0);
         let width = crop.width * scale;
@@ -313,7 +338,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
             &mut content,
             crop.width,
             crop.height,
-            store.edit_state(page.id)?.0,
+            view.paper,
             page.background.rgb(),
         )?;
         writeln!(content, "1 0 0 1 {:.3} {:.3} cm", -crop.x, -crop.y)?;
@@ -330,7 +355,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
             &mut content,
             width,
             height,
-            store.edit_state(page.id)?.0,
+            view.paper,
             page.background.rgb(),
         )?;
         (width, height, 1., [0., height])
@@ -341,7 +366,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
     let mut image_bytes = 0;
     // Match inkPaintOrder. Preserve leading images, lay down the highlights,
     // then replay the journal with highlights clipped to prior solid pen.
-    let (journal, auto_rgb) = page_ink(store, page)?;
+    let (journal, auto_rgb) = page_ink(&view, page);
     let first = journal
         .iter()
         .position(|s| {
@@ -369,7 +394,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
         match &stroke.media {
             Some(Media::Text { .. }) => content.write_all(&texts[&stroke.id])?,
             Some(Media::Image { bounds, png, .. }) => {
-                let transform = store.stroke_transform(page.id, stroke.id)?;
+                let transform = view.transform(stroke.id);
                 let image = PdfImage::encode(png)?;
                 image_bytes += image.len();
                 begin_media(&mut content, transform, *bounds)?;
@@ -384,7 +409,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
                 images.push(image);
             }
             None => {
-                let mut stroke = store.render_stroke(page.id, stroke.id)?;
+                let mut stroke = view.render(stroke);
                 stroke.style.rgb = ink_rgb(stroke.style.rgb, auto_rgb);
                 let state = index_of(&mut opacities, stroke.style.opacity);
                 let graphite = (stroke.style.brush == Brush::Pencil).then(|| {
@@ -457,7 +482,7 @@ fn paint_page(store: &Store, (page, texts): &PageJob) -> Result<PaintedPage, Sto
     })
 }
 
-fn canvas_crop(store: &Store, page: &Page) -> Result<Bounds, StoreError> {
+fn canvas_crop(view: &PageView, page: &Page) -> Bounds {
     let (mut left, mut top, mut right, mut bottom) = (page.width, page.height, 0.0_f64, 0.0_f64);
     let mut include = |[x, y]: [f64; 2], radius: f64| {
         left = left.min(x - radius);
@@ -465,41 +490,36 @@ fn canvas_crop(store: &Store, page: &Page) -> Result<Bounds, StoreError> {
         right = right.max(x + radius);
         bottom = bottom.max(y + radius);
     };
-    for stroke in store.visible_strokes(page.id)? {
+    for stroke in view.visible_strokes() {
         if let Some(media) = &stroke.media {
-            let transform = store.stroke_transform(page.id, stroke.id)?;
+            let transform = view.transform(stroke.id);
             for corner in media.bounds().corners() {
                 include(transform.point(corner), 0.0);
             }
         } else {
-            for point in store
-                .render_stroke(page.id, stroke.id)?
-                .paths
-                .iter()
-                .flatten()
-            {
+            for point in view.render(stroke).paths.iter().flatten() {
                 include([point.x, point.y], point.radius);
             }
         }
     }
     if left > right {
-        return Ok(Bounds {
+        return Bounds {
             x: 0.,
             y: 0.,
             width: 768.,
             height: 1024.,
-        });
+        };
     }
     // Round outward to the paper grid so lines retain their page-space phase.
     let start = |v: f64| ((v / 32.).floor() * 32. - 32.).max(0.);
     let end = |v: f64| (v / 32.).ceil() * 32. + 32.;
     let (x, y) = (start(left), start(top));
-    Ok(Bounds {
+    Bounds {
         x,
         y,
         width: end(right).min(page.width) - x,
         height: end(bottom).min(page.height) - y,
-    })
+    }
 }
 
 fn write_paper(
@@ -580,6 +600,12 @@ fn write_ink(
             return content.write_all(b"Q\n");
         }
         writeln!(content, "q /A{state} gs {red:.6} {green:.6} {blue:.6} rg")?;
+        // Runs overlap where they meet, which only opaque ink can hide.
+        if stroke.style.brush == Brush::Pen && stroke.style.opacity >= 1.0 {
+            writeln!(content, "{red:.6} {green:.6} {blue:.6} RG 1 J 1 j")?;
+            write_pressure(content, stroke)?;
+            return content.write_all(b"Q\n");
+        }
         write_outline(
             content,
             stroke,
@@ -615,6 +641,64 @@ fn write_graphite(
         for (id, scale) in layers {
             writeln!(content, "/G{id} scn")?;
             write_outline(content, stroke, scale)?;
+        }
+    }
+    Ok(())
+}
+
+/// The largest error in a drawn radius, about 0.007 mm on paper.
+const RADIUS_TOLERANCE: f64 = 0.02;
+
+/// Draw pressure changes as round lines, starting another one whenever the
+/// radius drifts. An outline of every sample would be ten times larger.
+fn write_pressure(content: &mut impl Write, stroke: &StrokeGeometry) -> io::Result<()> {
+    for path in &stroke.paths {
+        if path
+            .windows(2)
+            .all(|p| p[0].x == p[1].x && p[0].y == p[1].y)
+        {
+            // Viewers differ on lines without length, so fill dots.
+            for &point in path {
+                write_circle(content, point)?;
+            }
+            content.write_all(b"f ")?;
+            continue;
+        }
+        let mut start = 0;
+        while start + 1 < path.len() {
+            let (mut low, mut high) = (path[start].radius, path[start].radius);
+            let mut end = start;
+            while let Some(next) = path.get(end + 1) {
+                let range = (low.min(next.radius), high.max(next.radius));
+                // Always take one segment, however quickly it widens.
+                if end > start && range.1 - range.0 > 2.0 * RADIUS_TOLERANCE {
+                    break;
+                }
+                (low, high) = range;
+                end += 1;
+            }
+            if high - low > 2.0 * RADIUS_TOLERANCE {
+                let segment = StrokeGeometry {
+                    paths: vec![path[start..=end].to_vec()],
+                    media: None,
+                    ..*stroke
+                };
+                write_outline(content, &segment, 1.0)?;
+            } else {
+                let first = path[start];
+                writeln!(
+                    content,
+                    "{:.3} w {:.3} {:.3} m",
+                    low + high,
+                    first.x,
+                    first.y
+                )?;
+                for point in &path[start + 1..=end] {
+                    writeln!(content, "{:.3} {:.3} l", point.x, point.y)?;
+                }
+                content.write_all(b"S\n")?;
+            }
+            start = end;
         }
     }
     Ok(())

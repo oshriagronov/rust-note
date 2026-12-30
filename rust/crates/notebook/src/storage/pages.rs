@@ -1,37 +1,27 @@
-use std::collections::BTreeSet;
-
 use super::*;
 
-// Only files for a newly reserved ID are tracked. A failed duplicate must
-// never remove source records or files already published in the manifest.
-#[derive(Default)]
-struct PendingCopy(Vec<PathBuf>);
-
-impl Drop for PendingCopy {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
 impl Store {
+    /// The manifest prepared for page changes. It carries the notebook-wide
+    /// state that would otherwise be lost along with a removed page.
     pub(super) fn editable_layout(&self) -> Result<Manifest, StoreError> {
-        let mut m = self.notebook.manifest.clone();
+        let mut m = self.manifest.clone();
         if m.infinite_canvas {
             return Err(StoreError::InvalidEdit);
         }
-        m.format_version = FORMAT_VERSION;
-        m.layout.get_or_insert(PageLayout {
+        let layout = m.layout.get_or_insert(PageLayout {
             original: m.pages[0].id,
-            last_id: m.pages.last().unwrap().id,
+            last_id: m.pages.iter().map(|page| page.id).max().unwrap_or(1),
             history_floor: 0,
+            undo_floor: 0,
             retained_template: None,
         });
+        layout.history_floor = self.redo_floor();
+        layout.undo_floor = self.floor;
+        layout.retained_template = self.template();
         Ok(m)
     }
 
-    /// Reserve IDs first so abandoned journals stay unreachable after a crash.
+    /// Reserve IDs first so abandoned page files stay unreachable after a crash.
     /// Publish the entire batch with one manifest replacement.
     pub fn import_pages(
         &mut self,
@@ -40,34 +30,40 @@ impl Store {
         self.stage_pages(paths, false)
     }
 
-    pub(crate) fn stage_pages(
-        &mut self,
-        paths: Vec<crate::media::StagedPage>,
-        replace_blank: bool,
-    ) -> Result<bool, StoreError> {
+    /// Save new page IDs that are never used again, even if adding them fails.
+    fn reserve_pages(&mut self, count: usize) -> Result<(Manifest, Vec<u32>), StoreError> {
         let mut m = self.editable_layout()?;
-        if replace_blank && (m.pages.len() != 1 || self.notebook.stroke_count != 0) {
-            return Err(StoreError::InvalidEdit);
-        }
-        let start = if replace_blank { 0 } else { m.pages.len() };
-        if paths.is_empty() || paths.len() > MAX_PAGES - start {
-            return Err(StoreError::Size);
-        }
-        let ids = (0..paths.len())
+        let ids = (0..count)
             .map(|_| next_page_id(&mut m))
             .collect::<Result<Vec<_>, _>>()?;
         if !write_manifest(&self.directory, &m, true)? {
             return Err(StoreError::Incomplete);
         }
-        self.notebook.manifest = m.clone();
+        self.manifest = m.clone();
+        Ok((m, ids))
+    }
+
+    pub(crate) fn stage_pages(
+        &mut self,
+        paths: Vec<crate::media::StagedPage>,
+        replace_blank: bool,
+    ) -> Result<bool, StoreError> {
+        let blank = self.slots.len() == 1 && self.slots[0].summary.strokes == 0;
+        if self.manifest.infinite_canvas || (replace_blank && !blank) {
+            return Err(StoreError::InvalidEdit);
+        }
+        let start = if replace_blank { 0 } else { self.slots.len() };
+        if paths.is_empty() || paths.len() > MAX_PAGES - start {
+            return Err(StoreError::Size);
+        }
+        let (mut m, ids) = self.reserve_pages(paths.len())?;
         if replace_blank {
             m.pages.clear();
         }
-        let mut staged = empty_notebook(m);
-        staged.stroke_count = self.notebook.stroke_count;
-        staged.sample_count = self.notebook.sample_count;
-        let mut pending = PendingCopy::default();
-        let mut total = self.journal_bytes;
+        let directory = self.directory.clone();
+        let mut pending = PendingPages::new(&directory);
+        let mut slots = Vec::with_capacity(ids.len());
+        let mut bytes = 0;
         for (id, staged_page) in ids.into_iter().zip(paths) {
             let path = staged_page.path;
             if fs::metadata(&path)?.len() > crate::media::MAX_IMAGE_INPUT as u64 {
@@ -78,15 +74,12 @@ impl Store {
             if b.width.min(b.height) < 1. {
                 return Err(StoreError::InvalidEdit);
             }
-            let index = staged.manifest.pages.len();
-            staged.manifest.pages.push(Page {
+            let page = Page {
                 background: crate::document::Background::Blank,
                 id,
                 width: b.width,
                 height: b.height,
-            });
-            staged.page_strokes.push(Vec::new());
-            staged.page_pastes.push(Default::default());
+            };
             let stroke = Stroke {
                 history_sequence: 0,
                 id: 1,
@@ -101,40 +94,31 @@ impl Store {
                 shape: None,
                 media: Some(media),
             };
-            validate_next_stroke(&staged, index, &stroke, ImageValidation::Full)?;
-            let data = serde_json::to_vec(&stroke)?;
-            total += data.len() as u64;
-            if data.len() as u64 > MAX_STROKE_BYTES || total > MAX_JOURNAL_BYTES {
-                return Err(StoreError::Size);
-            }
-            let name = stroke_name(Some(id), 1);
-            let durable = publish(&self.directory, &name, &data, false)?;
-            pending.0.push(self.directory.join(name));
-            if !durable {
-                return Err(StoreError::Incomplete);
-            }
-            staged.append(index, stroke);
+            let mut data = PageData::default();
+            data.check_stroke(&page, &stroke, ImageValidation::Full)?;
+            data.append(stroke);
+            data.history.protect_source(1);
+            let log = pending.write(&page, &data)?;
+            bytes += log.len;
+            self.make_room(slots.len() + 1, 0, bytes)?;
+            m.pages.push(page);
+            // Imported images are large, so read each page back when it is shown.
+            let mut slot = new_slot(log, data);
+            slot.data = Mutex::new(None);
+            slots.push(slot);
         }
-        let durable = write_manifest(&self.directory, &staged.manifest, true)?;
-        pending.0.clear();
-        self.notebook.manifest = staged.manifest;
-        self.journal_bytes = total;
-        if replace_blank {
-            self.histories.clear();
-            self.notebook.page_strokes.clear();
-            self.notebook.page_pastes.clear();
-        }
-        for strokes in staged.page_strokes.into_iter().skip(start) {
-            let index = self.histories.len();
-            self.notebook.page_strokes.push(Vec::new());
-            self.notebook.page_pastes.push(Default::default());
-            let mut history = History::default();
-            history.protect_source(1);
-            self.histories.push(history);
-            for stroke in strokes {
-                self.notebook.append(index, stroke);
+        let durable = write_manifest(&self.directory, &m, true)?;
+        pending.keep();
+        let blank = replace_blank.then(|| self.manifest.pages[0].id);
+        self.manifest = m;
+        self.index_current = false;
+        if let Some(id) = blank {
+            self.slots.clear();
+            if durable {
+                let _ = fs::remove_file(self.directory.join(page_file::name(id)));
             }
         }
+        self.slots.extend(slots);
         Ok(durable)
     }
 
@@ -172,20 +156,20 @@ impl Store {
 
         reorder(&mut m.pages, &order);
         let durable = write_manifest(&self.directory, &m, true)?;
-        self.notebook.manifest = m;
-        reorder(&mut self.notebook.page_strokes, &order);
-        reorder(&mut self.notebook.page_pastes, &order);
-        reorder(&mut self.histories, &order);
+        self.manifest = m;
+        reorder(&mut self.slots, &order);
+        self.index_current = false;
         Ok(durable)
     }
 
     pub fn clear_page(&mut self, id: u32) -> Result<bool, StoreError> {
-        let page = &self.notebook.manifest.pages[self.index(id)?];
-        let ids: Vec<_> = self
-            .visible_strokes(id)?
-            .filter(|stroke| !stroke.is_document_page(page))
+        let view = self.page(id)?;
+        let ids: Vec<_> = view
+            .visible_strokes()
+            .filter(|stroke| !stroke.is_document_page(view.page))
             .map(|stroke| stroke.id)
             .collect();
+        drop(view);
         if ids.is_empty() {
             return Ok(true);
         }
@@ -202,43 +186,18 @@ impl Store {
         if selected.len() == m.pages.len() {
             return Err(StoreError::InvalidEdit);
         }
-        let file_pages: BTreeSet<_> = ids.iter().map(|&id| m.file_page(id)).collect();
-        let mut files: Vec<_> = ids
-            .iter()
-            .map(|&id| self.directory.join(edit::file_name(id)))
-            .collect();
-        let mut bytes = 0;
-        for (page, stroke, paste) in journal_entries(&self.directory, &m)? {
-            if file_pages.contains(&page) {
-                let file = self.directory.join(journal_name(page, stroke, paste));
-                bytes += fs::metadata(&file)?.len();
-                files.push(file);
-            }
-        }
-        // A removed journal may own the notebook's current paper.
-        let layout = m.layout.as_mut().unwrap();
-        layout.history_floor = self.redo_floor();
         for &index in selected.iter().rev() {
-            if let Some(active) = self.histories[index].template
-                && layout.retained_template.is_none_or(|t| t.0 < active.0)
-            {
-                layout.retained_template = Some(active);
-            }
             m.pages.remove(index);
         }
         let durable = write_manifest(&self.directory, &m, true)?;
-        self.notebook.manifest = m;
+        self.manifest = m;
+        self.index_current = false;
         for index in selected.into_iter().rev() {
-            let strokes = self.notebook.page_strokes.remove(index);
-            self.notebook.stroke_count -= strokes.len();
-            self.notebook.sample_count -= strokes.iter().map(Stroke::point_budget).sum::<usize>();
-            self.notebook.page_pastes.remove(index);
-            self.histories.remove(index);
+            self.slots.remove(index);
         }
-        self.journal_bytes = self.journal_bytes.saturating_sub(bytes);
         if durable {
-            for file in files {
-                let _ = fs::remove_file(file);
+            for &id in ids {
+                let _ = fs::remove_file(self.directory.join(page_file::name(id)));
             }
         }
         Ok(durable)
@@ -246,119 +205,69 @@ impl Store {
 
     pub fn insert_page(&mut self, after: u32, duplicate: bool) -> Result<Commit, StoreError> {
         let index = self.index(after)?;
-        let mut m = self.editable_layout()?;
-        if m.pages.len() >= MAX_PAGES {
+        if self.manifest.infinite_canvas {
+            return Err(StoreError::InvalidEdit);
+        }
+        if self.slots.len() >= MAX_PAGES {
             return Err(StoreError::Size);
         }
-        let id = next_page_id(&mut m)?;
+        let (mut m, ids) = self.reserve_pages(1)?;
         let mut page = m.pages[index].clone();
-        page.id = id;
-        let mut pending = PendingCopy::default();
-        let mut history = History::default();
-        let mut bytes = 0;
-        let mut staged = empty_notebook(m.clone());
-        staged.stroke_count = self.notebook.stroke_count;
-        staged.sample_count = self.notebook.sample_count;
-        if duplicate {
-            // Reserve a never-reused ID before writing any records. Until the
-            // final manifest publication a partial copy is unreachable.
-            if !write_manifest(&self.directory, &m, true)? {
-                return Err(StoreError::Incomplete);
-            }
-            self.notebook.manifest = m.clone();
-            let mut sequence = self.next_history_sequence()?;
-            let mut visible = self.visible_strokes(after)?.peekable();
-            while let Some(source) = visible.peek() {
-                let first = staged.next_stroke_id(index);
-                let fixed = source.is_document_page(&page);
-                let mut record = PasteRecord { paste: Vec::new() };
-                // Encode once and bound the working buffer. One last element can
-                // add up to 4 MiB, still well within the paste record limit.
-                let mut data = br#"{"paste":["#.to_vec();
-                while let Some(stroke) = visible
-                    .next_if(|s| record.paste.is_empty() || (!fixed && !s.is_document_page(&page)))
-                {
-                    let mut copy = stroke.clone();
-                    copy.id = first + record.paste.len() as u32;
-                    copy.history_sequence = if fixed { 0 } else { sequence };
-                    if !fixed {
-                        sequence = sequence.checked_add(1).ok_or(StoreError::Size)?;
-                    }
-                    let item = PastedStroke {
-                        stroke: copy,
-                        geometry: self.histories[index].copy_geometry(stroke.id),
-                    };
-                    if !record.paste.is_empty() {
-                        data.push(b',');
-                    }
-                    let start = data.len();
-                    serde_json::to_writer(&mut data, &item)?;
-                    if (data.len() - start) as u64 > MAX_STROKE_BYTES {
-                        return Err(StoreError::Size);
-                    }
-                    record.paste.push(item);
-                    if data.len() as u64 >= MAX_STROKE_BYTES || record.paste.len() == 256 {
-                        break;
-                    }
-                }
-                data.extend_from_slice(b"]}");
-                validate_paste(&staged, index, &record, ImageValidation::Full)?;
-                bytes += data.len() as u64;
-                if data.len() as u64 > MAX_PASTE_BYTES
-                    || bytes + self.journal_bytes > MAX_JOURNAL_BYTES
-                {
-                    return Err(StoreError::Size);
-                }
-                let name = paste_name(Some(id), first);
-                let durable = publish(&self.directory, &name, &data, false)?;
-                pending.0.push(self.directory.join(name));
-                if !durable {
-                    return Err(StoreError::Incomplete);
-                }
-                append_paste(&mut staged, index, record);
-            }
-            history = History::replay(
-                edit::Journal::default(),
-                &page,
-                &staged.page_strokes[index],
-                &staged.page_pastes[index],
-            )?;
-            let paper = self.edit_state(after)?.0;
-            if paper != self.template().map_or(Paper::Blank, |t| t.1) {
-                let revision = self.next_revision()?;
-                pending.0.push(self.directory.join(edit::file_name(id)));
-                if !history
-                    .set_template(
-                        EditWrite {
-                            directory: &self.directory,
-                            sequence,
-                        },
-                        &page,
-                        staged.next_stroke_id(index) - 1,
-                        revision,
-                        paper,
-                        true,
-                    )?
-                    .durable
-                {
-                    return Err(StoreError::Incomplete);
-                }
-            }
-        }
+        page.id = ids[0];
+        let data = if duplicate {
+            self.copy_page(index, &page)?
+        } else {
+            PageData::default()
+        };
+        let directory = self.directory.clone();
+        let mut pending = PendingPages::new(&directory);
+        let log = pending.write(&page, &data)?;
+        self.make_room(data.strokes.len(), data.samples, log.len)?;
+        let id = page.id;
         m.pages.insert(index + 1, page);
         let durable = write_manifest(&self.directory, &m, true)?;
-        pending.0.clear();
-        self.notebook.manifest = m;
-        self.notebook.stroke_count = staged.stroke_count;
-        self.notebook.sample_count = staged.sample_count;
-        self.notebook
-            .page_strokes
-            .insert(index + 1, staged.page_strokes.remove(index));
-        self.notebook
-            .page_pastes
-            .insert(index + 1, staged.page_pastes.remove(index));
-        self.histories.insert(index + 1, history);
-        self.journal_bytes += bytes;
+        pending.keep();
+        self.manifest = m;
+        self.slots.insert(index + 1, new_slot(log, data));
+        self.index_current = false;
+        self.settle();
+        self.load(index + 1)?;
+        self.unload(LOADED_BYTES);
         Ok(Commit { id, durable })
+    }
+
+    /// Copy what is visible. Every copied element is its own undo step.
+    fn copy_page(&self, index: usize, page: &Page) -> Result<PageData, StoreError> {
+        let source = self.load(index)?;
+        let mut sequence = self.next_history_sequence()?;
+        let mut data = PageData::default();
+        for stroke in &source.strokes {
+            if !source.history.visible(stroke.id) {
+                continue;
+            }
+            let id = data.next_id()?;
+            data.append(Stroke {
+                id,
+                ..stroke.clone()
+            });
+            let geometry = source.history.copy_geometry(stroke.id);
+            let fixed = stroke.is_document_page(page);
+            data.history
+                .copy_element(id, &geometry, (!fixed).then_some(sequence));
+            if !fixed {
+                sequence = sequence.checked_add(1).ok_or(StoreError::Size)?;
+            }
+        }
+        let paper = self.paper(index);
+        if paper != self.template().map_or(Paper::Blank, |t| t.1) {
+            let revision = self.next_revision()?;
+            data.history.action(
+                &Command::PageTemplate { revision, paper },
+                &data.strokes,
+                page,
+                sequence,
+            )?;
+        }
+        Ok(data)
     }
 }

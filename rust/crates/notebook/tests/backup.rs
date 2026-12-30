@@ -1,9 +1,12 @@
+mod common;
+
 use std::{
     fs::{self, File},
     io::{ErrorKind, Read, Write},
     path::Path,
 };
 
+use common::{Blocked, page_file};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use notebook::{
     edit::{Eraser, Paper, Transform},
@@ -164,7 +167,7 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
         )
         .unwrap();
     store.change_paper(second, Paper::Lined).unwrap();
-    let expected_strokes = store.notebook().strokes().to_vec();
+    let expected_strokes = store.notebook().strokes().unwrap().to_vec();
     let expected_second = store.notebook().strokes_on(second).unwrap().to_vec();
     let expected_geometry = store.render_stroke(1, 1).unwrap().paths;
     let expected_shape = store.render_stroke(second, shape).unwrap().paths;
@@ -184,7 +187,7 @@ fn restores_multipage_ink_paper_and_undo_redo_without_overwriting_the_source() {
     let mut store = library.open_notebook(&restored.entry.id).unwrap();
     expected_manifest.notebook_id = restored.entry.id;
     assert_eq!(store.notebook().manifest(), &expected_manifest);
-    assert_eq!(store.notebook().strokes(), expected_strokes);
+    assert_eq!(store.notebook().strokes().unwrap(), expected_strokes);
     assert_eq!(
         store.notebook().strokes_on(second).unwrap(),
         expected_second
@@ -277,7 +280,7 @@ fn a_pasted_selection_keeps_its_geometry_and_grouped_history_in_backups() {
         .unwrap();
     let original_ink = source_store.render_stroke(1, 1).unwrap().paths;
     assert_eq!(original_ink.len(), 2);
-    let original_shape = source_store.notebook().strokes()[1].clone();
+    let original_shape = source_store.notebook().strokes().unwrap()[1].clone();
     let clipboard = source_store.copy_selection(1, &[1, 2]).unwrap();
     source_store.delete_selection(1, vec![1, 2]).unwrap();
     drop(source_store);
@@ -300,7 +303,7 @@ fn a_pasted_selection_keeps_its_geometry_and_grouped_history_in_backups() {
     assert_eq!(pasted_ink.len(), 2);
     assert_ne!(pasted_ink[0][0].x, original_ink[0][0].x);
     assert_eq!(pasted_ink[0][0].radius, original_ink[0][0].radius);
-    let pasted_shape = target.notebook().strokes()[2].clone();
+    let pasted_shape = target.notebook().strokes().unwrap()[2].clone();
     assert_eq!(pasted_shape.shape, original_shape.shape);
     assert_eq!(pasted_shape.samples, original_shape.samples);
     assert_eq!(target.commit(PEN, vec![sample(30., 30., 0)]).unwrap().id, 4);
@@ -321,7 +324,7 @@ fn a_pasted_selection_keeps_its_geometry_and_grouped_history_in_backups() {
     let restored = library.restore_backup(&path).unwrap();
     let mut target = library.open_notebook(&restored.entry.id).unwrap();
     assert_eq!(target.render_stroke(1, 2).unwrap().paths, pasted_ink);
-    assert_eq!(&target.notebook().strokes()[2], &pasted_shape);
+    assert_eq!(&target.notebook().strokes().unwrap()[2], &pasted_shape);
     assert_eq!(target.step_history(1, false).unwrap().removed, [2, 3]);
 }
 
@@ -339,36 +342,26 @@ fn restores_a_preserved_copy_of_migrated_v1_ink_when_the_original_manifest_is_da
     let migrated = support.path().join("notebooks-v1/first-notebook");
     let expected = library.open_notebook("first-notebook").unwrap();
     let created = expected.notebook().manifest().created_ms;
-    let strokes = expected.notebook().strokes().to_vec();
+    let strokes = expected.notebook().strokes().unwrap().to_vec();
     drop(expected);
     let backup = support.path().join("legacy.rustnote");
     library.export_backup("first-notebook", &backup).unwrap();
-    assert_eq!(
-        fs::read(migrated.join("manifest.json")).unwrap(),
-        legacy_manifest
-    );
-    assert_eq!(
-        fs::read(migrated.join("stroke-00000001.json")).unwrap(),
-        legacy_stroke
-    );
+    let page = fs::read(page_file(&migrated, 1)).unwrap();
 
     fs::write(migrated.join("manifest.json"), b"{damaged").unwrap();
     let library = Library::open(support.path()).unwrap();
     assert_eq!(library.workspace().unwrap().unreadable_notebooks, 1);
     let restored = library.restore_backup(backup).unwrap();
     let store = library.open_notebook(&restored.entry.id).unwrap();
-    assert_eq!(store.notebook().manifest().format_version, 2);
+    assert_eq!(store.notebook().manifest().format_version, 3);
     assert_eq!(store.notebook().manifest().created_ms, created);
-    assert_eq!(store.notebook().strokes(), strokes);
+    assert_eq!(store.notebook().strokes().unwrap(), strokes);
     assert_eq!(library.workspace().unwrap().notebooks.len(), 1);
     assert_eq!(
         fs::read(migrated.join("manifest.json")).unwrap(),
         b"{damaged"
     );
-    assert_eq!(
-        fs::read(migrated.join("stroke-00000001.json")).unwrap(),
-        legacy_stroke
-    );
+    assert_eq!(fs::read(page_file(&migrated, 1)).unwrap(), page);
 }
 
 #[test]
@@ -388,15 +381,15 @@ fn rejects_incomplete_malformed_and_oversized_backups_before_publication() {
     let path = support.path().join("original.rustnote");
     library.export_backup(&original.id, &path).unwrap();
     let backup = fs::read(path).unwrap();
-    let mut expanded = String::new();
-    GzDecoder::new(backup.as_slice())
-        .read_to_string(&mut expanded)
-        .unwrap();
-    let (missing_last_record, _) = expanded
-        .strip_suffix('\n')
-        .unwrap()
-        .rsplit_once('\n')
-        .unwrap();
+    let expanded = gunzip(&backup);
+    let header = expanded.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    // The same checks cover backups from version 0.46.1.
+    let older = include_bytes!("fixtures/v2/mixed.rustnote").as_slice();
+    let old_records = gunzip(older);
+    let text = String::from_utf8(old_records.clone()).unwrap();
+    let (missing_last_record, _) = text.trim_end().rsplit_once('\n').unwrap();
+    let swap = |from: &str, to: &str| gzip(&replace(&expanded, from, to));
+    let swap_old = |from: &str, to: &str| gzip(&replace(&old_records, from, to));
     let invalid_path = support.path().join("invalid.rustnote");
     for (case, bytes) in [
         ("truncated gzip", backup[..backup.len() - 4].to_vec()),
@@ -405,38 +398,44 @@ fn rejects_incomplete_malformed_and_oversized_backups_before_publication() {
             bad_crc[backup.len() - 8] ^= 1;
             bad_crc
         }),
-        (
-            "trailing gzip member",
-            [backup.as_slice(), backup.as_slice()].concat(),
-        ),
-        ("trailing record", gzip(&format!("{expanded}{{}}\n"))),
-        (
-            "truncated records",
-            gzip(&format!("{missing_last_record}\n")),
-        ),
+        ("trailing gzip member", [&backup[..], &backup].concat()),
+        ("trailing data", gzip(&[&expanded[..], b"{}\n"].concat())),
+        ("truncated page", gzip(&expanded[..expanded.len() - 1])),
+        ("damaged record", {
+            let mut damaged = expanded.clone();
+            damaged[header + 40] ^= 1;
+            gzip(&damaged)
+        }),
         (
             "archive version",
-            gzip(&expanded.replace("\"archive_version\":1", "\"archive_version\":9")),
+            swap("\"archive_version\":2", "\"archive_version\":9"),
         ),
         (
             "document version",
-            gzip(&expanded.replace("\"format_version\":2", "\"format_version\":1")),
+            swap("\"format_version\":3", "\"format_version\":2"),
+        ),
+        ("path-like source ID", swap(&original.id, "../outside")),
+        (
+            "page count",
+            swap("\"page_bytes\":[", "\"page_bytes\":[16,"),
+        ),
+        ("page size", swap("\"page_bytes\":[", "\"page_bytes\":[1")),
+        (
+            "older truncated records",
+            gzip(format!("{missing_last_record}\n").as_bytes()),
         ),
         (
-            "path-like source ID",
-            gzip(&expanded.replace(&original.id, "../outside")),
+            "older document version",
+            swap_old("\"format_version\":2", "\"format_version\":1"),
         ),
         (
-            "record count",
-            gzip(&expanded.replace("\"strokes\":1", "\"strokes\":20001")),
+            "older record count",
+            swap_old("\"strokes\":", "\"strokes\":2"),
         ),
+        ("older stroke ID", swap_old("\n{\"id\":1,", "\n{\"id\":2,")),
         (
-            "wrong stroke ID",
-            gzip(&expanded.replace("\n{\"id\":1", "\n{\"id\":2")),
-        ),
-        (
-            "invalid edit order",
-            gzip(&expanded.replace("\"after_stroke\":1", "\"after_stroke\":2")),
+            "older edit order",
+            swap_old("\"after_stroke\":1", "\"after_stroke\":90"),
         ),
     ] {
         fs::write(&invalid_path, bytes).unwrap();
@@ -447,22 +446,38 @@ fn rejects_incomplete_malformed_and_oversized_backups_before_publication() {
         assert_eq!(library.list().unwrap(), std::slice::from_ref(&original));
         assert_eq!(directory.read_dir().unwrap().count(), 3);
     }
-    let header = expanded.lines().next().unwrap();
-    fs::write(
-        &invalid_path,
-        gzip(&format!("{header}\n{}\n", " ".repeat(4 * 1024 * 1024 + 1))),
-    )
-    .unwrap();
-    assert!(matches!(
-        library.restore_backup(&invalid_path),
-        Err(StoreError::Size)
-    ));
+    let header = text.lines().next().unwrap();
+    for oversized in [
+        swap("\"page_bytes\":[", "\"page_bytes\":[9999999"),
+        gzip(format!("{header}\n{}\n", " ".repeat(4 * 1024 * 1024 + 1)).as_bytes()),
+    ] {
+        fs::write(&invalid_path, oversized).unwrap();
+        assert!(matches!(
+            library.restore_backup(&invalid_path),
+            Err(StoreError::Size)
+        ));
+    }
     assert_eq!(library.list().unwrap(), [original]);
 }
 
-fn gzip(value: &str) -> Vec<u8> {
+fn gunzip(bytes: &[u8]) -> Vec<u8> {
+    let mut expanded = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut expanded).unwrap();
+    expanded
+}
+
+/// Replace the first match, which has to exist.
+fn replace(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let at = bytes
+        .windows(from.len())
+        .position(|window| window == from.as_bytes())
+        .unwrap_or_else(|| panic!("{from} is missing"));
+    [&bytes[..at], to.as_bytes(), &bytes[at + from.len()..]].concat()
+}
+
+fn gzip(value: &[u8]) -> Vec<u8> {
     let mut zip = GzEncoder::new(Vec::new(), Compression::fast());
-    zip.write_all(value.as_bytes()).unwrap();
+    zip.write_all(value).unwrap();
     zip.finish().unwrap()
 }
 
@@ -505,7 +520,7 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
 
     expect_disk_full(store.commit(PEN, samples.clone()));
     expect_disk_full(store.change_paper(1, Paper::Lined));
-    assert_eq!(store.notebook().strokes().len(), 1);
+    assert_eq!(store.notebook().strokes().unwrap().len(), 1);
     assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
     expect_disk_full(library.restore_backup(&backup));
     expect_disk_full(library.restore_library(&all));
@@ -518,7 +533,7 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
 
     fs::remove_file(filler_path).unwrap();
     let mut store = library.open_notebook(&book.id).unwrap();
-    assert_eq!(store.notebook().strokes().len(), 1);
+    assert_eq!(store.notebook().strokes().unwrap().len(), 1);
     assert_eq!(store.edit_state(1).unwrap(), (Paper::Grid, true, false));
     assert_eq!(store.commit(PEN, samples).unwrap().id, 2);
     assert!(store.change_paper(1, Paper::Lined).unwrap().durable);
@@ -527,7 +542,7 @@ fn full_volume_preserves_ink_history_and_backup_until_retry() {
     let restored = library.restore_backup(&backup).unwrap();
     assert!(restored.durable);
     let copy = library.open_notebook(&restored.entry.id).unwrap();
-    assert_eq!(copy.notebook().strokes().len(), 1);
+    assert_eq!(copy.notebook().strokes().unwrap().len(), 1);
     assert_eq!(copy.edit_state(1).unwrap(), (Paper::Grid, true, false));
 }
 
@@ -607,17 +622,12 @@ fn invalid_last_page_rolls_back_prior_pages_and_allows_retry() {
 
     let path = support.path().join("copy.rustnote");
     library.export_backup(&original.id, &path).unwrap();
-    let mut records = String::new();
-    GzDecoder::new(File::open(&path).unwrap())
-        .read_to_string(&mut records)
-        .unwrap();
+    let mut records = gunzip(&fs::read(&path).unwrap());
     let broken = support.path().join("broken.rustnote");
-    // Valid gzip and complete first page, but the final edit refers to missing ink.
-    fs::write(
-        &broken,
-        gzip(&records.replace("\"after_stroke\":1", "\"after_stroke\":2")),
-    )
-    .unwrap();
+    // Valid gzip and complete first page, but the last page is damaged.
+    let at = records.len() - 300;
+    records[at] ^= 1;
+    fs::write(&broken, gzip(&records)).unwrap();
     assert!(matches!(
         library.restore_backup(broken),
         Err(StoreError::Incomplete)
@@ -632,7 +642,7 @@ fn invalid_last_page_rolls_back_prior_pages_and_allows_retry() {
 
     let copy = library.restore_backup(path).unwrap().entry;
     let mut restored = library.open_notebook(&copy.id).unwrap();
-    assert_eq!(restored.notebook().strokes().len(), 1);
+    assert_eq!(restored.notebook().strokes().unwrap().len(), 1);
     restored.step_history(last, false).unwrap();
     assert_eq!(
         restored.edit_state(last).unwrap(),
@@ -648,15 +658,11 @@ fn notebook_template_survives_a_failed_save_and_backup_restore() {
     let mut store = library.open_notebook(&original.id).unwrap();
     store.add_page().unwrap();
     store.set_template(1, Paper::Dots).unwrap();
-    let blocked = support
-        .path()
-        .join("notebooks-v1")
-        .join(&original.id)
-        .join("page-0000000002-edits.json");
-    fs::create_dir(&blocked).unwrap();
+    let directory = support.path().join("notebooks-v1").join(&original.id);
+    let blocked = Blocked::page(&directory, 2);
     assert!(store.set_template(2, Paper::DenseGrid).is_err());
     assert_eq!(store.page_papers(), [Paper::Dots; 2]);
-    fs::remove_dir(blocked).unwrap();
+    drop(blocked);
     store.reopen().unwrap();
     assert_eq!(store.page_papers(), [Paper::Dots; 2]);
     store.set_template(2, Paper::DenseGrid).unwrap();

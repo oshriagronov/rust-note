@@ -13,11 +13,11 @@ use tempfile::Builder;
 use uuid::{Uuid, Variant, Version};
 
 use crate::{
-    document::{DEFAULT_TITLE, FORMAT_VERSION, LEGACY_NOTEBOOK_ID, Manifest, Page, now_ms},
+    document::{DEFAULT_TITLE, LEGACY_NOTEBOOK_ID, Manifest, Page, now_ms},
     ink::StrokeGeometry,
     storage::{
-        MANIFEST, PENDING_PREFIX, Store, StoreError, lock_directory, lock_notebook, modified_ms,
-        preview, publish, read_limited, read_manifest, read_notebook, write_manifest,
+        MANIFEST, PENDING_PREFIX, Store, StoreError, check_notebook, lock_directory, lock_notebook,
+        modified_ms, open_manifest, preview, publish, read_limited, read_manifest, write_manifest,
     },
     workspace::{
         Folder, MAX_WORKSPACE_BYTES, Organization, Preferences, WORKSPACE_FILE, Workspace,
@@ -484,12 +484,9 @@ impl Library {
         let _library_lock = self.lock()?;
         let path = self.active_path(id)?;
         let _writer_lock = lock_notebook(&path)?;
-        let mut manifest = manifest_for_id(&path, id)?;
-        if manifest.format_version != FORMAT_VERSION {
-            // Validate the old journal before upgrading its manifest.
-            read_notebook(&path)?;
-        }
-        manifest.format_version = FORMAT_VERSION;
+        manifest_for_id(&path, id)?;
+        // An older notebook is converted first, which also validates it.
+        let mut manifest = open_manifest(&path)?;
         manifest.title = title.into();
         let durable = write_manifest(&path, &manifest, true)?;
         Ok(NotebookChange {
@@ -552,7 +549,7 @@ impl Library {
         let path = self.checked_deleted_path(id)?;
         let _writer = lock_notebook(&path)?;
         manifest_for_id(&path, id)?;
-        read_notebook(&path)?;
+        check_notebook(&path)?;
         fs::rename(path, self.path_for_id(id)?)?;
         Ok(sync_directory(&self.directory))
     }
@@ -721,6 +718,7 @@ impl Library {
                     original: 1,
                     last_id: 1,
                     history_floor: 0,
+                    undo_floor: 0,
                     retained_template: Some((1, paper)),
                 });
             }
