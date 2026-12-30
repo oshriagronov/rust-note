@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../popup_menu.dart';
@@ -6,13 +7,24 @@ import '../popup_menu.dart';
 Future<void> showDeleteColorMenu(
   BuildContext context,
   String Function(String, String) label,
-  VoidCallback onDelete,
-) async {
+  VoidCallback onDelete, {
+  bool library = false,
+}) async {
   final remove = await showAppMenu<bool>(
     context: context,
     position: PopupMenuPosition.under,
     offset: const Offset(0, 10),
-    items: [popupAction(true, label('Delete color', 'מחיקת צבע'))],
+    items: [
+      if (library)
+        menuAction(
+          true,
+          label('Delete color', 'מחיקת צבע'),
+          MenuGlyph.delete,
+          destructive: true,
+        )
+      else
+        popupAction(true, label('Delete color', 'מחיקת צבע')),
+    ],
   );
   if (context.mounted && remove == true) onDelete();
 }
@@ -89,7 +101,7 @@ class _CustomColorPickerState extends State<CustomColorPicker> {
             IconButton(
               tooltip: label('Back to colors', 'חזרה לצבעים'),
               onPressed: widget.onBack,
-              icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+              icon: const Icon(AppIcons.chevronLeft, size: 18),
             ),
             const Spacer(),
             Flexible(
@@ -136,7 +148,7 @@ class _CustomColorPickerState extends State<CustomColorPicker> {
             IconButton(
               tooltip: label('Use color', 'אישור צבע'),
               onPressed: valid ? _confirm : null,
-              icon: const Icon(Icons.check, size: 28),
+              icon: const Icon(AppIcons.check, size: 28),
             ),
           ],
         ),

@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/rendering/page_thumbnail.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -82,7 +83,7 @@ void registerTextSizeTests() {
       Future<void> choose(int index) async {
         await tester.tap(find.byType(TextSizeChoice));
         await tester.pumpAndSettle();
-        final rows = find.byType(CheckedPopupMenuItem<NoteTextSize>);
+        final rows = find.byType(PopupMenuItem<NoteTextSize>);
         expect(rows, findsNWidgets(4));
         for (final (i, name) in names.indexed) {
           expect(
@@ -351,7 +352,7 @@ void main() {
 
       await edit();
       await tester.enterText(find.byType(TextField), 'Discard');
-      await tap(find.byIcon(Icons.close).last);
+      await tap(find.byIcon(AppIcons.x).last);
       expect(savedId, isNull);
       await edit();
       tester.view.viewInsets = FakeViewPadding(
@@ -396,6 +397,80 @@ void main() {
     WritingTool.fountain,
     WritingTool.pencil,
   ]) {
+    test(
+      'connected cursive with $tool never requests erasure over ink',
+      () async {
+        final saved = <StrokeInput>[];
+        final controller = EditorController(
+          page: _blankPage,
+          reopenPage: () async => _blankPage,
+          commitStroke: (input) async {
+            saved.add(input);
+            return _update(input, saved.length);
+          },
+          eraseScribble: (_) => fail('Cursive sent to eraser'),
+        )..selectTool(tool);
+        addTearDown(controller.dispose);
+        const kind = PointerDeviceKind.stylus;
+        Future<void> write(List<Offset> path) async {
+          final count = saved.length;
+          controller.start(const PointerDownEvent(kind: kind), path.first);
+          for (final p in path.skip(1)) {
+            controller.move(PointerMoveEvent(kind: kind, position: p), p);
+          }
+          controller.end(const PointerUpEvent(kind: kind), path.last);
+          await Future<void>.delayed(Duration.zero);
+          expect(saved, hasLength(count + 1), reason: path.toString());
+          expect(controller.saveError, isNull);
+        }
+
+        for (final scale in [.6, 1.0, 2.0]) {
+          for (final path in const [
+            // Looped e with a rising connector.
+            [
+              Offset(0, 16),
+              Offset(10, 10),
+              Offset(8, 6),
+              Offset(3, 7),
+              Offset(1, 13),
+              Offset(5, 18),
+              Offset(12, 17),
+              Offset(19, 11),
+            ],
+            // Tall loop flowing into a second letter.
+            [
+              Offset(0, 24),
+              Offset(11, 3),
+              Offset(14, 1),
+              Offset(15, 6),
+              Offset(6, 24),
+              Offset(10, 28),
+              Offset(22, 17),
+              Offset(24, 26),
+              Offset(34, 20),
+            ],
+            // Uneven joined m and n humps.
+            [
+              Offset(0, 20),
+              Offset(6, 5),
+              Offset(8, 20),
+              Offset(16, 6),
+              Offset(19, 18),
+              Offset(26, 8),
+              Offset(28, 21),
+              Offset(39, 10),
+              Offset(42, 19),
+              Offset(49, 14),
+            ],
+          ]) {
+            Offset map(Offset p) => const Offset(50, 50) + p * scale;
+            await write([map(const Offset(0, 12)), map(const Offset(50, 12))]);
+            await write(path.map(map).toList());
+          }
+        }
+      },
+    );
+
     test(
       'scribble with $tool resolves after queued ink and keeps misses',
       () async {
@@ -995,6 +1070,9 @@ void main() {
       ],
       commitStroke: (input) async => _update(input, 1),
       reopenPage: () async => _blankPage,
+      managePage: ({required pageId, required action, destination, paper}) =>
+          fail('unexpected page edit'),
+      setPaper: (_) => fail('unexpected paper change'),
       loadPagePreview: (id) {
         requests.add(id);
         return preview.future;
@@ -1013,6 +1091,16 @@ void main() {
       await tester.pump();
     }
     expect(requests, [2]);
+    await tester.tap(find.byTooltip('Paper template'));
+    await tester.pumpAndSettle();
+    expect(
+      (DialogTheme.of(tester.element(find.text('Templates'))).shape!
+              as RoundedRectangleBorder)
+          .borderRadius,
+      BorderRadius.circular(22),
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Pages'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
@@ -1034,6 +1122,12 @@ void main() {
     }
     void expectReady() {
       expect(browser, findsOneWidget);
+      expect(
+        (DialogTheme.of(tester.element(browser)).shape!
+                as RoundedRectangleBorder)
+            .borderRadius,
+        BorderRadius.circular(22),
+      );
       final tiles = tester.widgetList<RawImage>(
         find.descendant(of: browser, matching: find.byType(RawImage)),
       );
@@ -1049,6 +1143,12 @@ void main() {
     }
 
     expectReady();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Page 1 options'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuActionIcon), findsNWidgets(6));
+    expect(tester.getSize(find.byType(PopupSurface)).width, compactMenuWidth);
+    await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close pages'));
     await tester.pumpAndSettle();
@@ -1143,11 +1243,17 @@ void main() {
     final theme = DialogTheme.of(tester.element(find.byType(ShareSheet)));
     expect(
       theme.shape,
-      const RoundedRectangleBorder(side: BorderSide(color: Color(0xff737373))),
+      roundedPopupTheme(appTheme(const ColorScheme.dark()))
+          .popupMenuTheme
+          .shape,
     );
     expect(theme.backgroundColor, const Color(0xff151515));
     expect(find.text('All'), findsOneWidget);
     await tap(find.text('Page range'));
+    expect(
+      DialogTheme.of(tester.element(find.text('Deselect All'))).shape,
+      theme.shape,
+    );
     await tap(find.text('Deselect All'));
     expect(find.text('0 of 3 selected'), findsOneWidget);
     await tap(find.byType(BackButton));
@@ -3191,7 +3297,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tints(), before);
         expect(controller.canReopen, isFalse);
-        for (final icon in [Icons.undo_rounded, Icons.note_add_outlined]) {
+        for (final icon in [AppIcons.undo2, AppIcons.filePlus]) {
           final button = tester.widget<IconButton>(
             find.widgetWithIcon(IconButton, icon),
           );
@@ -3701,7 +3807,7 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .widget<IconButton>(find.widgetWithIcon(IconButton, AppIcons.check))
           .onPressed,
       isNull,
     );

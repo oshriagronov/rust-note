@@ -47,7 +47,14 @@ pub struct WorkspaceState {
     pub preferences: LocalPreferences,
 }
 
+pub struct NotebookCover {
+    pub rgb: u32,
+    pub pattern: u8,
+    pub photo: Option<Vec<u8>>,
+}
+
 pub struct WorkspaceBook {
+    pub cover: Option<NotebookCover>,
     pub id: String,
     pub title: String,
     pub folder_id: Option<String>,
@@ -429,6 +436,11 @@ impl NotebookLibrary {
                 .notebooks
                 .into_iter()
                 .map(|book| WorkspaceBook {
+                    cover: book.cover.map(|c| NotebookCover {
+                        rgb: c.rgb,
+                        pattern: c.pattern,
+                        photo: c.photo(),
+                    }),
                     id: book.entry.id,
                     title: book.entry.title,
                     folder_id: book.organization.folder_id,
@@ -562,6 +574,22 @@ impl NotebookLibrary {
 
     pub fn create(&self, title: String) -> Result<LibraryChange> {
         Ok(library_change(self.library.create(&title)?))
+    }
+
+    pub fn create_styled(
+        &self,
+        title: String,
+        folder_id: Option<String>,
+        infinite_canvas: bool,
+        cover: NotebookCover,
+    ) -> Result<LibraryChange> {
+        let cover = notebook::document::Cover::from_input(cover.rgb, cover.pattern, cover.photo)?;
+        Ok(library_change(self.library.create_with_cover(
+            &title,
+            folder_id.as_deref(),
+            infinite_canvas,
+            Some(cover),
+        )?))
     }
 
     pub fn create_canvas(&self, title: String, folder_id: Option<String>) -> Result<LibraryChange> {

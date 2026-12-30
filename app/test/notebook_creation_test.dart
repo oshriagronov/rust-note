@@ -4,10 +4,10 @@ import 'package:rust_note/features/library/notebook_creation.dart';
 
 void main() {
   for (final (language, label) in [
-    ('en', 'Create notebook'),
-    ('he', 'יצירת מחברת'),
+    ('en', 'Add or import'),
+    ('he', 'הוספה או ייבוא'),
   ]) {
-    testWidgets('creation tooltip and menu agree in $language after rotation', (
+    testWidgets('creation menu stays visible in $language after rotation', (
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -32,7 +32,7 @@ void main() {
       for (final size in [const Size(600, 960), const Size(960, 600)]) {
         await tester.binding.setSurfaceSize(size);
         await tester.pumpAndSettle();
-        final action = find.widgetWithText(ElevatedButton, label);
+        final action = find.text(language == 'he' ? 'מחברת' : 'Notebook');
         expect(action, findsOneWidget);
         final bounds = tester.getRect(action);
         expect(bounds.intersect(Offset.zero & size), bounds);
@@ -69,9 +69,13 @@ void main() {
     expect(tester.getSize(add), const Size.square(64));
     await tester.tap(add);
     await tester.pumpAndSettle();
-    final pages = find.widgetWithText(ElevatedButton, 'Create notebook');
-    final canvas = find.widgetWithText(ElevatedButton, 'Infinite canvas');
-    final importFile = find.widgetWithText(ElevatedButton, 'Import');
+    Finder row(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(PopupMenuItem<CreationAction>),
+    );
+    final pages = row('Notebook');
+    final canvas = row('Canvas');
+    final importFile = row('Import');
     for (final size in [400.0, 550.0]) {
       height.value = size;
       await tester.pumpAndSettle();
@@ -80,13 +84,13 @@ void main() {
       final board = tester.getRect(canvas);
       final picker = tester.getRect(importFile);
       expect(picker.right, closeTo(plus.right, 0.01));
-      expect(picker.bottom, closeTo(board.top - 10, 0.01));
-      expect(note.height, closeTo(58, 0.01));
-      expect(board.height, closeTo(58, 0.01));
+      expect(picker.bottom, closeTo(board.top, 0.01));
+      expect(note.height, closeTo(52, 0.01));
+      expect(board.height, closeTo(52, 0.01));
       expect(note.right, closeTo(plus.right, 0.01));
       expect(board.right, closeTo(plus.right, 0.01));
-      expect(note.bottom, closeTo(plus.top - 10, 0.01));
-      expect(board.bottom, closeTo(note.top - 10, 0.01));
+      expect(note.bottom, closeTo(plus.top - 19, 0.01));
+      expect(board.bottom, closeTo(note.top, 0.01));
     }
     await tester.tapAt(tester.getCenter(add));
     await tester.pumpAndSettle();

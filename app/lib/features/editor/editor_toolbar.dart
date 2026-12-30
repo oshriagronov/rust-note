@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -160,14 +161,17 @@ class EditorToolbar extends StatelessWidget {
             ),
           ],
           if (controller.commitImage != null)
-            _PhotoButton(
-              label: label,
-              style: onPhotoSelected != null && controller.pageReady
-                  ? stable
-                  : null,
-              onSelected: controller.canReopen && controller.pageReady
-                  ? onPhotoSelected
-                  : null,
+            Theme(
+              data: roundedPopupTheme(Theme.of(context)),
+              child: _PhotoButton(
+                label: label,
+                style: onPhotoSelected != null && controller.pageReady
+                    ? stable
+                    : null,
+                onSelected: controller.canReopen && controller.pageReady
+                    ? onPhotoSelected
+                    : null,
+              ),
             ),
         ],
       ),
@@ -277,7 +281,7 @@ class EditorActions extends StatelessWidget {
           IconButton(
             style: controller.setPaper != null ? pageStyle : null,
             tooltip: label('Paper template', 'תבנית נייר'),
-            icon: const Icon(Icons.description_outlined),
+            icon: const Icon(AppIcons.panelsTopLeft),
             onPressed:
                 !exporting &&
                     !inserting &&
@@ -307,7 +311,7 @@ class EditorActions extends StatelessWidget {
                 onPressed: !exporting && !inserting && controller.canReopen
                     ? onOpenPages
                     : null,
-                icon: const Icon(Icons.content_copy_outlined),
+                icon: const Icon(AppIcons.files),
               ),
             if (controller.addPage != null)
               IconButton(
@@ -316,7 +320,7 @@ class EditorActions extends StatelessWidget {
                 onPressed: !exporting && !inserting && controller.canReopen
                     ? controller.createPage
                     : null,
-                icon: const Icon(Icons.note_add_outlined),
+                icon: const Icon(AppIcons.filePlus),
               ),
           ],
           IconButton(
@@ -333,7 +337,7 @@ class EditorActions extends StatelessWidget {
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.undo)
                 : null,
-            icon: const Icon(Icons.undo_rounded),
+            icon: const Icon(AppIcons.undo2),
           ),
           IconButton(
             style: controller.canRedo && controller.stepHistory != null
@@ -349,7 +353,7 @@ class EditorActions extends StatelessWidget {
                     controller.stepHistory != null
                 ? () => controller.editHistory(PageEdit.redo)
                 : null,
-            icon: const Icon(Icons.redo_rounded),
+            icon: const Icon(AppIcons.redo2),
           ),
           if (controller.exportPdf != null)
             Builder(
@@ -361,7 +365,7 @@ class EditorActions extends StatelessWidget {
                         dimension: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.share_outlined),
+                    : const Icon(AppIcons.share),
                 onPressed:
                     !exporting &&
                         !inserting &&
@@ -390,11 +394,11 @@ class EditorPalette extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Material(
-      color: colors.surface,
+      color: colors.surfaceContainerLowest,
       elevation: 4,
-      shadowColor: colors.shadow.withValues(alpha: .32),
+      shadowColor: colors.shadow.withValues(alpha: .18),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: BorderRadius.circular(24),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
       ),
       child: footer == null
@@ -609,7 +613,7 @@ class _Presets extends StatelessWidget {
               tooltip: label('More colors', 'צבעים נוספים'),
               icon: _disc(
                 context,
-                Icon(Icons.add, size: 20, color: discInk),
+                Icon(AppIcons.plus, size: 20, color: discInk),
                 false,
                 fill: discFill,
               ),
@@ -683,16 +687,8 @@ class _Presets extends StatelessWidget {
             )
           else if (eraser)
             for (final (partial, title, icon) in [
-              (
-                false,
-                label('Whole stroke', 'קו שלם'),
-                Icons.layers_clear_outlined,
-              ),
-              (
-                true,
-                label('Partial erase', 'מחיקה חלקית'),
-                Icons.content_cut_rounded,
-              ),
+              (false, label('Whole stroke', 'קו שלם'), AppIcons.layers),
+              (true, label('Partial erase', 'מחיקה חלקית'), AppIcons.scissors),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -836,7 +832,7 @@ class _Presets extends StatelessWidget {
               child: Material(
                 borderRadius: BorderRadius.circular(20),
                 child: TextButton.icon(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(AppIcons.x),
                   label: Text(
                     label(
                       'Tap the page to sample a color',
@@ -883,7 +879,7 @@ class _Presets extends StatelessWidget {
         context,
         selected
             ? Icon(
-                Icons.keyboard_arrow_down,
+                AppIcons.chevronDown,
                 size: 17,
                 color: fill.computeLuminance() > .179
                     ? Colors.black
@@ -1118,7 +1114,7 @@ class _LinePicker extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _LineSample(line: controller.line),
-            const Icon(Icons.expand_more, size: 18),
+            const Icon(AppIcons.chevronDown, size: 18),
           ],
         ),
       ),
@@ -1274,16 +1270,23 @@ class _PhotoButtonState extends State<_PhotoButton> {
         context: context,
         position: PopupMenuPosition.under,
         offset: const Offset(0, 10),
+        maxWidth: compactMenuWidth,
         items: [
-          popupAction(
+          menuAction(
             PhotoSource.files,
-            label('From your files', 'מהקבצים שלך'),
+            label('Files', 'קבצים'),
+            MenuGlyph.files,
           ),
-          popupAction(
+          menuAction(
             PhotoSource.gallery,
-            label('From your photos', 'מהתמונות שלך'),
+            label('Photos', 'תמונות'),
+            MenuGlyph.photos,
           ),
-          popupAction(PhotoSource.camera, label('Take a photo', 'צילום תמונה')),
+          menuAction(
+            PhotoSource.camera,
+            label('Take a photo', 'צילום תמונה'),
+            MenuGlyph.camera,
+          ),
         ],
       );
       if (mounted && result != null) widget.onSelected?.call(result);

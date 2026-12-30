@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -7,7 +8,9 @@ import '../../popup_menu.dart';
 import '../../rendering/paper.dart';
 import '../../rendering/ink_path.dart' show autoInk;
 import '../custom_color_picker.dart';
+import '../editor/scribble_sensitivity.dart';
 import '../text_size.dart';
+import 'settings_group.dart';
 
 typedef SettingsLabel = String Function(String, String);
 
@@ -172,25 +175,6 @@ class EditorSettings extends StatelessWidget {
         Localizations.localeOf(context).languageCode == 'he' ? he : en;
     final d = defaults;
     final theme = Theme.of(context);
-    Widget group(String name, List<Widget> children) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 12),
-          child: Text(
-            name,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        for (final (i, item) in children.indexed) ...[
-          if (i != 0) const Divider(height: 1),
-          item,
-        ],
-        const SizedBox(height: 26),
-      ],
-    );
     Widget choice(
       String name,
       bool selected,
@@ -201,7 +185,7 @@ class EditorSettings extends StatelessWidget {
       child: ListTile(
         title: Text(name),
         subtitle: detail == null ? null : Text(detail),
-        trailing: selected ? const Icon(Icons.check_rounded) : null,
+        trailing: selected ? const Icon(AppIcons.check) : null,
         onTap: pick,
       ),
     );
@@ -263,7 +247,12 @@ class EditorSettings extends StatelessWidget {
                 isSelected: rgb == selected,
                 onPressed: () => pick(rgb),
                 onLongPress: custom.contains(rgb)
-                    ? () => showDeleteColorMenu(anchor, l, () => remove(rgb))
+                    ? () => showDeleteColorMenu(
+                        anchor,
+                        l,
+                        () => remove(rgb),
+                        library: true,
+                      )
                     : null,
                 icon: Container(
                   width: 30,
@@ -294,7 +283,7 @@ class EditorSettings extends StatelessWidget {
             ),
           IconButton(
             tooltip: l('Custom color', 'צבע מותאם אישית'),
-            icon: const Icon(Icons.add_circle_outline),
+            icon: const Icon(AppIcons.circlePlus),
             onPressed: () async {
               final rgb = await showAppDialog<int>(
                 context: context,
@@ -345,30 +334,32 @@ class EditorSettings extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TitleField(
-              title: d.title,
-              label: l('Default notebook title', 'כותרת ברירת המחדל למחברת'),
-              onChanged: (text) => onChanged(d.copyWith(title: text)),
-            ),
-            const SizedBox(height: 16),
-            picker(
-              l('Include date', 'הוספת תאריך'),
-              d.datePosition,
-              positions,
-              (v) => onChanged(d.copyWith(datePosition: v)),
-            ),
-            const Divider(height: 1),
-            picker(
-              l('Include time', 'הוספת שעה'),
-              d.timePosition,
-              positions,
-              (v) => onChanged(d.copyWith(timePosition: v)),
-            ),
+            SettingsGroup(null, [
+              _TitleField(
+                title: d.title,
+                label: l('Default notebook title', 'כותרת ברירת המחדל למחברת'),
+                onChanged: (text) => onChanged(d.copyWith(title: text)),
+              ),
+              picker(
+                l('Include date', 'הוספת תאריך'),
+                d.datePosition,
+                positions,
+                (v) => onChanged(d.copyWith(datePosition: v)),
+              ),
+              picker(
+                l('Include time', 'הוספת שעה'),
+                d.timePosition,
+                positions,
+                (v) => onChanged(d.copyWith(timePosition: v)),
+              ),
+            ]),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
                 "${l('Example', 'דוגמה')} · ${d.noteTitle(context)}",
-                style: theme.textTheme.bodyMedium,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],
@@ -381,18 +372,20 @@ class EditorSettings extends StatelessWidget {
           ValueChanged<int> pick,
         ) => SizedBox(
           width: 177,
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: name,
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-            child: PopupChoice<int>(
-              expanded: true,
-              value: index,
-              options: options.asMap(),
-              onChanged: pick,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Text(name, style: theme.textTheme.titleSmall),
+              ),
+              PopupChoice<int>(
+                expanded: true,
+                value: index,
+                options: options.asMap(),
+                onChanged: pick,
+              ),
+            ],
           ),
         );
         return Column(
@@ -479,7 +472,7 @@ class EditorSettings extends StatelessWidget {
       case EditorSection.typing:
         return Column(
           children: [
-            group(l('Default font style', 'סגנון גופן ברירת מחדל'), [
+            SettingsGroup(l('Default font style', 'סגנון גופן ברירת מחדל'), [
               ListTile(
                 title: Text(l('Font', 'גופן')),
                 trailing: const Text('DejaVu Sans'),
@@ -499,19 +492,19 @@ class EditorSettings extends StatelessWidget {
                   children: [
                     style(
                       l('Bold', 'מודגש'),
-                      Icons.format_bold,
+                      AppIcons.bold,
                       d.bold,
                       d.copyWith(bold: !d.bold),
                     ),
                     style(
                       l('Italic', 'נטוי'),
-                      Icons.format_italic,
+                      AppIcons.italic,
                       d.italic,
                       d.copyWith(italic: !d.italic),
                     ),
                     style(
                       l('Underline', 'קו תחתון'),
-                      Icons.format_underlined,
+                      AppIcons.underline,
                       d.underline,
                       d.copyWith(underline: !d.underline),
                     ),
@@ -555,7 +548,7 @@ class EditorSettings extends StatelessWidget {
                 ),
               ),
             ]),
-            group(l('More options', 'אפשרויות נוספות'), [
+            SettingsGroup(l('More options', 'אפשרויות נוספות'), [
               toggle(
                 l('Tap anywhere', 'הקשה בכל מקום'),
                 d.tapAnywhere,
@@ -616,6 +609,15 @@ class EditorSettings extends StatelessWidget {
                 'קשקשו מעט על כתב היד בעט, בעט נובע או בעיפרון. הרימו את העט למחיקה.',
               ),
             ),
+            AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              alignment: Alignment.topCenter,
+              child: d.scribbleToErase
+                  ? const _SensitivitySlider()
+                  : const SizedBox.shrink(),
+            ),
             const Divider(height: 1),
             toggle(
               l('Smart highlighter', 'מדגיש חכם'),
@@ -648,7 +650,7 @@ class EditorSettings extends StatelessWidget {
         ];
         return Column(
           children: [
-            group(l('Undo/redo', 'ביטול וביצוע חוזר'), [
+            SettingsGroup(l('Undo/redo', 'ביטול וביצוע חוזר'), [
               for (final (i, item) in [
                 (
                   l('2 finger tap', 'הקשה בשתי אצבעות'),
@@ -686,7 +688,7 @@ class EditorSettings extends StatelessWidget {
                   item.$2,
                 ),
             ]),
-            group(
+            SettingsGroup(
               l('Enter and exit focus mode', 'כניסה למצב ריכוז ויציאה ממנו'),
               [
                 choice(
@@ -701,7 +703,7 @@ class EditorSettings extends StatelessWidget {
                 ),
               ],
             ),
-            group(l('Stylus side button', 'כפתור צד בעט'), [
+            SettingsGroup(l('Stylus side button', 'כפתור צד בעט'), [
               for (final (i, text) in actions.indexed)
                 choice(
                   text,
@@ -709,7 +711,7 @@ class EditorSettings extends StatelessWidget {
                   () => onChanged(d.copyWith(stylusAction: i)),
                 ),
             ]),
-            group(l('Stylus', 'עט'), [
+            SettingsGroup(l('Stylus', 'עט'), [
               toggle(
                 l('Draw with fingers', 'ציור באצבעות'),
                 fingerDrawing,
@@ -719,6 +721,96 @@ class EditorSettings extends StatelessWidget {
           ],
         );
     }
+  }
+}
+
+class _SensitivitySlider extends StatefulWidget {
+  const _SensitivitySlider();
+
+  @override
+  State<_SensitivitySlider> createState() => _SensitivitySliderState();
+}
+
+class _SensitivitySliderState extends State<_SensitivitySlider> {
+  ScribbleSensitivity? _level;
+
+  @override
+  void initState() {
+    super.initState();
+    ScribbleSensitivity.load().then((level) {
+      if (mounted) setState(() => _level = level);
+    });
+  }
+
+  Future<void> _change(double value) async {
+    final level = ScribbleSensitivity.values[value.round()];
+    if (level == _level) return;
+    setState(() => _level = level);
+    try {
+      await level.save();
+    } catch (_) {
+      final saved = await ScribbleSensitivity.load();
+      if (!mounted || _level != level) return;
+      setState(() => _level = saved);
+      final he = Localizations.localeOf(context).languageCode == 'he';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            he ? 'שמירת הרגישות נכשלה' : 'Could not save sensitivity',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final he = Localizations.localeOf(context).languageCode == 'he';
+    final labels = he
+        ? ['נמוכה', 'בינונית', 'גבוהה']
+        : ['Low', 'Medium', 'High'];
+    final title = he ? 'רגישות' : 'Sensitivity';
+    final index = (_level ?? ScribbleSensitivity.medium).index;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        children: [
+          Text(title, style: Theme.of(context).textTheme.labelLarge),
+          Semantics(
+            label: title,
+            child: Slider(
+              value: index.toDouble(),
+              max: 2,
+              divisions: 2,
+              label: labels[index],
+              semanticFormatterCallback: (v) => labels[v.round()],
+              onChanged: _level == null ? null : _change,
+            ),
+          ),
+          Row(
+            children: [
+              for (final (i, label) in labels.indexed)
+                Expanded(
+                  child: Text(
+                    label,
+                    textAlign: [
+                      TextAlign.start,
+                      TextAlign.center,
+                      TextAlign.end,
+                    ][i],
+                    style: i == index
+                        ? TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.primary,
+                          )
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -756,9 +848,14 @@ class _TitleFieldState extends State<_TitleField> {
     decoration: InputDecoration(
       counterText: '',
       labelText: widget.label,
-      border: const OutlineInputBorder(),
+      filled: false,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
       suffixIcon: IconButton(
-        icon: const Icon(Icons.cancel),
+        tooltip: MaterialLocalizations.of(context).clearButtonTooltip,
+        icon: const Icon(AppIcons.circleX, size: 20),
         onPressed: () {
           _controller.clear();
           widget.onChanged('');

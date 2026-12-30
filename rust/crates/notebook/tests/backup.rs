@@ -869,3 +869,62 @@ fn library_backup_reopens_after_interrupted_publication() {
     assert_eq!(reopened.list().unwrap(), [keep]);
     assert!(!staging.exists());
 }
+
+#[test]
+fn cover_backup_round_trip_and_validation() {
+    use notebook::document::Cover;
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let file = support.path().join("cover.rustnote");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(500, 400)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let photo = Cover::from_input(0x103080, 0, Some(png.into_inner())).unwrap();
+    assert_eq!(
+        image::load_from_memory(&photo.photo().unwrap())
+            .unwrap()
+            .width(),
+        256
+    );
+    let pattern = Cover::from_input(0xffcc00, 8, None).unwrap();
+    for (canvas, cover) in [(true, photo.clone()), (false, pattern.clone())] {
+        let book = library
+            .create_with_cover("מחברת", None, canvas, Some(cover.clone()))
+            .unwrap()
+            .entry;
+        let file = support.path().join(format!("{canvas}.rustnote"));
+        library.export_backup(&book.id, &file).unwrap();
+        let restored = library.restore_backup(&file).unwrap().entry;
+        let store = library.open_notebook(&restored.id).unwrap();
+        let manifest = store.notebook().manifest();
+        assert_eq!(manifest.cover.as_ref(), Some(&cover));
+        assert_eq!(manifest.infinite_canvas, canvas);
+    }
+    library.export_library(&file, false).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let restored = Library::open(other.path()).unwrap();
+    restored.restore_library(&file).unwrap();
+    let books = restored.workspace().unwrap().notebooks;
+    for cover in [photo, pattern] {
+        assert_eq!(
+            books
+                .iter()
+                .filter(|b| b.cover.as_ref() == Some(&cover))
+                .count(),
+            2
+        );
+    }
+    for (rgb, pattern, jpeg) in [
+        (0x1000000, 0, None),
+        (0, 9, None),
+        (0, 0, Some("invalid".into())),
+    ] {
+        assert!(
+            restored
+                .create_with_cover("Bad", None, false, Some(Cover { rgb, pattern, jpeg }))
+                .is_err()
+        );
+    }
+    assert_eq!(restored.list().unwrap().len(), 4);
+}

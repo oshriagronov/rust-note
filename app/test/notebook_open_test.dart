@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:rust_note/app_palette.dart';
 import 'package:rust_note/main.dart';
+import 'package:rust_note/popup_menu.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_screen.dart';
@@ -181,8 +183,17 @@ void main() {
             Theme.of(tester.element(finder)).colorScheme.primary;
         expect(
           primary(find.byType(LibraryScreen)),
-          AppPalette.monochrome.colors(brightness).primary,
+          AppPalette.studio.colors(brightness).primary,
         );
+        if (he) {
+          final plus = tester.getRect(find.byType(FloatingActionButton));
+          for (final target in [
+            find.byIcon(AppIcons.settings),
+            find.text('הגדרות'),
+          ]) {
+            expect(plus.overlaps(tester.getRect(target)), isFalse);
+          }
+        }
         await tester.tap(find.text(he ? 'הגדרות' : 'Settings'));
         await tester.pumpAndSettle();
         for (final p in AppPalette.values) {
@@ -205,6 +216,77 @@ void main() {
     );
   }
   for (final rtl in [false, true]) {
+    testWidgets(
+      'notebook actions and rename share a rounded panel (RTL: $rtl)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1024, 768));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme(
+              appColors(rtl ? Brightness.dark : Brightness.light),
+            ),
+            locale: Locale(rtl ? 'he' : 'en'),
+            supportedLocales: const [Locale('en'), Locale('he')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: LibraryScreen(
+              open: () async => _Library(),
+              onPreferences: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byTooltip(rtl ? 'אפשרויות מחברת' : 'Notebook options'),
+        );
+        await tester.pumpAndSettle();
+        final panel = find.byType(PopupSurface);
+        expect(tester.getSize(panel).width, 340);
+        final surface = tester.widget<Material>(
+          find.descendant(of: panel, matching: find.byType(Material)).first,
+        );
+        expect(
+          (surface.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(22),
+        );
+        final rename = find.text(rtl ? 'שינוי שם' : 'Rename');
+        final trash = find.text(rtl ? 'העברה לאשפה' : 'Move to trash');
+        expect(
+          tester.getCenter(rename).dy,
+          lessThan(
+            tester.getCenter(find.byIcon(AppIcons.chevronRight).last).dy,
+          ),
+        );
+        expect(
+          tester
+              .getCenter(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is MenuActionIcon &&
+                      widget.glyph == MenuGlyph.rename,
+                ),
+              )
+              .dx,
+          rtl
+              ? greaterThan(tester.getCenter(rename).dx)
+              : lessThan(tester.getCenter(rename).dx),
+        );
+        expect(
+          tester.widget<Text>(trash).style!.color,
+          Theme.of(tester.element(trash)).colorScheme.error,
+        );
+        expect(
+          tester.getCenter(trash).dy,
+          greaterThan(tester.getCenter(find.byType(PopupMenuDivider)).dy),
+        );
+        await tester.tap(rename);
+        await tester.pumpAndSettle();
+        expect(
+          DialogTheme.of(tester.element(find.byType(AlertDialog))).shape,
+          surface.shape,
+        );
+      },
+    );
     testWidgets(
       'sidebar reflows the gallery and retains location on rotation (RTL: $rtl)',
       (tester) async {
@@ -289,6 +371,61 @@ void main() {
     );
   }
 
+  for (final view in NotebookView.values) {
+    testWidgets('RTL folder names align bottom right in $view', (tester) async {
+      const folder = LibraryFolder(
+        id: 'long',
+        name: 'תיקייה עם שם ארוך מאוד מאוד',
+        emoji: '📚',
+      );
+      LibraryFolder? opened;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: NotebookGallery(
+                notebooks: const [],
+                folders: const [folder],
+                childFolders: const [folder],
+                onOpenFolder: (value) => opened = value,
+                view: view,
+                thumbnail: (_) => fail('unexpected preview'),
+                onOpen: (_) => fail('unexpected notebook'),
+                onAction: (_, _) => fail('unexpected action'),
+                interactive: true,
+                location: 'test',
+              ),
+            ),
+          ),
+        ),
+      );
+      final tile = find.byKey(const ValueKey(('folder', 'long')));
+      final label = find.text(folder.name);
+      expect(
+        tester.getBottomRight(label),
+        tester.getBottomRight(tile) + const Offset(-12, -12),
+      );
+      expect(tester.widget<Text>(label).textAlign, TextAlign.start);
+      expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: tile, matching: find.byType(Tooltip)),
+            )
+            .message,
+        folder.name,
+      );
+      expect(find.bySemanticsLabel(folder.name), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('📚')).dy,
+        lessThan(tester.getTopLeft(label).dy),
+      );
+      await tester.tap(tile);
+      expect(opened, folder);
+    });
+  }
+
   testWidgets('browse and search immediate folder contents', (tester) async {
     final library = _Library();
     await tester.pumpWidget(
@@ -303,17 +440,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Algebra'), findsOneWidget);
     expect(tile('math'), findsOneWidget);
-    expect(
-      find.descendant(of: tile('math'), matching: find.text('Math')),
-      findsNothing,
+    final label = find.descendant(
+      of: tile('math'),
+      matching: find.text('Math'),
     );
+    expect(label, findsOneWidget);
+    final bounds = tester.getRect(tile('math'));
     expect(
-      find.descendant(of: tile('math'), matching: find.byType(Card)),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: tile('math'), matching: find.text('M')),
-      findsOneWidget,
+      tester.getBottomLeft(label),
+      bounds.bottomLeft + const Offset(12, -12),
     );
     expect(
       tester.getBottomLeft(tile('math')).dy,

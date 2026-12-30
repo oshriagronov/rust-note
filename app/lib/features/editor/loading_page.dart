@@ -37,7 +37,7 @@ class _LoadingPageState extends State<LoadingPage>
     final dark = Theme.of(context).brightness == Brightness.dark;
     final hebrew = Directionality.of(context) == TextDirection.rtl;
     return Scaffold(
-      backgroundColor: dark ? const Color(0xff191919) : const Color(0xffededed),
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       body: SafeArea(
         child: Stack(
           fit: StackFit.expand,

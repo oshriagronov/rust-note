@@ -140,6 +140,10 @@ Legacy records omit the sequence. Rust preserves each legacy journal’s stack o
 
 Full and selected-page backups carry the history metadata in the existing JSON Lines structure. Readers predating RN-222 require an update to open notebooks or backups containing the new fields.
 
+### Notebook appearance
+
+A version 2 manifest may include `cover` with a 24-bit integer `rgb`, a `pattern` number (0 for no pattern, 1–8 for the built-in designs), and an optional `jpeg` (standard base64, at most 20 KiB decoded and 256 pixels on the longest edge). A photo requires pattern 0. The original photo is never stored. An absent cover preserves the old thumbnail. These fields travel in the existing manifest in both backup formats. Older strict readers need an update to read notebooks with a cover. No existing notebook is converted on open.
+
 ## Library layout and upgrade
 
 - `notebooks-v1/.library.lock` serializes library operations and the upgrade from the original layout. Each notebook has a writer lock for ink and manifest updates.

@@ -1,6 +1,10 @@
 part of 'library_dialogs.dart';
 
 const _palette = [
+  0x0e7490,
+  0x9d174d,
+  0x15803d,
+  0xb45309,
   0xa50949,
   0xba084c,
   0xe70c54,
@@ -74,12 +78,8 @@ class _FolderPanel extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: Theme.of(context).brightness == Brightness.dark
-        ? Colors.black
-        : Colors.white,
-    surfaceTintColor: Colors.transparent,
     insetPadding: const EdgeInsets.all(16),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    clipBehavior: Clip.antiAlias,
     constraints: BoxConstraints(maxWidth: 616, maxHeight: maxHeight),
     child: Padding(padding: const EdgeInsets.all(16), child: child),
   );
@@ -161,7 +161,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                 IconButton(
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back),
+                  icon: const Icon(AppIcons.arrowLeft),
                 ),
                 Expanded(
                   child: Text(
@@ -180,7 +180,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                       : l('Save', 'שמירה'),
                   color: Theme.of(context).colorScheme.primary,
                   onPressed: value.text.trim().isEmpty ? null : save,
-                  icon: const Icon(Icons.check, size: 28),
+                  icon: const Icon(AppIcons.check, size: 28),
                 ),
               ],
             ),
@@ -226,7 +226,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                               tooltip: l('Clear name', 'ניקוי השם'),
                               onPressed: name.clear,
                               icon: const Icon(
-                                Icons.cancel,
+                                AppIcons.circleX,
                                 size: 20,
                                 color: Colors.grey,
                               ),
@@ -252,11 +252,11 @@ class _FolderEditorState extends State<_FolderEditor> {
                     children: [
                       Tooltip(
                         message: l('Colors', 'צבעים'),
-                        child: const Icon(Icons.brush_outlined),
+                        child: const Icon(AppIcons.paintbrush),
                       ),
                       Tooltip(
                         message: l('Emoji', 'אימוג׳י'),
-                        child: const Icon(Icons.sentiment_satisfied_alt),
+                        child: const Icon(AppIcons.smile),
                       ),
                     ],
                   ),
@@ -275,7 +275,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                             ? const Color(0xfffa547a)
                             : const Color(0xffc51d47),
                       ),
-                      icon: const Icon(Icons.delete_outline),
+                      icon: const Icon(AppIcons.trash),
                       label: Text(l('Delete folder', 'מחיקת תיקייה')),
                     ),
                 ],
@@ -376,7 +376,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                           : Color(0xff000000 | rgb),
                       child: marker == null && rgb == color
                           ? Icon(
-                              Icons.check,
+                              AppIcons.check,
                               color:
                                   rgb != null &&
                                       Color(0xff000000 | rgb)
@@ -386,7 +386,7 @@ class _FolderEditorState extends State<_FolderEditor> {
                                   : Colors.white,
                             )
                           : rgb == null
-                          ? const Icon(Icons.block, color: Colors.white)
+                          ? const Icon(AppIcons.ban, color: Colors.white)
                           : null,
                     ),
                   ),
@@ -404,9 +404,8 @@ Future<({String? folder})?> moveDestinationDialog(
   required String? current,
   String? movingFolderId,
   required Future<List<LibraryFolder>> Function() createFolder,
-}) => showFadingPopup<({String? folder})>(
+}) => showAppDialog<({String? folder})>(
   context: context,
-  dialog: true,
   builder: (_) => _DestinationPicker(
     current: current,
     movingFolderId: movingFolderId,
@@ -579,7 +578,7 @@ class _DestinationPickerState extends State<_DestinationPicker> {
                               ),
                               if (current)
                                 Icon(
-                                  Icons.check,
+                                  AppIcons.check,
                                   color: Theme.of(context).colorScheme.primary,
                                   semanticLabel: l(
                                     'Current folder',
@@ -596,8 +595,8 @@ class _DestinationPickerState extends State<_DestinationPicker> {
                                   }),
                                   icon: Icon(
                                     open
-                                        ? Icons.expand_more
-                                        : Icons.chevron_right,
+                                        ? AppIcons.chevronDown
+                                        : AppIcons.chevronRight,
                                   ),
                                 )
                               else if (current)

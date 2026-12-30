@@ -18,6 +18,50 @@ pub(crate) enum ImageValidation {
 }
 
 pub const MAX_IMAGE_INPUT: usize = 16 * 1024 * 1024;
+fn decode_photo(bytes: Vec<u8>) -> Result<DynamicImage, InkError> {
+    if bytes.len() > MAX_IMAGE_INPUT {
+        return Err(InkError::Image);
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| InkError::Image)?;
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
+        return Err(InkError::Image);
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    limits.max_alloc = Some(96 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|_| InkError::Image)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > 20_000_000 {
+        return Err(InkError::Image);
+    }
+    let orientation = decoder.orientation().map_err(|_| InkError::Image)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| InkError::Image)?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
+
+// Leave room for all 256 page records in the 64 KiB manifest.
+pub(crate) const MAX_COVER_BYTES: usize = 20 * 1024;
+
+pub(crate) fn cover_jpeg(bytes: Vec<u8>) -> Result<Vec<u8>, InkError> {
+    let image = decode_photo(bytes)?;
+    for edge in [256, 192, 128] {
+        let thumb = image.thumbnail(edge, edge).into_rgb8();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 84)
+            .encode_image(&thumb)
+            .map_err(|_| InkError::Image)?;
+        if jpeg.len() <= MAX_COVER_BYTES {
+            return Ok(jpeg);
+        }
+    }
+    Err(InkError::Image)
+}
+
 const MAX_IMAGE_EDGE: u32 = 800;
 const DOCUMENT_PAGE_EDGE: f64 = 1024.0;
 const MAX_TEXT_BYTES: usize = 4096;
@@ -216,28 +260,7 @@ impl Media {
     }
 
     pub(crate) fn image(page: &Page, [x, y]: [f64; 2], bytes: Vec<u8>) -> Result<Self, InkError> {
-        if bytes.len() > MAX_IMAGE_INPUT {
-            return Err(InkError::Image);
-        }
-        let mut reader = ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|_| InkError::Image)?;
-        if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
-            return Err(InkError::Image);
-        }
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(12_000);
-        limits.max_image_height = Some(12_000);
-        limits.max_alloc = Some(96 * 1024 * 1024);
-        reader.limits(limits);
-        let mut decoder = reader.into_decoder().map_err(|_| InkError::Image)?;
-        let (width, height) = decoder.dimensions();
-        if u64::from(width) * u64::from(height) > 20_000_000 {
-            return Err(InkError::Image);
-        }
-        let orientation = decoder.orientation().map_err(|_| InkError::Image)?;
-        let mut image = DynamicImage::from_decoder(decoder).map_err(|_| InkError::Image)?;
-        image.apply_orientation(orientation);
+        let mut image = decode_photo(bytes)?;
         if image.width().max(image.height()) > MAX_IMAGE_EDGE {
             image = image.resize(
                 MAX_IMAGE_EDGE,

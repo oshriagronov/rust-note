@@ -349,6 +349,8 @@ class _TextEntryState extends State<_TextEntry> {
                                       TextAlign.right,
                                     ][_alignment],
                                     style: TextStyle(
+                                      inherit: false,
+                                      textBaseline: TextBaseline.alphabetic,
                                       fontSize: (_size * scale).clamp(8, 140),
                                       height: _initial.spacing / 10,
                                       color: ink,
@@ -423,7 +425,7 @@ class _TextEntryState extends State<_TextEntry> {
                     IconButton(
                       tooltip: MaterialLocalizations.of(context)
                           .cancelButtonLabel,
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(AppIcons.x),
                       onPressed: widget.close,
                     ),
                     Expanded(
@@ -456,20 +458,20 @@ class _TextEntryState extends State<_TextEntry> {
                             ),
                             IconButton(
                               tooltip: label('Bold', 'מודגש'),
-                              icon: const Icon(Icons.format_bold),
+                              icon: const Icon(AppIcons.bold),
                               isSelected: _bold,
                               onPressed: () => setState(() => _bold = !_bold),
                             ),
                             IconButton(
                               tooltip: label('Italic', 'נטוי'),
-                              icon: const Icon(Icons.format_italic),
+                              icon: const Icon(AppIcons.italic),
                               isSelected: _italic,
                               onPressed: () =>
                                   setState(() => _italic = !_italic),
                             ),
                             IconButton(
                               tooltip: label('Underline', 'קו תחתון'),
-                              icon: const Icon(Icons.format_underline),
+                              icon: const Icon(AppIcons.underline),
                               isSelected: _underline,
                               onPressed: () =>
                                   setState(() => _underline = !_underline),
@@ -477,17 +479,17 @@ class _TextEntryState extends State<_TextEntry> {
                             for (final (i, icon, title) in [
                               (
                                 1,
-                                Icons.format_align_left,
+                                AppIcons.textAlignStart,
                                 label('Align left', 'יישור לשמאל'),
                               ),
                               (
                                 2,
-                                Icons.format_align_center,
+                                AppIcons.textAlignCenter,
                                 label('Center', 'מרכוז'),
                               ),
                               (
                                 3,
-                                Icons.format_align_right,
+                                AppIcons.textAlignEnd,
                                 label('Align right', 'יישור לימין'),
                               ),
                             ])

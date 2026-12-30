@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -12,6 +13,7 @@ import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
 import 'editor_settings.dart';
+import 'settings_group.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
     Localizations.localeOf(context).languageCode == 'he' ? hebrew : english;
@@ -237,31 +239,24 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       AppearanceMode.dark => true,
       AppearanceMode.light => false,
     };
-    final palette = PaletteScope.of(context)?.value ?? AppPalette.monochrome;
+    final palette = PaletteScope.of(context)?.value ?? AppPalette.studio;
     final theme = palette.theme(dark ? Brightness.dark : Brightness.light);
     final colors = theme.colorScheme;
     final ink = colors.primary;
-    final background = palette != AppPalette.monochrome
-        ? colors.surfaceContainerLow
-        : dark
-        ? const Color(0xff111111)
-        : const Color(0xfff5f5f5);
+    final background = colors.surfaceContainerLow;
     final subjects = {
-      _Subject.appearance: (
-        Icons.contrast_rounded,
-        label('Appearance', 'מראה'),
-      ),
+      _Subject.appearance: (AppIcons.contrast, label('Appearance', 'מראה')),
       _Subject.editor: (
-        Icons.edit_note_rounded,
+        AppIcons.notebookPen,
         label('Notebook editor', 'עורך המחברות'),
       ),
-      _Subject.about: (Icons.info_outline_rounded, label('About', 'אודות')),
+      _Subject.about: (AppIcons.info, label('About', 'אודות')),
       _Subject.backup: (
-        Icons.settings_backup_restore,
+        AppIcons.archiveRestore,
         label('Backup and restore', 'גיבוי ושחזור'),
       ),
       _Subject.deleted: (
-        Icons.delete_outline_rounded,
+        AppIcons.trash,
         label('Recently deleted', 'נמחקו לאחרונה'),
       ),
     };
@@ -272,7 +267,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         if (!popped && _section != null) setState(() => _section = null);
       },
       child: Theme(
-        data: theme,
+        data: roundedPopupTheme(theme),
         child: Scaffold(
           backgroundColor: background,
           body: SafeArea(
@@ -294,10 +289,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                       Expanded(
                         child: Text(
                           label('Settings', 'הגדרות'),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: theme.textTheme.headlineSmall,
                         ),
                       ),
                     ],
@@ -308,11 +300,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                   child: Row(
                     children: [
                       SizedBox(
-                        width: narrow
-                            ? 72
-                            : MediaQuery.sizeOf(context).width
-                                      .clamp(720, 1000) *
-                                  .27,
+                        width: narrow ? 72 : 260,
                         child: ListView(
                           padding: EdgeInsets.symmetric(
                             horizontal: narrow ? 8 : 14,
@@ -325,7 +313,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                                 entry.value.$1,
                                 entry.value.$2,
                                 narrow,
-                                ink,
+                                colors,
                               ),
                           ],
                         ),
@@ -350,19 +338,12 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                                   Text(
                                     _section!.nameFor(label),
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 23,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                    style: theme.textTheme.headlineSmall,
                                   )
                                 else
                                   Text(
                                     subjects[_subject]!.$2,
-                                    style: const TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: -.5,
-                                    ),
+                                    style: theme.textTheme.headlineMedium,
                                   ),
                                 const SizedBox(height: 24),
                                 ...switch (_subject) {
@@ -393,9 +374,12 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     IconData icon,
     String name,
     bool narrow,
-    Color ink,
+    ColorScheme colors,
   ) {
     final selected = subject == _subject;
+    final foreground = selected
+        ? colors.onSecondaryContainer
+        : colors.onSurface;
     void select() => setState(() {
       _subject = subject;
       _section = null;
@@ -409,14 +393,14 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         selected: selected,
         button: true,
         child: Material(
-          color: selected ? ink.withValues(alpha: .10) : Colors.transparent,
-          borderRadius: BorderRadius.circular(13),
+          color: selected ? colors.secondaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
           clipBehavior: Clip.antiAlias,
           child: narrow
               ? IconButton(
                   tooltip: name,
                   onPressed: _busy ? null : select,
-                  icon: Icon(icon),
+                  icon: Icon(icon, color: foreground),
                 )
               : InkWell(
                   onTap: _busy ? null : select,
@@ -427,13 +411,14 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                     ),
                     child: Row(
                       children: [
-                        Icon(icon, size: 22),
+                        Icon(icon, size: 22, color: foreground),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             name,
                             style: TextStyle(
-                              fontSize: 16,
+                              color: foreground,
+                              fontSize: 15,
                               fontWeight: selected
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -492,33 +477,6 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     );
   }
 
-  Widget _group(String title, List<Widget> rows) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-        child: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-        ),
-      ),
-      Material(
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (final (index, row) in rows.indexed) ...[
-              if (index > 0)
-                const Divider(height: 1, indent: 16, endIndent: 16),
-              row,
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 26),
-    ],
-  );
-
   Widget _appearanceSwitch(
     String en,
     String he,
@@ -539,7 +497,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
   List<Widget> _appearance() {
     final d = _preferences.editor ?? defaultEditor;
     return [
-      _group(label('Theme', 'ערכת נושא'), [
+      SettingsGroup(label('Theme', 'ערכת נושא'), [
         Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -547,24 +505,24 @@ class _LibrarySettingsState extends State<LibrarySettings> {
               _themeChoice(
                 AppearanceMode.system,
                 label('System', 'לפי המערכת'),
-                Icons.brightness_auto_outlined,
+                AppIcons.monitor,
               ),
               _themeChoice(
                 AppearanceMode.light,
                 label('Light', 'בהיר'),
-                Icons.light_mode_outlined,
+                AppIcons.sun,
               ),
               _themeChoice(
                 AppearanceMode.dark,
                 label('Dark', 'כהה'),
-                Icons.dark_mode_outlined,
+                AppIcons.moon,
               ),
             ],
           ),
         ),
         if (PaletteScope.of(context) != null) const PalettePicker(),
       ]),
-      _group(label('Notebook view', 'תצוגת המחברת'), [
+      SettingsGroup(label('Notebook view', 'תצוגת המחברת'), [
         InlineChoice<bool>(
           label: label('Notebook toolbar', 'סרגל המחברת'),
           value: d.toolbarAtTop,
@@ -625,15 +583,15 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       subtitle: value == null
           ? null
           : Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: const Icon(AppIcons.chevronRight),
       onTap: () => setState(() => _section = section),
     );
     return [
-      _group(label('Document defaults', 'ברירות מחדל למסמכים'), [
+      SettingsGroup(label('Document defaults', 'ברירות מחדל למסמכים'), [
         link(EditorSection.template, value: paperName(defaults.paper, label)),
         link(EditorSection.title, value: defaults.noteTitle(context)),
       ]),
-      _group(label('More options', 'אפשרויות נוספות'), [
+      SettingsGroup(label('More options', 'אפשרויות נוספות'), [
         link(EditorSection.typing),
         link(EditorSection.handwriting),
         link(EditorSection.gestures),
@@ -771,7 +729,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     }
   }
 
-  Widget _updates() => _group(label('Updates', 'עדכונים'), [
+  Widget _updates() => SettingsGroup(label('Updates', 'עדכונים'), [
     FutureBuilder<bool>(
       future: _automaticPreference,
       builder: (context, snapshot) => SwitchListTile(
@@ -900,10 +858,10 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   List<Widget> _backup() => [
     if (_busy) const LinearProgressIndicator(),
-    _group(label('Editable backup', 'גיבוי לעריכה'), [
+    SettingsGroup(label('Editable backup', 'גיבוי לעריכה'), [
       Builder(
         builder: (tile) => ListTile(
-          leading: const Icon(Icons.save_alt),
+          leading: const Icon(AppIcons.download),
           title: Text(label('Back up library', 'גיבוי הספרייה')),
           subtitle: Text(
             label(
@@ -917,7 +875,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         ),
       ),
       ListTile(
-        leading: const Icon(Icons.restore),
+        leading: const Icon(AppIcons.rotateCcw),
         title: Text(label('Restore library', 'שחזור הספרייה')),
         subtitle: Text(
           label(
@@ -928,10 +886,10 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         onTap: _busy || _saving ? null : _restoreLibrary,
       ),
     ]),
-    _group(label('PDF export', 'ייצוא PDF'), [
+    SettingsGroup(label('PDF export', 'ייצוא PDF'), [
       Builder(
         builder: (tile) => ListTile(
-          leading: const Icon(Icons.picture_as_pdf_outlined),
+          leading: const Icon(AppIcons.fileText),
           title: Text(label('Export all as PDFs', 'ייצוא הכול כקובצי PDF')),
           subtitle: Text(
             label(
@@ -949,7 +907,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   List<Widget> _about() => [
     if (supportsAppUpdates) _updates(),
-    _group('Rust Note', [
+    SettingsGroup('Rust Note', [
       ListTile(
         title: Text(
           label(
@@ -971,18 +929,18 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.start,
         ),
-        trailing: const Icon(Icons.open_in_new),
+        trailing: const Icon(AppIcons.externalLink),
         onTap: () => _openProjectLink(),
       ),
       ListTile(
         title: Text(label('Privacy policy', 'מדיניות פרטיות')),
-        trailing: const Icon(Icons.open_in_new),
+        trailing: const Icon(AppIcons.externalLink),
         onTap: () => _openProjectLink(privacy: true),
       ),
       Builder(
         builder: (context) => ListTile(
           title: Text(label('Open-source licenses', 'רישיונות קוד פתוח')),
-          trailing: const Icon(Icons.open_in_new),
+          trailing: const Icon(AppIcons.externalLink),
           onTap: () =>
               showLicensePage(context: context, applicationName: 'Rust Note'),
         ),
@@ -1013,7 +971,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           padding: const EdgeInsets.only(top: 64),
           child: Column(
             children: [
-              const Icon(Icons.delete_outline_rounded, size: 48),
+              const Icon(AppIcons.trash, size: 48),
               const SizedBox(height: 12),
               Text(
                 label(
@@ -1025,7 +983,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           ),
         );
       }
-      return _group(label('Notebooks', 'מחברות'), [
+      return SettingsGroup(label('Notebooks', 'מחברות'), [
         for (final book in books)
           ListTile(
             key: ValueKey(book.id),
@@ -1038,7 +996,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                   onPressed: _busy
                       ? null
                       : () => _changeDeleted(book, permanent: false),
-                  icon: const Icon(Icons.restore),
+                  icon: const Icon(AppIcons.rotateCcw),
                 ),
                 IconButton(
                   tooltip: label('Delete permanently', 'מחיקה לצמיתות'),
@@ -1046,7 +1004,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
                       ? null
                       : () => _changeDeleted(book, permanent: true),
                   icon: Icon(
-                    Icons.delete_forever_outlined,
+                    AppIcons.trash2,
                     color: Theme.of(context).colorScheme.error,
                   ),
                 ),

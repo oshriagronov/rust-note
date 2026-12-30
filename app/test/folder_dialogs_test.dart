@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/features/library/library_dialogs.dart';
@@ -126,7 +127,7 @@ void main() {
         },
       );
       expect(find.text('🚀'), findsNWidgets(2));
-      await tester.tap(find.byIcon(Icons.brush_outlined));
+      await tester.tap(find.byIcon(AppIcons.paintbrush));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(rtl ? 'סגול' : 'Purple'));
       await tester.pumpAndSettle();
@@ -156,7 +157,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      expect(find.byType(CircleAvatar), findsNWidgets(67));
+      expect(find.byType(CircleAvatar), findsNWidgets(71));
       await tester.tap(find.byTooltip(rtl ? 'סגול' : 'Purple'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'First');
@@ -164,7 +165,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('First'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Test');
-      await tester.tap(find.byIcon(Icons.sentiment_satisfied_alt));
+      await tester.tap(find.byIcon(AppIcons.smile));
       await tester.pumpAndSettle();
       await tester.tap(find.text('⭐'));
       await tester.pumpAndSettle();
@@ -202,12 +203,12 @@ void main() {
           },
         );
         expect(find.text('Lab'), findsNothing);
-        expect(find.byIcon(Icons.chevron_right), findsNothing);
-        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.byIcon(AppIcons.chevronRight), findsNothing);
+        expect(find.byIcon(AppIcons.check), findsOneWidget);
         await tester.tap(find.text(rtl ? 'יצירת תיקייה' : 'Create folder'));
         await tester.pumpAndSettle();
         expect(find.text('New'), findsOneWidget);
-        expect(find.byIcon(Icons.chevron_right), findsNothing);
+        expect(find.byIcon(AppIcons.chevronRight), findsNothing);
         await tester.tap(find.text(rtl ? 'רמה ראשית' : 'Top level'));
         await tester.pumpAndSettle();
         expect(result, (folder: null));
@@ -233,7 +234,7 @@ void main() {
             );
           },
         );
-        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.byIcon(AppIcons.check), findsOneWidget);
         expect(find.text('🚀'), findsOneWidget);
         expect(
           (tester.getCenter(find.text('Lab')).dx -
@@ -241,10 +242,10 @@ void main() {
               (rtl ? -1 : 1),
           greaterThan(0),
         );
-        await tester.tap(find.byIcon(Icons.expand_more));
+        await tester.tap(find.byIcon(AppIcons.chevronDown));
         await tester.pumpAndSettle();
         expect(find.text('Lab'), findsNothing);
-        await tester.tap(find.byIcon(Icons.chevron_right));
+        await tester.tap(find.byIcon(AppIcons.chevronRight));
         await tester.pumpAndSettle();
         expect(find.text('Lab'), findsOneWidget);
         await tester.tap(find.text(rtl ? 'יצירת תיקייה' : 'Create folder'));

@@ -1,7 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'menu_action_icon.dart';
+import 'studio_theme.dart';
+
+export 'menu_action_icon.dart' show MenuGlyph, MenuActionIcon;
 
 ColorScheme appColors(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -18,9 +24,15 @@ ColorScheme appColors(Brightness brightness) {
   );
 }
 
-ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
+ThemeData appTheme(
+  ColorScheme colors, {
+  bool monochrome = true,
+  bool studio = false,
+}) {
   final dark = colors.brightness == Brightness.dark;
-  final surface = !monochrome
+  final surface = studio
+      ? colors.surfaceContainerLowest
+      : !monochrome
       ? colors.surface
       : dark
       ? const Color(0xff151515)
@@ -35,6 +47,34 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   );
   return ThemeData(
     colorScheme: colors,
+    fontFamily: uiFont,
+    fontFamilyFallback: uiFallback,
+    textTheme: studioTypography(),
+    canvasColor: studio ? colors.surfaceContainerLowest : colors.surface,
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const Icon(AppIcons.arrowLeft),
+      closeButtonIconBuilder: (_) => const Icon(AppIcons.x),
+    ),
+    dividerTheme: DividerThemeData(
+      thickness: 1,
+      color: colors.outlineVariant.withValues(alpha: .55),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      elevation: 4,
+      splashColor: colors.onPrimary.withValues(alpha: .12),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: colors.onSurfaceVariant,
+      selectedColor: colors.onSecondaryContainer,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: colors.surfaceContainerLow,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: colors.outlineVariant),
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
       shape: frame,
       color: surface,
@@ -43,6 +83,8 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
       menuPadding: const EdgeInsets.symmetric(vertical: 8),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
+          fontFamily: uiFont,
+          fontFamilyFallback: uiFallback,
           color: states.contains(WidgetState.disabled)
               ? ink.withValues(alpha: .38)
               : ink,
@@ -54,6 +96,89 @@ ThemeData appTheme(ColorScheme colors, {bool monochrome = true}) {
   );
 }
 
+/// Shared by the library, Settings and notebook management surfaces.
+ThemeData roundedPopupTheme(ThemeData theme) {
+  final colors = theme.colorScheme;
+  final menu = theme.popupMenuTheme;
+  return theme.copyWith(
+    popupMenuTheme: menu.copyWith(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(
+          color: colors.onSurface.withValues(alpha: .12),
+          width: .8,
+        ),
+      ),
+      elevation: 8,
+      shadowColor: Colors.black.withValues(
+        alpha: theme.brightness == Brightness.dark ? .5 : .17,
+      ),
+      menuPadding: const EdgeInsets.symmetric(vertical: 9),
+    ),
+  );
+}
+
+const compactMenuWidth = 340.0;
+const wideMenuWidth = 420.0;
+const actionDivider = PopupMenuDivider(
+  height: 16,
+  thickness: .8,
+  indent: 9,
+  endIndent: 9,
+);
+
+PopupMenuItem<T> menuAction<T>(
+  T value,
+  String title,
+  MenuGlyph icon, {
+  bool enabled = true,
+  bool destructive = false,
+  bool opensPicker = false,
+  String? semanticsLabel,
+}) => PopupMenuItem<T>(
+  value: value,
+  enabled: enabled,
+  height: popupRowHeight,
+  padding: popupRowPadding,
+  child: Builder(
+    builder: (context) {
+      final colors = Theme.of(context).colorScheme;
+      final ink = !enabled
+          ? colors.onSurface.withValues(alpha: .38)
+          : destructive
+          ? colors.error
+          : colors.onSurface;
+      final detail = enabled ? colors.onSurfaceVariant : ink;
+      return SizedBox(
+        width: wideMenuWidth - popupRowPadding.horizontal,
+        child: Row(
+          children: [
+            MenuActionIcon(icon, destructive ? ink : detail),
+            const SizedBox(width: 15),
+            Expanded(
+              child: Text(
+                title,
+                semanticsLabel: semanticsLabel,
+                style: TextStyle(
+                  fontFamily: uiFont,
+                  fontFamilyFallback: uiFallback,
+                  color: ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ),
+            if (opensPicker) ...[
+              const SizedBox(width: 12),
+              Icon(AppIcons.chevronRight, size: 21, color: detail),
+            ],
+          ],
+        ),
+      );
+    },
+  ),
+);
+
 class PopupSurface extends StatelessWidget {
   const PopupSurface({super.key, required this.child});
   final Widget child;
@@ -64,6 +189,7 @@ class PopupSurface extends StatelessWidget {
     return Material(
       color: menu.color,
       elevation: menu.elevation ?? 3,
+      shadowColor: menu.shadowColor,
       surfaceTintColor: menu.surfaceTintColor,
       shape: menu.shape,
       clipBehavior: Clip.antiAlias,
@@ -91,6 +217,68 @@ PopupMenuItem<T> popupAction<T>(T value, String title, {bool enabled = true}) =>
       child: Text(title),
     );
 
+/// Single-choice lists share the same rows, including icon-only sort menus.
+List<PopupMenuItem<T>> choiceItems<T>(
+  BuildContext context,
+  T value,
+  Map<T, String> options,
+) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  return [
+    for (final entry in options.entries)
+      PopupMenuItem<T>(
+        value: entry.key,
+        height: popupRowHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Semantics(
+          selected: entry.key == value,
+          inMutuallyExclusiveGroup: true,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: entry.key == value
+                  ? colors.secondaryContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 184, minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.value,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: entry.key == value
+                            ? colors.onSecondaryContainer
+                            : colors.onSurface,
+                        fontWeight: entry.key == value
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox.square(
+                    dimension: 20,
+                    child: entry.key == value
+                        ? Icon(
+                            AppIcons.check,
+                            size: 20,
+                            color: colors.onSecondaryContainer,
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+  ];
+}
+
 class PopupChoice<T> extends StatelessWidget {
   const PopupChoice({
     super.key,
@@ -98,37 +286,61 @@ class PopupChoice<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.expanded = false,
-    this.icon = const Icon(Icons.arrow_drop_down),
   });
   final T value;
   final Map<T, String> options;
   final ValueChanged<T>? onChanged;
   final bool expanded;
-  final Widget icon;
 
   @override
   Widget build(BuildContext context) {
-    final text = Text(options[value]!, overflow: TextOverflow.ellipsis);
-    return AppMenuButton<T>(
-      enabled: onChanged != null,
-      onSelected: onChanged,
-      position: PopupMenuPosition.under,
-      itemBuilder: (_) => [
-        for (final entry in options.entries)
-          CheckedPopupMenuItem<T>(
-            value: entry.key,
-            checked: entry.key == value,
-            child: Text(entry.value),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final text = Text(
+      options[value]!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelLarge?.copyWith(
+        color: onChanged == null ? theme.disabledColor : colors.onSurface,
+      ),
+    );
+    return Theme(
+      data: roundedPopupTheme(theme),
+      child: AppMenuButton<T>(
+        enabled: onChanged != null,
+        onSelected: onChanged,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 4),
+        itemBuilder: (context) => choiceItems(context, value, options),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 10, 6),
+              child: Row(
+                mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+                children: [
+                  if (expanded)
+                    Expanded(child: text)
+                  else
+                    Flexible(child: text),
+                  const SizedBox(width: 10),
+                  Icon(
+                    AppIcons.chevronDown,
+                    size: 17,
+                    color: onChanged == null
+                        ? theme.disabledColor
+                        : colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
           ),
-      ],
-      child: SizedBox(
-        height: expanded ? 24 : 48,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (expanded) Expanded(child: text) else Flexible(child: text),
-            icon,
-          ],
         ),
       ),
     );
@@ -166,21 +378,27 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  bool rounded = true,
 }) => showFadingPopup<T>(
   context: context,
   dialog: true,
   barrierDismissible: barrierDismissible,
   builder: (context) {
-    final menu = Theme.of(context).popupMenuTheme;
-    return DialogTheme(
+    final theme = rounded
+        ? roundedPopupTheme(Theme.of(context))
+        : Theme.of(context);
+    final menu = theme.popupMenuTheme;
+    final dialog = DialogTheme(
       data: DialogTheme.of(context).copyWith(
         backgroundColor: menu.color,
         surfaceTintColor: menu.surfaceTintColor,
         shape: menu.shape,
         elevation: menu.elevation,
+        shadowColor: menu.shadowColor,
       ),
       child: Builder(builder: builder),
     );
+    return rounded ? Theme(data: theme, child: dialog) : dialog;
   },
 );
 
@@ -191,6 +409,7 @@ Future<T?> showAppMenu<T>({
   required List<Widget> items,
   PopupMenuPosition position = PopupMenuPosition.over,
   Offset offset = Offset.zero,
+  double maxWidth = 280,
 }) {
   final box = context.findRenderObject()! as RenderBox;
   final navigator = Navigator.of(context);
@@ -198,10 +417,7 @@ Future<T?> showAppMenu<T>({
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
   final origin = box.localToGlobal(offset, ancestor: overlay);
   final anchor = origin & box.size;
-  final strings = MaterialLocalizations.of(context);
-  final padding =
-      PopupMenuTheme.of(context).menuPadding ??
-      const EdgeInsets.symmetric(vertical: 8);
+  final bounds = BoxConstraints(minWidth: 112, maxWidth: maxWidth);
   return showFadingPopup<T>(
     context: context,
     builder: (ctx) {
@@ -210,45 +426,56 @@ Future<T?> showAppMenu<T>({
         delegate: _MenuPlacement(
           anchor,
           position,
+          bounds,
           media.viewPadding + media.viewInsets + const EdgeInsets.all(8),
         ),
-        child: themes.wrap(
-          Semantics(
-            role: SemanticsRole.menu,
-            scopesRoute: true,
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: strings.popupMenuLabel,
-            child: PopupSurface(
-              child: SingleChildScrollView(
-                padding: padding,
-                child: IntrinsicWidth(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: items,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: themes.wrap(AppMenuSurface(items: items)),
       );
     },
   );
 }
 
+class AppMenuSurface extends StatelessWidget {
+  const AppMenuSurface({required this.items, super.key});
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = MaterialLocalizations.of(context);
+    final padding =
+        PopupMenuTheme.of(context).menuPadding ??
+        const EdgeInsets.symmetric(vertical: 8);
+    return Semantics(
+      role: SemanticsRole.menu,
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: strings.popupMenuLabel,
+      child: PopupSurface(
+        child: SingleChildScrollView(
+          padding: padding,
+          child: IntrinsicWidth(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: items,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MenuPlacement extends SingleChildLayoutDelegate {
-  const _MenuPlacement(this.anchor, this.position, this.insets);
+  const _MenuPlacement(this.anchor, this.position, this.bounds, this.insets);
   final Rect anchor;
   final PopupMenuPosition position;
+  final BoxConstraints bounds;
   final EdgeInsets insets;
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints
-          .deflate(insets)
-          .loosen()
-          .enforce(const BoxConstraints(minWidth: 112, maxWidth: 280));
+      bounds.enforce(constraints.deflate(insets).loosen());
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -272,7 +499,10 @@ class _MenuPlacement extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_MenuPlacement old) =>
-      anchor != old.anchor || position != old.position || insets != old.insets;
+      bounds != old.bounds ||
+      anchor != old.anchor ||
+      position != old.position ||
+      insets != old.insets;
 }
 
 class AppMenuButton<T> extends StatelessWidget {
@@ -283,6 +513,7 @@ class AppMenuButton<T> extends StatelessWidget {
     this.enabled = true,
     this.position = PopupMenuPosition.over,
     this.offset = Offset.zero,
+    this.maxWidth = 280,
     this.icon,
     this.child,
     this.style,
@@ -293,6 +524,7 @@ class AppMenuButton<T> extends StatelessWidget {
   final bool enabled;
   final PopupMenuPosition position;
   final Offset offset;
+  final double maxWidth;
   final Widget? icon, child;
   final ButtonStyle? style;
   final String? tooltip;
@@ -305,6 +537,7 @@ class AppMenuButton<T> extends StatelessWidget {
         items: itemBuilder(context),
         position: position,
         offset: offset,
+        maxWidth: maxWidth,
       );
       if (context.mounted && result != null) onSelected?.call(result);
     }

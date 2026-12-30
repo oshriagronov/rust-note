@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../rendering/ink_path.dart';
@@ -179,7 +180,7 @@ class LassoOverlay extends StatelessWidget {
                   ),
                   child: handle == SelectionHandle.rotate
                       ? Icon(
-                          Icons.rotate_right,
+                          AppIcons.rotateCw,
                           size: 24,
                           color: dark ? Colors.white : Colors.black,
                           semanticLabel: rotateLabel,

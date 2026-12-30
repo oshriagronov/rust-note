@@ -7,6 +7,7 @@ import 'package:flutter/services.dart'
 import 'package:path_provider/path_provider.dart';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -16,6 +17,7 @@ import '../../platform/app_updates.dart';
 import '../../platform/document_import.dart';
 import '../../rendering/preview_cache.dart';
 import '../editor/editor_controller.dart';
+import '../editor/scribble_sensitivity.dart';
 import '../editor/editor_screen.dart';
 import '../editor/loading_page.dart';
 import 'library_dialogs.dart';
@@ -24,6 +26,7 @@ import 'editor_settings.dart';
 import 'library_sidebar.dart';
 import 'notebook_gallery.dart';
 import 'notebook_creation.dart';
+import 'notebook_dialog.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -229,14 +232,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final suggested = (_preferences?.editor ?? defaultEditor).noteTitle(
       context,
     );
-    final title = suggested.isEmpty ? defaultEditor.title : suggested;
+    final canvas = type == CreationAction.canvas;
+    final draft = await notebookDialog(
+      context,
+      initial: suggested.isEmpty ? defaultEditor.title : suggested,
+      canvas: canvas,
+    );
+    if (!mounted || draft == null) return;
     String? createdId;
     await _change((library) async {
-      final change = type == CreationAction.canvas
-          ? await library.createCanvas(title: title, folderId: folder?.id)
-          : folder == null
-          ? await library.create(title: title)
-          : await library.createInFolder(title: title, folderId: folder.id);
+      final change = await library.createStyled(
+        title: draft.title,
+        folderId: folder?.id,
+        infiniteCanvas: canvas,
+        cover: draft.cover,
+      );
       createdId = change.entry.id;
       if (mounted) {
         _search.clear();
@@ -617,6 +627,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ? await session.loadPage(pageId: remembered)
             : await session.loadSnapshot();
         if (!mounted || !route.isActive) return;
+        final sensitivity = await ScribbleSensitivity.load();
+        if (!mounted || !route.isActive) return;
         final hasSelectionClipboard = await session.hasSelectionClipboard();
         if (!mounted || !route.isActive) return;
         try {
@@ -633,6 +645,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final defaults = preferences.editor ?? defaultEditor;
         controller = EditorController(
           editorDefaults: defaults,
+          scribbleSensitivity: sensitivity,
           presets: preferences.presets,
           toolSelections: preferences.toolSelections,
           onToolPreferencesChanged: (selection, preset) {
@@ -925,7 +938,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: roundedPopupTheme(Theme.of(context)),
+    child: Builder(builder: _buildLibrary),
+  );
+
+  Widget _buildLibrary(BuildContext context) {
     final workspace = _workspace;
     final preferences = _preferences;
     final theme = Theme.of(context);
@@ -987,6 +1005,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     final sidebar = LibrarySidebar(
       notebookCounts: notebookCounts,
+      reserveCreateSpace:
+          showSidebar && Directionality.of(context) == TextDirection.rtl,
       folders: workspace.folders,
       filter: _filter,
       selectedFolder: _folder?.id,
@@ -1042,7 +1062,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return Scaffold(
       key: _scaffold,
       resizeToAvoidBottomInset: false,
-      backgroundColor: colors.surfaceContainerLow,
+      backgroundColor: colors.surface,
       floatingActionButtonLocation:
           Directionality.of(context) == TextDirection.rtl
           ? FloatingActionButtonLocation.startFloat
@@ -1065,7 +1085,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           'Close library navigation',
                           'סגירת ניווט בספרייה',
                         ),
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(AppIcons.x),
                         onPressed: () => _scaffold.currentState?.closeDrawer(),
                       ),
                     ),
@@ -1078,7 +1098,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         child: Row(
           children: [
             if (showSidebar) ...[
-              SizedBox(width: 256, child: sidebar),
+              SizedBox(width: 260, child: sidebar),
               const VerticalDivider(width: 1),
             ],
             Expanded(
@@ -1095,11 +1115,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             enabled: !_busy,
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
-                              hintText: _label(
-                                'Search notebooks, folders, and PDFs',
-                                'חיפוש מחברות, תיקיות וקובצי PDF',
-                              ),
-                              prefixIcon: const Icon(Icons.search),
+                              hintText: _label('Search', 'חיפוש'),
+                              prefixIcon: const Icon(AppIcons.search),
                               suffixIcon: _search.text.isEmpty
                                   ? null
                                   : IconButton(
@@ -1108,10 +1125,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                         'ניקוי החיפוש',
                                       ),
                                       onPressed: _busy ? null : _search.clear,
-                                      icon: const Icon(Icons.clear),
+                                      icon: const Icon(AppIcons.x),
                                     ),
                               filled: true,
-                              fillColor: colors.surfaceContainer,
+                              fillColor: colors.surfaceContainerLowest,
                               isDense: true,
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(24),
@@ -1126,18 +1143,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               AppMenuButton<NotebookSort>(
                                 tooltip: _label('Sort by', 'מיון לפי'),
                                 enabled: !_busy,
-                                icon: const Icon(Icons.sort),
+                                icon: const Icon(AppIcons.listFilter),
                                 onSelected: (sort) => _changePreferences(
                                   preferences.withChanges(sortBy: sort),
                                 ),
-                                itemBuilder: (_) => [
-                                  for (final sort in NotebookSort.values)
-                                    CheckedPopupMenuItem(
-                                      value: sort,
-                                      checked: sort == preferences.sortBy,
-                                      child: Text(sortLabel(context, sort)),
-                                    ),
-                                ],
+                                itemBuilder: (context) =>
+                                    choiceItems(context, preferences.sortBy, {
+                                      for (final sort in NotebookSort.values)
+                                        sort: sortLabel(context, sort),
+                                    }),
                               ),
                               IconButton(
                                 tooltip: preferences.ascending
@@ -1152,8 +1166,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                       ),
                                 icon: Icon(
                                   preferences.ascending
-                                      ? Icons.arrow_upward
-                                      : Icons.arrow_downward,
+                                      ? AppIcons.arrowUp
+                                      : AppIcons.arrowDown,
                                 ),
                               ),
 
@@ -1190,9 +1204,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                       flipX:
                                           Directionality.of(context) ==
                                           TextDirection.rtl,
-                                      child: const Icon(Icons.menu_open),
+                                      child: const Icon(
+                                        AppIcons.panelLeftClose,
+                                      ),
                                     )
-                                  : const Icon(Icons.menu),
+                                  : const Icon(AppIcons.menu),
                               onPressed: () {
                                 if (useDrawer) {
                                   _scaffold.currentState?.openDrawer();
@@ -1222,16 +1238,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 key: const ValueKey('library-location'),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                                style: theme.textTheme.headlineMedium,
                               ),
                             ),
                             const SizedBox(width: 10),
                             Text(
                               '${books.length + childFolders.length}',
                               key: const ValueKey('library-count'),
-                              style: theme.textTheme.titleMedium?.copyWith(
+                              style: theme.textTheme.labelSmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
                             ),

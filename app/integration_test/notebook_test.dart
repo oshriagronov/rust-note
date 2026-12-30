@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     hide XFile;
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
 import 'package:rust_note/bridge/generated/api.dart';
@@ -37,6 +38,7 @@ import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
 import 'package:rust_note/features/library/library_settings.dart';
+import 'package:rust_note/features/library/library_sidebar.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
@@ -945,7 +947,7 @@ void main() {
       await tester.pumpAndSettle();
       await _returnToLibrary(tester);
       await _tap(tester, find.byTooltip('Notebook options'));
-      expect(find.text('Rename notebook'), findsOneWidget);
+      expect(find.text('Rename'), findsOneWidget);
       expect(find.text('Export notebook backup'), findsNothing);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
@@ -1534,8 +1536,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await _launch(tester, _app(scratch));
     await _tap(tester, _enabledNewNotebook());
-    final pages = find.text('Create notebook');
-    final canvas = find.text('Infinite canvas');
+    final pages = find.text('Notebook');
+    final canvas = find.text('Canvas');
     expect(
       tester.getBottomRight(canvas).dy,
       lessThan(tester.getTopRight(pages).dy),
@@ -1546,6 +1548,7 @@ void main() {
     );
     final canvasTitle = defaultEditor.noteTitle(tester.element(canvas));
     await _tap(tester, canvas);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
     await _waitFor(tester, _canvas);
     _expectPageActions(tester, canvas: true);
     final controller = tester.widget<EditorScreen>(_editor).controller;
@@ -3206,7 +3209,7 @@ void main() {
       final selection = find.byKey(lassoSelectionKey);
       final delete = find.text('Delete');
       await _waitFor(tester, selection);
-      expect(find.byIcon(Icons.rotate_right), findsOneWidget);
+      expect(find.byIcon(AppIcons.rotateCw), findsOneWidget);
       for (final handle in SelectionHandle.values) {
         final widget = tester.widget<DecoratedBox>(
           find.byKey(ValueKey(handle)),
@@ -3626,7 +3629,7 @@ void main() {
       final ids = [for (var i = 0; i < 3; i++) editor.pageIdAt(i)];
       await _returnToLibrary(
         tester,
-        newNotebook: hebrew ? 'יצירת מחברת' : 'Create notebook',
+        newNotebook: hebrew ? 'הוספה או ייבוא' : 'Add or import',
       );
       await _unmount(tester);
 
@@ -3940,7 +3943,7 @@ void main() {
     expect(pageIds(), remaining);
     await _tap(tester, second);
     await _waitUntil(tester, () => editor.canReopen && editor.page.id == 5);
-    await _returnToLibrary(tester, newNotebook: 'יצירת מחברת');
+    await _returnToLibrary(tester, newNotebook: 'הוספה או ייבוא');
     await _unmount(tester);
 
     final check = await openLibraryIn(scratch.path);
@@ -4298,7 +4301,7 @@ void main() {
             box: mode == 'Box',
           );
           expect(selection, findsNothing);
-          expect(find.byIcon(Icons.rotate_right), findsNothing);
+          expect(find.byIcon(AppIcons.rotateCw), findsNothing);
         }
       }
 
@@ -5073,7 +5076,7 @@ void main() {
 
       await _tap(tester, find.byTooltip('Pen'));
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your photos'));
+      await _tap(tester, find.text('Photos'));
       expect(picker.sources, [ImageSource.gallery]);
       await _waitUntil(
         tester,
@@ -5245,7 +5248,7 @@ void main() {
 
       picker.selection = null;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your photos'));
+      await _tap(tester, find.text('Photos'));
       expect(picker.sources.last, ImageSource.gallery);
       expect(controller.committed.value, hasLength(101));
 
@@ -5255,11 +5258,11 @@ void main() {
       addTearDown(() => FileSelectorPlatform.instance = originalFiles);
       await _tap(tester, find.byTooltip('Add photo'));
       expect(find.text('Import PDF or PowerPoint'), findsNothing);
-      await _tap(tester, find.text('From your files'));
+      await _tap(tester, find.text('Files'));
       expect(controller.committed.value, hasLength(101));
       files.selection = photo;
       await _tap(tester, find.byTooltip('Add photo'));
-      await _tap(tester, find.text('From your files'));
+      await _tap(tester, find.text('Files'));
       await _waitUntil(
         tester,
         () =>
@@ -5331,9 +5334,18 @@ void main() {
     await _launch(tester, app);
     expect(find.text('No notebooks here yet'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.text('Rust Note'), findsNothing);
+    // Only the persistent landscape sidebar shows the app name.
+    final sidebar = find.byType(LibrarySidebar);
+    final brand = find.text('Rust Note');
+    if (sidebar.evaluate().isEmpty) {
+      expect(brand, findsNothing);
+    } else {
+      expect(brand, findsOneWidget);
+      expect(find.descendant(of: sidebar, matching: brand), findsOneWidget);
+    }
     await _tap(tester, _enabledNewNotebook());
-    await _tap(tester, find.text('Create notebook'));
+    await _tap(tester, find.text('Notebook'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
     await _waitFor(tester, _canvas);
     final first = tester.widget<EditorScreen>(_editor).controller;
     expect(first.infiniteCanvas, isFalse);
@@ -5458,13 +5470,13 @@ void main() {
     await _launch(tester, app);
     Future<void> remove() async {
       await _tap(tester, find.byTooltip('Notebook options'));
-      await _tap(tester, _menuItem('Delete notebook'));
+      await _tap(tester, _menuItem('Move to trash'));
       await _tap(tester, find.text('Delete'));
       await _waitFor(tester, _enabledNewNotebook());
     }
 
     await _tap(tester, find.byTooltip('Notebook options'));
-    await _tap(tester, _menuItem('Delete notebook'));
+    await _tap(tester, _menuItem('Move to trash'));
     expect(find.text('Delete “Physics”?'), findsOneWidget);
     await _tap(tester, find.text('Cancel'));
     expect(find.text('Physics'), findsOneWidget);
@@ -5604,10 +5616,7 @@ void main() {
         expect(find.text('Physics'), findsOneWidget);
       }
       await _tap(tester, row('All notebooks'));
-      final search = find.widgetWithText(
-        TextField,
-        'Search notebooks, folders, and PDFs',
-      );
+      final search = find.widgetWithText(TextField, 'Search');
       await tester.enterText(search, 'Discarded');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -5636,7 +5645,7 @@ void main() {
         tester.widget<EditorScreen>(_editor).controller.committed.value,
         hasLength(1),
       );
-      await _returnToLibrary(tester, newNotebook: 'יצירת מחברת');
+      await _returnToLibrary(tester, newNotebook: 'הוספה או ייבוא');
       final reopened = await openLibraryIn(scratch.path);
       expect((await reopened.recentlyDeleted()).single.id, trash.entry.id);
       expect((await reopened.workspace()).folders.map((item) => item.name), [
@@ -5671,10 +5680,7 @@ void main() {
       final app = _app(scratch);
       await _launch(tester, app);
 
-      final search = find.widgetWithText(
-        TextField,
-        'Search notebooks, folders, and PDFs',
-      );
+      final search = find.widgetWithText(TextField, 'Search');
       expect(search, findsOneWidget);
       expect(
         tester.getCenter(search).dx,
@@ -5756,7 +5762,7 @@ void main() {
       await _tap(tester, _menuItem('Add to favorites'));
       await _waitFor(tester, _enabledNewNotebook());
       await _tap(tester, find.byTooltip('Notebook options'));
-      await _tap(tester, _menuItem('Move notebook'));
+      await _tap(tester, _menuItem('Move to folder'));
       expect(find.text('Unfiled'), findsOneWidget);
       final picker = find.byType(Dialog);
       await _tap(
@@ -5816,10 +5822,7 @@ void main() {
       expect(_folderTile(tester, 'School').selected, isFalse);
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
-      expect(
-        find.widgetWithText(TextField, 'Search notebooks, folders, and PDFs'),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(TextField, 'Search'), findsOneWidget);
       expect(
         find.descendant(
           of: find.widgetWithText(ListTile, 'Science'),
@@ -5831,7 +5834,16 @@ void main() {
       expect(_folderTile(tester, 'Science').selected, isFalse);
       await _tap(tester, find.widgetWithText(ListTile, 'Science'));
       await _tap(tester, _enabledNewNotebook());
-      await _tap(tester, find.text('Create notebook'));
+      await _tap(tester, find.text('Notebook'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ),
+        'Fluid dynamics',
+      );
+      await _tap(tester, find.byTooltip('Waves'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
       await _waitFor(tester, _canvas);
       final folderTitle = tester
           .widget<EditorScreen>(_editor)
@@ -5839,6 +5851,7 @@ void main() {
           .page
           .title;
       await _returnToLibrary(tester);
+      expect(folderTitle, 'Fluid dynamics');
       await _waitFor(tester, find.text(folderTitle));
       expect(_folderTile(tester, 'Science').selected, isTrue);
       expect(find.text('Physics'), findsOneWidget);
@@ -5959,7 +5972,8 @@ void main() {
       expect(defaults.fontRgb, 0);
       expect(defaults.fontColors, [0x123456]);
       await _tap(tester, _enabledNewNotebook());
-      await _tap(tester, find.text('Create notebook'));
+      await _tap(tester, find.text('Notebook'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
       await _waitFor(tester, _canvas);
       final journal = tester.widget<EditorScreen>(_editor).controller;
       expect(journal.page.title, defaults.title);
@@ -6016,10 +6030,7 @@ void main() {
 
       binding.platformDispatcher.localesTestValue = const [Locale('he')];
       await tester.pumpAndSettle();
-      final rtlSearch = find.widgetWithText(
-        TextField,
-        'חיפוש מחברות, תיקיות וקובצי PDF',
-      );
+      final rtlSearch = find.widgetWithText(TextField, 'חיפוש');
       expect(
         Directionality.of(tester.element(_libraryLocation)),
         TextDirection.rtl,
@@ -6031,12 +6042,14 @@ void main() {
       tester.view.physicalSize = const Size(800, 1200);
       await tester.pumpAndSettle();
       expect(rtlSearch, findsOneWidget);
-      final addPosition = tester.getCenter(_enabledNewNotebook('יצירת מחברת'));
+      final addPosition = tester.getCenter(
+        _enabledNewNotebook('הוספה או ייבוא'),
+      );
       expect(addPosition.dx, greaterThan(600));
       expect(addPosition.dy, greaterThan(900));
-      await _tap(tester, _enabledNewNotebook('יצירת מחברת'));
-      final note = find.text('יצירת מחברת');
-      final canvasAction = find.text('קנבס אינסופי');
+      await _tap(tester, _enabledNewNotebook('הוספה או ייבוא'));
+      final note = find.text('מחברת');
+      final canvasAction = find.text('קנבס');
       expect(
         tester.getTopRight(note).dx,
         closeTo(tester.getTopRight(canvasAction).dx, 0.01),
@@ -6049,15 +6062,16 @@ void main() {
       await tester.tapAt(addPosition);
       await tester.pumpAndSettle();
       expect(note, findsNothing);
-      await _tap(tester, _enabledNewNotebook('יצירת מחברת'));
+      await _tap(tester, _enabledNewNotebook('הוספה או ייבוא'));
       await _tap(tester, canvasAction);
+      await _tap(tester, find.widgetWithText(FilledButton, 'יצירה'));
       await _waitFor(tester, _canvas);
       final board = tester.widget<EditorScreen>(_editor).controller;
       expect(board.infiniteCanvas, isTrue);
       expect(board.page.title, defaults.title);
       expect(board.paper, PagePaper.lined);
       expect(board.page.paperRgb, defaults.paperRgb);
-      await _returnToLibrary(tester, newNotebook: 'יצירת מחברת');
+      await _returnToLibrary(tester, newNotebook: 'הוספה או ייבוא');
       await _tap(tester, find.byTooltip('ניווט בספרייה'));
       expect(
         find.descendant(
@@ -6082,7 +6096,7 @@ void main() {
       await _waitUntil(tester, () => rtlController.canReopen);
       expect(rtlController.paper, PagePaper.denseGrid);
       expect(tester.takeException(), isNull);
-      await _returnToLibrary(tester, newNotebook: 'יצירת מחברת');
+      await _returnToLibrary(tester, newNotebook: 'הוספה או ייבוא');
       await _unmount(tester);
     },
   );
@@ -6187,7 +6201,7 @@ Finder _menuItem(String title) => find.ancestor(
 ListTile _folderTile(WidgetTester tester, String name) =>
     tester.widget<ListTile>(find.widgetWithText(ListTile, name));
 
-Finder _enabledNewNotebook([String title = 'Create notebook']) => find
+Finder _enabledNewNotebook([String title = 'Add or import']) => find
     .byWidgetPredicate(
       (widget) =>
           widget is FloatingActionButton &&
@@ -6198,12 +6212,12 @@ Finder _enabledNewNotebook([String title = 'Create notebook']) => find
 
 Future<void> _pickImport(WidgetTester tester) async {
   await _tap(tester, _enabledNewNotebook());
-  await _tap(tester, find.widgetWithText(ElevatedButton, 'Import'));
+  await _tap(tester, _menuItem('Import'));
 }
 
 Future<void> _returnToLibrary(
   WidgetTester tester, {
-  String newNotebook = 'Create notebook',
+  String newNotebook = 'Add or import',
 }) async {
   final back = MaterialLocalizations.of(tester.element(_editor))
       .backButtonTooltip;

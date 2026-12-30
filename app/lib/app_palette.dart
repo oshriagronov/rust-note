@@ -1,9 +1,12 @@
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'popup_menu.dart';
+import 'studio_theme.dart';
 
 enum AppPalette {
+  studio('Studio', 'סטודיו', null),
   monochrome('Monochrome', 'שחור ולבן', null),
   ocean('Ocean', 'אוקיינוס', 0xff00669e),
   indigo('Indigo', 'אינדיגו', 0xff4245ad),
@@ -22,13 +25,14 @@ enum AppPalette {
   final String hebrew;
   final int? seed;
 
-  // Avoid generating all twelve schemes again whenever Settings rebuilds.
+  // Avoid generating all schemes again whenever Settings rebuilds.
   static final _schemes = <(AppPalette, Brightness), ColorScheme>{};
 
   ColorScheme colors(Brightness brightness) =>
       _schemes.putIfAbsent((this, brightness), () => _buildColors(brightness));
 
   ColorScheme _buildColors(Brightness brightness) {
+    if (this == studio) return studioColors(brightness);
     final rgb = seed;
     if (rgb == null) return appColors(brightness);
     return ColorScheme.fromSeed(
@@ -38,13 +42,16 @@ enum AppPalette {
     ).copyWith(surfaceTint: Colors.transparent);
   }
 
-  ThemeData theme(Brightness brightness) =>
-      appTheme(colors(brightness), monochrome: this == monochrome);
+  ThemeData theme(Brightness brightness) => appTheme(
+    colors(brightness),
+    monochrome: this == monochrome,
+    studio: this == studio,
+  );
 
   static const _key = 'ui.palette';
   static Future<AppPalette> load() async {
     final saved = await SharedPreferencesAsync().getString(_key);
-    return values.firstWhere((p) => p.name == saved, orElse: () => monochrome);
+    return values.firstWhere((p) => p.name == saved, orElse: () => studio);
   }
 
   Future<void> save() => SharedPreferencesAsync().setString(_key, name);
@@ -144,7 +151,7 @@ class _PalettePickerState extends State<PalettePicker> {
     radius: 16,
     backgroundColor: colors.primary,
     child: selected
-        ? Icon(Icons.check, size: 20, color: colors.onPrimary)
+        ? Icon(AppIcons.check, size: 20, color: colors.onPrimary)
         : null,
   );
 }

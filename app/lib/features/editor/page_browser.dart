@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -310,7 +311,9 @@ class _PageBrowserState extends State<PageBrowser> {
                         ),
                 ),
                 selected: destination == index,
-                trailing: destination == index ? const Icon(Icons.check) : null,
+                trailing: destination == index
+                    ? const Icon(AppIcons.check)
+                    : null,
                 onTap: () => refresh(() => destination = index),
               ),
             ),
@@ -409,26 +412,46 @@ class _PageBrowserState extends State<PageBrowser> {
       child: AppMenuButton<PageAction>(
         tooltip: label('Page $number options', 'אפשרויות עמוד $number'),
         enabled: controller.canReopen,
-        icon: const Icon(Icons.more_vert_rounded),
+        icon: const Icon(AppIcons.ellipsisVertical),
         position: PopupMenuPosition.under,
         onSelected: (action) => _action(id, number, action),
+        maxWidth: compactMenuWidth,
         itemBuilder: (_) => [
-          popupAction(PageAction.add, label('Add page', 'הוספת עמוד')),
-          popupAction(PageAction.duplicate, label('Duplicate', 'שכפול')),
-          popupAction(
+          menuAction(
+            PageAction.add,
+            label('Add page', 'הוספת עמוד'),
+            MenuGlyph.addPage,
+          ),
+          menuAction(
+            PageAction.duplicate,
+            label('Duplicate', 'שכפול'),
+            MenuGlyph.duplicate,
+          ),
+          menuAction(
             PageAction.move,
             label('Move page', 'העברת עמוד'),
+            MenuGlyph.movePage,
+            opensPicker: true,
             enabled: controller.pageCount > 1,
           ),
-          popupAction(
+          menuAction(
             PageAction.setTemplate,
             label('Set template', 'הגדרת תבנית'),
+            MenuGlyph.template,
+            opensPicker: true,
           ),
-          popupAction(PageAction.clear, label('Clear page', 'ניקוי עמוד')),
-          popupDivider,
-          popupAction(
+          actionDivider,
+          menuAction(
+            PageAction.clear,
+            label('Clear page', 'ניקוי עמוד'),
+            MenuGlyph.clear,
+            destructive: true,
+          ),
+          menuAction(
             PageAction.delete,
             label('Delete', 'מחיקה'),
+            MenuGlyph.delete,
+            destructive: true,
             enabled: controller.pageCount > 1,
           ),
         ],
@@ -612,16 +635,14 @@ class _PageBrowserState extends State<PageBrowser> {
               _selecting
                   ? label('$count selected', 'נבחרו $count')
                   : label('Pages', 'עמודים'),
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+              style: theme.textTheme.headlineSmall,
             ),
             trailing: OverflowBar(
               children: [
                 if (!_selecting && canSelect)
                   IconButton(
                     tooltip: label('Select pages', 'בחירת עמודים'),
-                    icon: const Icon(Icons.checklist),
+                    icon: const Icon(AppIcons.listChecks),
                     onPressed: ready
                         ? () => setState(() => _selecting = true)
                         : null,
@@ -629,14 +650,14 @@ class _PageBrowserState extends State<PageBrowser> {
                 if (_selecting)
                   OutlinedButton.icon(
                     onPressed: canDelete ? _deleteSelected : null,
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const Icon(AppIcons.trash),
                     label: Text(label('Delete', 'מחיקה')),
                   ),
                 IconButton(
                   tooltip: _selecting
                       ? label('Cancel selection', 'ביטול בחירה')
                       : label('Close pages', 'סגירת עמודים'),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(AppIcons.x),
                   onPressed: ready
                       ? (_selecting ? _endSelection : widget.onClose)
                       : null,
@@ -650,7 +671,7 @@ class _PageBrowserState extends State<PageBrowser> {
           ),
           if (controller.pageError != null || controller.pageDurabilityWarning)
             ListTile(
-              leading: const Icon(Icons.info_outline),
+              leading: const Icon(AppIcons.info),
               title: Text(
                 controller.pageError?.toString() ??
                     label(
@@ -868,7 +889,7 @@ class _PageTileState extends State<PageTile>
                                     shape: BoxShape.circle,
                                   ),
                                   child: Icon(
-                                    Icons.check_circle,
+                                    AppIcons.circleCheck,
                                     color: colors.primary,
                                   ),
                                 ),
@@ -895,7 +916,7 @@ class _PageTileState extends State<PageTile>
               ExcludeSemantics(
                 child: Text(
                   '${widget.number}',
-                  style: TextStyle(
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: widget.current
                         ? colors.primary
                         : colors.onSurfaceVariant,

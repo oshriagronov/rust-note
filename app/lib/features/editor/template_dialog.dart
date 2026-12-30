@@ -1,3 +1,4 @@
+import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bridge/generated/api.dart';
@@ -50,9 +51,7 @@ class _TemplateDialogState extends State<TemplateDialog> {
                   Expanded(
                     child: Text(
                       label('Templates', 'תבניות'),
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: theme.textTheme.headlineSmall,
                     ),
                   ),
                   const CloseButton(),
@@ -76,9 +75,7 @@ class _TemplateDialogState extends State<TemplateDialog> {
                         child: Row(
                           children: [
                             Icon(
-                              widget.canvas
-                                  ? Icons.fit_screen_outlined
-                                  : Icons.copy_all_outlined,
+                              widget.canvas ? AppIcons.maximize : AppIcons.copy,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -222,7 +219,7 @@ class _TemplateDialogState extends State<TemplateDialog> {
                   children: [
                     if (active) ...[
                       Icon(
-                        Icons.check_rounded,
+                        AppIcons.check,
                         size: 18,
                         color: colors.onSecondaryContainer,
                       ),
