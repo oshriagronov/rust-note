@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../bridge/generated/api.dart';
 import '../../inline_choice.dart';
+import '../../app_palette.dart';
 import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
@@ -236,9 +237,15 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       AppearanceMode.dark => true,
       AppearanceMode.light => false,
     };
-    final colors = appColors(dark ? Brightness.dark : Brightness.light);
+    final palette = PaletteScope.of(context)?.value ?? AppPalette.monochrome;
+    final theme = palette.theme(dark ? Brightness.dark : Brightness.light);
+    final colors = theme.colorScheme;
     final ink = colors.primary;
-    final background = dark ? const Color(0xff111111) : const Color(0xfff5f5f5);
+    final background = palette != AppPalette.monochrome
+        ? colors.surfaceContainerLow
+        : dark
+        ? const Color(0xff111111)
+        : const Color(0xfff5f5f5);
     final subjects = {
       _Subject.appearance: (
         Icons.contrast_rounded,
@@ -265,7 +272,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         if (!popped && _section != null) setState(() => _section = null);
       },
       child: Theme(
-        data: appTheme(colors),
+        data: theme,
         child: Scaffold(
           backgroundColor: background,
           body: SafeArea(
@@ -555,6 +562,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
             ],
           ),
         ),
+        if (PaletteScope.of(context) != null) const PalettePicker(),
       ]),
       _group(label('Notebook view', 'תצוגת המחברת'), [
         InlineChoice<bool>(

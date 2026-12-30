@@ -41,7 +41,7 @@ class InlineChoice<T> extends StatelessWidget {
                       shape: const StadiumBorder(),
                       elevation: value == option.key ? 2 : 0,
                       color: value == option.key
-                          ? colors.onSurface
+                          ? colors.primary
                           : Colors.transparent,
                       child: InkWell(
                         customBorder: const StadiumBorder(),
@@ -68,7 +68,7 @@ class InlineChoice<T> extends StatelessWidget {
                               style: Theme.of(context).textTheme.labelLarge!
                                   .copyWith(
                                     color: value == option.key
-                                        ? colors.surface
+                                        ? colors.onPrimary
                                         : colors.onSurface,
                                   ),
                             ),

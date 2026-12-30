@@ -37,6 +37,7 @@ import 'package:rust_note/features/editor/writing_canvas.dart';
 import 'package:rust_note/features/library/folder_badge.dart';
 import 'package:rust_note/features/library/editor_settings.dart';
 import 'package:rust_note/features/library/library_settings.dart';
+import 'package:rust_note/features/library/library_sidebar.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/popup_menu.dart';
 import 'package:rust_note/platform/document_import.dart';
@@ -5332,7 +5333,15 @@ void main() {
     await _launch(tester, app);
     expect(find.text('No notebooks here yet'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.text('Rust Note'), findsNothing);
+    // Only the persistent landscape sidebar shows the app name.
+    final sidebar = find.byType(LibrarySidebar);
+    final brand = find.text('Rust Note');
+    if (sidebar.evaluate().isEmpty) {
+      expect(brand, findsNothing);
+    } else {
+      expect(brand, findsOneWidget);
+      expect(find.descendant(of: sidebar, matching: brand), findsOneWidget);
+    }
     await _tap(tester, _enabledNewNotebook());
     await _tap(tester, find.text('Create notebook'));
     await _tap(tester, find.widgetWithText(FilledButton, 'Create'));
