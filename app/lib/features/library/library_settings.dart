@@ -246,7 +246,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       ),
       _Subject.editor: (
         Icons.edit_note_rounded,
-        label('Note editor', 'עורך המחברות'),
+        label('Notebook editor', 'עורך המחברות'),
       ),
       _Subject.about: (Icons.info_outline_rounded, label('About', 'אודות')),
       _Subject.backup: (
@@ -556,7 +556,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           ),
         ),
       ]),
-      _group(label('Note view', 'תצוגת המחברת'), [
+      _group(label('Notebook view', 'תצוגת המחברת'), [
         InlineChoice<bool>(
           label: label('Notebook toolbar', 'סרגל המחברת'),
           value: d.toolbarAtTop,
@@ -582,13 +582,13 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           (d, v) => d.copyWith(keepDeviceAwake: v),
         ),
         _appearanceSwitch(
-          'Hide status bar in note view',
+          'Hide status bar in notebook view',
           'הסתרת שורת המצב בתצוגת המחברת',
           d.hideStatusBar,
           (d, v) => d.copyWith(hideStatusBar: v),
         ),
         _appearanceSwitch(
-          'Hide navigation bar in note view',
+          'Hide navigation bar in notebook view',
           'הסתרת סרגל הניווט בתצוגת המחברת',
           d.hideNavigationBar,
           (d, v) => d.copyWith(hideNavigationBar: v),
@@ -927,7 +927,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           title: Text(label('Export all as PDFs', 'ייצוא הכול כקובצי PDF')),
           subtitle: Text(
             label(
-              'Save one PDF per notebook in a ZIP file. PDFs cannot restore editable notes.',
+              'Save one PDF per notebook in a ZIP file. PDFs cannot restore editable notebooks.',
               'שמירת PDF לכל מחברת בקובץ ZIP אחד. אי אפשר לשחזר ממנו מחברות לעריכה.',
             ),
           ),

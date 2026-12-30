@@ -32,7 +32,7 @@ const writingSurfaceKey = ValueKey('writing-surface');
 
 enum _StylusHold { squeeze, barrel, hover, contact }
 
-// In the persisted order of Settings → Note editor → Gestures.
+// In the persisted order of Settings → Notebook editor → Gestures.
 enum _StylusAction { eraser, previous, undo, options, none }
 
 enum _LassoAction { copy, cut, delete, paste }
