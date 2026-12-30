@@ -2,8 +2,6 @@
 
 ## Current focus
 
-**In progress** · RN-277 reduce accidental erasure during cursive writing.
-
 **Ready** · RN-233 faster page duplication.
 
 ## Verification policy
@@ -16,7 +14,6 @@ Physical tablet testing and signed iPad installation are optional. Report S Pen 
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-277 | In progress | Reduce accidental Scribble to erase triggers when writing connected English letters over earlier handwriting. Show a draggable Low, Medium (default), High slider beneath the enabled switch. Retain the level after disabling and reopening. | Check dragging in English and Hebrew and verify each level accepts progressively more gestures. Check loops, connectors and uneven humps across existing ink at different sizes with the pen, fountain pen and pencil. Verify deliberate scrawls and waves still erase, including undo, misses and the disabled setting. Windows Flutter checks without the native hook reproduced a cursive e triggering the eraser on all three tools before the fix. Afterward 99 checks passed including editor and settings tests and a temporary replay of the RN-252 recognition paths. Analysis passed. The slider follow-up passed 113 Windows host checks without the native hook and Flutter analysis, including distinct gesture thresholds, English and Hebrew dragging and restoring the stored level with in-memory preferences. Native history and tablet verification pending. |
 | RN-242 | Ready | Record lectures, meetings, and ideas from the notebook editor while continuing to write. Store recordings with the notebook for offline playback. Let users rename and trim recordings and adjust playback speed. [Interaction details](#rn-242-notebook-audio) | On Android tablets and iPad, record while writing, then verify that both the ink and recording survive reopening offline. Check playback, seeking, skip controls, speed changes, renaming, trimming, and cancellation of edits. Verify that microphone denial or recording interruption leaves writing and existing recordings usable. Exercise the controls in portrait, landscape, and Hebrew RTL. |
 
 ## UI
@@ -83,6 +80,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-277 | Done | Reduce accidental Scribble to erase triggers when writing connected English letters over earlier handwriting. Show a draggable Low, Medium (default), High slider beneath the enabled switch. Retain the level after disabling and reopening. | Check dragging in English and Hebrew and verify each level accepts progressively more gestures. Check loops, connectors and uneven humps across existing ink at different sizes with the pen, fountain pen and pencil. Verify deliberate scrawls and waves still erase, including undo, misses and the disabled setting. Windows Flutter checks without the native hook reproduced a cursive e triggering the eraser on all three tools before the fix. Afterward 99 checks passed including editor and settings tests and a temporary replay of the RN-252 recognition paths. Analysis passed. The slider follow-up passed 113 Windows host checks without the native hook and Flutter analysis, including distinct gesture thresholds, English and Hebrew dragging and restoring the stored level with in-memory preferences. See [verification](#rn-277-scribble-sensitivity). |
 | RN-271 | Done | Keep highlighter strokes visible over dense ink. Highlights are painted behind all other ink so handwriting keeps its color. On an area filled with black pen, a new highlight disappears behind the ink once drawn. Choose a layering or blending rule that shows it there without dulling highlighted handwriting. Builds on RN-238. | Fill an area with black pen, highlight across it, and verify that the highlight stays visible after lifting the pen, after reopening, in page thumbnails and in PDF export. Verify that highlighting ordinary handwriting, in either drawing order, still preserves the ink color. Check light and dark paper, colored ink, imported pages, undo and redo, and existing notebooks; add regression coverage. |
 | RN-253 | Done | Recognize hand-drawn mathematical square root symbols and straighten and refine them using the existing hold-to-shape correction approach. Level the top bar horizontally and omit the entry hook. Builds on RN-205. | On the Android tablet emulator and iPad simulator, correct square root symbols at different sizes and orientations, including with nearby mathematical handwriting. Verify the symbol remains recognizable, retains the writing style, and ordinary handwriting and existing shape corrections remain unaffected. Check undo and redo, reopening, backup and restore, and PDF export; add regression coverage. Windows development checks passed in a Flutter copy without the native hook. The 117 shape and editor tests covered rotated and reversed radicals and handwriting rejection. Additional editor checks verified dotted and dashed previews and saved stroke style. Flutter analysis passed. See [verification](#rn-253-square-root-correction). |
 | RN-234 | Done | Replace the text-entry dialog with direct editing on the page at the user's chosen location, inspired by Notability. Show a bottom formatting toolbar while editing, with controls for text size, alignment, bold, italic, underline and text color. Support editing existing text in place, including switching between Auto Ink and manual colors. Drag any of the four edges to resize without scaling the type. | On the Android tablet emulator and iPad simulator, create and edit text directly on the page and use the bottom toolbar with the keyboard visible. Verify size, alignment, bold, italic, underline, text color and Auto Ink, mixed Hebrew and English, cursor and selection, zoom, portrait and landscape. Check undo and redo, reopening, backup and restore, PDF export, and existing notebooks with text; add regression coverage. |
@@ -202,6 +200,11 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 - The contributor approved the APK built from b610489 on the Samsung Galaxy Tab S10 Lite and Redmi Pad 2 Pro. The palette is stored separately from notebook data. Ink, paper and PDF export code are unchanged. The host suite covers PDF regressions, but no separate per-palette export comparison was performed.
 - [Linux host acceptance](https://github.com/oshriagronov/rust-note/actions/runs/52713113624) passed on that commit with Rust formatting, Clippy, locked workspace tests, Dart formatting, Flutter analysis and the Flutter host suite. Both optional simulations were skipped. Physical iPad behavior was not verified.
+
+### RN-277 scribble sensitivity
+
+- The contributor approved the APK built from 8e330e8 on the Samsung Galaxy Tab S10 Lite. Low retains the stronger cursive protection, Medium is the default and High restores the original recognition behavior.
+- [Linux host acceptance](https://github.com/oshriagronov/rust-note/actions/runs/52720082573) passed on that commit with Rust formatting, Clippy, locked workspace tests, Dart formatting, Flutter analysis and the Flutter host suite. Both optional simulations were skipped. Physical iPad behavior was not verified.
 
 ### RN-271 highlights over dense pen
 
