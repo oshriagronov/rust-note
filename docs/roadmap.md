@@ -2,9 +2,9 @@
 
 ## Current focus
 
-**In progress** · RN-279 selection menus and tool-independent Paste, RN-269 full-course notebook capacity and edit-history limits.
+**In progress** · RN-269 full-course notebook capacity and edit-history limits.
 
-**Done** · RN-233 faster page duplication.
+**Done** · RN-279 selection menus and tool-independent Paste.
 
 ## Verification policy
 
@@ -24,7 +24,6 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
-| RN-279 | In progress | Redesign the lasso action menu and standalone Paste menu. Use rounded corners for both menus. Tap a selection once with a finger or stylus for actions. Tap open paper once with one finger to offer Paste with any tool after Copy or Cut. | Verify Copy, Cut and Delete on mixed selections, Paste at the tap without switching tools, empty clipboard, single taps, navigation, finger drawing, Text, RTL and edge placement. |
 | RN-274 | Ready | Open a menu with **Copy**, **Cut** and **Duplicate** when pressing and holding an object on the page with a finger, whatever tool is selected. Objects are single handwriting strokes, shapes, text boxes and images. To act on a whole word or several objects, select them with the lasso, then press and hold the selection. Today these actions need the lasso, which has no Duplicate. The pen never opens this menu, so holding it still corrects shapes. Reuse the lasso's selection and the shared menu style. | Press and hold each kind of object with a finger and verify that it is highlighted and that each action works, with one undo step each. Lasso a word and several mixed objects, hold the selection with a finger, and verify that each action applies to all of it. Verify that a pen hold never opens the menu, and that scrolling, pinch zoom, palm contact and finger drawing neither open it by accident nor leave stray marks. Check overlapping objects, zoomed pages, infinite canvases, imported pages, reopening and Hebrew RTL; add regression coverage. |
 
 ## Performance
@@ -46,10 +45,6 @@ Automated checks and builds, device packaging, signing, installation, and releas
 | RN-265 | In progress | Prepare Google Play distribution alongside RN-229 GitHub releases. Restrict RN-245 updates to direct Android APKs. | Verify a signed ARM64 AAB, target API, 16 KB compatibility and merged permissions. On Android via ADB and on iPad verify About and startup skip updates for Play and Apple, and direct APK updates still work. Verify internal-track upgrades preserve notebooks before rollout. |
 
 ## Active task details
-
-### RN-279 selection and Paste menus
-
-Flutter formatting, analysis and the focused editor widget suite passed on the host. Widget tests check an empty clipboard, rounded single-tap Paste with all eight tools while finger drawing is enabled, finger and stylus selection actions and continued highlighter drawing on stylus drag. The integration scenario now keeps Highlighter selected through photo copy and paste. Android, iPad and physical device checks are pending, including visual review in both languages.
 
 ### RN-265 Google Play readiness
 
@@ -146,6 +141,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-279 | Done | Redesign the lasso action menu and standalone Paste menu. Use rounded corners for both menus. Tap a selection once with a finger or stylus for actions. Tap open paper once with one finger to offer Paste with any tool after Copy or Cut. | Verify Copy, Cut and Delete on mixed selections, Paste at the tap without switching tools, empty clipboard, single taps, navigation, finger drawing, Text, RTL and edge placement. [Checks](#rn-279-selection-and-paste-menus) |
 | RN-270 | Done | Use the same term for the same thing across the UI. The library shows **Create Note** beside **New notebook**, and settings mix **Note editor**, **Note view** and **Notebook toolbar**. Use **notebook** throughout, as in **Create notebook**, then settle other mixed terms such as **New folder** and **Insert folder**. Keep a short list of agreed English and Hebrew terms for future work. | Review every label, menu, dialog, message, tooltip and accessibility label in English and Hebrew against the agreed terms. Verify that no notebook is called a note, that longer labels fit in portrait and landscape, and that the `.note` file type and existing notebook titles are unchanged. Update tests that match the old text. The terminology table is in docs/architecture.md. Windows Flutter checks without the native hook passed for 118 existing tests and two additional English and Hebrew creation menu tests in portrait and landscape. Analysis passed for the changed Dart files. See [verification](#rn-270-notebook-terminology). |
 | RN-272 | Done | Let users choose from 10–15 color themes in Settings. Each theme is a set of colors that go together for backgrounds, controls, text and selected states, with light and dark versions. Keep the current monochrome look from RN-217 as the default. Themes change the app's colors and leave ink, paper and imported pages as they are. | Switch between all themes and verify the library, settings, editor, dialogs and menus update without a restart and that the choice survives reopening. Verify readable text, visible controls and clear selected states in the light and dark version of every theme, in portrait, landscape and Hebrew RTL. Verify that saved ink, paper colors and PDF export are unchanged. Windows development checks passed in a Flutter copy without the native hook. Twenty focused tests and analysis covered palette contrast, switching in English and Hebrew, rotation and restart with in-memory preferences. See [verification](#rn-272-application-color-themes). |
 | RN-275 | Done | Use a shared inline segmented toggle for **Side / Top** in Appearance and **Grid / List** in the library header. | Show both labels at the trailing edge of the row on a compact rounded track. A raised, contrasting pill marks the selected value. Tap either side to apply it immediately. Preserve saved choices and announce the selected value to screen readers. Keep on/off switches, action menus and choices with three or more values unchanged. Verify light and dark themes, large text and Hebrew RTL. [Host checks](#rn-275-inline-choices). |
@@ -198,6 +194,10 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-279 selection and Paste menus
+
+Rust and Dart formatting, Clippy, Flutter analysis, the Rust workspace tests and the full Flutter host suite passed. Widget tests check an empty clipboard, rounded single-tap Paste with all eight tools while finger drawing is enabled, finger and stylus selection actions and continued highlighter drawing on stylus drag. The integration scenario now keeps Highlighter selected through photo copy and paste. Android emulator, iPad simulator and physical device checks were skipped. Tablet visual review in both languages remains unverified.
 
 ### RN-233 faster page duplication
 
