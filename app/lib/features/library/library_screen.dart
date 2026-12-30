@@ -1139,14 +1139,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 onSelected: (sort) => _changePreferences(
                                   preferences.withChanges(sortBy: sort),
                                 ),
-                                itemBuilder: (_) => [
-                                  for (final sort in NotebookSort.values)
-                                    CheckedPopupMenuItem(
-                                      value: sort,
-                                      checked: sort == preferences.sortBy,
-                                      child: Text(sortLabel(context, sort)),
-                                    ),
-                                ],
+                                itemBuilder: (context) =>
+                                    choiceItems(context, preferences.sortBy, {
+                                      for (final sort in NotebookSort.values)
+                                        sort: sortLabel(context, sort),
+                                    }),
                               ),
                               IconButton(
                                 tooltip: preferences.ascending

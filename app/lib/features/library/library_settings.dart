@@ -13,6 +13,7 @@ import '../../popup_menu.dart';
 import '../../platform/app_updates.dart';
 import '../../platform/file_share.dart';
 import 'editor_settings.dart';
+import 'settings_group.dart';
 
 String libraryLabel(BuildContext context, String english, String hebrew) =>
     Localizations.localeOf(context).languageCode == 'he' ? hebrew : english;
@@ -476,33 +477,6 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     );
   }
 
-  Widget _group(String title, List<Widget> rows) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-        child: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-        ),
-      ),
-      Material(
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (final (index, row) in rows.indexed) ...[
-              if (index > 0)
-                const Divider(height: 1, indent: 16, endIndent: 16),
-              row,
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 26),
-    ],
-  );
-
   Widget _appearanceSwitch(
     String en,
     String he,
@@ -523,7 +497,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
   List<Widget> _appearance() {
     final d = _preferences.editor ?? defaultEditor;
     return [
-      _group(label('Theme', 'ערכת נושא'), [
+      SettingsGroup(label('Theme', 'ערכת נושא'), [
         Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -548,7 +522,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         ),
         if (PaletteScope.of(context) != null) const PalettePicker(),
       ]),
-      _group(label('Notebook view', 'תצוגת המחברת'), [
+      SettingsGroup(label('Notebook view', 'תצוגת המחברת'), [
         InlineChoice<bool>(
           label: label('Notebook toolbar', 'סרגל המחברת'),
           value: d.toolbarAtTop,
@@ -613,11 +587,11 @@ class _LibrarySettingsState extends State<LibrarySettings> {
       onTap: () => setState(() => _section = section),
     );
     return [
-      _group(label('Document defaults', 'ברירות מחדל למסמכים'), [
+      SettingsGroup(label('Document defaults', 'ברירות מחדל למסמכים'), [
         link(EditorSection.template, value: paperName(defaults.paper, label)),
         link(EditorSection.title, value: defaults.noteTitle(context)),
       ]),
-      _group(label('More options', 'אפשרויות נוספות'), [
+      SettingsGroup(label('More options', 'אפשרויות נוספות'), [
         link(EditorSection.typing),
         link(EditorSection.handwriting),
         link(EditorSection.gestures),
@@ -755,7 +729,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
     }
   }
 
-  Widget _updates() => _group(label('Updates', 'עדכונים'), [
+  Widget _updates() => SettingsGroup(label('Updates', 'עדכונים'), [
     FutureBuilder<bool>(
       future: _automaticPreference,
       builder: (context, snapshot) => SwitchListTile(
@@ -884,7 +858,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   List<Widget> _backup() => [
     if (_busy) const LinearProgressIndicator(),
-    _group(label('Editable backup', 'גיבוי לעריכה'), [
+    SettingsGroup(label('Editable backup', 'גיבוי לעריכה'), [
       Builder(
         builder: (tile) => ListTile(
           leading: const Icon(AppIcons.download),
@@ -912,7 +886,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
         onTap: _busy || _saving ? null : _restoreLibrary,
       ),
     ]),
-    _group(label('PDF export', 'ייצוא PDF'), [
+    SettingsGroup(label('PDF export', 'ייצוא PDF'), [
       Builder(
         builder: (tile) => ListTile(
           leading: const Icon(AppIcons.fileText),
@@ -933,7 +907,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   List<Widget> _about() => [
     if (supportsAppUpdates) _updates(),
-    _group('Rust Note', [
+    SettingsGroup('Rust Note', [
       ListTile(
         title: Text(
           label(
@@ -1009,7 +983,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
           ),
         );
       }
-      return _group(label('Notebooks', 'מחברות'), [
+      return SettingsGroup(label('Notebooks', 'מחברות'), [
         for (final book in books)
           ListTile(
             key: ValueKey(book.id),

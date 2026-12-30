@@ -217,6 +217,68 @@ PopupMenuItem<T> popupAction<T>(T value, String title, {bool enabled = true}) =>
       child: Text(title),
     );
 
+/// Single-choice lists share the same rows, including icon-only sort menus.
+List<PopupMenuItem<T>> choiceItems<T>(
+  BuildContext context,
+  T value,
+  Map<T, String> options,
+) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  return [
+    for (final entry in options.entries)
+      PopupMenuItem<T>(
+        value: entry.key,
+        height: popupRowHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Semantics(
+          selected: entry.key == value,
+          inMutuallyExclusiveGroup: true,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: entry.key == value
+                  ? colors.secondaryContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 184, minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.value,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: entry.key == value
+                            ? colors.onSecondaryContainer
+                            : colors.onSurface,
+                        fontWeight: entry.key == value
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox.square(
+                    dimension: 20,
+                    child: entry.key == value
+                        ? Icon(
+                            AppIcons.check,
+                            size: 20,
+                            color: colors.onSecondaryContainer,
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+  ];
+}
+
 class PopupChoice<T> extends StatelessWidget {
   const PopupChoice({
     super.key,
@@ -224,37 +286,61 @@ class PopupChoice<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.expanded = false,
-    this.icon = const Icon(AppIcons.chevronDown),
   });
   final T value;
   final Map<T, String> options;
   final ValueChanged<T>? onChanged;
   final bool expanded;
-  final Widget icon;
 
   @override
   Widget build(BuildContext context) {
-    final text = Text(options[value]!, overflow: TextOverflow.ellipsis);
-    return AppMenuButton<T>(
-      enabled: onChanged != null,
-      onSelected: onChanged,
-      position: PopupMenuPosition.under,
-      itemBuilder: (_) => [
-        for (final entry in options.entries)
-          CheckedPopupMenuItem<T>(
-            value: entry.key,
-            checked: entry.key == value,
-            child: Text(entry.value),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final text = Text(
+      options[value]!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelLarge?.copyWith(
+        color: onChanged == null ? theme.disabledColor : colors.onSurface,
+      ),
+    );
+    return Theme(
+      data: roundedPopupTheme(theme),
+      child: AppMenuButton<T>(
+        enabled: onChanged != null,
+        onSelected: onChanged,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 4),
+        itemBuilder: (context) => choiceItems(context, value, options),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 10, 6),
+              child: Row(
+                mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+                children: [
+                  if (expanded)
+                    Expanded(child: text)
+                  else
+                    Flexible(child: text),
+                  const SizedBox(width: 10),
+                  Icon(
+                    AppIcons.chevronDown,
+                    size: 17,
+                    color: onChanged == null
+                        ? theme.disabledColor
+                        : colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
           ),
-      ],
-      child: SizedBox(
-        height: expanded ? 24 : 48,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (expanded) Expanded(child: text) else Flexible(child: text),
-            icon,
-          ],
         ),
       ),
     );

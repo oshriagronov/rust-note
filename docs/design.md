@@ -115,7 +115,7 @@ Use [popup_menu.dart](../app/lib/popup_menu.dart) for the theme, anchoring, layo
 | Interaction | Shared control |
 | --- | --- |
 | Button menu or anchored long press | `AppMenuButton` or `showAppMenu` |
-| Settings choice | `PopupChoice` where applicable, with the current selection visible |
+| Single-choice dropdown | `PopupChoice` for a value field, or `choiceItems` for an icon trigger such as Sort by |
 | Library and Settings dialogs including rename, deletion, folder editing, destinations and custom colors | `showAppDialog` |
 | Non-tool editor dialogs including Pages, Templates, page actions and Share | `showAppDialog` |
 | Custom panel | `showFadingPopup` and `PopupSurface` for the shared frame |
@@ -123,6 +123,7 @@ Use [popup_menu.dart](../app/lib/popup_menu.dart) for the theme, anchoring, layo
 
 - Fade the entire panel at its final size in **160 ms**. Use `popupDuration` for zero duration with reduced motion. Avoid unfolding, scaling and staggered rows. Keep the menu on screen and mirror alignment in Hebrew.
 - **Shared panels.** Use `roundedPopupTheme` for a 22 radius, a 0.8 outline at 12% foreground, elevation 8 and a soft shadow. Follow the selected palette. Use 9 vertical menu padding. Preserve check marks in sort and settings choices.
+- **Choice lists.** Show the value and a small down chevron on a rounded tonal field with a 48-pixel minimum tap target. Use the same list for notebook date and time, template size and orientation, line spacing, text size in Settings and on the page, and library sorting. Highlight only the selected row with a rounded tint, semibold label and trailing check. Mirror the check in Hebrew. Let long options wrap.
 - **Action rows.** Use `menuAction` with [22-pixel outline icons](../app/lib/menu_action_icon.dart), a 15 gap, regular 18 labels, 24 horizontal padding and at least 52 height. Cap notebook, page and photo menus at 340 and folder menus at 420. Mirror the trailing chevron for a destination picker. Use `actionDivider` before destructive actions and the error color for both icon and label. Show only working actions and shortcuts.
 - **Notebook menu.** Order **Rename**, **Move to folder**, **Add to favorites** or **Remove from favorites**, then **Move to trash** below the divider. Keep the confirmation and recovery through Recently deleted.
 - **Folder long press.** Group **Create folder**, then **Edit**, **Rename** and **Move folder**, then **Delete** alone. Keep both dividers and the named confirmation.
@@ -145,7 +146,7 @@ Use [LibraryScreen](../app/lib/features/library/library_screen.dart), [LibrarySi
 
 ## Settings and defaults
 
-Follow [LibrarySettings](../app/lib/features/library/library_settings.dart) and [EditorSettings](../app/lib/features/library/editor_settings.dart). Keep the selected subject visible alongside its content. Use a leading subject list, rounded groups and a content width up to 760. Use 15 for subject labels, regular when inactive and semibold when selected.
+Follow [LibrarySettings](../app/lib/features/library/library_settings.dart) and [EditorSettings](../app/lib/features/library/editor_settings.dart). Keep the selected subject visible alongside its content. Use a leading subject list, [rounded groups](../app/lib/features/library/settings_group.dart) with inset dividers and a content width up to 760. Group the title field with its date and time choices. Show the live example below. Use 15 for subject labels, regular when inactive and semibold when selected.
 
 - Keep Appearance, Notebook editor, About, Backup and restore, and Recently deleted in order. Preserve the saved page-control side when changing appearance or placement. Keep the writing-hand selector out of Settings.
 - Group Template and Notebook title under Document defaults. Group Typing, Handwriting & drawing and Gestures under More options. Autosave settings, show the previous saved state on failure and offer retry.

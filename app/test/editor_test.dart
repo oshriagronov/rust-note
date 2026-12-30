@@ -83,7 +83,7 @@ void registerTextSizeTests() {
       Future<void> choose(int index) async {
         await tester.tap(find.byType(TextSizeChoice));
         await tester.pumpAndSettle();
-        final rows = find.byType(CheckedPopupMenuItem<NoteTextSize>);
+        final rows = find.byType(PopupMenuItem<NoteTextSize>);
         expect(rows, findsNWidgets(4));
         for (final (i, name) in names.indexed) {
           expect(
