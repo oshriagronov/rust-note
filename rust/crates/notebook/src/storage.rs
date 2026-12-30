@@ -1018,6 +1018,7 @@ pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
                 format_version: legacy.format_version,
                 notebook_id: legacy.notebook_id,
                 title: legacy.title,
+                cover: None,
                 created_ms: unix_ms(metadata.created().or_else(|_| metadata.modified())?),
                 infinite_canvas: false,
                 pages: vec![legacy.page],
@@ -1040,7 +1041,11 @@ struct LegacyManifest {
 }
 
 fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
-    if manifest.notebook_id.is_empty()
+    if manifest
+        .cover
+        .as_ref()
+        .is_some_and(|cover| manifest.format_version != FORMAT_VERSION || !cover.valid())
+        || manifest.notebook_id.is_empty()
         || manifest.notebook_id.len() > 128
         || manifest.title.trim().is_empty()
         || manifest.title.len() > 1024

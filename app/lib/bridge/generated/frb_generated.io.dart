@@ -105,6 +105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_box_autoadd_local_preferences(dynamic raw);
 
   @protected
+  NotebookCover dco_decode_box_autoadd_notebook_cover(dynamic raw);
+
+  @protected
   PageArtworkUpdate dco_decode_box_autoadd_page_artwork_update(dynamic raw);
 
   @protected
@@ -242,6 +245,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences dco_decode_local_preferences(dynamic raw);
 
   @protected
+  NotebookCover dco_decode_notebook_cover(dynamic raw);
+
+  @protected
   NotebookSort dco_decode_notebook_sort(dynamic raw);
 
   @protected
@@ -273,6 +279,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FontFormat? dco_decode_opt_box_autoadd_font_format(dynamic raw);
+
+  @protected
+  NotebookCover? dco_decode_opt_box_autoadd_notebook_cover(dynamic raw);
 
   @protected
   PageArtworkUpdate? dco_decode_opt_box_autoadd_page_artwork_update(
@@ -479,6 +488,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NotebookCover sse_decode_box_autoadd_notebook_cover(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PageArtworkUpdate sse_decode_box_autoadd_page_artwork_update(
     SseDeserializer deserializer,
   );
@@ -642,6 +656,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LocalPreferences sse_decode_local_preferences(SseDeserializer deserializer);
 
   @protected
+  NotebookCover sse_decode_notebook_cover(SseDeserializer deserializer);
+
+  @protected
   NotebookSort sse_decode_notebook_sort(SseDeserializer deserializer);
 
   @protected
@@ -681,6 +698,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FontFormat? sse_decode_opt_box_autoadd_font_format(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NotebookCover? sse_decode_opt_box_autoadd_notebook_cover(
     SseDeserializer deserializer,
   );
 
@@ -927,6 +949,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_notebook_cover(
+    NotebookCover self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_page_artwork_update(
     PageArtworkUpdate self,
     SseSerializer serializer,
@@ -1155,6 +1183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_notebook_cover(NotebookCover self, SseSerializer serializer);
+
+  @protected
   void sse_encode_notebook_sort(NotebookSort self, SseSerializer serializer);
 
   @protected
@@ -1202,6 +1233,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_font_format(
     FontFormat? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_notebook_cover(
+    NotebookCover? self,
     SseSerializer serializer,
   );
 

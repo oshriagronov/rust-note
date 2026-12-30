@@ -8,6 +8,7 @@ import '../../popup_menu.dart';
 import '../../rendering/deferred_preview.dart';
 import '../../rendering/page_thumbnail.dart';
 import 'folder_badge.dart';
+import 'notebook_cover.dart';
 import 'library_settings.dart';
 
 enum NotebookAction { favorite, move, rename, delete }
@@ -362,8 +363,19 @@ class _NotebookTile extends StatelessWidget {
       ],
     );
     final preview = DeferredPreview(
-      builder: (_) =>
-          _Preview(thumbnail: thumbnail(), infiniteCanvas: book.infiniteCanvas),
+      builder: (_) {
+        final cover = book.cover;
+        if (cover != null && (cover.pattern != 0 || cover.photo != null)) {
+          return NotebookCoverView(cover: cover);
+        }
+        final page = _Preview(
+          thumbnail: thumbnail(),
+          infiniteCanvas: book.infiniteCanvas,
+        );
+        return cover == null
+            ? page
+            : NotebookCoverView(cover: cover, page: page);
+      },
     );
     return Card(
       margin: EdgeInsets.zero,
