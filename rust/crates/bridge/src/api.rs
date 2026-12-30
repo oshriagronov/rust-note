@@ -413,8 +413,13 @@ pub struct StrokeUpdate {
 }
 
 pub fn open_library(application_support: String) -> Result<NotebookLibrary> {
+    let library = Library::open(application_support)?;
+    // RN-269 test build only. A failure must not keep the library closed.
+    if cfg!(target_os = "ios") {
+        library.add_test_notebooks().ok();
+    }
     Ok(NotebookLibrary {
-        library: Library::open(application_support)?,
+        library,
         clipboard: Arc::default(),
     })
 }
