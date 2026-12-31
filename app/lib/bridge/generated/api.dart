@@ -161,6 +161,10 @@ abstract class NotebookSession implements RustOpaqueInterface {
     required List<int> ids,
   });
 
+  /// Paint a page with its longest side at `edge` pixels. Only reading the
+  /// page holds the notebook, so writing and other drafts can go on.
+  Future<PageDraft> draftPage({required int pageId, required int edge});
+
   Future<EditorUpdate> editHistory({
     required int pageId,
     required PageEdit command,
@@ -817,6 +821,31 @@ class PageDimensions {
           runtimeType == other.runtimeType &&
           width == other.width &&
           height == other.height;
+}
+
+/// A small opaque picture of a page.
+class PageDraft {
+  final int width;
+  final int height;
+  final Uint8List rgba;
+
+  const PageDraft({
+    required this.width,
+    required this.height,
+    required this.rgba,
+  });
+
+  @override
+  int get hashCode => width.hashCode ^ height.hashCode ^ rgba.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PageDraft &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          rgba == other.rgba;
 }
 
 enum PageEdit { undo, redo }

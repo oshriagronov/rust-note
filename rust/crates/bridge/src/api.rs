@@ -229,6 +229,13 @@ pub struct PagePreview {
     pub strokes: Vec<RenderedStroke>,
 }
 
+/// A small opaque picture of a page.
+pub struct PageDraft {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 pub struct AddedPage {
     pub page: PageSnapshot,
     pub durable: bool,
@@ -767,6 +774,19 @@ impl NotebookSession {
             height,
             paper,
             strokes: geometry.into_iter().map(render).collect(),
+        })
+    }
+
+    /// Paint a page with its longest side at `edge` pixels. Only reading the
+    /// page holds the notebook, so writing and other drafts can go on.
+    pub fn draft_page(&self, page_id: u32, edge: u32) -> Result<PageDraft> {
+        let copy = self.lock()?.peek_page(page_id)?;
+        let draft = notebook::draft::paint(&copy, edge.clamp(1, 1024))
+            .ok_or_else(|| anyhow!("The page could not be painted."))?;
+        Ok(PageDraft {
+            width: draft.width,
+            height: draft.height,
+            rgba: draft.rgba,
         })
     }
 

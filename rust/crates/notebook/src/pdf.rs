@@ -194,7 +194,7 @@ struct PaintedPage {
     has_text: bool,
 }
 
-fn page_ink<'a>(view: &'a PageView, page: &Page) -> (Vec<&'a Stroke>, u32) {
+pub(crate) fn page_ink<'a>(view: &'a PageView, page: &Page) -> (Vec<&'a Stroke>, u32) {
     let strokes: Vec<_> = view.visible_strokes().collect();
     let auto_rgb = if strokes.iter().any(|s| s.is_document_page(page)) {
         0
@@ -249,7 +249,7 @@ fn sample_coverage(
     }
 }
 
-fn ink_rgb(rgb: u32, auto_rgb: u32) -> u32 {
+pub(crate) fn ink_rgb(rgb: u32, auto_rgb: u32) -> u32 {
     if rgb == crate::ink::AUTO_INK {
         auto_rgb
     } else {

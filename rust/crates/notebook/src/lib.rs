@@ -2,6 +2,7 @@
 
 mod archive;
 pub mod document;
+pub mod draft;
 pub mod edit;
 mod erase;
 pub mod ink;

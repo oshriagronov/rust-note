@@ -68,6 +68,13 @@ class _EditorScreenState extends State<EditorScreen> {
     _scheduleWarmup();
   }
 
+  /// Have the first rows ready in full and a draft of every other page, so
+  /// scrolling away as soon as Pages opens finds something to show.
+  Future<void> _warmPages(bool Function() idle) async {
+    await _pagePreviews.prepare(context, idle);
+    if (idle()) _pagePreviews.drafts?.start(idle, workers: 1);
+  }
+
   void _scheduleWarmup() {
     _warmup?.cancel();
     if (controller.loadPagePreview == null ||
@@ -92,7 +99,7 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
 
-      if (idle()) unawaited(_pagePreviews.prepare(context, idle));
+      if (idle()) unawaited(_warmPages(idle));
     });
   }
 
@@ -111,6 +118,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _warmup?.cancel();
     _pageCounterTimer?.cancel();
     controller.artworkEdits.removeListener(_onArtworkChanged);
+    _pagePreviews.dispose();
     unawaited(_configureNoteView(active: false));
     super.dispose();
   }

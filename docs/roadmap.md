@@ -220,6 +220,16 @@ Rust workspace and Flutter host tests, formatting, Clippy, Flutter analysis, the
 
 The acceptance list passed on a physical iPad with a test build holding a 256-page notebook of 200,704 strokes. Its model and timings were not recorded. The Android APK was built but not run by the author. The Android emulator and iPad simulator were skipped.
 
+Pages shows a small draft of every page while scrolling and sharpens it when the grid slows down. A temporary Flutter host benchmark opened the filled 256-page notebook on an x86-64 Linux PC with the release Rust library and Dart in debug mode:
+
+| Pages grid | Before | After |
+| --- | --- | --- |
+| Fill the screen after jumping to unseen pages | 0.9–1.2 s | under 10 ms |
+| Frame while dragging quickly, median, including a 12 ms wait | 90–118 ms | 26 ms |
+| Longest frame while full thumbnails load | 555–684 ms | 192 ms |
+
+Painting all 256 drafts took 0.6 s on three threads. Tablets were not measured.
+
 Duplicating a page counts every copied element as one edit, so a page with 100 or more elements fills the undo history. Erased strokes count toward the 250,000-stroke limit until undo can no longer restore them.
 
 ### RN-281 handwriting clarity during navigation

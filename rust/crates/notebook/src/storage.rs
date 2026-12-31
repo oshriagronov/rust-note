@@ -223,6 +223,23 @@ impl PageView<'_> {
     }
 }
 
+/// A page that stays readable after the notebook is unlocked.
+pub struct PageCopy {
+    pub page: Page,
+    data: Arc<PageData>,
+    paper: Paper,
+}
+
+impl PageCopy {
+    pub fn view(&self) -> PageView<'_> {
+        PageView {
+            page: &self.page,
+            data: Arc::clone(&self.data),
+            paper: self.paper,
+        }
+    }
+}
+
 fn effective(paper: Paper, local: Option<(u64, Paper)>, global: Option<(u64, Paper)>) -> Paper {
     local
         .into_iter()
@@ -443,18 +460,37 @@ impl Store {
         if let Some(data) = &*loaded {
             return Ok(Arc::clone(data));
         }
-        let page = &self.manifest.pages[index];
-        let records = page_file::read(&self.directory, page.id)?;
-        if records.log != slot.summary.log {
-            return Err(StoreError::Incomplete);
-        }
-        let (mut data, _) = PageData::read(&records, page, ImageValidation::Full)?;
-        data.forget(self.floor, self.redo_floor());
-        let data = Arc::new(data);
+        let data = Arc::new(self.read(index, ImageValidation::Full)?);
         *loaded = Some(Arc::clone(&data));
         drop(loaded);
         self.unload(LOADED_BYTES);
         Ok(data)
+    }
+
+    fn read(&self, index: usize, images: ImageValidation) -> Result<PageData, StoreError> {
+        let page = &self.manifest.pages[index];
+        let records = page_file::read(&self.directory, page.id)?;
+        if records.log != self.slots[index].summary.log {
+            return Err(StoreError::Incomplete);
+        }
+        let (mut data, _) = PageData::read(&records, page, images)?;
+        data.forget(self.floor, self.redo_floor());
+        Ok(data)
+    }
+
+    /// Copy a page for reading without keeping it loaded, so going through a
+    /// whole notebook does not release the pages being edited.
+    pub fn peek_page(&self, page_id: u32) -> Result<PageCopy, StoreError> {
+        let index = self.index(page_id)?;
+        let loaded = self.slots[index].data().clone();
+        Ok(PageCopy {
+            page: self.manifest.pages[index].clone(),
+            data: match loaded {
+                Some(data) => data,
+                None => Arc::new(self.read(index, ImageValidation::Preview)?),
+            },
+            paper: self.paper(index),
+        })
     }
 
     /// Release the least recently used pages. Everything on them is saved.

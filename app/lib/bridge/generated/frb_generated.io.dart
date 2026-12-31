@@ -333,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PageDimensions dco_decode_page_dimensions(dynamic raw);
 
   @protected
+  PageDraft dco_decode_page_draft(dynamic raw);
+
+  @protected
   PageEdit dco_decode_page_edit(dynamic raw);
 
   @protected
@@ -768,6 +771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PageDimensions sse_decode_page_dimensions(SseDeserializer deserializer);
+
+  @protected
+  PageDraft sse_decode_page_draft(SseDeserializer deserializer);
 
   @protected
   PageEdit sse_decode_page_edit(SseDeserializer deserializer);
@@ -1322,6 +1328,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PageDimensions self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_page_draft(PageDraft self, SseSerializer serializer);
 
   @protected
   void sse_encode_page_edit(PageEdit self, SseSerializer serializer);

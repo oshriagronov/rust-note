@@ -986,6 +986,89 @@ fn resize_text_box_keeps_type_and_reflows_through_history_and_backup() {
     assert_eq!(pdf::export(&copy, None).unwrap(), updated);
 }
 
+#[test]
+fn draft_shows_paper_ink_text_and_images_after_each_edit() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let id = library.create("Draft").unwrap().entry.id;
+    let mut store = library.open_notebook(&id).unwrap();
+    let page = store.notebook().manifest().pages[0].id;
+    let (width, height) = {
+        let page = &store.notebook().manifest().pages[0];
+        (page.width, page.height)
+    };
+    let paint = |store: &notebook::storage::Store| {
+        notebook::draft::paint(&store.peek_page(page).unwrap(), 256).unwrap()
+    };
+    let at = |draft: &notebook::draft::Draft, x: f64, y: f64| {
+        let scale = 256. / width.max(height);
+        let index = ((y * scale) as u32 * draft.width + (x * scale) as u32) as usize * 4;
+        <[u8; 4]>::try_from(&draft.rgba[index..index + 4]).unwrap()
+    };
+    let blank = paint(&store);
+    assert_eq!(blank.width.max(blank.height), 256);
+    assert_eq!(blank.rgba.len(), (blank.width * blank.height * 4) as usize);
+
+    let line = |y: f64| -> Vec<_> {
+        [100., 200., 300.]
+            .map(|x| Sample {
+                x,
+                y,
+                pressure: 0.5,
+                time_ms: (x - 100.) as _,
+                tilt: None,
+                orientation: None,
+            })
+            .into()
+    };
+    let wide = Style { width: 24., ..PEN };
+    store.commit_on_page(page, wide, line(500.)).unwrap();
+    // A highlight added later stays behind the pen.
+    let marker = Style {
+        width: 60.,
+        rgb: 0xffe000,
+        opacity: 0.4,
+        brush: Brush::Highlighter,
+        ..PEN
+    };
+    store.commit_on_page(page, marker, line(500.)).unwrap();
+    store
+        .commit_text(page, [40., 700.], "MMMM".into(), 60., 0xc0392b)
+        .unwrap();
+    store
+        .commit_image(page, [500., 200.], reference_image())
+        .unwrap();
+    let draft = paint(&store);
+    assert_eq!(at(&draft, 200., 500.), [0x14, 0x4c, 0xb3, 255]);
+    let [red, _, blue, _] = at(&draft, 200., 522.);
+    assert!(red > 240 && blue < 200);
+    let text = (0..60).flat_map(|y| (0..200).map(move |x| (x, y)));
+    assert!(text.clone().any(|(x, y)| {
+        let [r, g, ..] = at(&draft, 40. + f64::from(x), 700. + f64::from(y));
+        r > 170 && g < 120
+    }));
+    let image = store
+        .visible_strokes(page)
+        .unwrap()
+        .find_map(|s| Some(s.media.as_ref()?.bounds()).filter(|b| b.y < 600.))
+        .unwrap();
+    let corner = at(
+        &draft,
+        image.x + image.width / 4.,
+        image.y + image.height / 4.,
+    );
+    assert_eq!(corner, [230, 50, 45, 255]);
+    assert!(draft.rgba.iter().skip(3).step_by(4).all(|&a| a == 255));
+
+    // A page read back from storage paints the same picture.
+    store.reopen().unwrap();
+    assert_eq!(paint(&store).rgba, draft.rgba);
+    for _ in 0..4 {
+        store.step_history(page, false).unwrap();
+    }
+    assert_eq!(paint(&store).rgba, blank.rgba);
+}
+
 fn base64(bytes: &[u8]) -> String {
     use base64::{Engine, engine::general_purpose::STANDARD};
     STANDARD.encode(bytes)
