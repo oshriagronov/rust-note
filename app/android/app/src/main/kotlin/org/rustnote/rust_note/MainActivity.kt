@@ -37,10 +37,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private const val RESTORE_BACKUP_REQUEST = 3409
 private const val SAVE_BACKUP_REQUEST = 3407
 
 class MainActivity : FlutterActivity() {
     private val installer = AppInstaller(this)
+    private var pendingRestore: Pair<File, MethodChannel.Result>? = null
     private var pendingBackup: Pair<File, MethodChannel.Result>? = null
 
     private val incoming = ArrayDeque<Pair<Uri, String>>()
@@ -225,6 +227,26 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.rustnote/file_share")
             .setMethodCallHandler { call, result ->
+                if (call.method == "pickBackup") {
+                    val path = call.argument<String>("path")
+                    if (path == null || pendingRestore != null) {
+                        result.error("open_failed", null, null)
+                        return@setMethodCallHandler
+                    }
+                    pendingRestore = File(path) to result
+                    try {
+                        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/zip"))
+                        }
+                        startActivityForResult(picker, RESTORE_BACKUP_REQUEST)
+                    } catch (error: Exception) {
+                        pendingRestore = null
+                        result.error("open_failed", error.message, null)
+                    }
+                    return@setMethodCallHandler
+                }
                 if (call.method == "saveBackup") {
                     val path = call.argument<String>("path")
                     if (path == null) {
@@ -386,6 +408,29 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // file_selector reads the entire document into a byte array before returning a path.
+    private fun copyBackup(uri: Uri, file: File, result: MethodChannel.Result) {
+        Thread {
+            try {
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                // Some providers rename .rustnote using the MIME type. Rust validates the archive.
+                if (name != null && name.substringAfterLast('.', "").lowercase() !in
+                    setOf("rustnote", "zip", "bin")) {
+                    runOnUiThread { result.success(false) }
+                    return@Thread
+                }
+                val stream = contentResolver.openInputStream(uri) ?: throw IOException()
+                stream.use { input ->
+                    file.outputStream().use { output -> input.copyTo(output, 65536) }
+                }
+                runOnUiThread { result.success(true) }
+            } catch (error: Exception) {
+                runOnUiThread { result.error("open_failed", error.message, null) }
+            }
+        }.start()
+    }
+
     private fun chooseBackupDestination(source: File, result: MethodChannel.Result) {
         if (pendingBackup != null) {
             result.error("save_failed", "A backup save is already open.", null)
@@ -408,6 +453,17 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (installer.onResult(requestCode)) return
+        if (requestCode == RESTORE_BACKUP_REQUEST) {
+            val (file, result) = pendingRestore ?: return
+            pendingRestore = null
+            val uri = data?.data
+            when {
+                resultCode != Activity.RESULT_OK -> result.success(null)
+                uri == null || uri.scheme != "content" -> result.error("open_failed", null, null)
+                else -> copyBackup(uri, file, result)
+            }
+            return
+        }
         if (requestCode != SAVE_BACKUP_REQUEST) return
         val (source, result) = pendingBackup ?: return
         pendingBackup = null

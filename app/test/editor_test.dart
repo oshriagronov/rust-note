@@ -1615,6 +1615,11 @@ void main() {
     testWidgets(
       'handwriting stays warm across crossings and reversals in $count pages',
       (tester) async {
+        // Keep the whole sheet within the scroll image's pixel budget.
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 600);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
         final pages = [
           for (var id = 1; id <= count; id++)
             PageSize(id: id, width: 768, height: 1024),
@@ -1729,6 +1734,55 @@ void main() {
       },
     );
   }
+  for (final ratio in [1.0, 2.0]) {
+    testWidgets('dense ink stays sharp during zoom and pan at ${ratio}x', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = ratio;
+      tester.view.physicalSize = const Size(800, 600) * ratio;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+      );
+      addTearDown(controller.dispose);
+      controller.committed.value = List.generate(200, _CountedMark.new);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      final surface = find.byKey(writingSurfaceKey);
+      final center = tester.getCenter(surface);
+      final raster = find.descendant(
+        of: surface,
+        matching: find.byType(RawImage),
+      );
+      final vectors = find.descendant(
+        of: surface,
+        matching: find.byType(ArtworkImages),
+      );
+      final a = await tester.startGesture(center - const Offset(100, 0));
+      await a.moveBy(const Offset(0, -40));
+      await tester.pump();
+      expect(raster, ratio == 1 ? findsOneWidget : findsNothing);
+      final b = await tester.startGesture(center + const Offset(100, -40));
+      await b.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(raster, findsNothing);
+      expect(vectors, findsOneWidget);
+      await b.up();
+      await a.moveBy(const Offset(0, -30));
+      await tester.pump();
+      expect(raster, findsNothing);
+      expect(vectors, findsOneWidget);
+      await a.up();
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {
@@ -4034,6 +4088,61 @@ void main() {
     expect(controller.line, StrokeLine.dashed);
   });
 
+  testWidgets('one finger tap offers rounded Paste in every tool', (
+    tester,
+  ) async {
+    var pastes = 0;
+    final controller = EditorController(
+      page: _blankPage,
+      fingerDrawing: true,
+      pasteSelection: (point) async {
+        pastes++;
+        return EditorUpdate(
+          pageId: _blankPage.pageId,
+          removed: Uint32List(0),
+          restored: const [],
+          paper: _blankPage.paper,
+          canUndo: true,
+          canRedo: false,
+          durable: true,
+        );
+      },
+      commitStroke: (_) => fail('tap created a dot'),
+      reopenPage: () async => _blankPage,
+      hitTestLasso: (_) => fail('finger traced a lasso'),
+      transformSelection: (_, _) => fail('finger moved a selection'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: EditorScreen(controller: controller)),
+    );
+    final point = tester.getCenter(find.byKey(writingSurfaceKey));
+    controller.selectTool(WritingTool.lasso);
+    await tester.pump();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 75));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(find.text('Paste'), findsNothing);
+    for (final tool in WritingTool.values) {
+      controller.selectTool(tool);
+      controller.hasSelectionClipboard = true;
+      await tester.pump();
+      await tester.tapAt(point);
+      await tester.pumpAndSettle();
+      expect(find.text('Paste'), findsOneWidget, reason: tool.name);
+      final menu = Theme.of(tester.element(find.text('Paste'))).popupMenuTheme;
+      expect(
+        (menu.shape as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(22),
+      );
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+      expect(pastes, tool.index + 1);
+      expect(controller.tool, tool);
+    }
+  });
+
   testWidgets(
     'finger taps edit points without starting a lasso or moving the stroke',
     (tester) async {
@@ -4226,6 +4335,10 @@ void main() {
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(find.byKey(lassoSelectionKey), findsOneWidget);
+    expect(drawn, isEmpty);
+    await tester.tapAt(center, kind: PointerDeviceKind.stylus);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy'), findsOneWidget);
     expect(drawn, isEmpty);
     await tester.dragFrom(
       center,

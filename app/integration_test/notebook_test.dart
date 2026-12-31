@@ -2765,9 +2765,11 @@ void main() {
       await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.stylus);
       await tester.pumpAndSettle();
       expect(handle, findsNothing);
-      await tester.tapAt(rect.topCenter, kind: PointerDeviceKind.touch);
-      await _waitFor(tester, handle);
-      expectPointsOnly();
+      expect(find.text('Copy'), findsOneWidget);
+      await tester.tapAt(rect.center);
+      await tester.pumpAndSettle();
+      expect(find.text('Cut'), findsOneWidget);
+      expect(handle, findsNothing);
       // Start again without a lasso, this time with the pen active.
       await tester.tapAt(box.bottomRight + const Offset(40, 20));
       await tester.pumpAndSettle();
@@ -3189,13 +3191,11 @@ void main() {
       Future<void> trace(Offset corner) =>
           traceRect(corner & const Size(90, 78));
 
-      Future<void> doubleTap(Offset at, {bool stylus = false}) async {
-        final kind = stylus
-            ? PointerDeviceKind.stylus
-            : PointerDeviceKind.touch;
-        await tester.tapAt(at, kind: kind);
-        await tester.pump(const Duration(milliseconds: 70));
-        await tester.tapAt(at, kind: kind);
+      Future<void> tapMenu(Offset at, {bool stylus = false}) async {
+        await tester.tapAt(
+          at,
+          kind: stylus ? PointerDeviceKind.stylus : PointerDeviceKind.touch,
+        );
         await tester.pump();
       }
 
@@ -3283,14 +3283,14 @@ void main() {
       );
       final reselection = rotatedFrame.inflate(18);
       expect(delete, findsNothing);
-      await doubleTap(rotatedFrame.center, stylus: true);
+      await tapMenu(rotatedFrame.center, stylus: true);
       expect(delete, findsOneWidget);
       expect(find.text('Cut'), findsOneWidget);
       await _tap(tester, find.text('Copy'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [1, 2, 3]);
       expect(selection, findsOneWidget);
-      await doubleTap(center + const Offset(-180, 110));
+      await tapMenu(center + const Offset(-180, 110));
       await _tap(tester, find.text('Paste'));
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [1, 2, 3, 4, 5]);
@@ -3302,7 +3302,7 @@ void main() {
 
       await traceRect(reselection);
       await _waitFor(tester, selection);
-      await doubleTap(rotatedFrame.center);
+      await tapMenu(rotatedFrame.center);
       expect(find.byKey(const ValueKey('shape-control-0')), findsNothing);
       await _tap(tester, find.text('Cut'));
       await _waitUntil(tester, () => controller.canReopen);
@@ -3313,7 +3313,7 @@ void main() {
 
       await traceRect(reselection);
       await _waitFor(tester, selection);
-      await doubleTap(rotatedFrame.center);
+      await tapMenu(rotatedFrame.center);
       await _tap(tester, delete);
       await _waitUntil(tester, () => controller.canReopen);
       expect(ids(), [2]);
@@ -5152,12 +5152,13 @@ void main() {
       await _tap(tester, find.text('Copy'));
       expect(controller.tool, WritingTool.highlighter);
       expect(controller.hasSelectionClipboard, isTrue);
-      await _tap(tester, find.byTooltip('Lasso'));
       final pastePoint = canvasCenter + const Offset(-200, 185);
-      await doubleTap(pastePoint);
+      await tester.tapAt(pastePoint);
+      await tester.pump();
       await _tap(tester, find.text('Paste'));
       await _waitUntil(tester, () => controller.committed.value.length == 103);
       final pasted = controller.committed.value.last;
+      expect(controller.tool, WritingTool.highlighter);
       expect(pasted.id, isNot(galleryPhoto.id));
       expect(pasted.media?.png, galleryPhoto.media?.png);
       expect(pasted.bounds.height, closeTo(rotated.height, .05));
@@ -5168,7 +5169,6 @@ void main() {
       );
       await _tap(tester, find.byTooltip('Undo'));
       await _waitUntil(tester, () => controller.committed.value.length == 102);
-      await _tap(tester, find.byTooltip('Highlighter'));
       await doubleTap(onCanvas(rotated.center));
       await _waitFor(tester, find.byKey(lassoSelectionKey));
       await _tap(tester, find.text('Delete'));
@@ -5199,7 +5199,8 @@ void main() {
       );
       expect(controller.committed.value.last.bounds, rotated);
       final movedText = controller.committed.value[100].bounds;
-      await doubleTap(onCanvas(movedText.center));
+      await tester.tapAt(onCanvas(movedText.center));
+      await tester.pump();
       expect(find.text('Copy'), findsOneWidget);
       expect(find.text('Cut'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
@@ -5210,7 +5211,7 @@ void main() {
       expect(find.text('Add text'), findsNothing);
       expect(controller.tool, WritingTool.pen);
       await _tap(tester, find.byTooltip('Text'));
-      await tester.tapAt(outside);
+      await tester.tapAt(outside, kind: PointerDeviceKind.stylus);
       await _waitFor(tester, find.text('Add text'));
       await _tap(tester, find.byTooltip('Cancel'));
       await _tap(tester, find.byTooltip('Pen'));
