@@ -162,6 +162,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 | --- | --- | --- | --- |
 | RN-233 | Done | Investigate and speed up duplicating pages with content, especially dense pages, while preserving the existing duplicate behavior and per-element undo and redo on the shared notebook history. | Measure duplication before and after on representative populated pages on the Android tablet emulator and iPad simulator, recording model, OS, build mode and workload. Demonstrate an improvement without blocking the editor unnecessarily. Verify copied content, transforms, paper and page order, independent editing, undo and redo, reopening, backup and restore, PDF export, and failure recovery. [Host results](#rn-233-faster-page-duplication). |
 | RN-267 | Done | Stress test the app, investigate the slowdowns, failures and limits it exposes, and fix them. Cover drawing heavily on a single page, adding many notebooks to the library, adding many pages to one notebook, and similar heavy use. [Findings and verification](#rn-267-stress-testing) | On the Android tablet emulator and iPad simulator, run repeatable stress workloads for each scenario, recording model, OS, build mode, workload sizes, frame times, memory and operation times before and after fixes. Verify the app stays responsive without crashes or data loss, and document any remaining practical limits. Check drawing, erasing, scrolling, undo and redo, library browsing, reopening, backup and restore, and PDF export under load; add regression coverage for each fix. |
+| RN-281 | Done | Keep dense handwriting sharp while zooming and panning. | Verify vector ink above 100% zoom and when the sheet exceeds the cached image in physical pixels. Preserve image reuse for ordinary scrolling within resolution. |
 | RN-243 | Done | Reduce lag when dragging and flicking through densely handwritten continuous pages, including transitions to blank sheets at fit width and after zooming. Builds on RN-204 and RN-213. | Compare UI and raster frame p95 and missed frames before and after with the same dense and blank pages on the Android tablet emulator and iPad simulator. Record workload, OS and build mode. Verify ink stays sharp and aligned through reversals, pinch, edits and page crossings, with unchanged momentum and bounded memory. [Verification](#rn-243-dense-handwriting-scrolling) |
 | RN-204 | Done | Improve large-notebook performance, stylus integration, backup, and recovery based on emulator and simulator traces and any optional hardware findings. | Compare against Phase 1 timing and memory baselines. Verify a portable backup restores editable data across both simulated platforms. [Performance and recovery](#rn-204-performance-and-recovery) · [Stylus controls](#rn-204-stylus-controls) |
 
@@ -195,6 +196,10 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-281 handwriting clarity during navigation
+
+The editor allowed a 1,536-pixel scroll image to stretch to 3,072 logical pixels regardless of screen density. Before the fix, host widget tests found the enlarged image during a pinch at 1× density and during a pan at 2× density. Both now verify the vector layer during zoom and subsequent pan. The 3-page and 256-page tests verify cache reuse at 1× density. Formatting, Clippy, Flutter analysis and both full host suites passed. Android emulator, iPad simulator and physical devices were skipped. Visual quality and frame times on tablets remain unmeasured.
 
 ### RN-280 large library restore
 

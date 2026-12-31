@@ -1615,6 +1615,11 @@ void main() {
     testWidgets(
       'handwriting stays warm across crossings and reversals in $count pages',
       (tester) async {
+        // Keep the whole sheet within the scroll image's pixel budget.
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 600);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
         final pages = [
           for (var id = 1; id <= count; id++)
             PageSize(id: id, width: 768, height: 1024),
@@ -1729,6 +1734,55 @@ void main() {
       },
     );
   }
+  for (final ratio in [1.0, 2.0]) {
+    testWidgets('dense ink stays sharp during zoom and pan at ${ratio}x', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = ratio;
+      tester.view.physicalSize = const Size(800, 600) * ratio;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = EditorController(
+        page: _blankPage,
+        commitStroke: (_) => fail('unexpected stroke'),
+        reopenPage: () async => _blankPage,
+      );
+      addTearDown(controller.dispose);
+      controller.committed.value = List.generate(200, _CountedMark.new);
+      await tester.pumpWidget(
+        MaterialApp(home: EditorScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      final surface = find.byKey(writingSurfaceKey);
+      final center = tester.getCenter(surface);
+      final raster = find.descendant(
+        of: surface,
+        matching: find.byType(RawImage),
+      );
+      final vectors = find.descendant(
+        of: surface,
+        matching: find.byType(ArtworkImages),
+      );
+      final a = await tester.startGesture(center - const Offset(100, 0));
+      await a.moveBy(const Offset(0, -40));
+      await tester.pump();
+      expect(raster, ratio == 1 ? findsOneWidget : findsNothing);
+      final b = await tester.startGesture(center + const Offset(100, -40));
+      await b.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(raster, findsNothing);
+      expect(vectors, findsOneWidget);
+      await b.up();
+      await a.moveBy(const Offset(0, -30));
+      await tester.pump();
+      expect(raster, findsNothing);
+      expect(vectors, findsOneWidget);
+      await a.up();
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('dense pages reuse older ink until its geometry changes', (
     tester,
   ) async {

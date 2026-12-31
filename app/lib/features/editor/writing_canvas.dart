@@ -1947,7 +1947,12 @@ class WritingCanvasState extends State<WritingCanvas>
             active ? _controller.committed.value : cached?.ink ?? const [],
           ),
       key: ValueKey(id),
-      scrollInk: _scrollEnd == null ? null : _scrollInk,
+      scrollInk:
+          _scrollEnd != null &&
+              document.scale <=
+                  document.layout.fullScale(document.viewport, index)
+          ? _scrollInk
+          : null,
       view: document.pageAt(index),
       paperRgb: active ? _controller.page.paperRgb : cached?.paperRgb,
       paper: active ? _controller.paper : cached?.paper ?? PagePaper.blank,
@@ -2053,9 +2058,16 @@ class _PageLayer extends StatelessWidget {
                     mark.id == replacement!.id ? replacement! : mark,
                 ];
           final size = view.page * view.scale;
-          final cached =
-              eraser == null && moving.isEmpty && size.longestSide <= 3072
+          // Never stretch a scrolling snapshot beyond its physical pixels.
+          final snapshot = eraser == null && moving.isEmpty
               ? (scrollInk?[ink])
+              : null;
+          final pixels = size * MediaQuery.devicePixelRatioOf(context);
+          final cached =
+              snapshot != null &&
+                  pixels.width <= snapshot.image.width &&
+                  pixels.height <= snapshot.image.height
+              ? snapshot
               : null;
           Widget positionInk(ui.Image image) => Positioned(
             left: view.offset.dx,
