@@ -1,5 +1,8 @@
+mod common;
+
 use std::{fs, io::Cursor};
 
+use common::{old_stroke, write_old_notebook};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use notebook::{
     edit::{Eraser, Transform},
@@ -150,7 +153,7 @@ fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
     assert_eq!(store.stroke_offset(1, image.id).unwrap(), [0.0, 0.0]);
     store.step_history(1, true).unwrap();
 
-    let before = store.notebook().strokes().to_vec();
+    let before = store.notebook().strokes().unwrap().to_vec();
     let all = pdf::export(&store, None).unwrap();
     let current = pdf::export(&store, Some(1)).unwrap();
     let pdf_text = String::from_utf8_lossy(&all);
@@ -162,10 +165,10 @@ fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
     assert!(String::from_utf8_lossy(&current).contains("/Count 1"));
 
     store.reopen().unwrap();
-    assert_eq!(store.notebook().strokes(), before);
+    assert_eq!(store.notebook().strokes().unwrap(), before);
     assert_eq!(store.stroke_offset(1, text.id).unwrap(), [20.0, 0.0]);
     assert!(
-        matches!(&store.notebook().strokes()[2].media, Some(Media::Text { text, .. }) if text == MIXED)
+        matches!(&store.notebook().strokes().unwrap()[2].media, Some(Media::Text { text, .. }) if text == MIXED)
     );
     assert_eq!(pdf::export(&store, None).unwrap(), all);
     drop(store);
@@ -174,7 +177,7 @@ fn keeps_media_order_and_history_through_pdf_reopen_and_backup() {
     library.export_backup(&entry.id, &archive).unwrap();
     let restored = library.restore_backup(&archive).unwrap().entry;
     let mut copy = library.open_notebook(&restored.id).unwrap();
-    assert_eq!(copy.notebook().strokes(), before);
+    assert_eq!(copy.notebook().strokes().unwrap(), before);
     assert_eq!(copy.stroke_offset(1, image.id).unwrap(), [20.0, 0.0]);
     for partial in [false, true] {
         // Sweep through the moved photo and text and cross the first ink stroke.
@@ -290,18 +293,18 @@ fn validates_payloads_before_publishing_and_wraps_long_words() {
         store.commit_text(1, [0.0, 0.0], " ".into(), 24.0, 0),
         Err(StoreError::Ink(InkError::Text))
     ));
-    assert!(store.notebook().strokes().is_empty());
+    assert!(store.notebook().strokes().unwrap().is_empty());
     let text = "שָׁלוֹם".repeat(35);
     store.commit_text(1, [750.0, 980.0], text, 22.0, 0).unwrap();
-    let Some(Media::Text { bounds, .. }) = &store.notebook().strokes()[0].media else {
+    let Some(Media::Text { bounds, .. }) = &store.notebook().strokes().unwrap()[0].media else {
         panic!("expected text")
     };
     assert!(bounds.height > 44.0);
     assert!(bounds.x + bounds.width <= 768.0);
     assert!(bounds.y + bounds.height <= 1024.0);
-    let before = store.notebook().strokes().to_vec();
+    let before = store.notebook().strokes().unwrap().to_vec();
     store.reopen().unwrap();
-    assert_eq!(store.notebook().strokes(), before);
+    assert_eq!(store.notebook().strokes().unwrap(), before);
 }
 
 #[test]
@@ -486,27 +489,18 @@ fn cover_uses_effective_paper_and_distinguishes_a_page_sized_photo_from_its_sour
 fn cover_defers_png_pixel_decoding_but_open_rejects_truncated_image() {
     let root = tempfile::tempdir().unwrap();
     let library = Library::open(root.path()).unwrap();
-    let png = root.path().join("small.png");
-    fs::write(&png, reference_image()).unwrap();
-    let (store, _) = library
-        .import_document("Small", vec![png.to_string_lossy().into_owned().into()])
-        .unwrap();
-    let id = store.notebook().manifest().notebook_id.clone();
-    let page = store.notebook().manifest().pages[0].id;
-    drop(store);
-    let record = root
-        .path()
-        .join("notebooks-v1")
-        .join(&id)
-        .join(format!("page-{page:010}-stroke-00000001.json"));
-    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-    let encoded = &mut json["media"]["image"]["png"];
-    let full = encoded.as_str().unwrap();
-    *encoded = serde_json::Value::String(full[..full.len() / 8 * 4].to_owned());
-    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let directory = root.path().join("notebooks-v1/first-notebook");
+    let mut image = old_stroke(1, 0, &[]);
+    let encoded = base64(&reference_image());
+    image["media"] = serde_json::json!({"image": {
+        "bounds": {"x": 0.0, "y": 0.0, "width": 40.0, "height": 30.0},
+        "png": encoded[..encoded.len() / 8 * 4],
+    }});
+    write_old_notebook(&directory, 1, &[("stroke-00000001.json", image)]);
+    let id = "first-notebook";
 
-    assert_eq!(library.thumbnail(&id).unwrap().1.len(), 1);
-    assert!(library.open_notebook(&id).is_err());
+    assert_eq!(library.thumbnail(id).unwrap().1.len(), 1);
+    assert!(library.open_notebook(id).is_err());
 }
 
 #[test]
@@ -990,4 +984,92 @@ fn resize_text_box_keeps_type_and_reflows_through_history_and_backup() {
     let copy = library.open_notebook(&restored.id).unwrap();
     check(&copy);
     assert_eq!(pdf::export(&copy, None).unwrap(), updated);
+}
+
+#[test]
+fn draft_shows_paper_ink_text_and_images_after_each_edit() {
+    let support = tempfile::tempdir().unwrap();
+    let library = Library::open(support.path()).unwrap();
+    let id = library.create("Draft").unwrap().entry.id;
+    let mut store = library.open_notebook(&id).unwrap();
+    let page = store.notebook().manifest().pages[0].id;
+    let (width, height) = {
+        let page = &store.notebook().manifest().pages[0];
+        (page.width, page.height)
+    };
+    let paint = |store: &notebook::storage::Store| {
+        notebook::draft::paint(&store.peek_page(page).unwrap(), 256).unwrap()
+    };
+    let at = |draft: &notebook::draft::Draft, x: f64, y: f64| {
+        let scale = 256. / width.max(height);
+        let index = ((y * scale) as u32 * draft.width + (x * scale) as u32) as usize * 4;
+        <[u8; 4]>::try_from(&draft.rgba[index..index + 4]).unwrap()
+    };
+    let blank = paint(&store);
+    assert_eq!(blank.width.max(blank.height), 256);
+    assert_eq!(blank.rgba.len(), (blank.width * blank.height * 4) as usize);
+
+    let line = |y: f64| -> Vec<_> {
+        [100., 200., 300.]
+            .map(|x| Sample {
+                x,
+                y,
+                pressure: 0.5,
+                time_ms: (x - 100.) as _,
+                tilt: None,
+                orientation: None,
+            })
+            .into()
+    };
+    let wide = Style { width: 24., ..PEN };
+    store.commit_on_page(page, wide, line(500.)).unwrap();
+    // A highlight added later stays behind the pen.
+    let marker = Style {
+        width: 60.,
+        rgb: 0xffe000,
+        opacity: 0.4,
+        brush: Brush::Highlighter,
+        ..PEN
+    };
+    store.commit_on_page(page, marker, line(500.)).unwrap();
+    store
+        .commit_text(page, [40., 700.], "MMMM".into(), 60., 0xc0392b)
+        .unwrap();
+    store
+        .commit_image(page, [500., 200.], reference_image())
+        .unwrap();
+    let draft = paint(&store);
+    assert_eq!(at(&draft, 200., 500.), [0x14, 0x4c, 0xb3, 255]);
+    let [red, _, blue, _] = at(&draft, 200., 522.);
+    assert!(red > 240 && blue < 200);
+    let text = (0..60).flat_map(|y| (0..200).map(move |x| (x, y)));
+    assert!(text.clone().any(|(x, y)| {
+        let [r, g, ..] = at(&draft, 40. + f64::from(x), 700. + f64::from(y));
+        r > 170 && g < 120
+    }));
+    let image = store
+        .visible_strokes(page)
+        .unwrap()
+        .find_map(|s| Some(s.media.as_ref()?.bounds()).filter(|b| b.y < 600.))
+        .unwrap();
+    let corner = at(
+        &draft,
+        image.x + image.width / 4.,
+        image.y + image.height / 4.,
+    );
+    assert_eq!(corner, [230, 50, 45, 255]);
+    assert!(draft.rgba.iter().skip(3).step_by(4).all(|&a| a == 255));
+
+    // A page read back from storage paints the same picture.
+    store.reopen().unwrap();
+    assert_eq!(paint(&store).rgba, draft.rgba);
+    for _ in 0..4 {
+        store.step_history(page, false).unwrap();
+    }
+    assert_eq!(paint(&store).rgba, blank.rgba);
+}
+
+fn base64(bytes: &[u8]) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    STANDARD.encode(bytes)
 }

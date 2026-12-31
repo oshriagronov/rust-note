@@ -1,9 +1,19 @@
-use crate::media::ImageValidation;
+mod legacy;
+mod page;
+mod page_file;
+mod pages;
+mod transaction;
+
 use std::{
-    collections::BTreeMap,
+    collections::BTreeSet,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
+    ops::Deref,
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use serde::{Deserialize, Serialize};
@@ -12,23 +22,44 @@ use thiserror::Error;
 
 use crate::{
     document::{
-        FORMAT_VERSION, LEGACY_FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
-        MAX_STROKES, Manifest, Notebook, Page, PageLayout, unix_ms,
+        FIRST_FORMAT_VERSION, FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_PAGE_DIMENSION, MAX_PAGES,
+        MAX_STROKES, Manifest, PAGED_FORMAT_VERSION, Page, PageLayout, unix_ms,
     },
     edit::{
-        self, EditChange, EditWrite, EraseTool, Eraser, History, Paper, PasteGeometry, Transform,
+        self, Command, EditChange, EraseTool, Eraser, History, Paper, PasteGeometry, Transform,
+        UNDO_LIMIT,
     },
     ink::{InkError, Sample, Shape, Stroke, StrokeGeometry, Style},
+    media::ImageValidation,
+    packed::Bytes,
 };
+
+pub(crate) use legacy::{
+    Budget as LegacyBudget, EDIT_LIMIT as LEGACY_EDIT_LIMIT, Reader as LegacyReader,
+    record_limit as legacy_record_limit, upgrade_manifest,
+};
+pub(crate) use page::PageData;
+use page::{NewRecord, Summary};
+use page_file::Log;
 
 pub(crate) const MANIFEST: &str = "manifest.json";
 const LOCK_FILE: &str = ".writer.lock";
+/// Summaries of every page, saved when a notebook closes. It can be missing or
+/// out of date, in which case the affected pages are read again.
+const INDEX: &str = "pages.index";
+const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const PENDING_PREFIX: &str = ".pending-";
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_STROKE_BYTES: u64 = 4 * 1024 * 1024;
 // One batch holds a whole selection, which can be a full page of ink.
 pub(crate) const MAX_PASTE_BYTES: u64 = 32 * 1024 * 1024;
-pub(crate) const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
+/// The largest single edit, for example one pass of the partial eraser.
+pub(crate) const MAX_RECORD_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_NOTEBOOK_BYTES: u64 = 1024 * 1024 * 1024;
+/// Memory for pages that stay loaded after use. The current page always stays.
+const LOADED_BYTES: u64 = 64 * 1024 * 1024;
+/// Rewrite a page file once this much of it, and half its size, is unused.
+const MIN_WASTE: u64 = 64 * 1024;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -36,6 +67,10 @@ pub enum StoreError {
     Io(#[from] io::Error),
     #[error("Could not read notebook JSON: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("Could not read a notebook page: {0}")]
+    Page(#[from] rmp_serde::decode::Error),
+    #[error("Could not save a notebook page: {0}")]
+    Encode(#[from] rmp_serde::encode::Error),
     #[error(transparent)]
     Ink(#[from] InkError),
     #[error("The notebook is already open for editing.")]
@@ -52,6 +87,9 @@ pub enum StoreError {
     UnsupportedArchiveVersion(u32),
     #[error("The notebook exceeds the supported size.")]
     Size,
+    /// The app translates this message, so change both together.
+    #[error("A notebook can hold up to {MAX_PAGES} pages.")]
+    PageLimit,
     #[error("The notebook metadata is invalid.")]
     InvalidManifest,
     #[error("The page does not exist.")]
@@ -70,12 +108,43 @@ pub enum StoreError {
     MigrationConflict,
 }
 
+struct Slot {
+    summary: Summary,
+    data: Mutex<Option<Arc<PageData>>>,
+    used: AtomicU64,
+    /// File size below which another attempt to shrink it is not worthwhile.
+    compact_at: u64,
+}
+
+impl Slot {
+    fn new(summary: Summary, data: Option<Arc<PageData>>) -> Self {
+        Self {
+            summary,
+            data: Mutex::new(data),
+            used: AtomicU64::new(0),
+            compact_at: 0,
+        }
+    }
+
+    fn data(&self) -> MutexGuard<'_, Option<Arc<PageData>>> {
+        self.data.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn loaded(&mut self) -> &mut PageData {
+        let data = self.data.get_mut().unwrap_or_else(PoisonError::into_inner);
+        Arc::make_mut(data.as_mut().expect("the page is loaded before an edit"))
+    }
+}
+
 pub struct Store {
     directory: PathBuf,
     _writer_lock: File,
-    notebook: Notebook,
-    journal_bytes: u64,
-    histories: Vec<History>,
+    manifest: Manifest,
+    slots: Vec<Slot>,
+    /// Edits up to this sequence are permanent.
+    floor: u64,
+    clock: AtomicU64,
+    index_current: bool,
 }
 
 pub struct Commit {
@@ -84,13 +153,7 @@ pub struct Commit {
     pub durable: bool,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PasteRecord {
-    pub paste: Vec<PastedStroke>,
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PastedStroke {
     pub stroke: Stroke,
@@ -98,17 +161,94 @@ pub(crate) struct PastedStroke {
 }
 
 pub struct SelectionClipboard {
-    record: PasteRecord,
+    paste: Vec<PastedStroke>,
     min: [f64; 2],
     max: [f64; 2],
 }
 
-fn effective(h: &History, global: Option<(u64, Paper)>) -> Paper {
-    h.local
+/// A read-only view of a notebook that loads pages as they are used.
+#[derive(Clone, Copy)]
+pub struct Notebook<'a>(&'a Store);
+
+impl<'a> Notebook<'a> {
+    pub fn manifest(self) -> &'a Manifest {
+        &self.0.manifest
+    }
+
+    pub fn strokes(self) -> Result<Strokes, StoreError> {
+        self.strokes_on(self.0.manifest.pages[0].id)
+    }
+
+    /// Every stored element of a page, including ink that undo can restore.
+    pub fn strokes_on(self, page_id: u32) -> Result<Strokes, StoreError> {
+        Ok(Strokes(self.0.load(self.0.index(page_id)?)?))
+    }
+}
+
+#[derive(Debug)]
+pub struct Strokes(Arc<PageData>);
+
+impl Deref for Strokes {
+    type Target = [Stroke];
+
+    fn deref(&self) -> &[Stroke] {
+        &self.0.strokes
+    }
+}
+
+impl<T: AsRef<[Stroke]>> PartialEq<T> for Strokes {
+    fn eq(&self, other: &T) -> bool {
+        self.0.strokes == other.as_ref()
+    }
+}
+
+/// One loaded page. It stays readable while the store loads others.
+pub struct PageView<'a> {
+    page: &'a Page,
+    data: Arc<PageData>,
+    pub paper: Paper,
+}
+
+impl PageView<'_> {
+    pub fn visible_strokes(&self) -> impl Iterator<Item = &Stroke> {
+        self.data
+            .strokes
+            .iter()
+            .filter(|stroke| self.data.history.visible(stroke.id))
+    }
+
+    pub fn render(&self, stroke: &Stroke) -> StrokeGeometry {
+        self.data.history.render(self.page, stroke)
+    }
+
+    pub(crate) fn transform(&self, stroke_id: u32) -> Transform {
+        self.data.history.transform(stroke_id)
+    }
+}
+
+/// A page that stays readable after the notebook is unlocked.
+pub struct PageCopy {
+    pub page: Page,
+    data: Arc<PageData>,
+    paper: Paper,
+}
+
+impl PageCopy {
+    pub fn view(&self) -> PageView<'_> {
+        PageView {
+            page: &self.page,
+            data: Arc::clone(&self.data),
+            paper: self.paper,
+        }
+    }
+}
+
+fn effective(paper: Paper, local: Option<(u64, Paper)>, global: Option<(u64, Paper)>) -> Paper {
+    local
         .into_iter()
         .chain(global)
         .max_by_key(|t| t.0)
-        .map_or(h.paper(), |t| t.1)
+        .map_or(paper, |t| t.1)
 }
 
 fn next_page_id(manifest: &mut Manifest) -> Result<u32, StoreError> {
@@ -121,46 +261,117 @@ fn next_page_id(manifest: &mut Manifest) -> Result<u32, StoreError> {
     }
 }
 
+/// Page files written before the manifest that makes them reachable. Unless
+/// kept, they are removed, so a failed change leaves no partial page behind.
+struct PendingPages<'a> {
+    directory: &'a Path,
+    files: Vec<PathBuf>,
+}
+
+impl<'a> PendingPages<'a> {
+    fn new(directory: &'a Path) -> Self {
+        Self {
+            directory,
+            files: Vec::new(),
+        }
+    }
+
+    /// Write a page and check that it reads back unchanged.
+    fn write(&mut self, page: &Page, data: &PageData) -> Result<Log, StoreError> {
+        let payload = data.encode()?;
+        self.files
+            .push(self.directory.join(page_file::name(page.id)));
+        let (log, durable) = page_file::write(self.directory, page.id, Some(&payload))?;
+        let records = page_file::read(self.directory, page.id)?;
+        let (copy, _) = PageData::read(&records, page, ImageValidation::Preview)?;
+        if !durable || records.log != log || copy != *data {
+            return Err(StoreError::Incomplete);
+        }
+        Ok(log)
+    }
+
+    fn keep(mut self) {
+        self.files.clear();
+    }
+}
+
+impl Drop for PendingPages<'_> {
+    fn drop(&mut self) {
+        for path in &self.files {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        if !self.index_current {
+            // The pages remain the source of truth if this fails.
+            let _ = self.write_index();
+        }
+    }
+}
+
 impl Store {
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, StoreError> {
         let directory = directory.as_ref();
         let writer_lock = lock_notebook(directory)?;
-        Self::load(directory, writer_lock)
+        let manifest = open_manifest(directory)?;
+        Self::load_pages(directory, manifest, writer_lock)
     }
 
     pub fn create(directory: impl AsRef<Path>, manifest: &Manifest) -> Result<Self, StoreError> {
         let directory = directory.as_ref();
-        validate_manifest(manifest)?;
+        let mut manifest = manifest.clone();
+        manifest.format_version = FORMAT_VERSION;
+        validate_manifest(&manifest)?;
         match fs::create_dir(directory) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
         }
         let writer_lock = lock_notebook(directory)?;
-        if !journal_entries(directory, manifest)?.is_empty() {
-            return Err(StoreError::Incomplete);
+        for entry in fs::read_dir(directory)? {
+            if !entry?
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name == LOCK_FILE || name.starts_with(PENDING_PREFIX))
+            {
+                return Err(StoreError::Incomplete);
+            }
         }
         let parent = directory
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         File::open(parent)?.sync_all()?;
-        if !write_manifest(directory, manifest, false)? {
+        for page in &manifest.pages {
+            page_file::write(directory, page.id, None)?;
+        }
+        if !write_manifest(directory, &manifest, false)? {
             File::open(directory)?.sync_all()?;
         }
-        Self::load(directory, writer_lock)
+        Self::load_pages(directory, manifest, writer_lock)
     }
 
-    fn load(directory: &Path, writer_lock: File) -> Result<Self, StoreError> {
-        let (notebook, journal_bytes) = read_notebook(directory)?;
-        let histories = load_histories(directory, &notebook)?;
-        Ok(Self {
-            histories,
+    fn load_pages(
+        directory: &Path,
+        manifest: Manifest,
+        writer_lock: File,
+    ) -> Result<Self, StoreError> {
+        let (slots, index_current) = read_slots(directory, &manifest)?;
+        let mut store = Self {
             directory: directory.into(),
             _writer_lock: writer_lock,
-            notebook,
-            journal_bytes,
-        })
+            manifest,
+            slots,
+            floor: 0,
+            clock: AtomicU64::new(0),
+            index_current,
+        };
+        store.settle();
+        store.check_size(0, 0, 0)?;
+        Ok(store)
     }
 
     pub(crate) fn relocate(&mut self, directory: &Path) -> Result<(), StoreError> {
@@ -169,8 +380,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn notebook(&self) -> &Notebook {
-        &self.notebook
+    pub fn notebook(&self) -> Notebook<'_> {
+        Notebook(self)
     }
 
     pub fn write_archive(&self, destination: &Path) -> Result<(), StoreError> {
@@ -178,13 +389,10 @@ impl Store {
     }
 
     pub fn write_pages(&self, destination: &Path, ids: &[u32]) -> Result<(), StoreError> {
-        let mut manifest = self.notebook.manifest.clone();
+        let mut manifest = self.manifest.clone();
         if !ids.is_empty() {
             if !manifest.infinite_canvas {
                 manifest = self.editable_layout()?;
-                let layout = manifest.layout.as_mut().unwrap();
-                layout.retained_template = self.template();
-                layout.history_floor = self.redo_floor();
             }
             manifest.pages.retain(|p| ids.contains(&p.id));
             if manifest.pages.len() != ids.len() {
@@ -194,8 +402,16 @@ impl Store {
         let directory = destination.parent().filter(|p| !p.as_os_str().is_empty());
         let directory = directory.unwrap_or(Path::new("."));
         let name = destination.file_name().ok_or(StoreError::InvalidArchive)?;
+        transaction::finish(&self.directory)?;
         let durable = publish_with(directory, name, false, |file| {
-            crate::archive::write(file, &self.notebook, &self.histories, manifest)
+            let pages = manifest
+                .pages
+                .iter()
+                .map(|page| Ok(self.slots[self.index(page.id)?].summary.log.len))
+                .collect::<Result<_, StoreError>>()?;
+            crate::archive::write(file, &manifest, pages, |page| {
+                Ok(File::open(self.directory.join(page_file::name(page)))?)
+            })
         })?;
         if !durable {
             File::open(directory)?.sync_all()?;
@@ -204,37 +420,343 @@ impl Store {
     }
 
     pub fn reopen(&mut self) -> Result<(), StoreError> {
-        let (notebook, journal_bytes) = read_notebook(&self.directory)?;
-        if notebook.manifest.notebook_id != self.notebook.manifest.notebook_id {
+        transaction::finish(&self.directory)?;
+        let manifest = read_manifest(&self.directory)?;
+        if manifest.notebook_id != self.manifest.notebook_id {
             return Err(StoreError::InvalidManifest);
         }
-        self.histories = load_histories(&self.directory, &notebook)?;
-        self.notebook = notebook;
-        self.journal_bytes = journal_bytes;
+        let (slots, _) = read_slots(&self.directory, &manifest)?;
+        self.manifest = manifest;
+        self.slots = slots;
+        self.floor = 0;
+        self.index_current = false;
+        self.settle();
         Ok(())
     }
 
+    fn write_index(&self) -> Result<(), StoreError> {
+        let pages: Vec<_> = self
+            .manifest
+            .pages
+            .iter()
+            .zip(&self.slots)
+            .map(|(page, slot)| (page.id, &slot.summary))
+            .collect();
+        let bytes = page_file::seal(&rmp_serde::to_vec(&pages)?)?;
+        let mut file = Builder::new()
+            .prefix(PENDING_PREFIX)
+            .tempfile_in(&self.directory)?;
+        // Every summary names the exact page file it describes, so a lost or
+        // reordered write here can only cause a page to be read again.
+        file.write_all(&bytes)?;
+        file.persist(self.directory.join(INDEX))
+            .map_err(|error| error.error)?;
+        Ok(())
+    }
+
+    /// Read a page, from memory if it is loaded.
+    fn load(&self, index: usize) -> Result<Arc<PageData>, StoreError> {
+        let slot = &self.slots[index];
+        let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+        slot.used.store(now, Ordering::Relaxed);
+        let mut loaded = slot.data();
+        if let Some(data) = &*loaded {
+            return Ok(Arc::clone(data));
+        }
+        let data = Arc::new(self.read(index, ImageValidation::Full)?);
+        *loaded = Some(Arc::clone(&data));
+        drop(loaded);
+        self.unload(LOADED_BYTES);
+        Ok(data)
+    }
+
+    fn read(&self, index: usize, images: ImageValidation) -> Result<PageData, StoreError> {
+        let page = &self.manifest.pages[index];
+        let records = page_file::read(&self.directory, page.id)?;
+        if records.log != self.slots[index].summary.log {
+            return Err(StoreError::Incomplete);
+        }
+        let (mut data, _) = PageData::read(&records, page, images)?;
+        data.forget(self.floor, self.redo_floor());
+        Ok(data)
+    }
+
+    /// Copy a page for reading without keeping it loaded, so going through a
+    /// whole notebook does not release the pages being edited.
+    pub fn peek_page(&self, page_id: u32) -> Result<PageCopy, StoreError> {
+        let index = self.index(page_id)?;
+        let loaded = self.slots[index].data().clone();
+        Ok(PageCopy {
+            page: self.manifest.pages[index].clone(),
+            data: match loaded {
+                Some(data) => data,
+                None => Arc::new(self.read(index, ImageValidation::Preview)?),
+            },
+            paper: self.paper(index),
+        })
+    }
+
+    /// Release the least recently used pages. Everything on them is saved.
+    fn unload(&self, limit: u64) {
+        let mut loaded: Vec<_> = self
+            .slots
+            .iter()
+            .filter_map(|slot| {
+                let weight = slot.data().as_ref()?.weight();
+                Some((slot.used.load(Ordering::Relaxed), weight, slot))
+            })
+            .collect();
+        loaded.sort_unstable_by_key(|&(used, _, _)| std::cmp::Reverse(used));
+        let mut total = 0;
+        for (index, (_, weight, slot)) in loaded.into_iter().enumerate() {
+            total += weight;
+            if index > 0 && total > limit {
+                *slot.data() = None;
+            }
+        }
+    }
+
+    pub fn page(&self, page_id: u32) -> Result<PageView<'_>, StoreError> {
+        let index = self.index(page_id)?;
+        Ok(PageView {
+            page: &self.manifest.pages[index],
+            data: self.load(index)?,
+            paper: self.paper(index),
+        })
+    }
+
+    pub(crate) fn has_text(&self, page_id: u32) -> Result<bool, StoreError> {
+        Ok(self.slots[self.index(page_id)?].summary.has_text)
+    }
+
+    fn append(&mut self, index: usize, payload: &[u8]) -> Result<(), StoreError> {
+        // Making room can release this page. The caller edits it next.
+        self.load(index)?;
+        transaction::finish(&self.directory)?;
+        let slot = &mut self.slots[index];
+        slot.summary.log = page_file::append(
+            &self.directory,
+            self.manifest.pages[index].id,
+            slot.summary.log,
+            payload,
+        )?;
+        Ok(())
+    }
+
+    /// Finish a saved change: bring the summaries and history limits up to
+    /// date, then shrink the page file if most of it is no longer needed.
+    fn saved(&mut self, index: usize, floor: u64) {
+        let slot = &mut self.slots[index];
+        slot.summary.floor = slot.summary.floor.max(floor);
+        self.refresh(index);
+        self.settle();
+        self.compact(index);
+    }
+
+    fn refresh(&mut self, index: usize) {
+        self.index_current = false;
+        let slot = &mut self.slots[index];
+        let data = slot.data.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if let Some(data) = data {
+            slot.summary.update(data);
+        }
+    }
+
+    fn settle(&mut self) {
+        let redo_floor = self.redo_floor();
+        let manifest_floor = self.manifest.layout.as_ref().map_or(0, |l| l.undo_floor);
+        self.floor = self
+            .slots
+            .iter()
+            .map(|slot| slot.summary.floor)
+            .fold(self.floor.max(manifest_floor), u64::max);
+        // A move between pages is one edit with the same origin on both.
+        let mut undo = BTreeSet::new();
+        let mut redo = BTreeSet::new();
+        for slot in &self.slots {
+            let summary = &slot.summary;
+            undo.extend(
+                summary
+                    .undo
+                    .iter()
+                    .map(|m| m.origin)
+                    .filter(|&origin| origin > self.floor),
+            );
+            redo.extend(
+                summary
+                    .redo
+                    .iter()
+                    .filter(|m| m.position >= redo_floor)
+                    .map(|m| m.origin),
+            );
+        }
+        let extra = (undo.len() + redo.len()).saturating_sub(UNDO_LIMIT);
+        if let Some(&origin) = extra.checked_sub(1).and_then(|last| undo.iter().nth(last)) {
+            self.floor = origin;
+        }
+        for slot in &mut self.slots {
+            if !slot.summary.forget(self.floor, redo_floor) {
+                continue;
+            }
+            self.index_current = false;
+            let data = slot.data.get_mut().unwrap_or_else(PoisonError::into_inner);
+            if let Some(data) = data {
+                Arc::make_mut(data).forget(self.floor, redo_floor);
+                slot.summary.update(data);
+            } else {
+                slot.summary.unswept = true;
+            }
+        }
+    }
+
+    /// The floor to save with the next new edit, which replaces every redo.
+    fn next_floor(&self) -> u64 {
+        let origins: BTreeSet<_> = self
+            .slots
+            .iter()
+            .flat_map(|slot| slot.summary.undo.iter().map(|mark| mark.origin))
+            .collect();
+        let extra = (origins.len() + 1).saturating_sub(UNDO_LIMIT);
+        extra
+            .checked_sub(1)
+            .and_then(|last| origins.iter().nth(last))
+            .map_or(self.floor, |&origin| origin.max(self.floor))
+    }
+
+    fn compact(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        let len = slot.summary.log.len;
+        let data = slot.data.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let Some(data) = data else { return };
+        let worthwhile = |size: u64| len >= size + MIN_WASTE && len >= size * 2;
+        if len < slot.compact_at || !worthwhile(data.compact_size()) {
+            return;
+        }
+        // Everything is already saved, so a failure only postpones this. An
+        // unfinished move still has to append to the page as it is now.
+        if transaction::finish(&self.directory).is_err() {
+            return;
+        }
+        let page = &self.manifest.pages[index];
+        slot.compact_at = len + len / 4 + MIN_WASTE;
+        let Ok(payload) = data.encode() else { return };
+        if !worthwhile(page_file::HEADER + page_file::frame_len(&payload)) {
+            return;
+        }
+        if let Ok((log, _)) = page_file::write(&self.directory, page.id, Some(&payload)) {
+            slot.summary.log = log;
+            slot.summary.unswept = false;
+            slot.compact_at = 0;
+        }
+    }
+
+    /// Check room for new content, first removing ink that only dropped edits
+    /// still needed.
+    fn make_room(&mut self, strokes: usize, samples: usize, bytes: u64) -> Result<(), StoreError> {
+        if self.check_size(strokes, samples, bytes).is_ok() {
+            return Ok(());
+        }
+        for index in 0..self.slots.len() {
+            let slot = &mut self.slots[index];
+            if slot.summary.unswept || slot.summary.log.len > MIN_WASTE {
+                self.load(index)?;
+                self.refresh(index);
+                self.slots[index].summary.unswept = false;
+                self.compact(index);
+            }
+        }
+        self.check_size(strokes, samples, bytes)
+    }
+
+    fn check_size(&self, strokes: usize, samples: usize, bytes: u64) -> Result<(), StoreError> {
+        let summaries = || self.slots.iter().map(|slot| &slot.summary);
+        if summaries().map(|s| s.strokes).sum::<usize>() + strokes > MAX_STROKES
+            || summaries().map(|s| s.samples).sum::<usize>() + samples > MAX_NOTEBOOK_SAMPLES
+            || summaries().map(|s| s.log.len).sum::<u64>() + bytes > MAX_NOTEBOOK_BYTES
+        {
+            return Err(StoreError::Size);
+        }
+        Ok(())
+    }
+
+    fn check_record(
+        &mut self,
+        strokes: &[&Stroke],
+        bytes: &[u8],
+        limit: u64,
+    ) -> Result<(), StoreError> {
+        if bytes.len() as u64 > limit {
+            return Err(StoreError::Size);
+        }
+        let samples = strokes.iter().map(|stroke| stroke.point_budget()).sum();
+        self.make_room(strokes.len(), samples, page_file::frame_len(bytes))
+    }
+
+    fn save_edit(
+        &mut self,
+        index: usize,
+        command: Option<Command>,
+    ) -> Result<EditChange, StoreError> {
+        let Some(command) = command else {
+            return Ok(EditChange {
+                durable: true,
+                ..Default::default()
+            });
+        };
+        let sequence = self.next_history_sequence()?;
+        let floor = if matches!(command, Command::Undo | Command::Redo) {
+            self.floor
+        } else {
+            self.next_floor()
+        };
+        let payload = encode_edit(floor, sequence, &command)?;
+        // Undo must keep working in a full notebook.
+        if !matches!(command, Command::Undo | Command::Redo) {
+            self.check_record(&[], &payload, MAX_RECORD_BYTES)?;
+        }
+        self.append(index, &payload)?;
+        let mut change = self.apply_edit(index, &command, sequence);
+        self.saved(index, floor);
+        change.durable = true;
+        Ok(change)
+    }
+
+    fn apply_edit(&mut self, index: usize, command: &Command, sequence: u64) -> EditChange {
+        let page = &self.manifest.pages[index];
+        let data = self.slots[index].loaded();
+        data.history
+            .action(command, &data.strokes, page, sequence)
+            .expect("validated editor command")
+    }
+
     pub fn commit(&mut self, style: Style, samples: Vec<Sample>) -> Result<Commit, StoreError> {
-        let page_id = self.notebook.manifest.pages[0].id;
+        let page_id = self.manifest.pages[0].id;
         self.commit_on_page(page_id, style, samples)
     }
 
     pub fn add_page(&mut self) -> Result<Commit, StoreError> {
-        if self.notebook.manifest.infinite_canvas || self.notebook.manifest.pages.len() == MAX_PAGES
-        {
-            return Err(StoreError::Size);
+        if self.manifest.infinite_canvas {
+            return Err(StoreError::InvalidEdit);
         }
-        let mut manifest = self.notebook.manifest.clone();
+        if self.manifest.pages.len() >= MAX_PAGES {
+            return Err(StoreError::PageLimit);
+        }
+        let mut manifest = self.manifest.clone();
         let mut page = manifest.pages.last().unwrap().clone();
         page.id = next_page_id(&mut manifest)?;
         let id = page.id;
+        let directory = self.directory.clone();
+        let mut pending = PendingPages::new(&directory);
+        let data = PageData::default();
+        let log = pending.write(&page, &data)?;
         manifest.pages.push(page);
-        manifest.format_version = FORMAT_VERSION;
         let durable = write_manifest(&self.directory, &manifest, true)?;
-        self.notebook.manifest = manifest;
-        self.notebook.page_strokes.push(Vec::new());
-        self.notebook.page_pastes.push(BTreeMap::new());
-        self.histories.push(History::default());
+        pending.keep();
+        self.manifest = manifest;
+        self.slots.push(new_slot(log, data));
+        self.index_current = false;
+        self.load(self.slots.len() - 1)?;
+        self.unload(LOADED_BYTES);
         Ok(Commit { id, durable })
     }
 
@@ -295,12 +817,12 @@ impl Store {
         rgb: u32,
         options: impl Into<crate::media::TextOptions>,
     ) -> Result<Commit, StoreError> {
-        let page = &self.notebook.manifest.pages[self.index(page_id)?];
+        let page = &self.manifest.pages[self.index(page_id)?];
         let media = crate::media::Media::text(page, position, text, size, options.into())?;
         self.commit_media(page_id, media, rgb)
     }
 
-    /// Publish both the new text and its predecessor in one atomic journal file.
+    /// Save the new text and its predecessor in one record.
     pub fn edit_text(
         &mut self,
         page_id: u32,
@@ -311,18 +833,15 @@ impl Store {
         options: impl Into<crate::media::TextOptions>,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
-        let history = &self.histories[index];
-        let page = &self.notebook.manifest.pages[index];
-        let strokes = &self.notebook.page_strokes[index];
-        if !history.editable_ids(page, strokes, &[id]) {
+        let data = self.load(index)?;
+        let page = &self.manifest.pages[index];
+        if !data.history.editable_ids(page, &data.strokes, &[id]) {
             return Err(StoreError::InvalidEdit);
         }
-        let mut stroke = strokes[id as usize - 1].clone();
+        let mut stroke = data.stroke(id).ok_or(StoreError::InvalidEdit)?.clone();
         let Some(crate::media::Media::Text { bounds, .. }) = &stroke.media else {
             return Err(StoreError::InvalidEdit);
         };
-        let sequence = self.next_history_sequence()?;
-        let first = self.notebook.next_stroke_id(index);
         stroke.media = Some(crate::media::Media::text(
             page,
             [bounds.x, bounds.y],
@@ -331,19 +850,12 @@ impl Store {
             options.into(),
         )?);
         stroke.style.rgb = rgb;
-        stroke.id = first;
-        stroke.history_sequence = sequence;
-        let mut geometry = history.copy_geometry(id);
+        stroke.id = data.next_id()?;
+        let mut geometry = data.history.copy_geometry(id);
         geometry.replaces_text = Some(id);
-        let record = PasteRecord {
-            paste: vec![PastedStroke { stroke, geometry }],
-        };
-        let (record, bytes) = self.encode_paste(index, record)?;
-        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
-        let durable = publish(&self.directory, &name, &bytes, false)?;
-        let mut change = self.apply_paste(index, record, sequence, bytes.len());
+        drop(data);
+        let mut change = self.save_paste(index, vec![PastedStroke { stroke, geometry }])?;
         change.removed.push(id);
-        change.durable = durable;
         Ok(change)
     }
 
@@ -353,7 +865,7 @@ impl Store {
         center: [f64; 2],
         bytes: Vec<u8>,
     ) -> Result<Commit, StoreError> {
-        let page = &self.notebook.manifest.pages[self.index(page_id)?];
+        let page = &self.manifest.pages[self.index(page_id)?];
         let media = crate::media::Media::image(page, center, bytes)?;
         self.commit_media(page_id, media, 0)
     }
@@ -382,46 +894,52 @@ impl Store {
         shape: Option<Shape>,
         media: Option<crate::media::Media>,
     ) -> Result<Commit, StoreError> {
-        let page_index = self
-            .notebook
-            .page_index(page_id)
-            .ok_or(StoreError::PageNotFound)?;
-        let id = self.notebook.next_stroke_id(page_index);
-        let sequence = self.next_history_sequence()?;
+        let index = self.index(page_id)?;
+        let data = self.load(index)?;
+        let id = data.next_id()?;
         let stroke = Stroke {
-            history_sequence: sequence,
+            history_sequence: 0,
             id,
             style,
             samples,
             shape,
             media,
         };
-        validate_next_stroke(&self.notebook, page_index, &stroke, ImageValidation::Full)?;
-
-        let bytes = serde_json::to_vec(&stroke)?;
-        let journal_bytes = self.journal_bytes + bytes.len() as u64;
-        if bytes.len() as u64 > MAX_STROKE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
-            return Err(StoreError::Size);
+        data.check_stroke(&self.manifest.pages[index], &stroke, ImageValidation::Full)?;
+        drop(data);
+        let sequence = self.next_history_sequence()?;
+        let floor = self.next_floor();
+        let payload = NewRecord::Stroke {
+            floor,
+            sequence,
+            stroke: &stroke,
         }
-
-        let name = stroke_name(self.notebook.manifest.file_page(page_id), id);
-        let durable = publish(&self.directory, &name, &bytes, false)?;
-        self.notebook.append(page_index, stroke);
-        self.histories[page_index].draw(id, sequence);
-        self.journal_bytes = journal_bytes;
-        Ok(Commit { id, durable })
+        .encode()?;
+        self.check_record(&[&stroke], &payload, MAX_STROKE_BYTES)?;
+        self.append(index, &payload)?;
+        let data = self.slots[index].loaded();
+        data.append(stroke);
+        data.history.draw(id, sequence);
+        self.saved(index, floor);
+        Ok(Commit { id, durable: true })
     }
 
     fn index(&self, page_id: u32) -> Result<usize, StoreError> {
-        self.notebook
-            .page_index(page_id)
+        self.manifest
+            .pages
+            .iter()
+            .position(|page| page.id == page_id)
             .ok_or(StoreError::PageNotFound)
     }
 
+    fn paper(&self, index: usize) -> Paper {
+        let summary = &self.slots[index].summary;
+        effective(summary.paper, summary.local, self.template())
+    }
+
     pub fn edit_state(&self, page_id: u32) -> Result<(Paper, bool, bool), StoreError> {
-        let history = &self.histories[self.index(page_id)?];
         Ok((
-            effective(history, self.template()),
+            self.paper(self.index(page_id)?),
             self.history_target(false).is_some(),
             self.history_target(true).is_some(),
         ))
@@ -430,71 +948,51 @@ impl Store {
     // A new edit anywhere discards every older redo. Keep that boundary even
     // if its page is deleted or excluded from a page backup.
     fn redo_floor(&self) -> u64 {
-        self.histories
+        self.slots
             .iter()
-            .map(|history| history.last_edit)
-            .chain(
-                self.notebook
-                    .manifest
-                    .layout
-                    .as_ref()
-                    .map(|layout| layout.history_floor),
-            )
+            .map(|slot| slot.summary.last_edit)
+            .chain(self.manifest.layout.as_ref().map(|l| l.history_floor))
             .max()
             .unwrap_or(0)
     }
 
     fn next_history_sequence(&self) -> Result<u64, StoreError> {
-        self.histories
+        self.slots
             .iter()
-            .map(|history| history.last_sequence)
-            .chain(
-                self.notebook
-                    .manifest
-                    .layout
-                    .as_ref()
-                    .map(|layout| layout.history_floor),
-            )
+            .map(|slot| slot.summary.last_sequence)
+            .chain(self.manifest.layout.as_ref().map(|l| l.history_floor))
             .max()
             .unwrap_or(0)
             .checked_add(1)
             .ok_or(StoreError::Size)
     }
 
+    /// The page that holds the next edit to undo or redo.
     fn history_target(&self, redo: bool) -> Option<usize> {
-        let floor = if redo { self.redo_floor() } else { 0 };
-        self.histories
+        self.slots
             .iter()
             .enumerate()
-            .filter_map(|(index, history)| {
-                let sequence = history.history_position(redo).filter(|&seq| seq >= floor)?;
-                // Older notebooks recorded no order between pages. Keep each
-                // journal's order and break ties by stable page ID.
-                Some((sequence, self.notebook.manifest.pages[index].id, index))
-            })
+            .filter_map(|(index, slot)| Some((slot.summary.next(redo)?, index)))
             .max()
-            .map(|(_, _, index)| index)
+            .map(|(_, index)| index)
     }
 
     fn template(&self) -> Option<(u64, Paper)> {
-        self.histories
+        self.slots
             .iter()
-            .filter_map(|h| h.template)
+            .filter_map(|slot| slot.summary.template)
             .chain(
-                self.notebook
-                    .manifest
+                self.manifest
                     .layout
                     .as_ref()
-                    .and_then(|l| l.retained_template),
+                    .and_then(|layout| layout.retained_template),
             )
             .max_by_key(|(revision, _)| *revision)
     }
 
     pub fn page_papers(&self) -> Vec<Paper> {
-        let template = self.template();
-        self.histories
-            .iter()
-            .map(|h| effective(h, template))
+        (0..self.slots.len())
+            .map(|index| self.paper(index))
             .collect()
     }
 
@@ -503,10 +1001,15 @@ impl Store {
     }
 
     fn next_revision(&self) -> Result<u64, StoreError> {
-        self.histories
+        self.slots
             .iter()
-            .map(|h| h.last_revision)
-            .chain(self.template().map(|t| t.0))
+            .map(|slot| slot.summary.last_revision)
+            .chain(
+                self.manifest
+                    .layout
+                    .as_ref()
+                    .and_then(|l| l.retained_template.map(|t| t.0)),
+            )
             .max()
             .unwrap_or(0)
             .checked_add(1)
@@ -520,51 +1023,35 @@ impl Store {
         local: bool,
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
-        if (local && self.edit_state(page_id)?.0 == paper)
-            || (!local
-                && self.template().is_some_and(|(_, p)| p == paper)
-                && self.page_papers().iter().all(|p| *p == paper))
-        {
-            return Ok(EditChange {
-                durable: true,
-                ..Default::default()
-            });
-        }
+        let unchanged = if local {
+            self.paper(index) == paper
+        } else {
+            self.template().is_some_and(|(_, p)| p == paper)
+                && self.page_papers().iter().all(|p| *p == paper)
+        };
         let revision = self.next_revision()?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].set_template(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            self.notebook.page_strokes[index].len() as u32,
-            revision,
-            paper,
-            local,
+        self.load(index)?;
+        self.save_edit(
+            index,
+            (!unchanged).then_some(if local {
+                Command::PageTemplate { revision, paper }
+            } else {
+                Command::Template { revision, paper }
+            }),
         )
     }
 
+    /// Copies of the visible elements. Use [`Self::page`] to read them in place.
     pub fn visible_strokes(
         &self,
         page_id: u32,
-    ) -> Result<impl Iterator<Item = &Stroke>, StoreError> {
-        let index = self.index(page_id)?;
-        Ok(self.notebook.page_strokes[index]
-            .iter()
-            .filter(move |stroke| self.histories[index].visible(stroke.id)))
+    ) -> Result<impl Iterator<Item = Stroke> + use<>, StoreError> {
+        let strokes: Vec<_> = self.page(page_id)?.visible_strokes().cloned().collect();
+        Ok(strokes.into_iter())
     }
 
     pub fn stroke_offset(&self, page_id: u32, stroke_id: u32) -> Result<[f64; 2], StoreError> {
-        Ok(self.histories[self.index(page_id)?].offset(stroke_id))
-    }
-
-    pub(crate) fn stroke_transform(
-        &self,
-        page_id: u32,
-        stroke_id: u32,
-    ) -> Result<Transform, StoreError> {
-        Ok(self.histories[self.index(page_id)?].transform(stroke_id))
+        Ok(self.page(page_id)?.data.history.offset(stroke_id))
     }
 
     pub fn render_stroke(
@@ -572,20 +1059,29 @@ impl Store {
         page_id: u32,
         stroke_id: u32,
     ) -> Result<StrokeGeometry, StoreError> {
-        let index = self.index(page_id)?;
-        let stroke = self.notebook.page_strokes[index]
-            .get(stroke_id.wrapping_sub(1) as usize)
-            .ok_or(StoreError::InvalidEdit)?;
-        Ok(self.histories[index].render(&self.notebook.manifest.pages[index], stroke))
+        let page = self.page(page_id)?;
+        let stroke = page.data.stroke(stroke_id).ok_or(StoreError::InvalidEdit)?;
+        Ok(page.render(stroke))
     }
 
     pub fn select_ink(&self, page_id: u32, polygon: &[[f64; 2]]) -> Result<Vec<u32>, StoreError> {
+        let page = self.page(page_id)?;
+        page.data
+            .history
+            .select(page.page, &page.data.strokes, polygon)
+    }
+
+    /// Plan an edit against the current page, then save it.
+    fn edit(
+        &mut self,
+        page_id: u32,
+        plan: impl FnOnce(&History, &Page, &[Stroke]) -> Result<Option<Command>, StoreError>,
+    ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
-        self.histories[index].select(
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            polygon,
-        )
+        let data = self.load(index)?;
+        let command = plan(&data.history, &self.manifest.pages[index], &data.strokes)?;
+        drop(data);
+        self.save_edit(index, command)
     }
 
     pub fn move_selection(
@@ -594,18 +1090,9 @@ impl Store {
         ids: Vec<u32>,
         delta: [f64; 2],
     ) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].move_selection(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            ids,
-            delta,
-        )
+        self.edit(page_id, |history, page, strokes| {
+            history.move_selection(page, strokes, ids, delta)
+        })
     }
 
     pub fn editable_outline(
@@ -613,11 +1100,9 @@ impl Store {
         page_id: u32,
         id: u32,
     ) -> Result<Option<(Vec<crate::ink::InkPoint>, crate::ink::LineStyle)>, StoreError> {
-        let index = self.index(page_id)?;
-        let stroke = self.notebook.page_strokes[index]
-            .get(id.wrapping_sub(1) as usize)
-            .ok_or(StoreError::InvalidEdit)?;
-        Ok(self.histories[index].editable_outline(stroke))
+        let data = self.load(self.index(page_id)?)?;
+        let stroke = data.stroke(id).ok_or(StoreError::InvalidEdit)?;
+        Ok(data.history.editable_outline(stroke))
     }
 
     pub fn reshape(
@@ -626,18 +1111,9 @@ impl Store {
         id: u32,
         points: Vec<[f64; 2]>,
     ) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].reshape(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            id,
-            points,
-        )
+        self.edit(page_id, |history, page, strokes| {
+            history.reshape(page, strokes, id, points)
+        })
     }
 
     pub fn transform_selection(
@@ -646,18 +1122,9 @@ impl Store {
         ids: Vec<u32>,
         transform: Transform,
     ) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].transform_selection(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            ids,
-            transform,
-        )
+        self.edit(page_id, |history, page, strokes| {
+            history.transform_selection(page, strokes, ids, transform)
+        })
     }
 
     pub fn delete_selection(
@@ -665,17 +1132,9 @@ impl Store {
         page_id: u32,
         ids: Vec<u32>,
     ) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].delete_selection(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            ids,
-        )
+        self.edit(page_id, |history, page, strokes| {
+            history.delete_selection(page, strokes, ids)
+        })
     }
 
     pub fn copy_selection(
@@ -684,33 +1143,36 @@ impl Store {
         ids: &[u32],
     ) -> Result<SelectionClipboard, StoreError> {
         let index = self.index(page_id)?;
-        let strokes = &self.notebook.page_strokes[index];
-        let history = &self.histories[index];
-        if !history.editable_ids(&self.notebook.manifest.pages[index], strokes, ids) {
+        let data = self.load(index)?;
+        let page = &self.manifest.pages[index];
+        if !data.history.editable_ids(page, &data.strokes, ids) {
             return Err(StoreError::InvalidEdit);
         }
         let mut min = [f64::INFINITY; 2];
         let mut max = [f64::NEG_INFINITY; 2];
-        let paste = ids
+        let paste: Vec<_> = ids
             .iter()
-            .map(|&id| {
-                let stroke = &strokes[id as usize - 1];
-                let geometry = history.copy_geometry(id);
-                let mut stroke = stroke.clone();
-                stroke.history_sequence = 0;
+            .filter_map(|&id| {
+                let stroke = data.stroke(id)?.clone();
+                let geometry = data.history.copy_geometry(id);
                 for [x, y] in geometry.points(&stroke) {
                     min = [min[0].min(x), min[1].min(y)];
                     max = [max[0].max(x), max[1].max(y)];
                 }
-                PastedStroke { stroke, geometry }
+                Some(PastedStroke { stroke, geometry })
             })
             .collect();
-        let record = PasteRecord { paste };
         // Check the record size before a cut can remove the selection. Leave room for IDs and offsets.
-        if serde_json::to_vec(&record)?.len() as u64 + ids.len() as u64 * 64 > MAX_PASTE_BYTES {
+        let bytes = NewRecord::Paste {
+            floor: 0,
+            sequence: 0,
+            paste: &paste,
+        }
+        .encode()?;
+        if bytes.len() as u64 + ids.len() as u64 * 64 > MAX_PASTE_BYTES {
             return Err(StoreError::Size);
         }
-        Ok(SelectionClipboard { record, min, max })
+        Ok(SelectionClipboard { paste, min, max })
     }
 
     pub fn paste_selection(
@@ -720,14 +1182,8 @@ impl Store {
         position: [f64; 2],
     ) -> Result<EditChange, StoreError> {
         let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        let (record, bytes) = self.prepare_paste(index, clipboard, position, sequence)?;
-        let first = self.notebook.next_stroke_id(index);
-        let name = paste_name(self.notebook.manifest.file_page(page_id), first);
-        let durable = publish(&self.directory, &name, &bytes, false)?;
-        let mut change = self.apply_paste(index, record, sequence, bytes.len());
-        change.durable = durable;
-        Ok(change)
+        let paste = self.place(index, clipboard, position)?;
+        self.save_paste(index, paste)
     }
 
     /// Move an editable selection as one notebook-wide history action.
@@ -745,45 +1201,63 @@ impl Store {
         let destination = self.index(destination_id)?;
         ids.sort_unstable();
         let clipboard = self.copy_selection(source_id, &ids)?;
+        let paste = self.place(destination, &clipboard, position)?;
         let sequence = self.next_history_sequence()?;
-        let (record, paste) = self.prepare_paste(destination, &clipboard, position, sequence)?;
-        let (erase, journal) = self.histories[source].prepare_erase(
-            sequence,
-            self.notebook.page_strokes[source].len() as u32,
-            ids,
-        )?;
-        let first = self.notebook.next_stroke_id(destination);
-        let durable = transaction::commit(
-            &self.directory,
-            [
-                (transaction::Target::Edits(source_id), &journal),
-                (
-                    transaction::Target::Paste(
-                        self.notebook.manifest.file_page(destination_id),
-                        first,
-                    ),
-                    &paste,
-                ),
-            ],
-        )?;
-        let mut source_change =
-            self.histories[source].apply(&self.notebook.manifest.pages[source], erase);
+        let floor = self.next_floor();
+        let erase = Command::Erase(ids);
+        let erase_bytes = encode_edit(floor, sequence, &erase)?;
+        let paste_bytes = self.encode_paste(destination, floor, sequence, &paste)?;
+        self.load_both(source, destination)?;
+        let durable = self.append_both([(source, erase_bytes), (destination, paste_bytes)])?;
+        let mut source_change = self.apply_edit(source, &erase, sequence);
         source_change.page_id = Some(source_id);
-        let mut change = self.apply_paste(destination, record, sequence, paste.len());
-        change.page_id = Some(destination_id);
-        change.durable = durable;
-        change.other_page = Some(Box::new(source_change));
-        Ok(change)
+        let restored = self.slots[destination].loaded().paste(paste, sequence);
+        self.refresh(source);
+        self.saved(destination, floor);
+        self.compact(source);
+        Ok(EditChange {
+            page_id: Some(destination_id),
+            restored,
+            durable,
+            other_page: Some(Box::new(source_change)),
+            ..Default::default()
+        })
     }
 
-    fn prepare_paste(
+    /// Load two pages at once, whatever the memory limit.
+    fn load_both(&self, first: usize, second: usize) -> Result<(), StoreError> {
+        let data = [self.load(first)?, self.load(second)?];
+        for (index, data) in [first, second].into_iter().zip(data) {
+            *self.slots[index].data() = Some(data);
+        }
+        Ok(())
+    }
+
+    fn append_both(&mut self, records: [(usize, Vec<u8>); 2]) -> Result<bool, StoreError> {
+        let logs = records.each_ref().map(|(index, payload)| {
+            let log = self.slots[*index].summary.log;
+            let len = log.len + page_file::frame_len(payload);
+            (*index, Log { len, ..log })
+        });
+        let appends = records.map(|(index, payload)| {
+            let log = self.slots[index].summary.log;
+            (self.manifest.pages[index].id, log, payload)
+        });
+        let durable = transaction::commit(&self.directory, appends)?;
+        for (index, log) in logs {
+            self.slots[index].summary.log = log;
+        }
+        Ok(durable)
+    }
+
+    /// Give copied elements their place and IDs on a page.
+    fn place(
         &self,
         index: usize,
         clipboard: &SelectionClipboard,
         position: [f64; 2],
-        sequence: u64,
-    ) -> Result<(PasteRecord, Vec<u8>), StoreError> {
-        let page = &self.notebook.manifest.pages[index];
+    ) -> Result<Vec<PastedStroke>, StoreError> {
+        let page = &self.manifest.pages[index];
         if !edit::in_page(position, page) {
             return Err(StoreError::InvalidEdit);
         }
@@ -796,55 +1270,59 @@ impl Store {
             delta[axis] =
                 (position[axis] - (min + max) / 2.0).clamp(-min, (dimension - max).max(-min));
         }
-        let first = self.notebook.next_stroke_id(index);
-        let paste = clipboard
-            .record
-            .paste
-            .iter()
-            .enumerate()
-            .map(|(offset, item)| {
-                let mut stroke = item.stroke.clone();
-                stroke.id = first + offset as u32;
-                stroke.history_sequence = if offset == 0 { sequence } else { 0 };
-                PastedStroke {
-                    stroke,
-                    geometry: item.geometry.translated(delta),
-                }
+        let first = self.load(index)?.next_id()?;
+        if first.checked_add(clipboard.paste.len() as u32).is_none() {
+            return Err(StoreError::Size);
+        }
+        Ok((first..)
+            .zip(&clipboard.paste)
+            .map(|(id, item)| PastedStroke {
+                stroke: Stroke {
+                    id,
+                    ..item.stroke.clone()
+                },
+                geometry: item.geometry.translated(delta),
             })
-            .collect();
-        self.encode_paste(index, PasteRecord { paste })
+            .collect())
     }
 
     fn encode_paste(
-        &self,
-        index: usize,
-        record: PasteRecord,
-    ) -> Result<(PasteRecord, Vec<u8>), StoreError> {
-        validate_paste(&self.notebook, index, &record, ImageValidation::Full)?;
-        let bytes = serde_json::to_vec(&record)?;
-        let journal_bytes = self.journal_bytes + bytes.len() as u64;
-        if bytes.len() as u64 > MAX_PASTE_BYTES || journal_bytes > MAX_JOURNAL_BYTES {
-            return Err(StoreError::Size);
-        }
-        Ok((record, bytes))
-    }
-
-    fn apply_paste(
         &mut self,
         index: usize,
-        record: PasteRecord,
+        floor: u64,
         sequence: u64,
-        byte_count: usize,
-    ) -> EditChange {
-        let first = self.notebook.next_stroke_id(index);
-        let count = record.paste.len() as u32;
-        append_paste(&mut self.notebook, index, record);
-        self.histories[index].paste(first, &self.notebook.page_pastes[index][&first], sequence);
-        self.journal_bytes += byte_count as u64;
-        EditChange {
-            restored: (first..first + count).collect(),
-            ..Default::default()
+        paste: &[PastedStroke],
+    ) -> Result<Vec<u8>, StoreError> {
+        self.load(index)?
+            .check_paste(&self.manifest.pages[index], paste, ImageValidation::Full)?;
+        let payload = NewRecord::Paste {
+            floor,
+            sequence,
+            paste,
         }
+        .encode()?;
+        let strokes: Vec<_> = paste.iter().map(|item| &item.stroke).collect();
+        self.check_record(&strokes, &payload, MAX_PASTE_BYTES)?;
+        Ok(payload)
+    }
+
+    fn save_paste(
+        &mut self,
+        index: usize,
+        paste: Vec<PastedStroke>,
+    ) -> Result<EditChange, StoreError> {
+        let sequence = self.next_history_sequence()?;
+        let floor = self.next_floor();
+        let payload = self.encode_paste(index, floor, sequence, &paste)?;
+        self.load(index)?;
+        self.append(index, &payload)?;
+        let restored = self.slots[index].loaded().paste(paste, sequence);
+        self.saved(index, floor);
+        Ok(EditChange {
+            restored,
+            durable: true,
+            ..Default::default()
+        })
     }
 
     pub fn erase(&mut self, page_id: u32, points: Vec<[f64; 2]>) -> Result<EditChange, StoreError> {
@@ -881,32 +1359,15 @@ impl Store {
         points: Vec<[f64; 2]>,
         tool: EraseTool,
     ) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].erase(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            &self.notebook.page_strokes[index],
-            points,
-            tool,
-        )
+        self.edit(page_id, |history, page, strokes| {
+            history.erase(page, strokes, points, tool)
+        })
     }
 
     pub fn change_paper(&mut self, page_id: u32, paper: Paper) -> Result<EditChange, StoreError> {
-        let index = self.index(page_id)?;
-        let sequence = self.next_history_sequence()?;
-        self.histories[index].change_paper(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            &self.notebook.manifest.pages[index],
-            self.notebook.page_strokes[index].len() as u32,
-            paper,
-        )
+        self.edit(page_id, |history, _, _| {
+            Ok((history.paper() != paper).then_some(Command::Paper(paper)))
+        })
     }
 
     pub fn step_history(&mut self, page_id: u32, redo: bool) -> Result<EditChange, StoreError> {
@@ -917,65 +1378,137 @@ impl Store {
                 ..Default::default()
             });
         };
-        let sequence = self.next_history_sequence()?;
-        // Only a transfer gives two pages the same non-legacy sequence.
-        if let Some(position) = self.histories[index]
-            .history_position(redo)
-            .filter(|&seq| seq != 0)
-            && let Some(other) = self.histories.iter().enumerate().find_map(|(i, history)| {
-                (i != index && history.history_position(redo) == Some(position)).then_some(i)
-            })
-        {
-            let (entry, bytes) = self.histories[index].prepare_step(
-                sequence,
-                self.notebook.page_strokes[index].len() as u32,
-                redo,
-            )?;
-            let (other_entry, other_bytes) = self.histories[other].prepare_step(
-                sequence,
-                self.notebook.page_strokes[other].len() as u32,
-                redo,
-            )?;
-            let page = &self.notebook.manifest.pages[index];
-            let other_page = &self.notebook.manifest.pages[other];
-            let durable = transaction::commit(
-                &self.directory,
-                [
-                    (transaction::Target::Edits(page.id), &bytes),
-                    (transaction::Target::Edits(other_page.id), &other_bytes),
-                ],
-            )?;
-            let mut change = self.histories[index].apply(page, entry);
-            let mut other_change = self.histories[other].apply(other_page, other_entry);
-            other_change.page_id = Some(other_page.id);
-            change.other_page = Some(Box::new(other_change));
-            change.page_id = Some(page.id);
-            change.durable = durable;
+        let command = if redo { Command::Redo } else { Command::Undo };
+        let position = self.slots[index].summary.next(redo);
+        let other = self
+            .slots
+            .iter()
+            .position(|slot| slot.summary.next(redo) == position)
+            .filter(|&other| other != index);
+        // Only a move between pages gives two of them the same position.
+        let Some(other) = other else {
+            self.load(index)?;
+            let mut change = self.save_edit(index, Some(command))?;
+            change.page_id = Some(self.manifest.pages[index].id);
             return Ok(change);
-        }
-        let page = &self.notebook.manifest.pages[index];
-        let mut change = self.histories[index].step(
-            EditWrite {
-                directory: &self.directory,
-                sequence,
-            },
-            page,
-            self.notebook.page_strokes[index].len() as u32,
-            redo,
-        )?;
-        change.page_id = Some(page.id);
+        };
+        let sequence = self.next_history_sequence()?;
+        let payload = encode_edit(self.floor, sequence, &command)?;
+        self.load_both(index, other)?;
+        let durable = self.append_both([(index, payload.clone()), (other, payload)])?;
+        let mut change = self.apply_edit(index, &command, sequence);
+        let mut other_change = self.apply_edit(other, &command, sequence);
+        self.refresh(other);
+        self.saved(index, self.floor);
+        change.page_id = Some(self.manifest.pages[index].id);
+        change.durable = durable;
+        other_change.page_id = Some(self.manifest.pages[other].id);
+        change.other_page = Some(Box::new(other_change));
         Ok(change)
     }
 }
 
-fn load_histories(directory: &Path, notebook: &Notebook) -> Result<Vec<History>, StoreError> {
-    notebook
-        .manifest
+fn encode_edit(floor: u64, sequence: u64, command: &Command) -> Result<Vec<u8>, StoreError> {
+    NewRecord::Edit {
+        floor,
+        sequence,
+        command,
+    }
+    .encode()
+}
+
+fn new_slot(log: Log, data: PageData) -> Slot {
+    let mut summary = Summary {
+        log,
+        ..Summary::default()
+    };
+    summary.update(&data);
+    Slot::new(summary, Some(Arc::new(data)))
+}
+
+/// Read the manifest, finishing any interrupted change and converting older
+/// formats. Callers hold the notebook writer lock.
+pub(crate) fn open_manifest(directory: &Path) -> Result<Manifest, StoreError> {
+    let manifest = read_manifest(directory)?;
+    let manifest = if manifest.format_version == FORMAT_VERSION {
+        transaction::finish(directory)?;
+        manifest
+    } else {
+        legacy::upgrade(directory, manifest)?
+    };
+    remove_unused(directory, &manifest);
+    Ok(manifest)
+}
+
+/// Remove files that a finished conversion or an interrupted change left.
+fn remove_unused(directory: &Path, manifest: &Manifest) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let unused = legacy::is_legacy_file(name)
+            || name.starts_with(PENDING_PREFIX)
+            || page_file::page_id(name)
+                .is_some_and(|id| manifest.pages.iter().all(|page| page.id != id));
+        if unused && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn read_index(directory: &Path) -> Vec<(u32, Summary)> {
+    read_limited(&directory.join(INDEX), MAX_INDEX_BYTES)
+        .ok()
+        .and_then(|bytes| rmp_serde::from_slice(page_file::unseal(&bytes)?).ok())
+        .unwrap_or_default()
+}
+
+/// A page's summary, with its content when it had to be read anyway.
+type ReadPage = (Summary, Option<PageData>);
+
+/// Describe every page, reading only those that changed since the index was
+/// saved. The second value tells whether the index covered all of them.
+fn read_summaries(
+    directory: &Path,
+    manifest: &Manifest,
+    images: ImageValidation,
+) -> Result<(Vec<ReadPage>, bool), StoreError> {
+    let mut index: std::collections::HashMap<_, _> = read_index(directory).into_iter().collect();
+    let mut current = true;
+    let mut loaded = 0;
+    let summaries = manifest
         .pages
         .iter()
-        .zip(notebook.page_strokes.iter().zip(&notebook.page_pastes))
-        .map(|(page, (strokes, pastes))| History::read(directory, page, strokes, pastes))
-        .collect()
+        .map(|page| {
+            let log = page_file::stat(directory, page.id)?;
+            if let Some(summary) = index.remove(&page.id).filter(|summary| summary.log == log) {
+                return Ok((summary, None));
+            }
+            current = false;
+            let records = page_file::read(directory, page.id)?;
+            let (data, floor) = PageData::read(&records, page, images)?;
+            let mut summary = Summary {
+                log: records.log,
+                floor,
+                ..Summary::default()
+            };
+            summary.update(&data);
+            loaded += data.weight();
+            Ok((summary, (loaded <= LOADED_BYTES).then_some(data)))
+        })
+        .collect::<Result<_, StoreError>>()?;
+    Ok((summaries, current))
+}
+
+fn read_slots(directory: &Path, manifest: &Manifest) -> Result<(Vec<Slot>, bool), StoreError> {
+    let (summaries, current) = read_summaries(directory, manifest, ImageValidation::Full)?;
+    let slots = summaries
+        .into_iter()
+        .map(|(summary, data)| Slot::new(summary, data.map(Arc::new)))
+        .collect();
+    Ok((slots, current))
 }
 
 pub(crate) fn lock_directory(directory: &Path, lock_name: &str) -> Result<File, StoreError> {
@@ -1008,22 +1541,8 @@ pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
     let version: Version = serde_json::from_slice(&bytes)?;
     let manifest = match version.format_version {
         FORMAT_VERSION => serde_json::from_slice(&bytes)?,
-        LEGACY_FORMAT_VERSION => {
-            if bytes.len() > 16 * 1024 {
-                return Err(StoreError::Size);
-            }
-            let legacy: LegacyManifest = serde_json::from_slice(&bytes)?;
-            let metadata = fs::metadata(directory.join(MANIFEST))?;
-            Manifest {
-                format_version: legacy.format_version,
-                notebook_id: legacy.notebook_id,
-                title: legacy.title,
-                cover: None,
-                created_ms: unix_ms(metadata.created().or_else(|_| metadata.modified())?),
-                infinite_canvas: false,
-                pages: vec![legacy.page],
-                layout: None,
-            }
+        version @ (FIRST_FORMAT_VERSION | PAGED_FORMAT_VERSION) => {
+            legacy::read_manifest(directory, &bytes, version)?
         }
         unsupported => return Err(StoreError::UnsupportedVersion(unsupported)),
     };
@@ -1031,20 +1550,11 @@ pub(crate) fn read_manifest(directory: &Path) -> Result<Manifest, StoreError> {
     Ok(manifest)
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct LegacyManifest {
-    format_version: u32,
-    notebook_id: String,
-    title: String,
-    page: Page,
-}
-
 fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
     if manifest
         .cover
         .as_ref()
-        .is_some_and(|cover| manifest.format_version != FORMAT_VERSION || !cover.valid())
+        .is_some_and(|cover| manifest.format_version == FIRST_FORMAT_VERSION || !cover.valid())
         || manifest.notebook_id.is_empty()
         || manifest.notebook_id.len() > 128
         || manifest.title.trim().is_empty()
@@ -1053,15 +1563,15 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
         || manifest.pages.is_empty()
         || manifest.pages.len() > MAX_PAGES
         || (manifest.infinite_canvas
-            && (manifest.format_version != FORMAT_VERSION
+            && (manifest.format_version == FIRST_FORMAT_VERSION
                 || manifest.pages.len() != 1
                 || manifest.pages[0].width != MAX_PAGE_DIMENSION
                 || manifest.pages[0].height != MAX_PAGE_DIMENSION))
         || !matches!(
             manifest.format_version,
-            LEGACY_FORMAT_VERSION | FORMAT_VERSION
+            FIRST_FORMAT_VERSION | PAGED_FORMAT_VERSION | FORMAT_VERSION
         )
-        || (manifest.format_version == LEGACY_FORMAT_VERSION && manifest.pages.len() != 1)
+        || (manifest.format_version == FIRST_FORMAT_VERSION && manifest.pages.len() != 1)
         || match &manifest.layout {
             None => manifest
                 .pages
@@ -1072,10 +1582,11 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
                 layout.original != manifest.pages[0].id
                     || layout.last_id != layout.original
                     || layout.history_floor != 0
+                    || layout.undo_floor != 0
                     || !matches!(layout.retained_template, Some((1, _)))
             }
             Some(layout) => {
-                manifest.format_version != FORMAT_VERSION
+                manifest.format_version == FIRST_FORMAT_VERSION
                     || layout.original == 0
                     || layout.original > layout.last_id
                     || manifest.pages.iter().enumerate().any(|(i, p)| {
@@ -1095,341 +1606,99 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), StoreError> {
     Ok(())
 }
 
-// Callers hold the notebook writer lock.
-pub(crate) fn read_notebook(directory: &Path) -> Result<(Notebook, u64), StoreError> {
-    transaction::finish(directory)?;
-    let manifest = read_manifest(directory)?;
-    let entries = journal_entries(directory, &manifest)?;
-    read_records(directory, manifest, entries, ImageValidation::Full)
-}
-
-pub(crate) fn empty_notebook(manifest: Manifest) -> Notebook {
-    Notebook {
-        page_strokes: vec![Vec::new(); manifest.pages.len()],
-        page_pastes: vec![BTreeMap::new(); manifest.pages.len()],
-        manifest,
-        stroke_count: 0,
-        sample_count: 0,
-    }
-}
-
-pub(crate) fn record_limit(is_paste: bool) -> u64 {
-    if is_paste {
-        MAX_PASTE_BYTES
-    } else {
-        MAX_STROKE_BYTES
-    }
-}
-
-pub(crate) fn replay_record(
-    notebook: &mut Notebook,
-    page_index: usize,
-    bytes: &[u8],
-    is_paste: bool,
-    images: ImageValidation,
-) -> Result<(), StoreError> {
-    if is_paste {
-        let record = serde_json::from_slice(bytes)?;
-        validate_paste(notebook, page_index, &record, images)?;
-        append_paste(notebook, page_index, record);
-    } else {
-        let stroke: Stroke = serde_json::from_slice(bytes)?;
-        validate_next_stroke(notebook, page_index, &stroke, images)?;
-        notebook.append(page_index, stroke);
+/// Read every page to check a notebook before it returns to the library.
+/// Callers hold the notebook writer lock.
+pub(crate) fn check_notebook(directory: &Path) -> Result<(), StoreError> {
+    let manifest = open_manifest(directory)?;
+    for page in &manifest.pages {
+        let records = page_file::read(directory, page.id)?;
+        PageData::read(&records, page, ImageValidation::Full)?;
     }
     Ok(())
 }
 
-fn read_records(
-    directory: &Path,
-    manifest: Manifest,
-    entries: impl IntoIterator<Item = JournalEntry>,
-    images: ImageValidation,
-) -> Result<(Notebook, u64), StoreError> {
-    let mut notebook = empty_notebook(manifest);
-    let mut journal_bytes = 0;
-    for (page_id, id, is_paste) in entries {
-        let original = notebook
-            .manifest
-            .layout
-            .as_ref()
-            .map_or(notebook.manifest.pages[0].id, |l| l.original);
-        let page_index = notebook
-            .page_index(page_id.unwrap_or(original))
-            .ok_or(StoreError::Incomplete)?;
-        if notebook
-            .manifest
-            .file_page(notebook.manifest.pages[page_index].id)
-            != page_id
-        {
-            return Err(StoreError::Incomplete);
-        }
-        if id != notebook.next_stroke_id(page_index) {
-            return Err(StoreError::Incomplete);
-        }
-        let bytes = read_limited(
-            &directory.join(journal_name(page_id, id, is_paste)),
-            record_limit(is_paste),
-        )?;
-        journal_bytes += bytes.len() as u64;
-        if journal_bytes > MAX_JOURNAL_BYTES {
-            return Err(StoreError::Size);
-        }
-        replay_record(&mut notebook, page_index, &bytes, is_paste, images)?;
-    }
-    Ok((notebook, journal_bytes))
-}
-
 pub(crate) fn modified_ms(directory: &Path, manifest: &Manifest) -> Result<i64, StoreError> {
-    let mut latest = manifest
+    let latest = manifest
         .created_ms
         .max(unix_ms(fs::metadata(directory.join(MANIFEST))?.modified()?));
-    for page in &manifest.pages {
-        match fs::metadata(directory.join(edit::file_name(page.id))) {
-            Ok(metadata) => latest = latest.max(unix_ms(metadata.modified()?)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+    if manifest.format_version != FORMAT_VERSION {
+        return Ok(latest.max(legacy::modified_ms(directory, manifest)?));
     }
-    // A damaged journal is still listed. Opening the notebook performs strict validation.
-    let mut entries = match journal_entries(directory, manifest) {
-        Ok(entries) => entries.into_iter().peekable(),
-        Err(StoreError::Incomplete | StoreError::Size) => return Ok(latest),
-        Err(error) => return Err(error),
-    };
-    while let Some((page, id, is_paste)) = entries.next() {
-        if !entries.peek().is_some_and(|&(next, _, _)| next == page) {
-            let time =
-                fs::metadata(directory.join(journal_name(page, id, is_paste)))?.modified()?;
-            latest = latest.max(unix_ms(time));
+    manifest.pages.iter().try_fold(latest, |latest, page| {
+        match fs::metadata(directory.join(page_file::name(page.id))) {
+            Ok(metadata) => Ok(latest.max(unix_ms(metadata.modified()?))),
+            // A damaged notebook is still listed. Opening it reports the problem.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(latest),
+            Err(error) => Err(error.into()),
         }
-    }
-    Ok(latest)
+    })
 }
 
+/// The first page for a cover. The notebook may be open elsewhere, so this
+/// reads what is saved without finishing or converting anything.
 pub(crate) fn preview(
     directory: &Path,
     manifest: &Manifest,
 ) -> Result<(Vec<StrokeGeometry>, Paper), StoreError> {
-    // Later pages affect the cover only if their journal contains a
-    // notebook-wide template command. Replay those pages to honor undo and redo.
     let first = &manifest.pages[0];
-    let mut journals = BTreeMap::from([(0, edit::Journal::read(directory, first.id)?)]);
-    let mut needed = std::collections::BTreeSet::from([manifest.file_page(first.id)]);
-    for (index, page) in manifest.pages.iter().enumerate().skip(1) {
-        let journal = edit::Journal::read(directory, page.id)?;
-        if journal.has_notebook_template() {
-            needed.insert(manifest.file_page(page.id));
-            journals.insert(index, journal);
-        }
-    }
-    let entries = journal_entries(directory, manifest)?
+    let (data, template) = if manifest.format_version == FORMAT_VERSION {
+        let (summaries, _) = read_summaries(directory, manifest, ImageValidation::Preview)?;
+        let template = summaries
+            .iter()
+            .filter_map(|(summary, _)| summary.template)
+            .max_by_key(|(revision, _)| *revision);
+        let data = match summaries.into_iter().next() {
+            Some((_, Some(data))) => data,
+            _ => {
+                let records = page_file::read(directory, first.id)?;
+                PageData::read(&records, first, ImageValidation::Preview)?.0
+            }
+        };
+        (data, template)
+    } else {
+        legacy::preview(directory, manifest)?
+    };
+    let template = template
         .into_iter()
-        .filter(|(id, _, _)| needed.contains(id));
-    let (notebook, _) = read_records(
-        directory,
-        manifest.clone(),
-        entries,
-        ImageValidation::Preview,
-    )?;
-    let histories = journals
-        .into_iter()
-        .map(|(index, journal)| {
-            let strokes = &notebook.page_strokes[index];
-            History::replay(
-                journal,
-                &manifest.pages[index],
-                strokes,
-                &notebook.page_pastes[index],
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let template = histories
-        .iter()
-        .filter_map(|h| h.template)
         .chain(manifest.layout.as_ref().and_then(|l| l.retained_template))
         .max_by_key(|(revision, _)| *revision);
-    let history = &histories[0];
-    let strokes = notebook.page_strokes[0]
+    let history = &data.history;
+    let strokes = data
+        .strokes
         .iter()
         .filter(|s| history.visible(s.id))
         .map(|s| history.render(first, s))
         .collect();
-    Ok((strokes, effective(history, template)))
+    let paper = effective(history.paper(), history.local, template);
+    Ok((strokes, paper))
 }
 
-fn validate_paste(
-    notebook: &Notebook,
-    index: usize,
-    record: &PasteRecord,
-    images: ImageValidation,
-) -> Result<(), StoreError> {
-    if record.paste.is_empty() {
-        return Err(StoreError::Incomplete);
-    }
-    if notebook.stroke_count + record.paste.len() > MAX_STROKES {
-        return Err(StoreError::Size);
-    }
-    let page = &notebook.manifest.pages[index];
-    let original = Page {
-        width: MAX_PAGE_DIMENSION,
-        height: MAX_PAGE_DIMENSION,
-        ..page.clone()
-    };
-    let first = notebook.next_stroke_id(index);
-    let mut points = notebook.sample_count;
-    // A regular paste has one sequence. A packed page copy has a
-    // consecutive sequence on every item, preserving each undo step.
-    let separate = record
-        .paste
-        .get(1)
-        .is_some_and(|item| item.stroke.history_sequence != 0);
-    let sequence = record.paste[0].stroke.history_sequence;
-    if separate && sequence == 0 {
-        return Err(StoreError::Incomplete);
-    }
-    for (offset, item) in record.paste.iter().enumerate() {
-        if let Some(old) = item.geometry.replaces_text {
-            use crate::media::Media;
-            if record.paste.len() != 1
-                || old == 0
-                || old >= first
-                || !matches!(
-                    notebook.page_strokes[index][old as usize - 1].media,
-                    Some(Media::Text { .. })
-                )
-                || !matches!(item.stroke.media, Some(Media::Text { .. }))
-            {
-                return Err(StoreError::InvalidEdit);
-            }
-        }
-        let expected = if offset == 0 || separate {
-            sequence
-                .checked_add(offset as u64)
-                .ok_or(StoreError::Incomplete)?
-        } else {
-            0
-        };
-        if item.stroke.id != first + offset as u32 || item.stroke.history_sequence != expected {
-            return Err(StoreError::Incomplete);
-        }
-        item.stroke.validate(&original, images)?;
-        points += item.stroke.point_budget();
-        if points > MAX_NOTEBOOK_SAMPLES {
-            return Err(StoreError::Size);
-        }
-        if !item.geometry.valid(&item.stroke, page) {
-            return Err(StoreError::InvalidEdit);
-        }
-    }
+/// Write a validated page into a notebook that is still being restored.
+pub(crate) fn stage_page(directory: &Path, page: &Page, data: &PageData) -> Result<(), StoreError> {
+    let mut pending = PendingPages::new(directory);
+    pending.write(page, data)?;
+    pending.keep();
     Ok(())
 }
 
-fn append_paste(notebook: &mut Notebook, index: usize, record: PasteRecord) {
-    let first = notebook.next_stroke_id(index);
-    let mut geometry = Vec::with_capacity(record.paste.len());
-    for item in record.paste {
-        notebook.append(index, item.stroke);
-        geometry.push(item.geometry);
+/// Write a page file from a backup and check everything in it.
+pub(crate) fn stage_page_file(
+    directory: &Path,
+    page: &Page,
+    size: u64,
+    source: &mut impl Read,
+) -> Result<(usize, usize), StoreError> {
+    let mut file = File::create_new(directory.join(page_file::name(page.id)))?;
+    if io::copy(&mut source.take(size), &mut file)? != size {
+        return Err(StoreError::InvalidArchive);
     }
-    notebook.page_pastes[index].insert(first, geometry);
-}
-
-fn validate_next_stroke(
-    notebook: &Notebook,
-    page_index: usize,
-    stroke: &Stroke,
-    images: ImageValidation,
-) -> Result<(), StoreError> {
-    if stroke.id != notebook.next_stroke_id(page_index) {
-        return Err(StoreError::Incomplete);
+    file.sync_all()?;
+    let records = page_file::read(directory, page.id)?;
+    if records.log.len != size {
+        return Err(StoreError::InvalidArchive);
     }
-    if notebook.stroke_count >= MAX_STROKES {
-        return Err(StoreError::Size);
-    }
-    stroke.validate(&notebook.manifest.pages[page_index], images)?;
-    if notebook.sample_count + stroke.point_budget() > MAX_NOTEBOOK_SAMPLES {
-        return Err(StoreError::Size);
-    }
-    Ok(())
-}
-
-type JournalEntry = (Option<u32>, u32, bool);
-
-fn journal_entries(directory: &Path, manifest: &Manifest) -> Result<Vec<JournalEntry>, StoreError> {
-    let pages = &manifest.pages;
-    let mut ids = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_str().ok_or(StoreError::Incomplete)?;
-        if name == MANIFEST || name == LOCK_FILE || name.starts_with(PENDING_PREFIX) {
-            continue;
-        }
-        let (page, stroke) = match name.strip_prefix("page-") {
-            Some(suffix) => {
-                let (page, stroke) = suffix.split_once('-').ok_or(StoreError::Incomplete)?;
-                (
-                    Some(page.parse::<u32>().map_err(|_| StoreError::Incomplete)?),
-                    stroke,
-                )
-            }
-            None => (None, name),
-        };
-        // A crash may leave files from a reserved duplicate or a deleted page.
-        if let Some(layout) = &manifest.layout {
-            let id = page.unwrap_or(layout.original);
-            if id > 0 && id <= layout.last_id && !pages.iter().any(|p| p.id == id) {
-                continue;
-            }
-        }
-        if stroke == "edits.json" {
-            if !page.is_some_and(|id| {
-                name == edit::file_name(id) && pages.iter().any(|page| page.id == id)
-            }) || !entry.file_type()?.is_file()
-            {
-                return Err(StoreError::Incomplete);
-            }
-            continue;
-        }
-        let is_paste = stroke.starts_with("paste-");
-        let id = stroke
-            .strip_prefix(if is_paste { "paste-" } else { "stroke-" })
-            .and_then(|name| name.strip_suffix(".json"))
-            .and_then(|number| number.parse::<u32>().ok())
-            .ok_or(StoreError::Incomplete)?;
-        if name != journal_name(page, id, is_paste) || !entry.file_type()?.is_file() {
-            return Err(StoreError::Incomplete);
-        }
-        if ids.len() == MAX_STROKES {
-            return Err(StoreError::Size);
-        }
-        ids.push((page, id, is_paste));
-    }
-    ids.sort_unstable();
-    Ok(ids)
-}
-
-fn journal_name(page: Option<u32>, id: u32, paste: bool) -> String {
-    if paste {
-        paste_name(page, id)
-    } else {
-        stroke_name(page, id)
-    }
-}
-
-pub(crate) fn paste_name(page: Option<u32>, id: u32) -> String {
-    match page {
-        Some(page) => format!("page-{page:010}-paste-{id:08}.json"),
-        None => format!("paste-{id:08}.json"),
-    }
-}
-
-pub(crate) fn stroke_name(page: Option<u32>, id: u32) -> String {
-    match page {
-        Some(page) => format!("page-{page:010}-stroke-{id:08}.json"),
-        None => format!("stroke-{id:08}.json"),
-    }
+    let (data, _) = PageData::read(&records, page, ImageValidation::Full)?;
+    Ok((data.strokes.len(), data.samples))
 }
 
 pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, StoreError> {
@@ -1453,21 +1722,24 @@ pub(crate) fn write_manifest(
     manifest: &Manifest,
     replace: bool,
 ) -> Result<bool, StoreError> {
+    transaction::finish(directory)?;
+    publish_manifest(directory, manifest, replace)
+}
+
+fn publish_manifest(
+    directory: &Path,
+    manifest: &Manifest,
+    replace: bool,
+) -> Result<bool, StoreError> {
+    if manifest.format_version != FORMAT_VERSION {
+        return Err(StoreError::InvalidManifest);
+    }
     validate_manifest(manifest)?;
-    let bytes = if manifest.format_version == LEGACY_FORMAT_VERSION {
-        serde_json::to_vec(&LegacyManifest {
-            format_version: LEGACY_FORMAT_VERSION,
-            notebook_id: manifest.notebook_id.clone(),
-            title: manifest.title.clone(),
-            page: manifest.pages[0].clone(),
-        })?
-    } else {
-        serde_json::to_vec(manifest)?
-    };
+    let bytes = serde_json::to_vec(manifest)?;
     if bytes.len() as u64 > MAX_MANIFEST_BYTES {
         return Err(StoreError::Size);
     }
-    publish(directory, MANIFEST, &bytes, replace)
+    publish_record(directory, MANIFEST, &bytes, replace)
 }
 
 pub(crate) fn publish(
@@ -1476,7 +1748,6 @@ pub(crate) fn publish(
     bytes: &[u8],
     replace: bool,
 ) -> Result<bool, StoreError> {
-    transaction::finish(directory)?;
     publish_record(directory, name, bytes, replace)
 }
 
@@ -1513,6 +1784,141 @@ fn publish_with(
     .map_err(|error| error.error)?;
     Ok(parent.sync_all().is_ok())
 }
-mod pages;
 
-mod transaction;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ink::{Brush, LineStyle},
+        library::{Library, filled_notebooks::COURSE_TITLE},
+    };
+
+    const PEN: Style = Style {
+        width: 2.4,
+        rgb: 0x292842,
+        opacity: 1.0,
+        brush: Brush::Pen,
+        line_style: LineStyle::Variable,
+    };
+
+    fn letter(index: u32) -> Vec<Sample> {
+        let x = 40.0 + f64::from(index % 28) * 24.0;
+        let y = 112.0 + f64::from(index / 28 % 28) * 32.0;
+        (0..36)
+            .map(|step| {
+                let t = f64::from(step) / 35.0;
+                Sample {
+                    x: x + 17.0 * t,
+                    y: y + 7.0 * (t * 8.0 + f64::from(index)).sin(),
+                    pressure: 0.35 + 0.3 * (t * 3.0).sin(),
+                    time_ms: step * 8,
+                    tilt: Some(0.6),
+                    orientation: Some(0.3),
+                }
+            })
+            .collect()
+    }
+
+    fn visible(store: &Store) -> Vec<usize> {
+        let pages = store.manifest.pages.iter();
+        pages
+            .map(|page| store.page(page.id).unwrap().visible_strokes().count())
+            .collect()
+    }
+
+    fn loaded(store: &Store) -> usize {
+        let slots = store.slots.iter();
+        slots.filter(|slot| slot.data().is_some()).count()
+    }
+
+    #[test]
+    fn edits_and_undo_work_while_pages_leave_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+        store.add_page().unwrap();
+        store.add_page().unwrap();
+        let mut states = vec![visible(&store)];
+        for index in 0..60 {
+            let page = index % 3 + 1;
+            store.unload(0);
+            // Empty pages take no memory, so they can stay.
+            assert!(index < 3 || loaded(&store) <= 1);
+            if index % 10 == 9 {
+                let ids = store.page(page).unwrap();
+                let ids = ids.visible_strokes().map(|stroke| stroke.id).collect();
+                store.unload(0);
+                store
+                    .transfer_selection(page, page % 3 + 1, ids, [380.0, 500.0])
+                    .unwrap();
+            } else {
+                store.commit_on_page(page, PEN, letter(index)).unwrap();
+            }
+            states.push(visible(&store));
+        }
+        for reopen in [false, true] {
+            if reopen {
+                drop(store);
+                store = Store::open(dir.path()).unwrap();
+                assert_eq!(loaded(&store), 0, "the index avoids reading pages");
+            }
+            for state in states.iter().rev().skip(1) {
+                store.unload(0);
+                store.step_history(1, false).unwrap();
+                assert_eq!(visible(&store), *state);
+            }
+            for state in &states[1..] {
+                store.unload(0);
+                store.step_history(1, true).unwrap();
+                assert_eq!(visible(&store), *state);
+            }
+        }
+    }
+
+    /// Too slow without optimization, so CONTRIBUTING.md lists it separately.
+    #[test]
+    #[ignore = "run with --release before merging storage or PDF changes"]
+    fn a_full_course_opens_edits_exports_and_restores() {
+        let support = tempfile::tempdir().unwrap();
+        let library = Library::open(support.path()).unwrap();
+        library.add_filled_notebooks().unwrap();
+        library.add_filled_notebooks().unwrap();
+        let entries = library.list().unwrap();
+        assert_eq!(entries.len(), 2, "they are added once");
+        let course = entries.iter().find(|e| e.title == COURSE_TITLE).unwrap();
+        let open = || library.open_notebook(&course.id).unwrap();
+
+        let mut store = open();
+        assert_eq!(loaded(&store), 0);
+        // 784 strokes and a title.
+        let strokes = 785;
+        assert_eq!(visible(&store), vec![strokes; MAX_PAGES]);
+        assert!(loaded(&store) < MAX_PAGES / 2, "pages stay in memory");
+        // Twenty edits more than undo keeps, spread over every page.
+        let edits = UNDO_LIMIT as u32 + 20;
+        for index in 0..edits {
+            let page = index * 37 % MAX_PAGES as u32 + 1;
+            store.commit_on_page(page, PEN, letter(index)).unwrap();
+        }
+        drop(store);
+        let mut store = open();
+        for redo in [false, true] {
+            for _ in 0..UNDO_LIMIT {
+                store.step_history(1, redo).unwrap();
+            }
+            let (_, undo, can_redo) = store.edit_state(1).unwrap();
+            assert_eq!((undo, can_redo), (redo, !redo));
+            let kept = if redo { edits as usize } else { 20 };
+            let total: usize = visible(&store).iter().sum();
+            assert_eq!(total, strokes * MAX_PAGES + kept);
+        }
+        let pdf = crate::pdf::export(&store, None).unwrap();
+        assert!(pdf.len() < 200 * 1024 * 1024, "{} bytes", pdf.len());
+        let backup = support.path().join("course.rustnote");
+        store.write_archive(&backup).unwrap();
+        let id = library.restore_backup(&backup).unwrap().entry.id;
+        assert_eq!(
+            visible(&library.open_notebook(&id).unwrap()),
+            visible(&store)
+        );
+    }
+}

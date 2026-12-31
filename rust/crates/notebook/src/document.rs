@@ -1,19 +1,16 @@
-use std::{
-    collections::BTreeMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{edit::PasteGeometry, ink::Stroke};
-
-pub const FORMAT_VERSION: u32 = 2;
-pub const LEGACY_FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 3;
+/// Versions 1 and 2 kept one JSON file per element. Version 1 had one page.
+pub(crate) const PAGED_FORMAT_VERSION: u32 = 2;
+pub(crate) const FIRST_FORMAT_VERSION: u32 = 1;
 pub const LEGACY_NOTEBOOK_ID: &str = "first-notebook";
 pub const DEFAULT_TITLE: &str = "Untitled notebook";
 pub const MAX_PAGES: usize = 256;
-pub const MAX_STROKES: usize = 20_000;
-pub const MAX_NOTEBOOK_SAMPLES: usize = 1_000_000;
+pub const MAX_STROKES: usize = 250_000;
+pub const MAX_NOTEBOOK_SAMPLES: usize = 16_000_000;
 pub(crate) const MAX_PAGE_DIMENSION: f64 = 32_768.0;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -37,8 +34,12 @@ pub struct Manifest {
 pub struct PageLayout {
     pub original: u32,
     pub last_id: u32,
+    /// The newest edit on a page that was removed. Older redos stay invalid.
     #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
     pub history_floor: u64,
+    /// The newest edit that undo could no longer reach when a page was removed.
+    #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
+    pub undo_floor: u64,
     pub retained_template: Option<(u64, crate::edit::Paper)>,
 }
 
@@ -156,44 +157,5 @@ impl Background {
             Self::Blank => None,
             Self::Tint(rgb) => Some(rgb),
         }
-    }
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Notebook {
-    pub(crate) manifest: Manifest,
-    pub(crate) page_strokes: Vec<Vec<Stroke>>,
-    pub(crate) page_pastes: Vec<BTreeMap<u32, Vec<PasteGeometry>>>,
-    pub(crate) stroke_count: usize,
-    pub(crate) sample_count: usize,
-}
-
-impl Notebook {
-    pub fn manifest(&self) -> &Manifest {
-        &self.manifest
-    }
-
-    pub fn strokes(&self) -> &[Stroke] {
-        &self.page_strokes[0]
-    }
-
-    pub fn strokes_on(&self, page_id: u32) -> Option<&[Stroke]> {
-        self.page_index(page_id)
-            .map(|index| self.page_strokes[index].as_slice())
-    }
-
-    pub(crate) fn page_index(&self, id: u32) -> Option<usize> {
-        self.manifest.pages.iter().position(|page| page.id == id)
-    }
-
-    pub(crate) fn next_stroke_id(&self, page_index: usize) -> u32 {
-        self.page_strokes[page_index].len() as u32 + 1
-    }
-
-    pub(crate) fn append(&mut self, page_index: usize, stroke: Stroke) {
-        debug_assert_eq!(stroke.id, self.next_stroke_id(page_index));
-        self.stroke_count += 1;
-        self.sample_count += stroke.point_budget();
-        self.page_strokes[page_index].push(stroke);
     }
 }

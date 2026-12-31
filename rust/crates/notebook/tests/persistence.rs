@@ -1,5 +1,8 @@
+mod common;
+
 use std::{fs, io::Read};
 
+use common::{Blocked, old_stroke, page_file, write_old_notebook};
 use flate2::read::ZlibDecoder;
 use notebook::{
     document::Manifest,
@@ -67,7 +70,7 @@ fn pdf_paints_highlights_before_pen_in_either_order_after_reopen() {
         let before = notebook::pdf::export(&store, None).unwrap();
         drop(store);
         let reopened = Store::open(dir.path()).unwrap();
-        assert_eq!(reopened.notebook().strokes()[0].style, styles[0]);
+        assert_eq!(reopened.notebook().strokes().unwrap()[0].style, styles[0]);
         let after = notebook::pdf::export(&reopened, None).unwrap();
         for pdf in [before, after] {
             let page = &pdf_page_streams(&pdf)[0];
@@ -205,6 +208,53 @@ fn pdf_preserves_fine_pen_centerlines_color_and_pressure() {
     assert!(page.contains("22.831 43.500 m"));
 }
 
+/// Outlining every sample made a full course too large to export.
+#[test]
+fn pdf_draws_pressure_as_few_lines_with_the_right_width() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut store = Store::create(temporary.path(), &Manifest::default()).unwrap();
+    let samples: Vec<_> = (0..200)
+        .map(|index| Sample {
+            pressure: 0.5 + 0.5 * (f64::from(index) / 40.0).sin(),
+            ..sample(50.0 + f64::from(index) * 3.0, 100.0, index)
+        })
+        .collect();
+    store.commit(PEN, samples).unwrap();
+    let view = store.page(1).unwrap();
+    let path = view.render(view.visible_strokes().next().unwrap()).paths[0].clone();
+
+    let pdf = notebook::pdf::export(&store, None).unwrap();
+    let [page] = pdf_page_streams(&pdf).try_into().unwrap();
+    let (mut width, mut lines, mut drawn) = (0.0, 0, Vec::new());
+    for line in page.lines() {
+        let words: Vec<_> = line.split(' ').collect();
+        match words[..] {
+            [first, "w", x, _, "m"] => {
+                width = first.parse::<f64>().unwrap();
+                lines += 1;
+                drawn.push((x.parse::<f64>().unwrap(), width));
+            }
+            [x, _, "l"] if lines > 0 => drawn.push((x.parse().unwrap(), width)),
+            _ => {}
+        }
+    }
+    assert!(lines > 10, "the width follows the pressure");
+    assert!(page.len() < 200 * 40, "{} bytes", page.len());
+    for point in &path {
+        let widths: Vec<_> = drawn
+            .iter()
+            .filter(|(x, _)| (x - point.x).abs() < 0.001)
+            .collect();
+        assert!(!widths.is_empty(), "{point:?} is missing");
+        for (_, width) in widths {
+            assert!(
+                (width / 2.0 - point.radius).abs() < 0.021,
+                "{point:?} {width}"
+            );
+        }
+    }
+}
+
 #[test]
 fn pdf_exports_only_the_selected_page_or_all_pages_in_order() {
     let temporary = tempfile::tempdir().unwrap();
@@ -249,7 +299,7 @@ fn commits_append_without_rewriting_and_round_trip_exactly() {
     let manifest_bytes = fs::read(directory.join("manifest.json")).unwrap();
 
     let first = store.commit(PEN, original.clone()).unwrap();
-    let first_path = directory.join("stroke-00000001.json");
+    let first_path = page_file(&directory, 1);
     let first_bytes = fs::read(&first_path).unwrap();
     let second_style = Style {
         opacity: 0.45,
@@ -261,17 +311,17 @@ fn commits_append_without_rewriting_and_round_trip_exactly() {
         .unwrap();
     assert_eq!((first.id, second.id), (1, 2));
     assert!(first.durable && second.durable);
-    assert_eq!(fs::read(first_path).unwrap(), first_bytes);
+    assert!(fs::read(first_path).unwrap().starts_with(&first_bytes));
     assert_eq!(
         fs::read(directory.join("manifest.json")).unwrap(),
         manifest_bytes
     );
 
-    let geometry = store.notebook().strokes()[0].geometry();
+    let geometry = store.notebook().strokes().unwrap()[0].geometry();
     drop(store);
     let mut reopened = Store::open(&directory).unwrap();
     reopened.reopen().unwrap();
-    let strokes = reopened.notebook().strokes();
+    let strokes = reopened.notebook().strokes().unwrap();
     assert_eq!(strokes[0].samples, original);
     assert_eq!(strokes[0].geometry(), geometry);
     assert_eq!(strokes[1].style, second_style);
@@ -296,7 +346,7 @@ fn invalid_strokes_do_not_allocate_an_id_or_change_data() {
             store.commit(PEN, samples),
             Err(StoreError::Ink(_))
         ));
-        assert!(store.notebook().strokes().is_empty());
+        assert!(store.notebook().strokes().unwrap().is_empty());
     }
     assert_eq!(
         store.commit(PEN, vec![sample(30.0, 20.0, 0)]).unwrap().id,
@@ -305,21 +355,48 @@ fn invalid_strokes_do_not_allocate_an_id_or_change_data() {
 }
 
 #[test]
-fn interrupted_writes_are_ignored_but_a_journal_gap_is_reported() {
+fn interrupted_writes_are_ignored_but_damage_is_reported() {
     let temporary = tempfile::tempdir().unwrap();
     let directory = temporary.path().join("notebook");
     let mut store = Store::create(&directory, &Manifest::default()).unwrap();
     store.commit(PEN, vec![sample(1.0, 2.0, 0)]).unwrap();
-    fs::write(directory.join(".pending-interrupted"), b"{ unfinished").unwrap();
+    let one = fs::read(page_file(&directory, 1)).unwrap();
+    store.commit(PEN, vec![sample(5.0, 6.0, 0)]).unwrap();
     drop(store);
+    let two = fs::read(page_file(&directory, 1)).unwrap();
+    fs::write(directory.join(".pending-interrupted"), b"{ unfinished").unwrap();
+    fs::write(page_file(&directory, 1), &two[..two.len() - 1]).unwrap();
 
     let mut reopened = Store::open(&directory).unwrap();
-    assert_eq!(reopened.notebook().strokes().len(), 1);
-    reopened.commit(PEN, vec![sample(11.0, 12.0, 0)]).unwrap();
-    fs::remove_file(directory.join("stroke-00000001.json")).unwrap();
+    assert!(!directory.join(".pending-interrupted").exists());
+    assert_eq!(reopened.notebook().strokes().unwrap().len(), 1);
+    assert_eq!(
+        reopened
+            .commit(
+                PEN,
+                vec![
+                    sample(11.0, 12.0, 0),
+                    sample(13.0, 14.0, 1),
+                    sample(15.0, 9.0, 2)
+                ]
+            )
+            .unwrap()
+            .id,
+        2
+    );
+    let mut bytes = fs::read(page_file(&directory, 1)).unwrap();
+    assert!(bytes.starts_with(&one));
+    bytes[one.len() / 2] ^= 1;
+    fs::write(page_file(&directory, 1), bytes).unwrap();
     assert!(matches!(reopened.reopen(), Err(StoreError::Incomplete)));
-    assert_eq!(reopened.notebook().strokes().len(), 2);
+    assert_eq!(reopened.notebook().strokes().unwrap().len(), 2);
     drop(reopened);
+    fs::remove_file(directory.join("pages.index")).unwrap();
+    assert!(matches!(
+        Store::open(&directory),
+        Err(StoreError::Incomplete)
+    ));
+    fs::remove_file(page_file(&directory, 1)).unwrap();
     assert!(matches!(
         Store::open(&directory),
         Err(StoreError::Incomplete)
@@ -327,19 +404,16 @@ fn interrupted_writes_are_ignored_but_a_journal_gap_is_reported() {
 }
 
 #[test]
-fn published_files_are_not_overwritten_on_failure() {
+fn a_failed_save_leaves_the_page_unchanged() {
     let temporary = tempfile::tempdir().unwrap();
     let mut store = Store::create(temporary.path(), &Manifest::default()).unwrap();
-    let blocked = temporary.path().join("stroke-00000001.json");
-    fs::write(&blocked, b"existing file").unwrap();
-
+    let blocked = Blocked::page(temporary.path(), 1);
     assert!(matches!(
         store.commit(PEN, vec![sample(1.0, 2.0, 0)]),
         Err(StoreError::Io(_))
     ));
-    assert_eq!(fs::read(&blocked).unwrap(), b"existing file");
-    assert!(store.notebook().strokes().is_empty());
-    fs::remove_file(blocked).unwrap();
+    assert!(store.notebook().strokes().unwrap().is_empty());
+    drop(blocked);
     assert_eq!(store.commit(PEN, vec![sample(1.0, 2.0, 0)]).unwrap().id, 1);
 }
 
@@ -357,8 +431,10 @@ fn unknown_format_and_oversize_records_are_rejected() {
     ));
 
     fs::write(manifest, original).unwrap();
-    let oversized = fs::File::create(directory.join("stroke-00000001.json")).unwrap();
-    oversized.set_len(4 * 1024 * 1024 + 1).unwrap();
+    let oversized = fs::File::create(page_file(directory, 1)).unwrap();
+    oversized.set_len(1024 * 1024 * 1024 + 1).unwrap();
+    // The size is checked before anything is read.
+    fs::write(directory.join("pages.index"), b"damaged").unwrap();
     assert!(matches!(Store::open(directory), Err(StoreError::Size)));
 }
 
@@ -425,13 +501,12 @@ fn failed_edit_publication_preserves_the_visible_page_and_history() {
     let mut store = Store::create(directory, &Manifest::default()).unwrap();
     store.commit(PEN, vec![sample(30.0, 20.0, 0)]).unwrap();
 
-    let blocked = directory.join("page-0000000001-edits.json");
-    fs::create_dir(&blocked).unwrap();
+    let blocked = Blocked::page(directory, 1);
     assert!(store.erase(1, vec![[30.0, 20.0]]).is_err());
     assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
     assert_eq!(store.edit_state(1).unwrap(), (Paper::Blank, true, false));
 
-    fs::remove_dir(blocked).unwrap();
+    drop(blocked);
     assert_eq!(store.erase(1, vec![[30.0, 20.0]]).unwrap().removed, [1]);
     store.reopen().unwrap();
     assert_eq!(store.visible_strokes(1).unwrap().count(), 0);
@@ -446,7 +521,7 @@ fn lasso_translates_ink_without_rewriting_samples() {
         .commit(PEN, vec![sample(30.0, 20.0, 0), sample(90.0, 20.0, 1)])
         .unwrap();
     store.commit(PEN, vec![sample(150.0, 40.0, 0)]).unwrap();
-    let ink_file = directory.join("stroke-00000001.json");
+    let ink_file = page_file(directory, 1);
     let original = fs::read(&ink_file).unwrap();
 
     let polygon = [[50., 10.], [70., 10.], [70., 30.], [50., 30.]];
@@ -468,37 +543,42 @@ fn lasso_translates_ink_without_rewriting_samples() {
     assert_eq!(store.stroke_offset(1, 1).unwrap(), [0., 0.]);
     store.step_history(1, true).unwrap();
     assert_eq!(store.erase(1, vec![[80., 110.]]).unwrap().removed, [1]);
-    assert_eq!(fs::read(ink_file).unwrap(), original);
+    assert!(fs::read(ink_file).unwrap().starts_with(&original));
 }
 
 #[test]
 fn lasso_resize_preserves_width_in_old_history_erasure_and_paste() {
     let temp = tempfile::tempdir().unwrap();
-    let mut store = Store::create(temp.path(), &Manifest::default()).unwrap();
-    store
-        .commit_shape(
-            1,
-            Style {
-                line_style: LineStyle::Fixed,
-                ..PEN
-            },
-            Shape::Line,
-            [[10., 30.], [30., 30.]],
-        )
-        .unwrap();
-    let radius = store.render_stroke(1, 1).unwrap().paths[0][0].radius;
+    // Before RN-254 a transform also doubled the width.
+    let mut line = old_stroke(1, 1, &[[10., 30.], [30., 30.]]);
+    line["shape"] = "line".into();
+    line["style"]["line_style"] = "fixed".into();
+    write_old_notebook(
+        temp.path(),
+        1,
+        &[
+            ("stroke-00000001.json", line),
+            (
+                "page-0000000001-edits.json",
+                serde_json::json!({"entries": [{
+                    "history_sequence": 2,
+                    "after_stroke": 1,
+                    "command": {"transform": {
+                        "ids": [1],
+                        "transform": {"a": 2.0, "b": 0.0, "tx": 0.0, "ty": 0.0},
+                    }},
+                }]}),
+            ),
+        ],
+    );
+    let mut store = Store::open(temp.path()).unwrap();
+    let radius = 1.6;
     let scale = Transform {
         a: 2.,
         b: 0.,
         tx: 0.,
         ty: 0.,
     };
-    store.transform_selection(1, vec![1], scale).unwrap();
-    // Replay this entry as a pre-RN-254 transform, which doubled the width.
-    let path = temp.path().join("page-0000000001-edits.json");
-    let journal = fs::read_to_string(&path).unwrap();
-    fs::write(&path, journal.replacen("resize", "transform", 1)).unwrap();
-    store.reopen().unwrap();
     let width = |store: &Store, id| store.render_stroke(1, id).unwrap().paths[0][0].radius;
     assert_eq!(width(&store, 1), radius * 2.);
     store.transform_selection(1, vec![1], scale).unwrap();
@@ -565,7 +645,7 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
             .unwrap()
             .is_empty()
     );
-    let source = fs::read(directory.join("stroke-00000002.json")).unwrap();
+    let source = fs::read(page_file(directory, 1)).unwrap();
     let original = store.render_stroke(1, 2).unwrap().paths;
     let transform = Transform {
         a: 0.0,
@@ -655,10 +735,8 @@ fn lasso_transforms_and_deletes_mixed_elements_in_one_command_each() {
     );
     assert_eq!(store.step_history(1, false).unwrap().restored, [1, 2]);
     assert_eq!(store.render_stroke(1, 2).unwrap().paths, transformed);
-    assert_eq!(
-        fs::read(directory.join("stroke-00000002.json")).unwrap(),
-        source
-    );
+    let saved = fs::read(page_file(directory, 1)).unwrap();
+    assert!(saved.starts_with(&source));
 }
 
 #[test]
@@ -669,7 +747,7 @@ fn partial_erase_keeps_a_gap_through_history_and_restart() {
     store
         .commit(PEN, vec![sample(10.0, 30.0, 0), sample(110.0, 30.0, 1)])
         .unwrap();
-    let path = directory.join("stroke-00000001.json");
+    let path = page_file(directory, 1);
     let source = fs::read(&path).unwrap();
     let eraser = Eraser {
         width: 16.0,
@@ -695,7 +773,7 @@ fn partial_erase_keeps_a_gap_through_history_and_restart() {
     store.step_history(1, true).unwrap();
     store.reopen().unwrap();
     assert_eq!(store.render_stroke(1, 1).unwrap().paths, cut);
-    assert_eq!(fs::read(path).unwrap(), source);
+    assert!(fs::read(path).unwrap().starts_with(&source));
 
     store.move_selection(1, vec![1], [0., 20.]).unwrap();
     assert_eq!(store.render_stroke(1, 1).unwrap().paths[0][0].y, 50.);
@@ -762,7 +840,7 @@ fn triangle_is_one_closed_element_after_reopening() {
         .unwrap();
     drop(store);
     let store = Store::open(dir.path()).unwrap();
-    let strokes = store.notebook().strokes();
+    let strokes = store.notebook().strokes().unwrap();
     assert_eq!(strokes.len(), 1);
     let path = strokes[0].geometry();
     assert_eq!(
@@ -875,6 +953,7 @@ fn canvas_requires_one_full_size_page_and_plain_notebooks_keep_their_schema() {
         original: 1,
         last_id: 2,
         history_floor: 0,
+        undo_floor: 0,
         retained_template: Some((1, Paper::Grid)),
     });
     assert!(matches!(
@@ -966,33 +1045,44 @@ fn notebook_templates_override_legacy_papers_and_follow_page_history() {
 }
 
 #[test]
-fn duplicate_rejects_sequence_gaps_and_reads_legacy_single_item_files() {
+fn older_page_copies_reject_sequence_gaps_and_read_single_item_files() {
+    let item = |id: u32, sequence| {
+        serde_json::json!({
+            "stroke": old_stroke(id, sequence, &[[f64::from(id) * 10., 10.]]),
+            "geometry": {"transform": {"a": 1.0, "b": 0.0, "tx": 0.0, "ty": 0.0}},
+        })
+    };
+    let first = "page-0000000002-paste-00000001.json";
+    let second = "page-0000000002-paste-00000002.json";
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
-    for x in [10., 20.] {
-        store.commit(PEN, vec![sample(x, 10., 0)]).unwrap();
-    }
-    store.insert_page(1, true).unwrap();
-    drop(store);
-    let first = dir.path().join("page-0000000002-paste-00000001.json");
-    let second = dir.path().join("page-0000000002-paste-00000002.json");
-    assert!(!second.exists());
-    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&first).unwrap()).unwrap();
-    let items = record["paste"].as_array().unwrap().clone();
-    assert_eq!(items.len(), 2);
-    record["paste"][1]["stroke"]["history_sequence"] = 5.into();
-    fs::write(&first, record.to_string()).unwrap();
+    write_old_notebook(
+        dir.path(),
+        2,
+        &[(
+            first,
+            serde_json::json!({"paste": [item(1, 3), item(2, 5)]}),
+        )],
+    );
     assert!(matches!(
         Store::open(dir.path()),
         Err(StoreError::Incomplete)
     ));
-
-    for (path, item) in [first, second].into_iter().zip(items) {
-        fs::write(path, serde_json::json!({"paste": [item]}).to_string()).unwrap();
+    for files in [
+        vec![(
+            first,
+            serde_json::json!({"paste": [item(1, 3), item(2, 4)]}),
+        )],
+        vec![
+            (first, serde_json::json!({"paste": [item(1, 3)]})),
+            (second, serde_json::json!({"paste": [item(2, 4)]})),
+        ],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        write_old_notebook(dir.path(), 2, &files);
+        let mut store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.step_history(1, false).unwrap().removed, [2]);
+        assert_eq!(store.step_history(1, false).unwrap().removed, [1]);
     }
-    let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.step_history(1, false).unwrap().removed, [2]);
-    assert_eq!(store.step_history(1, false).unwrap().removed, [1]);
 }
 
 #[test]
@@ -1003,14 +1093,9 @@ fn failed_duplicate_does_not_publish_a_partial_page_or_reuse_its_id() {
     for _ in 0..256 {
         store.commit(PEN, vec![sample(20., 20., 0)]).unwrap();
     }
-    let blocked = dir.path().join("page-0000000002-paste-00000257.json");
+    let blocked = page_file(dir.path(), 2);
     fs::create_dir(&blocked).unwrap();
     assert!(store.insert_page(1, true).is_err());
-    assert!(
-        !dir.path()
-            .join("page-0000000002-paste-00000001.json")
-            .exists()
-    );
     fs::remove_dir(blocked).unwrap();
     store.reopen().unwrap();
     assert_eq!(store.notebook().manifest().pages.len(), 1);
@@ -1044,15 +1129,14 @@ fn notebook_history_survives_reordering_reopen_and_failed_writes() {
     store.commit(PEN, vec![sample(30., 30., 0)]).unwrap();
     store.move_page(second, 0).unwrap();
 
-    let blocked = dir.path().join("page-0000000001-edits.json");
-    fs::create_dir(&blocked).unwrap();
+    let blocked = Blocked::page(dir.path(), 1);
     assert!(store.step_history(third, false).is_err());
     assert_eq!(
         store.edit_state(third).unwrap(),
         (Paper::Blank, true, false)
     );
     assert_eq!(store.visible_strokes(1).unwrap().count(), 2);
-    fs::remove_dir(blocked).unwrap();
+    drop(blocked);
 
     let first_undo = store.step_history(third, false).unwrap();
     assert_eq!((first_undo.page_id, first_undo.removed), (Some(1), vec![2]));
@@ -1064,14 +1148,13 @@ fn notebook_history_survives_reordering_reopen_and_failed_writes() {
     assert_eq!(store.visible_strokes(second).unwrap().count(), 0);
     assert_eq!(store.visible_strokes(1).unwrap().count(), 1);
 
-    let blocked = dir.path().join("page-0000000003-stroke-00000001.json");
-    fs::create_dir(&blocked).unwrap();
+    let blocked = Blocked::page(dir.path(), 3);
     assert!(
         store
             .commit_on_page(third, PEN, vec![sample(40., 40., 0)])
             .is_err()
     );
-    fs::remove_dir(blocked).unwrap();
+    drop(blocked);
     assert_eq!(
         store.step_history(third, true).unwrap().page_id,
         Some(second)
@@ -1093,35 +1176,24 @@ fn notebook_history_survives_reordering_reopen_and_failed_writes() {
 #[test]
 fn retains_legacy_page_local_history_without_inventing_cross_page_timestamps() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
-    store.add_page().unwrap();
-    store.commit(PEN, vec![sample(10., 10., 0)]).unwrap();
-    store
-        .commit_on_page(2, PEN, vec![sample(20., 20., 0)])
-        .unwrap();
-    drop(store);
-
     // These records have the on-disk shape used before notebook-wide history.
-    for name in [
-        "stroke-00000001.json",
-        "page-0000000002-stroke-00000001.json",
-    ] {
-        let path = dir.path().join(name);
-        let mut stroke: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        stroke.as_object_mut().unwrap().remove("history_sequence");
-        fs::write(path, serde_json::to_vec(&stroke).unwrap()).unwrap();
-    }
-    fs::write(
-        dir.path().join("page-0000000001-edits.json"),
-        r#"{"entries":[{"after_stroke":1,"command":"undo"}]}"#,
-    )
-    .unwrap();
-    fs::write(
-        dir.path().join("page-0000000002-edits.json"),
-        r#"{"entries":[{"after_stroke":1,"command":{"paper":"grid"}}]}"#,
-    )
-    .unwrap();
+    let edits = |command| serde_json::json!({"entries": [{"after_stroke": 1, "command": command}]});
+    write_old_notebook(
+        dir.path(),
+        2,
+        &[
+            ("stroke-00000001.json", old_stroke(1, 0, &[[10., 10.]])),
+            (
+                "page-0000000002-stroke-00000001.json",
+                old_stroke(1, 0, &[[20., 20.]]),
+            ),
+            ("page-0000000001-edits.json", edits("undo".into())),
+            (
+                "page-0000000002-edits.json",
+                edits(serde_json::json!({"paper": "grid"})),
+            ),
+        ],
+    );
 
     let mut store = Store::open(dir.path()).unwrap();
     assert_eq!(store.edit_state(2).unwrap(), (Paper::Grid, true, true));
@@ -1209,4 +1281,62 @@ fn exports_pages_in_order_when_painting_them_in_parallel() {
         .collect();
     let expected: Vec<_> = (1..=pages).map(|page| (pages - page) * 20 + 1).collect();
     assert_eq!(marks, expected);
+}
+
+/// Each partial erase saves the whole remaining outline of a stroke, so a few
+/// long strokes reach in seconds what an hour of revising a page does.
+#[test]
+fn a_long_erasing_session_never_blocks_editing_or_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(dir.path(), &Manifest::default()).unwrap();
+    let samples = (0..8000)
+        .map(|step| {
+            let t = f64::from(step) / 8000.;
+            sample(20. + 700. * t, 500. + 300. * (t * 40.).sin(), step as u32)
+        })
+        .collect();
+    store.commit(PEN, samples).unwrap();
+    let eraser = Eraser {
+        width: 1.,
+        partial: true,
+    };
+    for pass in 0..40 {
+        let x = 30. + f64::from(pass) * 17.;
+        let change = store
+            .erase_with(1, vec![[x, 100.], [x, 900.]], eraser)
+            .unwrap_or_else(|error| panic!("erase {pass}: {error}"));
+        assert_eq!(change.removed, [1]);
+    }
+    let erased = store.render_stroke(1, 1).unwrap();
+    for _ in 0..40 {
+        assert_eq!(store.step_history(1, false).unwrap().restored, [1]);
+    }
+    for _ in 0..40 {
+        assert_eq!(store.step_history(1, true).unwrap().restored, [1]);
+    }
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.render_stroke(1, 1).unwrap().paths, erased.paths);
+}
+
+#[test]
+fn a_full_notebook_explains_its_page_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::create(directory.path(), &Manifest::default()).unwrap();
+    for _ in 1..notebook::document::MAX_PAGES {
+        store.add_page().unwrap();
+    }
+    for result in [
+        store.add_page(),
+        store.insert_page(1, false),
+        store.insert_page(1, true),
+    ] {
+        // The app matches this text to translate it.
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "A notebook can hold up to 256 pages."
+        );
+    }
+    store.delete_page(2).unwrap();
+    store.add_page().unwrap();
 }

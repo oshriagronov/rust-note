@@ -3,3 +3,4 @@
 /app/logs/
 
 /dist/device-tests/
+/app/.filled-notebooks

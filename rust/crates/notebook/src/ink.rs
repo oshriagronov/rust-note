@@ -74,6 +74,7 @@ pub struct Stroke {
     #[serde(default, skip_serializing_if = "crate::edit::is_zero")]
     pub history_sequence: u64,
     pub style: Style,
+    #[serde(with = "crate::packed::samples")]
     pub samples: Vec<Sample>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<Shape>,

@@ -42,6 +42,8 @@ decode() {
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root/app"
+[[ ! -e .filled-notebooks || "${FILLED_NOTEBOOKS:-false}" == true ]] ||
+    fail "Remove app/.filled-notebooks. Releases never include filled notebooks."
 
 build_android() {
     local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"

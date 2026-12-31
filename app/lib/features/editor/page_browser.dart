@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,8 @@ import '../../rendering/page_thumbnail.dart';
 import '../../rendering/preview_cache.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
+import 'page_drafts.dart';
+import 'page_error.dart';
 import 'template_dialog.dart';
 
 /// Scoped to one editor so reopening Pages can use its first frame immediately.
@@ -28,15 +31,23 @@ class PageBrowserPreviews {
         : strokesWeight(page.strokes),
   );
 
-  void invalidateCurrent() =>
-      _cache.remove((controller.page.id, controller.paperRevision));
+  late final drafts = controller.loadPageDraft == null
+      ? null
+      : PageDrafts(controller);
+
+  void dispose() => drafts?.dispose();
+
+  void invalidateCurrent() {
+    _cache.remove((controller.page.id, controller.paperRevision));
+    drafts?.invalidate(controller.page.id);
+  }
 
   PagePreview? peek(int id) => _cache.peek((id, controller.paperRevision));
 
   Future<PagePreview> load(int id) {
     final key = (id, controller.paperRevision);
     return _cache.get(key, () async {
-      if (id != controller.page.id) return controller.loadPagePreview!(id);
+      if (id != controller.page.id) return _loadInTurn(id);
       final page = controller.page;
       return LivePagePreview(
         width: page.size.width,
@@ -46,6 +57,18 @@ class PageBrowserPreviews {
         marks: controller.committed.value,
       );
     });
+  }
+
+  Future<void> _turn = Future.value();
+
+  /// Decoding a dense page holds the UI thread. When drafts already fill the
+  /// grid, take one page at a time so frames can run in between.
+  Future<PagePreview> _loadInTurn(int id) {
+    final load = controller.loadPagePreview!;
+    if (drafts == null) return load(id);
+    final request = _turn.then((_) => load(id));
+    _turn = request.then<void>((_) {}, onError: (_) {});
+    return request;
   }
 
   static double edge(BuildContext context) =>
@@ -113,6 +136,7 @@ class _PageBrowserState extends State<PageBrowser> {
     if (widget.previews == null) {
       controller.artworkEdits.addListener(_previews.invalidateCurrent);
     }
+    _previews.drafts?.start(() => mounted);
   }
 
   List<int> _dragged = const [];
@@ -146,9 +170,18 @@ class _PageBrowserState extends State<PageBrowser> {
   Future<PagePreview> _loadPreview(int id) => _previews.load(id);
 
   @override
+  void didUpdateWidget(PageBrowser oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The controller rebuilds the grid after a page changes.
+    _previews.drafts?.refresh();
+  }
+
+  @override
   void dispose() {
+    _previews.drafts?.stop();
     if (widget.previews == null) {
       controller.artworkEdits.removeListener(_previews.invalidateCurrent);
+      _previews.dispose();
     }
     _autoScroller?.stopAutoScroll();
     super.dispose();
@@ -479,6 +512,8 @@ class _PageBrowserState extends State<PageBrowser> {
                   child: PageTile(
                     selectable: _selecting,
                     load: () => _loadPreview(ids[layer]),
+                    drafts: _previews.drafts,
+                    pageId: ids[layer],
                     number: numbers[ids[layer]]!,
                     name: '',
                     unavailable: label(
@@ -520,6 +555,8 @@ class _PageBrowserState extends State<PageBrowser> {
       selectable: _selecting,
       keepAlive: _dragSource == id,
       load: () => _loadPreview(id),
+      drafts: _previews.drafts,
+      pageId: id,
       initial: _previews.peek(id),
       rasterEdge: PageBrowserPreviews.edge(context),
       number: number,
@@ -592,27 +629,38 @@ class _PageBrowserState extends State<PageBrowser> {
       onMove: (details) => _trackDrag(details.offset),
       onLeave: (_) => _leaveGrid(),
       onAcceptWithDetails: (details) => _acceptDrop(details.offset),
-      builder: (context, _, _) => Scrollbar(
-        child: GridView.builder(
-          padding: const EdgeInsets.all(_PageGridLayout.padding),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: layout.columns,
-            crossAxisSpacing: _PageGridLayout.gap,
-            mainAxisSpacing: _PageGridLayout.gap,
-            mainAxisExtent: layout.tileSize.height,
+      builder: (context, _, _) => NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          final metrics = notification.metrics;
+          _previews.drafts?.moveTo(
+            layout.boundaryAt(
+              Offset(0, metrics.extentBefore + metrics.viewportDimension / 2),
+            ),
+          );
+          return false;
+        },
+        child: Scrollbar(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(_PageGridLayout.padding),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: layout.columns,
+              crossAxisSpacing: _PageGridLayout.gap,
+              mainAxisSpacing: _PageGridLayout.gap,
+              mainAxisExtent: layout.tileSize.height,
+            ),
+            itemCount: order.length,
+            findChildIndexCallback: (key) =>
+                indices[(key as ValueKey<int>).value],
+            itemBuilder: (context, index) {
+              final id = order[index];
+              return _MovingPageTile(
+                key: ValueKey(id),
+                position: layout.positionAt(index),
+                size: layout.tileSize,
+                child: _tile(context, id, numbers, ready),
+              );
+            },
           ),
-          itemCount: order.length,
-          findChildIndexCallback: (key) =>
-              indices[(key as ValueKey<int>).value],
-          itemBuilder: (context, index) {
-            final id = order[index];
-            return _MovingPageTile(
-              key: ValueKey(id),
-              position: layout.positionAt(index),
-              size: layout.tileSize,
-              child: _tile(context, id, numbers, ready),
-            );
-          },
         ),
       ),
     );
@@ -672,13 +720,13 @@ class _PageBrowserState extends State<PageBrowser> {
           if (controller.pageError != null || controller.pageDurabilityWarning)
             ListTile(
               leading: const Icon(AppIcons.info),
-              title: Text(
-                controller.pageError?.toString() ??
-                    label(
-                      'Storage could not confirm the change was saved.',
-                      'לא ניתן לאמת שהשינוי נשמר.',
-                    ),
-              ),
+              title: Text(switch (controller.pageError) {
+                final error? => pageErrorText(error, label),
+                null => label(
+                  'Storage could not confirm the change was saved.',
+                  'לא ניתן לאמת שהשינוי נשמר.',
+                ),
+              }),
             ),
         ],
       ),
@@ -793,6 +841,8 @@ class PageTile extends StatefulWidget {
     this.initial,
     this.rasterEdge,
     required this.load,
+    this.drafts,
+    this.pageId,
     required this.number,
     required this.name,
     required this.unavailable,
@@ -806,6 +856,10 @@ class PageTile extends StatefulWidget {
   final double? rasterEdge;
   final bool selectable;
   final Future<PagePreview> Function() load;
+
+  /// Pictures to show while scrolling and until the full thumbnail is ready.
+  final PageDrafts? drafts;
+  final int? pageId;
   final int number;
   final String name;
   final String unavailable;
@@ -830,11 +884,84 @@ class _PageTileState extends State<PageTile>
 
   late final _preview = widget.load();
 
+  /// The full thumbnail covers the draft once it is ready.
+  Widget _sheet(ColorScheme colors, AsyncSnapshot<PagePreview>? snapshot) {
+    final drafts = widget.drafts;
+    if (drafts == null) return _frame(colors, snapshot, null);
+    return ListenableBuilder(
+      listenable: drafts,
+      builder: (_, _) => _frame(colors, snapshot, drafts[widget.pageId!]),
+    );
+  }
+
+  Widget _frame(
+    ColorScheme colors,
+    AsyncSnapshot<PagePreview>? snapshot,
+    ui.Image? draft,
+  ) {
+    final page = snapshot?.data;
+    final failed = snapshot?.hasError ?? false;
+    final outline = widget.current ? colors.primary : colors.outlineVariant;
+    return AspectRatio(
+      aspectRatio: page != null
+          ? page.width / page.height
+          : draft != null
+          ? draft.width / draft.height
+          : .75,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (draft != null && !failed)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: PageDraftImage(image: draft),
+            ),
+          if (page != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: PageThumbnail.sheet(page, widget.rasterEdge),
+            )
+          else if (failed)
+            Center(child: Text(widget.unavailable, textAlign: TextAlign.center))
+          else if (snapshot != null && draft == null)
+            const Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          if (widget.selectable && widget.current)
+            PositionedDirectional(
+              top: 6,
+              start: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(AppIcons.circleCheck, color: colors.primary),
+              ),
+            ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: outline,
+                  width: widget.current ? 2 : 1,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final colors = Theme.of(context).colorScheme;
-    final outline = widget.current ? colors.primary : colors.outlineVariant;
     return Semantics(
       label: widget.name,
       selected: widget.current,
@@ -849,66 +976,13 @@ class _PageTileState extends State<PageTile>
             children: [
               Flexible(
                 child: DeferredPreview(
+                  placeholder: widget.drafts == null
+                      ? null
+                      : (_) => _sheet(colors, null),
                   builder: (_) => FutureBuilder<PagePreview>(
                     future: _preview,
                     initialData: widget.initial,
-                    builder: (context, snapshot) {
-                      final page = snapshot.data;
-                      return AspectRatio(
-                        aspectRatio: page == null
-                            ? .75
-                            : page.width / page.height,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: page != null
-                                  ? PageThumbnail.sheet(page, widget.rasterEdge)
-                                  : Center(
-                                      child: snapshot.hasError
-                                          ? Text(
-                                              widget.unavailable,
-                                              textAlign: TextAlign.center,
-                                            )
-                                          : const SizedBox.square(
-                                              dimension: 20,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            ),
-                                    ),
-                            ),
-                            if (widget.selectable && widget.current)
-                              PositionedDirectional(
-                                top: 6,
-                                start: 6,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: colors.surface,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    AppIcons.circleCheck,
-                                    color: colors.primary,
-                                  ),
-                                ),
-                              ),
-                            IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: outline,
-                                    width: widget.current ? 2 : 1,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    builder: (_, snapshot) => _sheet(colors, snapshot),
                   ),
                 ),
               ),

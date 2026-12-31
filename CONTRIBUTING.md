@@ -84,11 +84,19 @@ cd ..
 cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all
 ```
 
-Pass an empty scratch directory after `--` to keep the portable benchmark's three encodings for each synthetic notebook. The benchmark prints the executable path. Run that executable with `decode json`, `decode gzip`, or `decode msgpack` followed by the matching fixture path to measure one format's peak process memory with the platform's `time` command.
+Pass an empty scratch directory after `--` to keep the portable benchmark's backup of each synthetic notebook. The benchmark prints the executable path.
+
+To measure a notebook filled with 256 pages and 200,000 strokes, run the `stress` benchmark with `-- course`. It reports the time of each operation and, on Linux, peak memory. Set `TMPDIR` to a memory-backed directory to leave out disk latency.
 
 To measure restore separately from fixture generation, run the same release benchmark executable with `restore <scratch-directory>/dense-notebook.rustnote` under `/usr/bin/time -l` on macOS. Each invocation restores to a fresh temporary library and reports elapsed restore time. Compare the maximum resident set size across runs using the same archive.
 
-The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
+Before merging storage or PDF changes, run the full-course regression in release mode. It takes a few seconds and checks opening, page memory, undo, PDF export, backup and restore with 256 pages and 200,704 strokes.
+
+```sh
+cargo +1.99.1 test --locked --release --manifest-path rust/Cargo.toml -p notebook --lib full_course -- --ignored
+```
+
+The disk-full regression fills a disposable filesystem of at most 128 MiB. On macOS, use a small mounted disk image. On Linux, `unshare -rm` followed by `mount -t tmpfs -o size=100m none <directory>` gives a private one without root. Run the test with `RN107_SMALL_VOLUME` set to its mount point.
 
 ```sh
 cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml -p notebook --test backup full_volume_preserves_ink_history_and_backup_until_retry -- --ignored
@@ -113,6 +121,24 @@ adb install -r dist/device-tests/rust-note-android-arm64.apk
 ```
 
 The iOS command builds `dist/device-tests/rust-note-ipados.ipa` in release mode for standalone use on provisioned iPads. It packages the Xcode-signed application, checks its signature and requires an embedded profile with a test device. The default command builds Android first and reports a failure if the iPad build cannot finish. A package from an earlier run remains available when a build fails, so use the paths reported by the current run.
+
+#### Test apps with filled notebooks
+
+Some problems only show in a very full notebook, such as slow opening, high memory use or limits on erasing and undo. Add `--filled` to build a test app that already contains such notebooks, so anyone can check them on a real device:
+
+```sh
+./scripts/build-device.sh android --filled
+./scripts/build-device.sh ios --filled
+```
+
+The app adds two notebooks on its first launch, which takes longer than usual:
+
+- **Filled course** has 256 numbered pages and 200,704 strokes. Use it for opening, scrolling, writing, erasing, PDF export and backup.
+- **Undo 1-120** has 120 numbers added one at a time. Undo until it stops, and 1–20 should remain with the current limit of 100 edits.
+
+The packages are named `dist/device-tests/rust-note-filled-android-arm64.apk` and `rust-note-filled-ipados.ipa`. They use the same app ID and version as the normal app, so back up your library before installing one over an existing copy. Deleted notebooks do not come back.
+
+Default test packages and releases never include these notebooks. The option turns on the `filled-notebooks` Cargo feature through a temporary `app/.filled-notebooks` file, and release packaging fails if that file is left behind. Without a Mac, the iPad command pushes a temporary `filled/<branch>` branch to start the build on GitHub, then deletes it. The notebooks are defined in `rust/crates/notebook/src/library/filled_notebooks.rs`.
 
 #### iPad builds without a Mac
 

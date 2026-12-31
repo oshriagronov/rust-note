@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/bridge/generated/api.dart';
 import 'package:rust_note/bridge/local_notebook.dart';
+import 'package:rust_note/features/editor/page_drafts.dart';
+import 'package:rust_note/features/editor/page_browser.dart';
 import 'package:rust_note/features/library/notebook_gallery.dart';
 import 'package:rust_note/main.dart';
 import 'package:rust_note/rendering/page_thumbnail.dart';
@@ -144,10 +146,13 @@ Finder _scrollable(Finder grid) =>
 
 Future<void> _measure(WidgetTester tester, Finder grid, String name) async {
   final position = tester.state<ScrollableState>(_scrollable(grid)).position;
-  final thumbnails = find.descendant(
-    of: grid,
-    matching: find.byType(PageThumbnail),
+  // Count a page once, whether it shows a draft, a full thumbnail or both.
+  final pictures = find.byWidgetPredicate(
+    (widget) => widget is PageThumbnail || widget is PageDraftImage,
   );
+  final thumbnails = name == 'pages'
+      ? find.ancestor(of: pictures, matching: find.byType(PageTile))
+      : find.descendant(of: grid, matching: pictures);
   int visibleThumbnails() {
     final viewport = tester.getRect(grid);
     return thumbnails.evaluate().where((element) {

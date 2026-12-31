@@ -59,7 +59,7 @@ fn main() {
     let mut store = Store::open(directory.path()).unwrap();
     println!(
         "Reopen time for {} strokes {:?}",
-        store.notebook().strokes().len(),
+        store.notebook().strokes().unwrap().len(),
         started.elapsed()
     );
 

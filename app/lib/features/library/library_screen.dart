@@ -666,6 +666,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           reopenPage: () => session.reopenPage(pageId: controller.page.id),
           loadPage: (id) => session.loadPage(pageId: id),
           loadPagePreview: (id) => session.previewPage(pageId: id),
+          loadPageDraft: (id, edge) =>
+              session.draftPage(pageId: id, edge: edge),
           exportPdf: (id) => session.exportPdf(pageId: id),
           exportNote: (path, ids) => ids.length == controller.pageCount
               ? session.exportNote(destination: path)

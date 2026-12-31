@@ -12,6 +12,7 @@ fail() {
 workflow=.github/workflows/ios-test-build.yml
 artifact=ios-test-build
 ipa=rust-note-ipados.ipa
+target_ipa="$ipa"
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 command -v gh >/dev/null 2>&1 || fail "Install the GitHub CLI (gh) to download iPad test builds."
@@ -25,11 +26,35 @@ head="$(git rev-parse HEAD)"
 remote="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
 [[ "$remote" == "$head" ]] || fail "Local $branch and origin/$branch differ. Push or pull first."
 
+# Start the build from a temporary branch with one extra commit that turns the
+# notebooks on. The local branch, index and files stay as they are.
+if [[ "${FILLED_NOTEBOOKS:-false}" == true ]]; then
+    branch="filled/$branch"
+    target_ipa=rust-note-filled-ipados.ipa
+    index="$(mktemp -u)"
+    head="$(
+        export GIT_INDEX_FILE="$index"
+        git read-tree "$head"
+        git update-index --add --cacheinfo \
+            "100644,$(git hash-object -w --stdin </dev/null),app/.filled-notebooks"
+        git commit-tree "$(git write-tree)" -p "$head" -m "Temporary build with filled notebooks"
+    )"
+    rm -f -- "$index"
+    git push --quiet --force origin "$head:refs/heads/$branch"
+    trap 'git push --quiet origin --delete "$branch"' EXIT
+fi
+
 # Pushes that only change documentation do not start a build, so accept an
 # earlier commit when everything else is identical.
 find_run() {
     local id sha
     while read -r id sha; do
+        # A temporary build is only ever its own commit.
+        if [[ "$branch" == filled/* ]]; then
+            [[ "$sha" == "$head" ]] || continue
+            printf '%s\n' "$id"
+            return
+        fi
         if git cat-file -e "$sha^{commit}" 2>/dev/null &&
             git diff --quiet "$sha" "$head" -- . ':(exclude,glob)**/*.md' ':(exclude)docs'; then
             printf '%s\n' "$id"
@@ -88,11 +113,15 @@ id="$(artifact_id)"
 output_dir="$PWD/dist/device-tests"
 mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.build.XXXXXX")"
-trap 'rm -rf -- "$staging_dir"' EXIT
+cleanup() {
+    rm -rf -- "$staging_dir"
+    [[ "$branch" != filled/* ]] || git push --quiet origin --delete "$branch"
+}
+trap cleanup EXIT
 gh run download "$run" --name "$artifact" --dir "$staging_dir"
 unzip -tq "$staging_dir/$ipa"
-mv -f "$staging_dir/$ipa" "$output_dir/$ipa"
-printf 'Created %s\n' "$output_dir/$ipa"
+mv -f "$staging_dir/$ipa" "$output_dir/$target_ipa"
+printf 'Created %s\n' "$output_dir/$target_ipa"
 
 if gh api --method DELETE "repos/{owner}/{repo}/actions/artifacts/$id" >/dev/null; then
     printf 'Deleted the copy on GitHub.\n'

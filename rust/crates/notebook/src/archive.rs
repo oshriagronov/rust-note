@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::Path,
 };
 
@@ -8,94 +8,70 @@ use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    document::{FORMAT_VERSION, MAX_PAGES, MAX_STROKES, Manifest, Notebook},
-    edit::{self, History},
+    document::{FORMAT_VERSION, MAX_NOTEBOOK_SAMPLES, MAX_STROKES, Manifest},
     library::validate_id,
+    media::ImageValidation,
     storage::{
-        MAX_JOURNAL_BYTES, MAX_MANIFEST_BYTES, MAX_PASTE_BYTES, MAX_STROKE_BYTES, PasteRecord,
-        PastedStroke, StoreError, empty_notebook, paste_name, record_limit, replay_record,
-        stroke_name, write_manifest,
+        LEGACY_EDIT_LIMIT, LegacyBudget, LegacyReader, MAX_MANIFEST_BYTES, MAX_NOTEBOOK_BYTES,
+        StoreError, legacy_record_limit, stage_page, stage_page_file, upgrade_manifest,
+        write_manifest,
     },
 };
 
-const ARCHIVE_VERSION: u32 = 1;
+/// Version 1 held the JSON records of older notebooks.
+const JSON_ARCHIVE_VERSION: u32 = 1;
+const ARCHIVE_VERSION: u32 = 2;
 const MAX_HEADER_BYTES: u64 = MAX_MANIFEST_BYTES + 16 * 1024;
-const MAX_EXPANDED_BYTES: u64 = MAX_HEADER_BYTES
-    + MAX_JOURNAL_BYTES
-    + (edit::MAX_BYTES + 1) * MAX_PAGES as u64
-    + MAX_STROKES as u64
-    + 1;
+const MAX_EXPANDED_BYTES: u64 = MAX_HEADER_BYTES + 1 + MAX_NOTEBOOK_BYTES;
 pub(crate) const MAX_FILE_BYTES: u64 = MAX_EXPANDED_BYTES + MAX_EXPANDED_BYTES / 1000 + 64 * 1024;
 
+/// A line of JSON. The page files follow it in order.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
     archive_version: u32,
     manifest: Manifest,
+    page_bytes: Vec<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsonHeader {
+    #[serde(rename = "archive_version")]
+    _version: u32,
+    manifest: Manifest,
     journals: Vec<PageJournal>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PageJournal {
     strokes: u32,
     edits: bool,
 }
 
+/// Copy page files as they are, so only one buffer is in memory.
 pub(crate) fn write(
     file: &mut File,
-    notebook: &Notebook,
-    histories: &[History],
-    mut manifest: Manifest,
+    manifest: &Manifest,
+    page_bytes: Vec<u64>,
+    open: impl Fn(u32) -> Result<File, StoreError>,
 ) -> Result<(), StoreError> {
-    manifest.format_version = FORMAT_VERSION;
-    let indices: Vec<_> = manifest
-        .pages
-        .iter()
-        .map(|p| notebook.page_index(p.id).unwrap())
-        .collect();
     let header = Header {
         archive_version: ARCHIVE_VERSION,
-        manifest,
-        journals: indices
-            .iter()
-            .map(|&i| (&notebook.page_strokes[i], &histories[i]))
-            .map(|(strokes, history)| PageJournal {
-                strokes: strokes.len() as u32,
-                edits: history.archive_journal().is_some(),
-            })
-            .collect(),
+        manifest: manifest.clone(),
+        page_bytes,
     };
-
+    let mut line = serde_json::to_vec(&header)?;
+    if line.len() as u64 > MAX_HEADER_BYTES {
+        return Err(StoreError::Size);
+    }
+    line.push(b'\n');
     let mut encoder = GzEncoder::new(file, Compression::fast());
-    let mut record = Vec::new();
-    write_line(&mut encoder, &mut record, &header, MAX_HEADER_BYTES)?;
-    let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
-    for index in indices {
-        let strokes = &notebook.page_strokes[index];
-        let history = &histories[index];
-        let mut next = 0;
-        while let Some(stroke) = strokes.get(next) {
-            let pasted = notebook.page_pastes[index].get(&stroke.id);
-            let limit = record_limit(pasted.is_some()).min(remaining_stroke_bytes);
-            if let Some(geometry) = pasted {
-                let end = next + geometry.len();
-                let paste = strokes[next..end]
-                    .iter()
-                    .cloned()
-                    .zip(geometry.iter().cloned())
-                    .map(|(stroke, geometry)| PastedStroke { stroke, geometry })
-                    .collect();
-                write_line(&mut encoder, &mut record, &PasteRecord { paste }, limit)?;
-                next = end;
-            } else {
-                write_line(&mut encoder, &mut record, stroke, limit)?;
-                next += 1;
-            }
-            remaining_stroke_bytes -= record.len() as u64;
-        }
-        if let Some(journal) = history.archive_journal() {
-            write_line(&mut encoder, &mut record, journal, edit::MAX_BYTES)?;
+    encoder.write_all(&line)?;
+    for (page, &size) in manifest.pages.iter().zip(&header.page_bytes) {
+        if io::copy(&mut open(page.id)?.take(size), &mut encoder)? != size {
+            return Err(StoreError::Incomplete);
         }
     }
     encoder.finish()?;
@@ -124,51 +100,80 @@ pub(crate) fn stage(
         archive_version: u32,
     }
     let version: Version = serde_json::from_slice(&record)?;
-    if version.archive_version != ARCHIVE_VERSION {
-        return Err(StoreError::UnsupportedArchiveVersion(
-            version.archive_version,
-        ));
-    }
-    let Header {
-        mut manifest,
-        journals,
-        ..
-    } = serde_json::from_slice(&record)?;
-    if manifest.format_version != FORMAT_VERSION {
-        return Err(StoreError::UnsupportedVersion(manifest.format_version));
-    }
-    validate_id(&manifest.notebook_id)?;
-    if expected.is_some_and(|id| id != manifest.notebook_id) {
-        return Err(StoreError::InvalidArchive);
-    }
-    if journals.len() != manifest.pages.len() {
-        return Err(StoreError::InvalidArchive);
-    }
-    if journals
-        .iter()
-        .map(|page| u64::from(page.strokes))
-        .sum::<u64>()
-        > MAX_STROKES as u64
+    let check = |manifest: &Manifest, format, pages| {
+        if manifest.format_version != format {
+            return Err(StoreError::UnsupportedVersion(manifest.format_version));
+        }
+        validate_id(&manifest.notebook_id)?;
+        if expected.is_some_and(|id| id != manifest.notebook_id) || pages != manifest.pages.len() {
+            return Err(StoreError::InvalidArchive);
+        }
+        Ok(())
+    };
+    let mut manifest = match version.archive_version {
+        ARCHIVE_VERSION => {
+            let header: Header = serde_json::from_slice(&record)?;
+            let manifest = header.manifest;
+            check(&manifest, FORMAT_VERSION, header.page_bytes.len())?;
+            let total = header
+                .page_bytes
+                .iter()
+                .try_fold(0_u64, |sum, &size| sum.checked_add(size));
+            if total.is_none_or(|total| total > MAX_NOTEBOOK_BYTES) {
+                return Err(StoreError::Size);
+            }
+            // Check the manifest before trusting its page list.
+            write_manifest(directory, &manifest, false)?;
+            let (mut strokes, mut samples) = (0, 0);
+            for (page, size) in manifest.pages.iter().zip(header.page_bytes) {
+                let used = stage_page_file(directory, page, size, &mut decoder)?;
+                strokes += used.0;
+                samples += used.1;
+                if strokes > MAX_STROKES || samples > MAX_NOTEBOOK_SAMPLES {
+                    return Err(StoreError::Size);
+                }
+            }
+            manifest
+        }
+        JSON_ARCHIVE_VERSION => {
+            let header: JsonHeader = serde_json::from_slice(&record)?;
+            let mut manifest = header.manifest;
+            check(&manifest, 2, header.journals.len())?;
+            upgrade_manifest(&mut manifest)?;
+            write_manifest(directory, &manifest, false)?;
+            stage_json(directory, &manifest, header.journals, &mut decoder)?;
+            manifest
+        }
+        version => return Err(StoreError::UnsupportedArchiveVersion(version)),
+    };
+    // Reading to EOF verifies the gzip CRC and length. The original reader then
+    // exposes any bytes after the single expected gzip member.
+    if !decoder.fill_buf()?.is_empty() || !decoder.into_inner().into_inner().fill_buf()?.is_empty()
     {
-        return Err(StoreError::Size);
+        return Err(StoreError::InvalidArchive);
     }
     manifest.notebook_id = new_id;
-    write_manifest(directory, &manifest, false)?;
+    write_manifest(directory, &manifest, true)?;
+    Ok(manifest)
+}
 
-    let mut remaining_stroke_bytes = MAX_JOURNAL_BYTES;
-    let mut notebook = empty_notebook(manifest);
-    for (index, journal) in journals.into_iter().enumerate() {
-        let page = notebook.manifest.pages[index].id;
-        let mut id = 1;
-        while id <= journal.strokes {
-            read_line(
-                &mut decoder,
-                &mut record,
-                MAX_PASTE_BYTES.min(remaining_stroke_bytes),
-            )?;
-            remaining_stroke_bytes -= record.len() as u64;
+/// Convert the records of an older backup, one page at a time.
+fn stage_json(
+    directory: &Path,
+    manifest: &Manifest,
+    journals: Vec<PageJournal>,
+    decoder: &mut impl BufRead,
+) -> Result<(), StoreError> {
+    let mut record = Vec::new();
+    let mut budget = LegacyBudget::default();
+    for (page, journal) in manifest.pages.iter().zip(journals) {
+        let mut reader = LegacyReader::new(page, ImageValidation::Full);
+        while reader.next_id() <= journal.strokes {
+            read_line(decoder, &mut record, legacy_record_limit(true))?;
             // Only a paste batch may use the larger limit read above.
-            if record.len() as u64 > MAX_STROKE_BYTES && !record.starts_with(b"{\"paste\":") {
+            if record.len() as u64 > legacy_record_limit(false)
+                && !record.starts_with(b"{\"paste\":")
+            {
                 return Err(StoreError::Size);
             }
             #[derive(Deserialize)]
@@ -176,63 +181,19 @@ pub(crate) fn stage(
                 paste: Option<serde::de::IgnoredAny>,
             }
             let kind: RecordKind = serde_json::from_slice(&record)?;
-            let page_id = notebook.manifest.file_page(page);
-            let is_paste = kind.paste.is_some();
-            replay_record(
-                &mut notebook,
-                index,
-                &record,
-                is_paste,
-                crate::media::ImageValidation::Full,
-            )?;
-            let name = if is_paste {
-                paste_name(page_id, id)
-            } else {
-                stroke_name(page_id, id)
-            };
-            id = notebook.next_stroke_id(index);
-            if id > journal.strokes + 1 {
+            reader.add(&record, kind.paste.is_some(), &mut budget)?;
+            if reader.next_id() > journal.strokes + 1 {
                 return Err(StoreError::InvalidArchive);
             }
-            write_staged(directory, &name, &record)?;
         }
-        if journal.edits {
-            read_line(&mut decoder, &mut record, edit::MAX_BYTES)?;
-            write_staged(directory, &edit::file_name(page), &record)?;
-        }
-        // Edits and paste groups are page-local. Retain notebook-wide budgets,
-        // but release each validated page before decoding the next one.
-        History::read(
-            directory,
-            &notebook.manifest.pages[index],
-            &notebook.page_strokes[index],
-            &notebook.page_pastes[index],
-        )?;
-        notebook.page_strokes[index] = Vec::new();
-        notebook.page_pastes[index].clear();
+        let edits = if journal.edits {
+            read_line(decoder, &mut record, LEGACY_EDIT_LIMIT)?;
+            Some(record.as_slice())
+        } else {
+            None
+        };
+        stage_page(directory, page, &reader.finish(edits)?)?;
     }
-    // Reading to EOF verifies the gzip CRC and length. The original reader then
-    // exposes any bytes after the single expected gzip member.
-    if !decoder.fill_buf()?.is_empty() || !decoder.into_inner().into_inner().fill_buf()?.is_empty()
-    {
-        return Err(StoreError::InvalidArchive);
-    }
-    Ok(notebook.manifest)
-}
-
-fn write_line(
-    writer: &mut impl Write,
-    record: &mut Vec<u8>,
-    value: &impl Serialize,
-    limit: u64,
-) -> Result<(), StoreError> {
-    record.clear();
-    serde_json::to_writer(&mut *record, value)?;
-    if record.len() as u64 > limit {
-        return Err(StoreError::Size);
-    }
-    writer.write_all(record)?;
-    writer.write_all(b"\n")?;
     Ok(())
 }
 
@@ -250,12 +211,5 @@ fn read_line(
             StoreError::InvalidArchive
         });
     }
-    Ok(())
-}
-
-fn write_staged(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), StoreError> {
-    let mut file = File::create_new(directory.join(name))?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
     Ok(())
 }

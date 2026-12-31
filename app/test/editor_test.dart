@@ -8,6 +8,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, StandardMethodCodec, SystemChannels;
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2521,11 +2523,47 @@ void main() {
     expect(state.photoPlacement!.pageId, 2);
   });
 
+  for (final (rtl, text) in [
+    (false, 'A notebook can hold up to 256 pages.'),
+    (true, 'מחברת יכולה להכיל עד 256 עמודים.'),
+  ]) {
+    testWidgets('a full notebook explains its page limit, rtl: $rtl', (
+      tester,
+    ) async {
+      final pull = await _pullEditor(
+        tester,
+        rtl: rtl,
+        failAdd: () => AnyhowException('A notebook can hold up to 256 pages.'),
+      );
+      await pull.controller.createPage();
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining('AnyhowException'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PageBrowser(
+            controller: pull.controller,
+            label: (en, he) => rtl ? he : en,
+            onSelect: (_) {},
+            onClose: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining('AnyhowException'), findsNothing);
+    });
+  }
+
   testWidgets('a pull that fails to save springs back and can be retried', (
     tester,
   ) async {
     var fail = true;
-    final pull = await _pullEditor(tester, failAdd: () => fail);
+    final pull = await _pullEditor(
+      tester,
+      failAdd: () => fail ? StateError('disk full') : null,
+    );
     final (:controller, :state, :surface, :added) = pull;
     Future<void> drag() async {
       final finger = await tester.startGesture(tester.getCenter(surface));
@@ -4448,7 +4486,7 @@ _pullEditor(
   bool canvas = false,
   bool rtl = false,
   bool reduced = false,
-  bool Function()? failAdd,
+  Object? Function()? failAdd,
 }) async {
   final added = <int>[];
   final side = canvas ? 32768.0 : null;
@@ -4475,7 +4513,8 @@ _pullEditor(
     reopenPage: () async => snapshot(1),
     loadPage: (id) async => snapshot(id),
     addPage: () async {
-      if (failAdd?.call() ?? false) throw StateError('disk full');
+      final error = failAdd?.call();
+      if (error != null) throw error;
       final id = count + added.length + 1;
       added.add(id);
       return AddedPage(page: snapshot(id), durable: true);

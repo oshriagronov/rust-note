@@ -36,6 +36,7 @@ class EditorController extends ChangeNotifier {
     List<PageSize>? pages,
     this.loadPage,
     this.loadPagePreview,
+    this.loadPageDraft,
     this.exportPdf,
     this.exportNote,
     this.sharePdf,
@@ -90,6 +91,9 @@ class EditorController extends ChangeNotifier {
   final Future<PageSnapshot> Function() reopenPage;
   final Future<PageSnapshot> Function(int)? loadPage;
   final Future<PagePreview> Function(int)? loadPagePreview;
+
+  /// A small picture of a page with its longest side at the given pixels.
+  final Future<PageDraft> Function(int id, int edge)? loadPageDraft;
   final Future<Uint8List> Function(int?)? exportPdf;
   final Future<void> Function(String, List<int>)? exportNote;
   final Future<Uint8List> Function(List<int>)? sharePdf;
