@@ -34,7 +34,9 @@ Themes, dialogs, menus and other visual design. Move completed tasks to Design &
 
 ## Stability & data integrity
 
-No active tasks.
+| ID | Status | Work | Acceptance |
+| --- | --- | --- | --- |
+| RN-280 | In progress | Stream large Android library backups from the system picker into private storage without allocating the archive on the Java heap or sending its contents through Flutter. | Restore and reopen the reported 201 MiB library, export and restore again. Verify cancellation, invalid files, copy errors, cleanup and preservation of existing notebooks. |
 
 ## CI/CD & distribution
 

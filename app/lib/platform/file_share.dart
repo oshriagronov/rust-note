@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -17,6 +18,40 @@ enum ExportFileType {
 
   final String extension;
   final String mimeType;
+}
+
+/// Null means cancellation, false means the selected file had the wrong type.
+Future<bool?> pickLibraryBackup(Future<void> Function(String) restore) async {
+  if (!Platform.isAndroid) {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          extensions: ['rustnote'],
+          mimeTypes: ['application/octet-stream', 'application/zip'],
+          uniformTypeIdentifiers: ['org.rustnote.notebook-backup'],
+        ),
+      ],
+    );
+    if (file == null) return null;
+    if (!file.name.toLowerCase().endsWith('.rustnote')) return false;
+    await restore(file.path);
+    return true;
+  }
+  return pickAndroidBackup(restore);
+}
+
+Future<bool?> pickAndroidBackup(Future<void> Function(String) restore) async {
+  final directory = await Directory.systemTemp.createTemp('restore-');
+  try {
+    final path = '${directory.path}/library.rustnote';
+    final copied = await _shareChannel.invokeMethod<bool>('pickBackup', {
+      'path': path,
+    });
+    if (copied == true) await restore(path);
+    return copied;
+  } finally {
+    await _deleteTemporaryDirectory(directory);
+  }
 }
 
 Future<void> exportFile({
@@ -66,7 +101,7 @@ Future<void> exportFile({
       await _shareChannel.invokeMethod<void>('saveBackup', {
         'path': files.single.path,
       });
-      await _deleteExport(directory);
+      await _deleteTemporaryDirectory(directory);
     } else {
       await _shareChannel.invokeMethod<void>('shareFile', {
         'path': files.first.path,
@@ -79,12 +114,12 @@ Future<void> exportFile({
       });
     }
   } catch (_) {
-    await _deleteExport(directory);
+    await _deleteTemporaryDirectory(directory);
     rethrow;
   }
 }
 
-Future<void> _deleteExport(Directory directory) async {
+Future<void> _deleteTemporaryDirectory(Directory directory) async {
   try {
     await directory.delete(recursive: true);
   } on FileSystemException {
