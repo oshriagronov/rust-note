@@ -202,7 +202,9 @@ The previous Android picker allocated a byte array as large as the selected file
 
 On macOS, a release-mode Rust test restored the supplied 201 MiB library into temporary storage, reopened all 20 notebooks, exported the library and restored it again alongside the originals (40 notebooks). The private archive and test data stayed outside Git. Rust and Flutter host suites, formatting, Clippy, analysis and the Android arm64 debug build passed. Host tests cover cancellation, invalid selection, copy and restore errors, cleanup and corrupt archive rollback.
 
-On the isolated Android tablet emulator with a 192 MiB heap growth limit, a focused integration test selected a synthetic 201 MiB file through the system picker, verified its staged length and confirmed cleanup. The emulator exercised file transfer only. Physical devices and the iPad simulator were skipped.
+On the isolated Android tablet emulator with a 192 MiB heap growth limit, a focused integration test selected a synthetic 201 MiB file through the system picker, verified its staged length and confirmed cleanup. The emulator exercised file transfer only.
+
+An isolated iPad Air simulator build restored the supplied library through the Flutter–Rust bridge, opened every notebook and exported a new backup. After accounting for new IDs, folder structure, notebook metadata and decompressed journal records matched the original across all 583 pages. Truncated input was rejected with all 20 notebooks still present. The export restored into a fresh library and reopened with no unreadable notebooks. The iPad picker and share sheet use paths and file URLs, respectively, as verified by code inspection. The native dialogs and signed IPA on physical hardware were not tested.
 
 ### RN-279 selection and Paste menus
 
