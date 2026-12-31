@@ -87,6 +87,9 @@ pub enum StoreError {
     UnsupportedArchiveVersion(u32),
     #[error("The notebook exceeds the supported size.")]
     Size,
+    /// The app translates this message, so change both together.
+    #[error("A notebook can hold up to {MAX_PAGES} pages.")]
+    PageLimit,
     #[error("The notebook metadata is invalid.")]
     InvalidManifest,
     #[error("The page does not exist.")]
@@ -732,8 +735,11 @@ impl Store {
     }
 
     pub fn add_page(&mut self) -> Result<Commit, StoreError> {
-        if self.manifest.infinite_canvas || self.manifest.pages.len() == MAX_PAGES {
-            return Err(StoreError::Size);
+        if self.manifest.infinite_canvas {
+            return Err(StoreError::InvalidEdit);
+        }
+        if self.manifest.pages.len() >= MAX_PAGES {
+            return Err(StoreError::PageLimit);
         }
         let mut manifest = self.manifest.clone();
         let mut page = manifest.pages.last().unwrap().clone();

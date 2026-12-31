@@ -53,8 +53,11 @@ impl Store {
             return Err(StoreError::InvalidEdit);
         }
         let start = if replace_blank { 0 } else { self.slots.len() };
-        if paths.is_empty() || paths.len() > MAX_PAGES - start {
-            return Err(StoreError::Size);
+        if paths.is_empty() {
+            return Err(StoreError::InvalidEdit);
+        }
+        if paths.len() > MAX_PAGES - start {
+            return Err(StoreError::PageLimit);
         }
         let (mut m, ids) = self.reserve_pages(paths.len())?;
         if replace_blank {
@@ -209,7 +212,7 @@ impl Store {
             return Err(StoreError::InvalidEdit);
         }
         if self.slots.len() >= MAX_PAGES {
-            return Err(StoreError::Size);
+            return Err(StoreError::PageLimit);
         }
         let (mut m, ids) = self.reserve_pages(1)?;
         let mut page = m.pages[index].clone();

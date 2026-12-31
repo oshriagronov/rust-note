@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'page_browser.dart';
+import 'page_error.dart';
 import '../../platform/file_share.dart';
 import '../../platform/photo_picker.dart';
 import '../text_size.dart';
@@ -600,7 +601,9 @@ class _EditorScreenState extends State<EditorScreen> {
                                 controller.durabilityWarning ||
                                 controller.pageDurabilityWarning)
                               _StorageMessage(
-                                error: storageError,
+                                error: storageError == null
+                                    ? null
+                                    : pageErrorText(storageError, label),
                                 message: label(
                                   'The change is visible. Storage could not confirm it will survive a restart.',
                                   'השינוי מוצג. לא ניתן לאמת שהוא יישמר לאחר הפעלה מחדש.',
@@ -653,7 +656,7 @@ class _StorageMessage extends StatelessWidget {
     this.discard,
   });
 
-  final Object? error;
+  final String? error;
   final String message;
   final String retryLabel;
   final String discardLabel;
@@ -675,7 +678,7 @@ class _StorageMessage extends StatelessWidget {
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  error?.toString() ?? message,
+                  error ?? message,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: colors.onErrorContainer),

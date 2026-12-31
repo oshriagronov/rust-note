@@ -12,6 +12,7 @@ import '../../rendering/preview_cache.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
 import 'page_drafts.dart';
+import 'page_error.dart';
 import 'template_dialog.dart';
 
 /// Scoped to one editor so reopening Pages can use its first frame immediately.
@@ -719,13 +720,13 @@ class _PageBrowserState extends State<PageBrowser> {
           if (controller.pageError != null || controller.pageDurabilityWarning)
             ListTile(
               leading: const Icon(AppIcons.info),
-              title: Text(
-                controller.pageError?.toString() ??
-                    label(
-                      'Storage could not confirm the change was saved.',
-                      'לא ניתן לאמת שהשינוי נשמר.',
-                    ),
-              ),
+              title: Text(switch (controller.pageError) {
+                final error? => pageErrorText(error, label),
+                null => label(
+                  'Storage could not confirm the change was saved.',
+                  'לא ניתן לאמת שהשינוי נשמר.',
+                ),
+              }),
             ),
         ],
       ),

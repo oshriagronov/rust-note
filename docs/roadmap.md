@@ -230,7 +230,7 @@ Pages shows a small draft of every page while scrolling and sharpens it when the
 
 Painting all 256 drafts took 0.6 s on three threads. Tablets were not measured.
 
-Duplicating a page counts every copied element as one edit, so a page with 100 or more elements fills the undo history. Erased strokes count toward the 250,000-stroke limit until undo can no longer restore them.
+Duplicating a page counts every copied element as one edit, so a page with 100 or more elements fills the undo history. Erased strokes count toward the 250,000-stroke limit until undo can no longer restore them. A notebook holds up to 256 pages, and adding more shows that limit in English or Hebrew. A Rust test and widget tests in both languages cover the message.
 
 ### RN-281 handwriting clarity during navigation
 

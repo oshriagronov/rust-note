@@ -1318,3 +1318,25 @@ fn a_long_erasing_session_never_blocks_editing_or_undo() {
     let store = Store::open(dir.path()).unwrap();
     assert_eq!(store.render_stroke(1, 1).unwrap().paths, erased.paths);
 }
+
+#[test]
+fn a_full_notebook_explains_its_page_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::create(directory.path(), &Manifest::default()).unwrap();
+    for _ in 1..notebook::document::MAX_PAGES {
+        store.add_page().unwrap();
+    }
+    for result in [
+        store.add_page(),
+        store.insert_page(1, false),
+        store.insert_page(1, true),
+    ] {
+        // The app matches this text to translate it.
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "A notebook can hold up to 256 pages."
+        );
+    }
+    store.delete_page(2).unwrap();
+    store.add_page().unwrap();
+}
