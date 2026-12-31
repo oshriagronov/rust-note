@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:rust_note/app_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -811,21 +808,21 @@ class _LibrarySettingsState extends State<LibrarySettings> {
 
   Future<void> _restoreLibrary() => _run(
     () async {
-      final file = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            extensions: ['rustnote'],
-            mimeTypes: ['application/octet-stream', 'application/zip'],
-            uniformTypeIdentifiers: ['org.rustnote.notebook-backup'],
-          ),
-        ],
-      );
-      if (file == null || !mounted) return;
-      final name = file.name.toLowerCase();
-      // Some Android providers rename .rustnote files using their MIME type.
-      if (!name.endsWith('.rustnote') &&
-          !(Platform.isAndroid &&
-              (name.endsWith('.zip') || name.endsWith('.bin')))) {
+      final picked = await pickLibraryBackup((path) async {
+        if (!mounted) return;
+        final durable = await widget.library.restoreLibrary(source: path);
+        final state = await widget.library.workspace();
+        if (!mounted) return;
+        widget.onChanged(state);
+        if (!durable) {
+          widget.warnDurability();
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(label('Library restored', 'הספרייה שוחזרה'))),
+        );
+      });
+      if (picked == false && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -836,19 +833,7 @@ class _LibrarySettingsState extends State<LibrarySettings> {
             ),
           ),
         );
-        return;
       }
-      final durable = await widget.library.restoreLibrary(source: file.path);
-      final state = await widget.library.workspace();
-      if (!mounted) return;
-      widget.onChanged(state);
-      if (!durable) {
-        widget.warnDurability();
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(label('Library restored', 'הספרייה שוחזרה'))),
-      );
     },
     label(
       'Could not restore the library backup',

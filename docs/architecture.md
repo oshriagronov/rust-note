@@ -133,6 +133,8 @@ For one notebook, Rust exports a locked snapshot as gzip-compressed JSON Lines. 
 
 Settings → Backup and restore holds the library lock while Rust enumerates all active manifests and opens each notebook in turn. Any unreadable notebook fails the export. The MIT-licensed zip crate runs with default features disabled. Stored entries let the library reuse compressed notebook archives and PDFs without recompressing them. Only one notebook needs to be open at a time.
 
+For library restore, Android streams the selected document into a private temporary file on a worker thread using a 64 KiB buffer. Flutter passes only the local path to Rust and removes the temporary directory after cancellation, failure or completion. The iPad document picker supplies a local copy directly.
+
 A library restore assigns new folder and notebook IDs, rewrites parent and membership references and stages every notebook under `.creating-restore`. A synced publication plan lists the new notebook IDs before any moves. Once the directories are in place and synced, atomic workspace replacement commits the restore. Every restored notebook has a workspace entry, including unfiled notebooks. On the next library lock after interruption, recovery moves any unpublished copies back into staging and removes staging. Existing notebooks and device preferences survive both success and failure.
 
 ## Importing PDF and PowerPoint

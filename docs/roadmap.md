@@ -169,6 +169,7 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 | ID | Status | Work | Acceptance |
 | --- | --- | --- | --- |
+| RN-280 | Done | Stream large Android library backups from the system picker into private storage without allocating the archive on the Java heap or sending its contents through Flutter. | Restore and reopen the reported 201 MiB library, export and restore again. Verify cancellation, invalid files, copy errors, cleanup and preservation of existing notebooks. |
 | RN-107 | Done | Harden storage and add a portable notebook format. Compare JSON, compressed JSON, and a binary candidate with representative notes. Measure replay before choosing checkpoints or segmentation. | Validate lossless round trips, v1 migration, rejection of malformed data, disk-full recovery, interrupted writes, and restore from a preserved copy. [Verification](#rn-107-verification) |
 | RN-108 | Done | Complete the MVP quality pass on the Android tablet emulator and iPad simulator using the RN-102 baselines. | Run both integration suites. Smoke-test simulated drawing, tool changes, zoom and pan, orientation, Hebrew RTL, offline relaunch, and backup export and restore through the system file dialogs. Investigate visible lag, dropped simulated input, and save or restore regressions before opening Phase 2. [Verification](#rn-108-verification) |
 | RN-219 | Done | Investigate and fix the loss of handwriting quality in exported PDFs. The reported example shows handwriting that looks less smooth and clear after export than it does in the notebook, including annotations on a document. Preserve the appearance of the original ink. | On the Android tablet emulator and iPad simulator, compare handwriting in the notebook with the exported PDF at equivalent scale, including fine strokes and annotations over an imported PDF. Check smoothness, stroke shape, width, color and placement at normal and enlarged zoom in PDF viewers. Verify current-page, selected-page and full-notebook exports, and preserve existing vector ink, page order and mixed-media content. Add a regression test that catches the identified cause and record comparison evidence. [Verification](#rn-219-pdf-handwriting-quality) |
@@ -194,6 +195,16 @@ Completed tasks retain their original work groups, acceptance checks and verific
 
 <details>
 <summary>Completed task details and verification</summary>
+
+### RN-280 large library restore
+
+The previous Android picker allocated a byte array as large as the selected file and passed it through the platform channel. The replacement copies in 64 KiB chunks on a worker thread. The original device crash log was unavailable.
+
+On macOS, a release-mode Rust test restored the supplied 201 MiB library into temporary storage, reopened all 20 notebooks, exported the library and restored it again alongside the originals (40 notebooks). The private archive and test data stayed outside Git. Rust and Flutter host suites, formatting, Clippy, analysis and the Android arm64 debug build passed. Host tests cover cancellation, invalid selection, copy and restore errors, cleanup and corrupt archive rollback.
+
+On the isolated Android tablet emulator with a 192 MiB heap growth limit, a focused integration test selected a synthetic 201 MiB file through the system picker, verified its staged length and confirmed cleanup. The emulator exercised file transfer only.
+
+An isolated iPad Air simulator build restored the supplied library through the Flutter–Rust bridge, opened every notebook and exported a new backup. After accounting for new IDs, folder structure, notebook metadata and decompressed journal records matched the original across all 583 pages. Truncated input was rejected with all 20 notebooks still present. The export restored into a fresh library and reopened with no unreadable notebooks. The iPad picker and share sheet use paths and file URLs, respectively, as verified by code inspection. The native dialogs and signed IPA on physical hardware were not tested.
 
 ### RN-279 selection and Paste menus
 
